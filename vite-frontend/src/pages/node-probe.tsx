@@ -120,7 +120,6 @@ const buildStatusContent = (node: Node, groupMeta: DeviceGroup | undefined, effe
   return effectiveAdmin ? (
     <>
       <PopRow><b>{node.name}</b></PopRow>
-      <PopRow>版本：{node.version || '—'}</PopRow>
       <PopRow>服务器：{node.serverIp || '—'}</PopRow>
       <PopRow>入口：{node.ip || '—'}</PopRow>
       <PopRow>端口：{node.portSta ?? '—'} - {node.portEnd ?? '—'}</PopRow>
@@ -132,7 +131,6 @@ const buildStatusContent = (node: Node, groupMeta: DeviceGroup | undefined, effe
   ) : (
     <>
       <PopRow><b>{node.name}</b></PopRow>
-      <PopRow>版本：{node.version || '—'}</PopRow>
       <PopRow>服务器：{node.serverIp || '—'}</PopRow>
       <PopRow>流量倍率：{groupMeta?.ratio ?? '—'}</PopRow>
       <PopRow>状态：{isOnline ? '在线' : '离线'}</PopRow>
@@ -146,6 +144,7 @@ const buildOsContent = (node: Node) => (
     <PopRow>系统：{[osDisplayName(node.systemInfo?.osName), node.systemInfo?.osVersion].filter(Boolean).join(' ') || '—'}</PopRow>
     <PopRow>内核：{node.systemInfo?.kernelVersion || '—'}</PopRow>
     <PopRow>架构：{node.systemInfo?.arch || '—'}</PopRow>
+    <PopRow>节点端版本：{node.version || '—'}</PopRow>
   </>
 );
 const buildCpuContent = (node: Node) => (
@@ -205,6 +204,7 @@ interface NodeRowProps {
 // 拆成独立的 memo 组件后，某个节点更新时只有它自己这一行会重渲染。
 const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers }: NodeRowProps) {
   const isOnline = node.connectionStatus === 'online';
+  const osName = node.systemInfo?.osName;
   // 节点离线时没有实时数据，连接数/CPU/RAM/存储的详情卡片没有意义，
   // 只在在线时才可点击查看，离线时不挂载点击/悬停处理器
   const onlineOnlyHandlers = (key: string) => isOnline ? detailHandlers(key) : {};
@@ -219,7 +219,14 @@ const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers
           </svg>
         </span>
       </td>
-      <td>{isOnline && node.systemInfo?.osName ? <span className="probe-os probe-clickable" {...detailHandlers(`os-${node.id}`)}><OsLogo name={node.systemInfo.osName} /><span className="truncate">{osDisplayName(node.systemInfo.osName)}</span></span> : null}</td>
+      <td>
+        {(osName || node.version) && (
+          <span className="probe-os probe-clickable" {...detailHandlers(`os-${node.id}`)}>
+            {osName && <OsLogo name={osName} />}
+            <span className="truncate">{osName ? osDisplayName(osName) : node.version}</span>
+          </span>
+        )}
+      </td>
       <td><RegionCell code={regionV4} /></td>
       <td><RegionCell code={regionV6} /></td>
       <td className={isOnline ? 'probe-clickable' : ''} {...onlineOnlyHandlers(`conn-recv-${node.id}`)}>{formatSpeed(node.systemInfo?.uploadSpeed)}</td>
@@ -268,12 +275,21 @@ export default function NodeProbePage() {
 
   const socketRef = useRef<WebSocket | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const groupRequest = useRef(0);
+
+  const loadDeviceGroups = useCallback(async (): Promise<DeviceGroup[]> => {
+    const request = ++groupRequest.current;
+    const response = await getDeviceGroupList();
+    if (response.code !== 0) return [];
+    const deviceGroups = response.data || [];
+    if (request === groupRequest.current) setGroups(deviceGroups);
+    return deviceGroups;
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [nodeResponse, groupResponse, userGroupResponse, nodeGroupResponse] = await Promise.all([getNodeList(), getDeviceGroupList(), getUserGroupNames(), getNodeGroupNames()]);
-      const deviceGroups: DeviceGroup[] = groupResponse.code === 0 ? (groupResponse.data || []) : [];
+      const [nodeResponse, deviceGroups, userGroupResponse, nodeGroupResponse] = await Promise.all([getNodeList(), loadDeviceGroups(), getUserGroupNames(), getNodeGroupNames()]);
       const nodesById = new Map<number, Node>();
       if (nodeResponse.code === 0) (nodeResponse.data || []).forEach((node: Node) => nodesById.set(node.id, node));
       deviceGroups.forEach(group => { if (group.node) nodesById.set(group.node.id, { ...group.node, ...nodesById.get(group.node.id) }); });
@@ -291,13 +307,12 @@ export default function NodeProbePage() {
         }
         return { ...node, connectionStatus: node.status === 1 ? 'online' : 'offline', systemInfo, retainedUntil: systemInfo ? node.retainedUntil : null };
       }));
-      if (groupResponse.code === 0) setGroups(deviceGroups);
       if (userGroupResponse.code === 0) setUserGroups(userGroupResponse.data || []);
       if (nodeGroupResponse.code === 0) setNodeGroups(nodeGroupResponse.data || []);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadDeviceGroups]);
 
   const closeDetail = useCallback(() => { setDetailKey(null); setDetailRect(null); setDetailPinned(false); }, []);
 
@@ -383,6 +398,10 @@ export default function NodeProbePage() {
       socket.onmessage = (event) => {
         try {
           const message = JSON.parse(event.data);
+          if (message.type === 'deviceGroupOrderChanged') {
+            void loadDeviceGroups().catch(() => {});
+            return;
+          }
           setNodes(current => current.map(node => {
             if (node.id !== Number(message.id)) return node;
             if (message.type === 'status') {
@@ -420,7 +439,7 @@ export default function NodeProbePage() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       socketRef.current?.close();
     };
-  }, [load]);
+  }, [load, loadDeviceGroups]);
 
   // IPv4 / IPv6 地区由后端在服务器地址和连接地址里分别找公网 IPv4、IPv6（域名先解析）查询并缓存，
   // 不再从浏览器把节点地址发给第三方；节点列表加载完再单独取，不拖慢页面
@@ -445,17 +464,30 @@ export default function NodeProbePage() {
 
   // 按节点组分类：一个节点可同时属于多个节点组，所以这里是按 nodeGroupIds 展开，而不是每个节点只出现一次；
   // 只展示至少绑了一个节点的节点组，避免空组占位；沿用设备组的"在探针中隐藏"设置过滤非管理员不可见的节点
-  const visibleNodeGroups = useMemo(() => nodeGroups
-    .map(nodeGroup => ({
-      id: nodeGroup.id,
-      name: nodeGroup.name || `#${nodeGroup.id}`,
-      nodes: nodes.filter(node => {
-        if (!(node.nodeGroupIds || []).includes(nodeGroup.id)) return false;
-        const meta = groupMetaByNodeId.get(node.id);
-        return effectiveAdmin || (meta?.hideInProbe ?? 0) === 0;
-      })
-    }))
-    .filter(nodeGroup => nodeGroup.nodes.length > 0), [nodeGroups, nodes, groupMetaByNodeId, effectiveAdmin]);
+  const visibleNodeGroups = useMemo(() => {
+    // 设备列表已按拖动顺序返回。一个节点只取首次出现的位置，未配置的节点排在末尾。
+    const remaining = new Map(nodes.map(node => [node.id, node]));
+    const orderedNodes: Node[] = [];
+    for (const id of groupMetaByNodeId.keys()) {
+      const node = remaining.get(id);
+      if (node) {
+        orderedNodes.push(node);
+        remaining.delete(id);
+      }
+    }
+    orderedNodes.push(...remaining.values());
+    return nodeGroups
+      .map(nodeGroup => ({
+        id: nodeGroup.id,
+        name: nodeGroup.name || `#${nodeGroup.id}`,
+        nodes: orderedNodes.filter(node => {
+          if (!(node.nodeGroupIds || []).includes(nodeGroup.id)) return false;
+          const meta = groupMetaByNodeId.get(node.id);
+          return effectiveAdmin || (meta?.hideInProbe ?? 0) === 0;
+        })
+      }))
+      .filter(nodeGroup => nodeGroup.nodes.length > 0);
+  }, [nodeGroups, nodes, groupMetaByNodeId, effectiveAdmin]);
 
   // 状态详情 popover 的实际内容：每次渲染都从当前最新的 nodes/groupMetaByNodeId 现算，
   // 而不是打开时存一份快照，这样弹窗开着的时候节点数据更新了也能跟着刷新
@@ -492,7 +524,7 @@ export default function NodeProbePage() {
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path strokeLinecap="round" d="M4.5 20a7.5 7.5 0 0115 0" /></svg>
               )}
             >
-              {viewAsUser ? '返回管理员视角' : '切换视角'}
+              {viewAsUser ? '管理员视角' : '切换视角'}
             </Button>
           )}
           <ThemeSwitch />

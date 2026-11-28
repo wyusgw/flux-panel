@@ -1,7 +1,8 @@
+import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
 import { CopyOutlined, DisconnectOutlined, EditFilled, InboxOutlined, InfoCircleOutlined, PlusOutlined, SettingOutlined } from "@/components/ant-icons";
 import { JsonEditor } from "@/components/json-editor";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { ToolbarAddIcon, ToolbarDeleteIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
@@ -43,14 +44,6 @@ import RefreshButton from "@/components/refresh-button";
 const DeviceSettingIcon = () => <SettingOutlined />;
 
 const KeyIcon = () => <DisconnectOutlined />;
-
-const DragHandleIcon = () => (
-  <svg className="w-4 h-4 text-default-400" viewBox="0 0 24 24" fill="currentColor">
-    <circle cx="9" cy="6" r="1.5" /><circle cx="15" cy="6" r="1.5" />
-    <circle cx="9" cy="12" r="1.5" /><circle cx="15" cy="12" r="1.5" />
-    <circle cx="9" cy="18" r="1.5" /><circle cx="15" cy="18" r="1.5" />
-  </svg>
-);
 
 const IconCopy = () => (
   <CopyOutlined />
@@ -397,7 +390,6 @@ export default function DeviceGroupPage() {
   const [selectedKeys, setSelectedKeys] = useState<any>(new Set([]));
   const [batchDeleteModalOpen, setBatchDeleteModalOpen] = useState(false);
   const [batchDeleteLoading, setBatchDeleteLoading] = useState(false);
-  const draggedGroupIdRef = useRef<number | null>(null);
 
   // “自动探测线路”当前的国家/地区代码；用于决定复制命令时是否加 CN 加速镜像。
   // 在页面加载时就查一次（而不是点击复制时才查），这样点“复制”时结果已经缓存好，
@@ -829,10 +821,8 @@ export default function DeviceGroupPage() {
     </HoverDropdown>
   );
 
-  const handleGroupRowDrop = async (targetId: number) => {
-    const draggedId = draggedGroupIdRef.current;
-    draggedGroupIdRef.current = null;
-    if (draggedId === null || draggedId === targetId) return;
+  const handleGroupRowDrop = async (draggedId: number, targetId: number) => {
+    if (draggedId === targetId) return;
 
     const fromIndex = groups.findIndex(g => g.id === draggedId);
     const toIndex = groups.findIndex(g => g.id === targetId);
@@ -845,8 +835,12 @@ export default function DeviceGroupPage() {
 
     try {
       const res = await reorderDeviceGroups(reordered.map((g, index) => ({ id: g.id, sort: index })));
-      if (res.code !== 0) toast.error(res.msg || '排序保存失败');
+      if (res.code !== 0) {
+        setGroups(groups);
+        toast.error(res.msg || '排序保存失败');
+      }
     } catch (error) {
+      setGroups(groups);
       toast.error('排序保存失败');
     }
   };
@@ -900,13 +894,15 @@ export default function DeviceGroupPage() {
             <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} isDisabled={selectedGroupIds.length === 0} onPress={() => setBatchDeleteModalOpen(true)}>批量删除{selectedGroupIds.length > 0 ? `（${selectedGroupIds.length}）` : ''}</Button>
             <RefreshButton onRefresh={() => loadData(false)} />
           </div>
-          <div><div className="settings-table-scroll"><Table removeWrapper aria-label="设备列表" selectionMode="multiple" selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} disabledKeys={orphanNodes.map(node => `node-${node.id}`)} classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>
+          <div><RowReorder items={groups} onMove={handleGroupRowDrop}>
+            <Table removeWrapper aria-label="设备列表" selectionMode="multiple" selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} disabledKeys={orphanNodes.map(node => `node-${node.id}`)} classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>
           <TableHeader><TableColumn className="w-16">排序</TableColumn><TableColumn>设备 ID</TableColumn><TableColumn>名称</TableColumn><TableColumn>角色</TableColumn><TableColumn>服务器</TableColumn><TableColumn>可见用户组</TableColumn><TableColumn>倍率</TableColumn><TableColumn>备注</TableColumn><TableColumn>操作</TableColumn></TableHeader>
           <TableBody emptyContent={<EmptyState />}>{[
-            ...groups.map(group => { const isChainGroup = group.direction === 'chain'; return <TableRow key={`group-${group.id}`} onDragOver={(e: React.DragEvent) => e.preventDefault()} onDrop={() => handleGroupRowDrop(group.id)}><TableCell><span draggable className="cursor-grab active:cursor-grabbing inline-flex" onDragStart={() => { draggedGroupIdRef.current = group.id; }}><DragHandleIcon /></span></TableCell><TableCell>#{group.id}</TableCell><TableCell className="font-medium">{group.name}</TableCell><TableCell>{{ inbound: '入口', outbound: '出口', monitor: '仅监控', both: '入口＋出口', chain: '链式出口' }[group.direction || 'inbound']}</TableCell><TableCell>{isChainGroup ? <span className="text-default-500">{(group.chainHops || []).length} 跳链路</span> : group.nodeName}</TableCell><TableCell>{userGroupNames(group.userGroupIds)}</TableCell><TableCell>{group.ratio}</TableCell><TableCell>{group.remark || '—'}</TableCell><TableCell><div className="flex items-center gap-2">{!isChainGroup && group.nodeId && renderDockMenu(group.nodeId, `${group.name} (#${group.id})`)}{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(group.nodeId!)} title="重置 Token"><KeyIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title="编辑"><EditIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleOpenJsonEdit(group)} title="高级编辑" aria-label="高级编辑"><EditFilled /></TipButton>{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(group.nodeId!)} title="设备设置" aria-label="设备设置"><DeviceSettingIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDelete(group)} title="删除"><DeleteIcon /></TipButton></div></TableCell></TableRow>; }),
+            ...groups.map(group => { const isChainGroup = group.direction === 'chain'; return <TableRow key={`group-${group.id}`}><TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell><TableCell>#{group.id}</TableCell><TableCell className="font-medium">{group.name}</TableCell><TableCell>{{ inbound: '入口', outbound: '出口', monitor: '仅监控', both: '入口＋出口', chain: '链式出口' }[group.direction || 'inbound']}</TableCell><TableCell>{isChainGroup ? <span className="text-default-500">{(group.chainHops || []).length} 跳链路</span> : group.nodeName}</TableCell><TableCell>{userGroupNames(group.userGroupIds)}</TableCell><TableCell>{group.ratio}</TableCell><TableCell>{group.remark || '—'}</TableCell><TableCell><div className="flex items-center gap-2">{!isChainGroup && group.nodeId && renderDockMenu(group.nodeId, `${group.name} (#${group.id})`)}{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(group.nodeId!)} title="重置 Token"><KeyIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title="编辑"><EditIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleOpenJsonEdit(group)} title="高级编辑" aria-label="高级编辑"><EditFilled /></TipButton>{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(group.nodeId!)} title="设备设置" aria-label="设备设置"><DeviceSettingIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDelete(group)} title="删除"><DeleteIcon /></TipButton></div></TableCell></TableRow>; }),
             ...orphanNodes.map(node => <TableRow key={`node-${node.id}`}><TableCell>—</TableCell><TableCell>—</TableCell><TableCell className="font-medium">{node.name}</TableCell><TableCell><span className="text-warning">未配置</span></TableCell><TableCell>{node.serverIp || node.ip || '—'}</TableCell><TableCell>—</TableCell><TableCell>—</TableCell><TableCell>此设备尚未建立设备组</TableCell><TableCell><div className="flex items-center gap-2">{renderDockMenu(node.id, `${node.name} (#${node.id})`)}<TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(node.id)} title="重置 Token"><KeyIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(node.id)} title="设备设置" aria-label="设备设置"><DeviceSettingIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDeleteNode(node)} title="删除"><DeleteIcon /></TipButton><Button size="sm" color="default" onPress={() => handleConfigureOrphan(node)}>补全配置</Button></div></TableCell></TableRow>)
           ]}</TableBody>
-        </Table></div></div></CardBody>
+        </Table>
+          </RowReorder></div></CardBody>
       </Card>
 
       <Modal isOpen={modalOpen} onOpenChange={setModalOpen} size="sm" scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "max-w-[416px]" }}>

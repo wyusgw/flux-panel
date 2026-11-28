@@ -7,6 +7,7 @@ import com.admin.common.dto.UserDeviceGroupDto;
 import com.admin.common.dto.UserDeviceGroupUpdateDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.JwtUtil;
+import com.admin.common.utils.WebSocketServer;
 import com.admin.entity.DeviceGroup;
 import com.admin.entity.DeviceGroupChainHop;
 import com.admin.entity.DeviceGroupUserGroupRelation;
@@ -219,14 +220,14 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
 
         List<DeviceGroup> groups;
         if (isAdmin) {
-            groups = this.list(new QueryWrapper<DeviceGroup>().orderByAsc("sort"));
+            groups = this.list(new QueryWrapper<DeviceGroup>().orderByAsc("sort", "id"));
         } else {
             Integer userId = JwtUtil.getUserIdFromToken();
             User user = userService.getById(userId);
             Long userGroupId = user != null ? user.getGroupId() : null;
 
             // 可见范围：管理员建立的设备组（按用户组多对多关系再过滤一次）；或自己名下的单端隧道设备组
-            QueryWrapper<DeviceGroup> query = new QueryWrapper<DeviceGroup>().orderByAsc("sort");
+            QueryWrapper<DeviceGroup> query = new QueryWrapper<DeviceGroup>().orderByAsc("sort", "id");
             query.and(w -> {
                 w.and(w2 -> w2.isNull("owner_user_id"));
                 w.or().eq("owner_user_id", userId);
@@ -743,8 +744,11 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             toUpdate.add(group);
         }
 
-        boolean result = this.updateBatchById(toUpdate);
-        return result ? R.ok("排序更新成功") : R.err("排序更新失败");
+        if (!this.updateBatchById(toUpdate)) {
+            return R.err("排序更新失败");
+        }
+        WebSocketServer.broadcastMessage("{\"type\":\"deviceGroupOrderChanged\"}");
+        return R.ok("排序更新成功");
     }
 
     @Override

@@ -497,6 +497,23 @@ td.probe-clickable:hover { text-decoration: underline; text-underline-offset: 2p
 .hide-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
 .hide-scrollbar::-webkit-scrollbar { display: none; }
 .settings-table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.row-reorder-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  color: hsl(var(--heroui-default-400));
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.row-reorder-handle[data-dragging] { cursor: grabbing; color: hsl(var(--heroui-primary)); }
+tr:has(.row-reorder-handle[data-drop-edge="top"]) > td { box-shadow: inset 0 2px hsl(var(--heroui-primary)); }
+tr:has(.row-reorder-handle[data-drop-edge="bottom"]) > td { box-shadow: inset 0 -2px hsl(var(--heroui-primary)); }
+@media (any-pointer: coarse) {
+  .row-reorder-handle { min-width: 44px; min-height: 44px; }
+}
 /* 移动端表格保持桌面的横向多列布局，宽度不够时在容器内左右滑动，而不是把列挤成窄条换行 */
 .settings-table-scroll table { min-width: 720px; }
 .payment-channel-table { min-width: 560px; }

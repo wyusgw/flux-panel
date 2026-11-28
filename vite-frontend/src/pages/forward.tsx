@@ -1,3 +1,4 @@
+import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch } from "@/components/rule-search-modal";
 import { QuestionCircleOutlined, BarChartOutlined, CheckSquareOutlined, CopyOutlined, DeleteOutlined, EditOutlined, FileAddOutlined, FilterFilled, FireOutlined, FolderAddOutlined, InfoCircleOutlined, PauseCircleOutlined, PlayCircleOutlined, SearchOutlined, SettingOutlined, SwapOutlined, RightOutlined, EditFilled } from "@/components/ant-icons";
@@ -1583,12 +1584,9 @@ export default function ForwardPage() {
   };
 
   // 手动排序：拖动规则名前的把手调整顺序，按排序值（inx）保存。点了表头排序时按表头排，不能拖动
-  const draggedForwardIdRef = useRef<number | null>(null);
   const canDragSort = !sortDescriptor?.column;
-  const handleForwardRowDrop = async (targetId: number) => {
-    const draggedId = draggedForwardIdRef.current;
-    draggedForwardIdRef.current = null;
-    if (!canDragSort || draggedId === null || draggedId === targetId) return;
+  const handleForwardRowDrop = async (draggedId: number, targetId: number) => {
+    if (!canDragSort || draggedId === targetId) return;
     const ordered = [...forwards].sort((a, b) => (a.inx ?? 0) - (b.inx ?? 0) || a.id - b.id);
     const from = ordered.findIndex(f => f.id === draggedId);
     const to = ordered.findIndex(f => f.id === targetId);
@@ -1839,7 +1837,7 @@ export default function ForwardPage() {
         {/* 规则列表 */}
         {/* 没有规则或筛选后没有匹配时也保留表格：表头（含状态筛选图标）始终可见，表体显示「暂无数据」 */}
         <div>
-              <div className="settings-table-scroll">
+              <RowReorder items={displayForwards} disabled={!canDragSort} onMove={handleForwardRowDrop}>
                 <Table
                   removeWrapper
                   aria-label="我的转发规则列表"
@@ -1897,21 +1895,11 @@ export default function ForwardPage() {
                       const inGroup = findDeviceGroup(forward.inDeviceGroupId);
                       const outGroup = findDeviceGroup(forward.outDeviceGroupId);
                       return (
-                        <TableRow key={forward.id} onDragOver={(e: React.DragEvent) => { if (canDragSort) e.preventDefault(); }} onDrop={() => handleForwardRowDrop(forward.id)}>
+                        <TableRow key={forward.id}>
                           <TableCell>
                             <span className="inline-flex items-center gap-1.5 text-sm text-foreground whitespace-nowrap">
                               {canDragSort && (
-                                <span
-                                  draggable
-                                  title="拖动调整顺序"
-                                  aria-label="拖动调整顺序"
-                                  className="inline-flex cursor-grab active:cursor-grabbing text-default-400"
-                                  // 拖动把手时不要触发整行的勾选
-                                  onPointerDown={(e) => e.stopPropagation()}
-                                  onDragStart={() => { draggedForwardIdRef.current = forward.id; }}
-                                >
-                                  <IconDragHandle />
-                                </span>
+                                <RowReorderHandle id={forward.id} name={forward.name} />
                               )}
                               {forward.name} (#{forward.id})
                             </span>
@@ -1995,7 +1983,7 @@ export default function ForwardPage() {
                     }}
                   </TableBody>
                 </Table>
-              </div>
+              </RowReorder>
               <div className="border-t border-default-100">
                 {myForwards.length > 0 && (
                   <TablePagination

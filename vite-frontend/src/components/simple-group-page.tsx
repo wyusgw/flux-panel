@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, ReactNode } from "react";
+import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
+import { useState, useEffect, ReactNode } from "react";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
@@ -15,14 +16,6 @@ import { EditIcon, DeleteIcon } from "@/components/icons";
 import { InfoCircleFilled, QuestionCircleOutlined } from "@/components/ant-icons";
 import { ToolbarAddIcon, ToolbarDeleteIcon } from "@/components/toolbar-icons";
 import type { Selection } from "@react-types/shared";
-
-const DragHandleIcon = () => (
-  <svg className="w-4 h-4 text-default-400" viewBox="0 0 24 24" fill="currentColor">
-    <circle cx="9" cy="6" r="1.5" /><circle cx="15" cy="6" r="1.5" />
-    <circle cx="9" cy="12" r="1.5" /><circle cx="15" cy="12" r="1.5" />
-    <circle cx="9" cy="18" r="1.5" /><circle cx="15" cy="18" r="1.5" />
-  </svg>
-);
 
 interface GroupItem {
   id: number;
@@ -84,7 +77,6 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
   const [form, setForm] = useState<{ id: string; name: string; extra: string[] }>({ id: '', name: '', extra: [] });
   const [extraOptions, setExtraOptions] = useState<Array<{ id: number; name: string }>>([]);
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
-  const draggedIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     loadData();
@@ -99,7 +91,8 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
       }
       const res = await api.list();
       if (res.code === 0) {
-        setGroups(res.data || []);
+        const loaded: GroupItem[] = res.data || [];
+        setGroups([...loaded].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.id - b.id));
       } else {
         toast.error(res.msg || `获取${label}失败`);
       }
@@ -228,10 +221,8 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
     }
   };
 
-  const handleRowDrop = async (targetId: number) => {
-    const draggedId = draggedIdRef.current;
-    draggedIdRef.current = null;
-    if (draggedId === null || draggedId === targetId) return;
+  const handleRowDrop = async (draggedId: number, targetId: number) => {
+    if (draggedId === targetId) return;
 
     const fromIndex = groups.findIndex(g => g.id === draggedId);
     const toIndex = groups.findIndex(g => g.id === targetId);
@@ -244,8 +235,12 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
 
     try {
       const res = await api.reorder(reordered.map((g, index) => ({ id: g.id, sort: index })));
-      if (res.code !== 0) toast.error(res.msg || '排序保存失败');
+      if (res.code !== 0) {
+        setGroups(groups);
+        toast.error(res.msg || '排序保存失败');
+      }
     } catch (error) {
+      setGroups(groups);
       toast.error('排序保存失败');
     }
   };
@@ -275,7 +270,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
             )}
             <Button size="sm" variant="bordered" startContent={<QuestionCircleOutlined />} onPress={() => setHelpOpen(true)}>查看说明</Button>
           </div>
-          <div className="settings-table-scroll">
+          <RowReorder items={groups} onMove={handleRowDrop}>
             <Table removeWrapper aria-label={`${label}列表`}
               selectionMode={api.batchRemove ? 'multiple' : 'none'}
               selectedKeys={selectedKeys}
@@ -291,8 +286,8 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
               </TableHeader>
               <TableBody emptyContent={<EmptyState />}>
                 {groups.map(group => (
-                  <TableRow key={group.id} onDragOver={(e: React.DragEvent) => e.preventDefault()} onDrop={() => handleRowDrop(group.id)}>
-                    <TableCell><span draggable className="cursor-grab active:cursor-grabbing inline-flex" onPointerDown={(e) => e.stopPropagation()} onDragStart={() => { draggedIdRef.current = group.id; }}><DragHandleIcon /></span></TableCell>
+                  <TableRow key={group.id}>
+                    <TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell>
                     <TableCell>{group.id}</TableCell>
                     <TableCell className="font-medium">{group.name || `#${group.id}`}</TableCell>
                     <TableCell className={extraField ? 'text-default-600' : 'hidden'}>{extraText(group)}</TableCell>
@@ -307,7 +302,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
                 ))}
               </TableBody>
             </Table>
-          </div>
+          </RowReorder>
         </CardBody>
       </Card>
 

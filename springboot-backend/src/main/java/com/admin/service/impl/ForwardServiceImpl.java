@@ -315,9 +315,18 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
     @Override
     public R syncForwardForTunnel(Long forwardId, Integer tunnelId, boolean configurationChanged) {
+        return syncForwardOrQueue(forwardId, tunnelId, true, configurationChanged);
+    }
+
+    @Override
+    public R syncRestoredForward(Long forwardId) {
+        return syncForwardOrQueue(forwardId, null, false, true);
+    }
+
+    private R syncForwardOrQueue(Long forwardId, Integer tunnelId, boolean checkTunnel, boolean configurationChanged) {
         synchronized (portAllocationLock) {
             Forward forward = this.getById(forwardId);
-            if (forward == null || !Objects.equals(forward.getTunnelId(), tunnelId)) {
+            if (forward == null || (checkTunnel && !Objects.equals(forward.getTunnelId(), tunnelId))) {
                 return R.ok();
             }
             String key = String.valueOf(forwardId);
@@ -333,8 +342,8 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             try {
                 result = syncForwardConfig(forward, tunnel, reportedServiceName);
             } catch (RuntimeException e) {
-                log.warn("同步隧道 {} 的转发 {} 失败", tunnelId, forwardId, e);
-                result = R.err("下发隧道配置失败：" + e.getMessage());
+                log.warn("同步转发 {} 失败", forwardId, e);
+                result = R.err("下发转发配置失败：" + e.getMessage());
             }
             if (result.getCode() == 0) {
                 taskQueueService.removeByTypeAndKey("FORWARD_SYNC", key);

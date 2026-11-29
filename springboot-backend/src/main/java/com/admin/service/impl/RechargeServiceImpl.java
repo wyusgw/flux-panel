@@ -44,9 +44,9 @@ import java.util.concurrent.ThreadLocalRandom;
 public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> implements RechargeService {
 
     private static final String CONFIG_PAYMENT_MIN_AMOUNT = "payment_min_amount";
-    private static final String CONFIG_PAYMENT_CHANNELS = "payment_config_json";
-    private static final String ORDER_TYPE_RECHARGE = "recharge";
-    private static final int ORDER_STATUS_PENDING = 0;
+    static final String CONFIG_PAYMENT_CHANNELS = "payment_config_json";
+    static final String ORDER_TYPE_RECHARGE = "recharge";
+    static final int ORDER_STATUS_PENDING = 0;
     private static final int ORDER_STATUS_PAID = 1;
 
     static final String TYPE_EPAY = "epay";
@@ -97,16 +97,18 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
             return R.err("充值金额必须大于0");
         }
 
-        if (!hasConfiguredPaymentChannel()) {
-            return R.err("站点未配置可用的支付渠道");
-        }
-
         BigDecimal minAmount = parseAmount(getConfigValue(CONFIG_PAYMENT_MIN_AMOUNT));
         if (minAmount != null && dto.getAmount().compareTo(minAmount) < 0) {
             return R.err("充值金额不能低于最小充值金额 " + minAmount + " 元");
         }
 
-        JSONObject channel = findChannel(dto.getChannelId());
+        // Share the channel row lock with other checkouts and hold it until this order commits.
+        ViteConfig paymentConfig = viteConfigService.getOne(new QueryWrapper<ViteConfig>()
+                .eq("name", CONFIG_PAYMENT_CHANNELS).last("LOCK IN SHARE MODE"));
+        if (paymentConfig == null || StringUtils.isBlank(paymentConfig.getValue())) {
+            return R.err("站点未配置可用的支付渠道");
+        }
+        JSONObject channel = findChannel(paymentConfig.getValue(), dto.getChannelId());
         if (channel == null) {
             return R.err("支付渠道不存在");
         }
@@ -559,27 +561,6 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         }
     }
 
-    /**
-     * 站点是否已配置至少一个可用的支付渠道（启用状态、类型受支持且 URL/PID/密钥均已填写）。
-     * 在线支付无需单独的开关，只要存在这样的渠道即视为已启用。
-     */
-    private boolean hasConfiguredPaymentChannel() {
-        String json = getConfigValue(CONFIG_PAYMENT_CHANNELS);
-        if (StringUtils.isBlank(json)) {
-            return false;
-        }
-        try {
-            JSONArray channels = JSONArray.parseArray(json);
-            for (int i = 0; i < channels.size(); i++) {
-                if (isChannelUsable(channels.getJSONObject(i))) {
-                    return true;
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return false;
-    }
-
     private boolean isChannelUsable(JSONObject channel) {
         if (channel == null || !channel.getBooleanValue("enabled")) {
             return false;
@@ -660,10 +641,13 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
     }
 
     private JSONObject findChannel(String channelId) {
+        return findChannel(getConfigValue(CONFIG_PAYMENT_CHANNELS), channelId);
+    }
+
+    static JSONObject findChannel(String json, String channelId) {
         if (StringUtils.isBlank(channelId)) {
             return null;
         }
-        String json = getConfigValue(CONFIG_PAYMENT_CHANNELS);
         if (StringUtils.isBlank(json)) {
             return null;
         }

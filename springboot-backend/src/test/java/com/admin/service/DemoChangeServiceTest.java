@@ -171,7 +171,7 @@ class DemoChangeServiceTest {
     void forwardRestoresDespiteTrafficCountersMovingAndKeepsTheCounters() {
         createForwardTable();
         ForwardService forwards = org.mockito.Mockito.mock(ForwardService.class);
-        org.mockito.Mockito.when(forwards.retrySyncForward(1L)).thenReturn(com.admin.common.lang.R.ok());
+        org.mockito.Mockito.when(forwards.syncRestoredForward(1L)).thenReturn(com.admin.common.lang.R.ok());
         service.setForwardService(forwards);
 
         trafficEdit("forward", "UPDATE `forward` SET remote_addr = 'evil:443' WHERE id = 1");
@@ -180,7 +180,7 @@ class DemoChangeServiceTest {
 
         assertEquals("real:443", jdbc.queryForObject("SELECT remote_addr FROM `forward` WHERE id = 1", String.class));
         assertEquals(999L, jdbc.queryForObject("SELECT in_flow FROM `forward` WHERE id = 1", Long.class));
-        org.mockito.Mockito.verify(forwards).retrySyncForward(1L);
+        org.mockito.Mockito.verify(forwards).syncRestoredForward(1L);
     }
 
     @Test
@@ -199,22 +199,22 @@ class DemoChangeServiceTest {
     void deletedForwardComesBackAndIsPushedCreatedOneIsRemovedWithoutPush() {
         createForwardTable();
         ForwardService forwards = org.mockito.Mockito.mock(ForwardService.class);
-        org.mockito.Mockito.when(forwards.retrySyncForward(1L)).thenReturn(com.admin.common.lang.R.ok());
+        org.mockito.Mockito.when(forwards.syncRestoredForward(1L)).thenReturn(com.admin.common.lang.R.ok());
         service.setForwardService(forwards);
         trafficEdit("forward", "DELETE FROM `forward` WHERE id = 1");
         trafficEdit("forward", "INSERT INTO `forward` VALUES (2, 'new:1', 1, 0, 0, 1, 2, NULL, NULL)");
         service.restore(DEMO_A);
         assertEquals(1, jdbc.queryForList("SELECT 1 FROM `forward` WHERE id = 1").size());
         assertEquals(0, jdbc.queryForList("SELECT 1 FROM `forward` WHERE id = 2").size());
-        org.mockito.Mockito.verify(forwards).retrySyncForward(1L);
-        org.mockito.Mockito.verify(forwards, org.mockito.Mockito.never()).retrySyncForward(2L);
+        org.mockito.Mockito.verify(forwards).syncRestoredForward(1L);
+        org.mockito.Mockito.verify(forwards, org.mockito.Mockito.never()).syncRestoredForward(2L);
     }
 
     @Test
     void failedNodePushDoesNotBreakDataRestore() {
         createForwardTable();
         ForwardService forwards = org.mockito.Mockito.mock(ForwardService.class);
-        org.mockito.Mockito.when(forwards.retrySyncForward(1L)).thenThrow(new RuntimeException("node offline"));
+        org.mockito.Mockito.when(forwards.syncRestoredForward(1L)).thenThrow(new RuntimeException("node offline"));
         service.setForwardService(forwards);
         trafficEdit("forward", "UPDATE `forward` SET remote_addr = 'evil:443' WHERE id = 1");
         service.restore(DEMO_A);

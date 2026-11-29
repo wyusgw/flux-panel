@@ -59,6 +59,7 @@ interface StatisticsFlow {
   flow: number;
   totalFlow: number;
   time: string;
+  createdTime?: number;
 }
 
 export default function DashboardPage() {
@@ -244,27 +245,12 @@ export default function DashboardPage() {
 
   // 处理24小时流量统计数据
   const processFlowChartData = () => {
-    // 生成最近24小时的时间数组（从当前小时往前推24小时）
-    const now = new Date();
-    const hours: string[] = [];
-    for (let i = 23; i >= 0; i--) {
-      const time = new Date(now.getTime() - i * 60 * 60 * 1000);
-      const hourString = time.getHours().toString().padStart(2, '0') + ':00';
-      hours.push(hourString);
-    }
-
-    // 创建数据映射
-    const flowMap = new Map<string, number>();
-    statisticsFlows.forEach(item => {
-      flowMap.set(item.time, item.flow || 0);
-    });
-
-    // 生成图表数据，没有数据的小时显示为0
-    return hours.map(hour => ({
-      time: hour,
-      flow: flowMap.get(hour) || 0,
-      // 格式化显示用的流量值
-      formattedFlow: formatFlow(flowMap.get(hour) || 0)
+    return [...statisticsFlows].reverse().map(item => ({
+      time: item.createdTime
+        ? new Date(item.createdTime).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+        : item.time,
+      flow: item.flow || 0,
+      formattedFlow: formatFlow(item.flow || 0)
     }));
   };
 

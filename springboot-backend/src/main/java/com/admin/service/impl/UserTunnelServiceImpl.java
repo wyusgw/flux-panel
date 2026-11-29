@@ -75,6 +75,7 @@ public class UserTunnelServiceImpl extends ServiceImpl<UserTunnelMapper, UserTun
         UserTunnel userTunnel = buildUserTunnelEntity(userTunnelDto);
         // 设置默认状态为启用
         userTunnel.setStatus(1);
+        userTunnel.setLastFlowResetAt(System.currentTimeMillis());
         boolean success = this.save(userTunnel);
         
         if (success) {

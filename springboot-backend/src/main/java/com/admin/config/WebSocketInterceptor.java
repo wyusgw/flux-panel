@@ -73,12 +73,16 @@ public class WebSocketInterceptor extends HttpSessionHandshakeInterceptor {
             // 这里不经过 HTTP 拦截器，要自己回数据库核对：取消管理员、封禁或删除后，旧令牌不能继续接收节点信息
             User user = userMapper.selectById(JwtUtil.getUserIdFromToken(secret));
             boolean demo = JwtUtil.isDemoToken(secret);
-            if (!WebSocketServer.canKeepUserSession(user, JwtUtil.getRoleIdFromToken(secret), demo)) {
+            if (!JwtUtil.matchesSession(secret, user)
+                    || !WebSocketServer.canKeepUserSession(user, JwtUtil.getRoleIdFromToken(secret), demo)) {
                 return false;
             }
             attributes.put("id", JwtUtil.getUserIdFromToken(secret));
             attributes.put("roleId", user.getRoleId());
             attributes.put("demo", demo);
+            if (user.getSessionVersion() != null) {
+                attributes.put("sessionVersion", user.getSessionVersion());
+            }
         }
         attributes.put("type", type);
         return true;

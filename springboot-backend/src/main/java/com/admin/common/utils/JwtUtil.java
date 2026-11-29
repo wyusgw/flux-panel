@@ -14,6 +14,7 @@ import java.util.Base64;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * JWT工具类，不使用第三方库实现
@@ -64,6 +65,9 @@ public class JwtUtil {
             payload.put("user", user.getUser());
             payload.put("name", user.getUser());
             payload.put("role_id", user.getRoleId());
+            if (user.getSessionVersion() != null) {
+                payload.put("session_version", user.getSessionVersion());
+            }
             if (Integer.valueOf(1).equals(user.getDemoMode())) {
                 payload.put("demo", true);
             }
@@ -148,6 +152,16 @@ public class JwtUtil {
     }
 
 
+    /** Call after validating the token signature. */
+    public static boolean matchesSession(String token, User user) {
+        if (user == null) {
+            return false;
+        }
+        String encodedPayload = token.split("\\.")[1];
+        String decodedPayload = new String(Base64.getUrlDecoder().decode(encodedPayload), StandardCharsets.UTF_8);
+        return Objects.equals(JSON.parseObject(decodedPayload).get("session_version"), user.getSessionVersion());
+    }
+
     public static Integer getUserIdFromToken() {
         String token = HttpContextUtils.getHttpServletRequest().getHeader("Authorization");
         String[] parts = token.split("\\.");
@@ -206,4 +220,4 @@ public class JwtUtil {
         byte[] signatureBytes = hmac.doFinal(content.getBytes(StandardCharsets.UTF_8));
         return Base64.getUrlEncoder().withoutPadding().encodeToString(signatureBytes);
     }
-} 
+}

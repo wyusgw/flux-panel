@@ -72,7 +72,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
      */
     @Bean
     public JwtInterceptor jwtInterceptor() {
-        return new JwtInterceptor();
+        return new JwtInterceptor(userMapper);
     }
 
     /**

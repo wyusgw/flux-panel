@@ -82,6 +82,15 @@ class NotificationUtilTest {
         assertTrue(sent().isEmpty());
     }
 
+    @Test
+    void remindersReportAcceptanceOnlyWhenTheQueueReturnsAnId() {
+        User alice = user(1, "alice", 1, "100");
+        when(queue.enqueue(eq("TELEGRAM_NOTIFY"), isNull(), any(), any(), isNull())).thenReturn(null, 15L);
+        assertFalse(notification.notifyExpiryReminder(alice, 3));
+        assertTrue(notification.notifyFlowReminder(alice, 90));
+        verify(queue).dispatch(15L);
+    }
+
     private static User user(long id, String name, int role, String chatId) {
         User user = new User();
         user.setId(id);

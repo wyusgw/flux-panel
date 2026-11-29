@@ -282,6 +282,11 @@ public class WebSocketServer extends TextWebSocketHandler {
         try {
             if (!"1".equals(session.getAttributes().get("type"))) {
                 activeSessions.add(session);
+                if (!isCurrentUserSession(session)) {
+                    cleanupSession(session);
+                    session.close(CloseStatus.POLICY_VIOLATION);
+                    return;
+                }
                 log.info("网页连接建立，sessionId: {}", session.getId());
                 return;
             }
@@ -593,11 +598,7 @@ public class WebSocketServer extends TextWebSocketHandler {
     public void revalidateUserSessions() {
         for (WebSocketSession session : activeSessions) {
             try {
-                Object id = session.getAttributes().get("id");
-                Object roleId = session.getAttributes().get("roleId");
-                boolean demo = Boolean.TRUE.equals(session.getAttributes().get("demo"));
-                User user = id == null ? null : userMapper.selectById(Integer.valueOf(id.toString()));
-                if (!canKeepUserSession(user, roleId instanceof Integer ? (Integer) roleId : null, demo)) {
+                if (!isCurrentUserSession(session)) {
                     log.info("账号状态已变化，断开网页连接，sessionId: {}", session.getId());
                     session.close(CloseStatus.POLICY_VIOLATION);
                     cleanupSession(session);
@@ -605,6 +606,30 @@ public class WebSocketServer extends TextWebSocketHandler {
             } catch (Exception e) {
                 // 查询失败时不断开，下一轮再判断，避免数据库抖动把所有人踢下线
                 log.warn("复查网页连接失败: {}", e.getMessage());
+            }
+        }
+    }
+
+    private boolean isCurrentUserSession(WebSocketSession session) {
+        Object id = session.getAttributes().get("id");
+        Object roleId = session.getAttributes().get("roleId");
+        boolean demo = Boolean.TRUE.equals(session.getAttributes().get("demo"));
+        User user = id == null ? null : userMapper.selectById(Long.valueOf(id.toString()));
+        return canKeepUserSession(user, roleId instanceof Integer ? (Integer) roleId : null, demo)
+                && Objects.equals(user.getSessionVersion(), session.getAttributes().get("sessionVersion"));
+    }
+
+    public static void revokeUserSessions(Long userId, String currentVersion) {
+        for (WebSocketSession session : activeSessions) {
+            if (Objects.equals(userId, session.getAttributes().get("id"))
+                    && !Objects.equals(currentVersion, session.getAttributes().get("sessionVersion"))) {
+                try {
+                    session.close(CloseStatus.POLICY_VIOLATION);
+                } catch (Exception e) {
+                    log.warn("关闭已撤销的网页连接失败: {}", session.getId(), e);
+                } finally {
+                    cleanupSession(session);
+                }
             }
         }
     }

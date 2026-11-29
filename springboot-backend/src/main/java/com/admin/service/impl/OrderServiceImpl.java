@@ -338,6 +338,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             updateUser.setFlow(planTraffic == null || planTraffic <= 0 ? UNLIMITED_FLOW : planTraffic);
             updateUser.setInFlow(0L);
             updateUser.setOutFlow(0L);
+            updateUser.setLastFlowResetAt(currentTime);
             Integer planMaxRules = packagePlan.getMaxRules();
             updateUser.setNum(planMaxRules == null || planMaxRules <= 0 ? UNLIMITED_RULES : planMaxRules);
 

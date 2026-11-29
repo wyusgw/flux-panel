@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.annotation.Resource;
 import java.time.LocalDate;
@@ -27,7 +28,7 @@ import java.util.List;
  * 仅覆盖用户级套餐到期，不含逐条隧道权限到期。
  * <p>
  * 提醒时间点（小时，telegram_reminder_hour，默认 9）可配置：由于 Spring 的 {@code @Scheduled(cron=...)} 是编译期固定的
- * 表达式，这里改为每 5 分钟检查一次「当前是否命中配置的小时的第一个 5 分钟窗口」，命中才真正扫描全部用户；
+ * 表达式，这里改为每 5 分钟检查一次「当前是否命中配置的小时」，命中才真正扫描全部用户；
  * 未命中直接跳过，不会每 5 分钟都全表扫描一次。同一用户当天是否已经提醒过由上面两个去重字段保证，
  * 不依赖这个扫描节奏本身的精确性。
  * </p>
@@ -56,13 +57,16 @@ public class ExpiryReminderAsync {
     @Resource
     ViteConfigService viteConfigService;
 
+    @Resource
+    TransactionTemplate transactionTemplate;
+
     @Scheduled(cron = "0 */5 * * * ?")
     public void remind() {
         try {
             LocalTime now = LocalTime.now();
             int reminderHour = getConfiguredReminderHour();
-            // 只在配置小时的头 5 分钟窗口内真正执行一次全表扫描，其余时间直接跳过
-            if (now.getHour() != reminderHour || now.getMinute() >= 5 || !notificationUtil.isTelegramEnabled()) {
+            // 配置小时内每 5 分钟检查未成功入队的提醒
+            if (now.getHour() != reminderHour || !notificationUtil.isTelegramEnabled()) {
                 return;
             }
             doRemind();
@@ -77,53 +81,63 @@ public class ExpiryReminderAsync {
         int expiryReminderDays = getConfiguredExpiryReminderDays();
         double flowAlertPercent = getConfiguredFlowAlertPercent();
 
-        List<User> users = userService.list(new QueryWrapper<User>().isNotNull("telegram_chat_id"));
+        List<User> users = userService.list(new QueryWrapper<User>().select("id").isNotNull("telegram_chat_id")
+                .and(query -> query.nested(expiry -> expiry.eq("notify_expiry_mode", 1)
+                                .and(date -> date.isNull("telegram_last_expiry_reminder_date").or()
+                                        .ne("telegram_last_expiry_reminder_date", today)))
+                        .or(flow -> flow.eq("notify_flow_mode", 1)
+                                .and(date -> date.isNull("telegram_last_flow_reminder_date").or()
+                                        .ne("telegram_last_flow_reminder_date", today)))));
 
-        for (User user : users) {
+        for (User candidate : users) {
             try {
-                boolean expiryNotified = false;
-                boolean flowNotified = false;
-
-                if (!today.equals(user.getTelegramLastExpiryReminderDate())) {
-                    Long expTime = user.getExpTime();
-                    if (expTime != null && expTime != PERMANENT_EXP_TIME) {
-                        long diffMs = expTime - now;
-                        long diffDays = (long) Math.ceil(diffMs / (double) (24 * 60 * 60 * 1000));
-                        if (diffDays > 0 && diffDays <= expiryReminderDays) {
-                            notificationUtil.notifyExpiryReminder(user, diffDays);
-                            expiryNotified = true;
-                        }
+                transactionTemplate.executeWithoutResult(status -> {
+                    User user = userService.getOne(new QueryWrapper<User>()
+                            .eq("id", candidate.getId()).last("FOR UPDATE"));
+                    if (user != null && !saveReminders(user, today, now, expiryReminderDays, flowAlertPercent)) {
+                        status.setRollbackOnly();
+                        log.warn("无法保存用户 {} 的提醒日期，将在下次检查时重试", candidate.getId());
                     }
-                }
-
-                if (!today.equals(user.getTelegramLastFlowReminderDate())) {
-                    Long flow = user.getFlow();
-                    if (flow != null && flow > 0 && flow != UNLIMITED_FLOW) {
-                        long used = (user.getInFlow() != null ? user.getInFlow() : 0L)
-                                + (user.getOutFlow() != null ? user.getOutFlow() : 0L);
-                        double totalBytes = flow * GB;
-                        double percent = totalBytes > 0 ? (used / totalBytes) * 100.0 : 0.0;
-                        if (percent >= flowAlertPercent) {
-                            notificationUtil.notifyFlowReminder(user, percent);
-                            flowNotified = true;
-                        }
-                    }
-                }
-
-                if (expiryNotified || flowNotified) {
-                    UpdateWrapper<User> update = new UpdateWrapper<User>().eq("id", user.getId()).set("updated_time", now);
-                    if (expiryNotified) {
-                        update.set("telegram_last_expiry_reminder_date", today);
-                    }
-                    if (flowNotified) {
-                        update.set("telegram_last_flow_reminder_date", today);
-                    }
-                    userService.update(update);
-                }
+                });
             } catch (Exception e) {
-                log.warn("用户[{}]到期/流量提醒发送失败: {}", user.getId(), e.getMessage());
+                log.warn("用户[{}]到期/流量提醒入队失败: {}", candidate.getId(), e.getMessage());
             }
         }
+    }
+
+    private boolean saveReminders(User user, String today, long now, int expiryReminderDays, double flowAlertPercent) {
+        boolean expiryQueued = false;
+        boolean flowQueued = false;
+
+        if (!today.equals(user.getTelegramLastExpiryReminderDate())) {
+            Long expTime = user.getExpTime();
+            if (expTime != null && expTime != PERMANENT_EXP_TIME) {
+                long diffDays = (long) Math.ceil((expTime - now) / (double) (24 * 60 * 60 * 1000));
+                if (diffDays > 0 && diffDays <= expiryReminderDays) {
+                    expiryQueued = notificationUtil.notifyExpiryReminder(user, diffDays);
+                }
+            }
+        }
+
+        if (!today.equals(user.getTelegramLastFlowReminderDate())) {
+            Long flow = user.getFlow();
+            if (flow != null && flow > 0 && flow != UNLIMITED_FLOW) {
+                long used = (user.getInFlow() != null ? user.getInFlow() : 0L)
+                        + (user.getOutFlow() != null ? user.getOutFlow() : 0L);
+                double percent = used / (flow * (double) GB) * 100.0;
+                if (percent >= flowAlertPercent) {
+                    flowQueued = notificationUtil.notifyFlowReminder(user, percent);
+                }
+            }
+        }
+
+        if (!expiryQueued && !flowQueued) {
+            return true;
+        }
+        return userService.update(new UpdateWrapper<User>().eq("id", user.getId())
+                .set("updated_time", now)
+                .set(expiryQueued, "telegram_last_expiry_reminder_date", today)
+                .set(flowQueued, "telegram_last_flow_reminder_date", today));
     }
 
     private int getConfiguredReminderHour() {

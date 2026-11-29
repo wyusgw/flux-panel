@@ -59,8 +59,8 @@ public class DemoChangeService {
     static {
         VOLATILE_COLUMNS.put("forward", new HashSet<>(Arrays.asList("in_flow", "out_flow", "updated_time")));
         VOLATILE_COLUMNS.put("user", new HashSet<>(Arrays.asList("in_flow", "out_flow", "updated_time",
-                "telegram_last_expiry_reminder_date", "telegram_last_flow_reminder_date")));
-        VOLATILE_COLUMNS.put("user_tunnel", new HashSet<>(Arrays.asList("in_flow", "out_flow")));
+                "telegram_last_expiry_reminder_date", "telegram_last_flow_reminder_date", "last_flow_reset_at", "session_version")));
+        VOLATILE_COLUMNS.put("user_tunnel", new HashSet<>(Arrays.asList("in_flow", "out_flow", "last_flow_reset_at")));
         VOLATILE_COLUMNS.put("node", new HashSet<>(Arrays.asList("status", "version", "updated_time")));
         VOLATILE_COLUMNS.put("tunnel", Collections.singleton("updated_time"));
     }
@@ -223,7 +223,7 @@ public class DemoChangeService {
         }
         for (Long forwardId : forwardIds) {
             try {
-                R result = forwardService.retrySyncForward(forwardId);
+                R result = forwardService.syncRestoredForward(forwardId);
                 if (result.getCode() != 0) {
                     log.warn("恢复后同步转发 {} 失败: {}", forwardId, result.getMsg());
                 }

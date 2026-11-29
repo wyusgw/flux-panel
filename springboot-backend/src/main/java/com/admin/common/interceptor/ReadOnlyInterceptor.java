@@ -195,7 +195,11 @@ public class ReadOnlyInterceptor implements HandlerInterceptor {
         if (!demoToken && !adminToken && readPath && !MenuPermission.isGated(route)) {
             return true;
         }
-        User user = userMapper.selectById(JwtUtil.getUserIdFromToken(token));
+        User user = request.getAttribute(JwtInterceptor.AUTHENTICATED_USER) instanceof User authenticated
+                ? authenticated : userMapper.selectById(JwtUtil.getUserIdFromToken(token));
+        if (user != null && !JwtUtil.matchesSession(token, user)) {
+            throw new UnauthorizedException("无效的token或token已过期");
+        }
         if (demoToken) {
             // 角色也要和令牌一致：取消管理员后，旧令牌里的管理员角色不能继续用来看后台
             if (user == null || !DEMO_ENABLED.equals(user.getDemoMode())

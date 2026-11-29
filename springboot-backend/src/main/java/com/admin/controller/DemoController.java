@@ -83,10 +83,10 @@ public class DemoController {
             return R.err(400, "恢复时间格式应为 HH:mm");
         }
         List<String> areas = params.get("areas") instanceof List ? (List<String>) params.get("areas") : new ArrayList<>();
-        userService.update(new UpdateWrapper<User>().eq("id", user.getId())
+        boolean updated = userService.update(new UpdateWrapper<User>().eq("id", user.getId()).eq("demo_mode", 1)
                 .set("demo_areas", DemoArea.join(areas))
                 .set("demo_restore_time", restoreTime));
-        return R.ok();
+        return updated ? R.ok() : R.err("演示权限保存失败");
     }
 
     @RequireRole

@@ -238,35 +238,37 @@ public class NotificationUtil {
     /**
      * 套餐即将到期提醒
      */
-    public void notifyExpiryReminder(User user, long diffDays) {
+    public boolean notifyExpiryReminder(User user, long diffDays) {
         try {
-            if (user == null || isBlank(user.getTelegramChatId())) return;
-            if (!isNotifyEnabled(user.getNotifyExpiryMode())) return;
-            if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return;
+            if (user == null || isBlank(user.getTelegramChatId())) return false;
+            if (!isNotifyEnabled(user.getNotifyExpiryMode())) return false;
+            if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return false;
             Map<String, String> vars = new LinkedHashMap<>();
             vars.put("days", String.valueOf(Math.max(diffDays, 0)));
             String text = buildMessage("套餐到期提醒", user, render("telegram_tpl_expiry_reminder", DEFAULT_TPL_EXPIRY_REMINDER, vars));
-            sendWithRetry(user.getId(), user.getTelegramChatId(), text, "EXPIRY_REMINDER");
+            return sendWithRetry(user.getId(), user.getTelegramChatId(), text, "EXPIRY_REMINDER");
         } catch (Exception e) {
             log.warn("发送到期提醒失败: {}", e.getMessage());
         }
+        return false;
     }
 
     /**
      * 流量即将用尽提醒
      */
-    public void notifyFlowReminder(User user, double usedPercent) {
+    public boolean notifyFlowReminder(User user, double usedPercent) {
         try {
-            if (user == null || isBlank(user.getTelegramChatId())) return;
-            if (!isNotifyEnabled(user.getNotifyFlowMode())) return;
-            if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return;
+            if (user == null || isBlank(user.getTelegramChatId())) return false;
+            if (!isNotifyEnabled(user.getNotifyFlowMode())) return false;
+            if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return false;
             Map<String, String> vars = new LinkedHashMap<>();
             vars.put("percent", String.format("%.0f", usedPercent));
             String text = buildMessage("流量提醒", user, render("telegram_tpl_flow_reminder", DEFAULT_TPL_FLOW_REMINDER, vars));
-            sendWithRetry(user.getId(), user.getTelegramChatId(), text, "FLOW_REMINDER");
+            return sendWithRetry(user.getId(), user.getTelegramChatId(), text, "FLOW_REMINDER");
         } catch (Exception e) {
             log.warn("发送流量提醒失败: {}", e.getMessage());
         }
+        return false;
     }
 
     /**
@@ -372,11 +374,12 @@ public class NotificationUtil {
      * 发送失败则留在队列里由定时兜底扫描自动重试；发送记录由 TelegramNotifyTaskHandler 在每次发送尝试后写入。
      * 不阻塞/不影响当前调用方的主流程
      */
-    private void sendWithRetry(Long userId, String chatId, String text, String type) {
-        sendWithRetry(userId, chatId, text, type, new JSONObject());
+    private boolean sendWithRetry(Long userId, String chatId, String text, String type) {
+        return sendWithRetry(userId, chatId, text, type, new JSONObject());
     }
 
-    private void sendWithRetry(Long userId, String chatId, String text, String type, JSONObject payload) {
+    private boolean sendWithRetry(Long userId, String chatId, String text, String type, JSONObject payload) {
+        Long queueId;
         try {
             payload.put("userId", userId);
             payload.put("type", type);
@@ -384,11 +387,20 @@ public class NotificationUtil {
             payload.put("text", text);
             payload.put("parseMode", PARSE_MODE_HTML);
             payload.put("summary", "Telegram 通知：" + (text.length() > 40 ? text.substring(0, 40) + "..." : text));
-            Long queueId = taskQueueService.enqueue("TELEGRAM_NOTIFY", null, payload.toJSONString(), Collections.emptyList(), null);
-            taskQueueService.dispatch(queueId);
+            queueId = taskQueueService.enqueue("TELEGRAM_NOTIFY", null, payload.toJSONString(), Collections.emptyList(), null);
         } catch (Exception e) {
             log.warn("登记 Telegram 通知任务失败: {}", e.getMessage());
+            return false;
         }
+        if (queueId == null) {
+            return false;
+        }
+        try {
+            taskQueueService.dispatch(queueId);
+        } catch (RuntimeException e) {
+            log.warn("Telegram 通知已入队，等待定时任务执行: {}", e.getMessage());
+        }
+        return true;
     }
 
     public boolean isTelegramEnabled() {

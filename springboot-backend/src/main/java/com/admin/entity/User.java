@@ -91,6 +91,9 @@ public class User extends BaseEntity {
 
     private String pwd;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String sessionVersion;
+
     private Integer roleId;
 
     private Long expTime;
@@ -104,6 +107,8 @@ public class User extends BaseEntity {
     private Integer num;
 
     private Long flowResetTime;
+
+    private Long lastFlowResetAt;
 
     /**
      * 流量重置时刻（HH:mm，默认 00:00），与 flowResetTime（每月第几日）配合使用

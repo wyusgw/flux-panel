@@ -1990,3 +1990,49 @@ SET @sql = (
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
+
+SET @sql = (
+    SELECT IF(
+        NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'session_version'
+        ),
+        'ALTER TABLE `user` ADD COLUMN `session_version` varchar(36) DEFAULT NULL',
+        'SELECT 1'
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (
+    SELECT IF(
+        NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'last_flow_reset_at'
+        ),
+        'ALTER TABLE `user` ADD COLUMN `last_flow_reset_at` bigint(20) NOT NULL DEFAULT 0',
+        'SELECT 1'
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (
+    SELECT IF(
+        NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = DATABASE() AND table_name = 'user_tunnel' AND column_name = 'last_flow_reset_at'
+        ),
+        'ALTER TABLE `user_tunnel` ADD COLUMN `last_flow_reset_at` bigint(20) NOT NULL DEFAULT 0',
+        'SELECT 1'
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- Existing rows have no checkpoint, so begin tracking at upgrade time without clearing existing balances.
+UPDATE `user` SET `last_flow_reset_at` = UNIX_TIMESTAMP() * 1000 WHERE `last_flow_reset_at` = 0;
+UPDATE `user_tunnel` SET `last_flow_reset_at` = UNIX_TIMESTAMP() * 1000 WHERE `last_flow_reset_at` = 0;

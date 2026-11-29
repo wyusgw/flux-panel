@@ -15,6 +15,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RechargePayOptionsTest {
 
     @Test
+    void disablingAChannelKeepsVerificationForPendingOrders() {
+        JSONObject before = JSONObject.parseObject(
+                "{\"type\":\"wechatnative\",\"enabled\":true,\"config\":{\"pid\":\"merchant\",\"apiV3Key\":\"old\"}}");
+        JSONObject after = JSONObject.parseObject(before.toJSONString());
+        after.put("enabled", false);
+        assertTrue(ViteConfigServiceImpl.keepsPaymentVerification(before, after));
+        after.getJSONObject("config").put("apiV3Key", "new");
+        assertFalse(ViteConfigServiceImpl.keepsPaymentVerification(before, after));
+        assertFalse(ViteConfigServiceImpl.keepsPaymentVerification(before, null));
+    }
+
+    @Test
     void payTypesDefaultToNoneAndDropUnknown() {
         assertEquals(Collections.emptyList(), RechargeServiceImpl.allowedPayTypes(new JSONObject()));
         JSONObject channel = JSONObject.parseObject("{\"payTypes\":[\"wxpay\",\"bank\",\"alipay\",\"wxpay\",\"usdt\"]}");

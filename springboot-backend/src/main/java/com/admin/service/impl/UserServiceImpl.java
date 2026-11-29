@@ -14,6 +14,7 @@ import com.admin.common.utils.HttpContextUtils;
 import com.admin.common.utils.LoginAttemptLimiter;
 import com.admin.common.utils.Md5Util;
 import com.admin.common.utils.NotificationUtil;
+import com.admin.common.utils.WebSocketServer;
 import com.admin.entity.*;
 import com.admin.mapper.UserMapper;
 import com.admin.mapper.UserTunnelMapper;
@@ -280,6 +281,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         user.setNum(0);
         user.setExpTime(System.currentTimeMillis());
         user.setFlowResetTime(0L);
+        user.setLastFlowResetAt(System.currentTimeMillis());
         user.setWalletBalance(java.math.BigDecimal.ZERO);
         user.setAutoRenew(0);
 
@@ -380,6 +382,10 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         // 4. 构建更新实体并保存
         Long oldPackageId = beforeUpdate.getPackageId();
         User updateUser = buildUpdateUserEntity(userUpdateDto);
+        if ((updateUser.getFlowResetTime() != null && !Objects.equals(beforeUpdate.getFlowResetTime(), updateUser.getFlowResetTime()))
+                || !Objects.equals(beforeUpdate.getFlowResetClock(), updateUser.getFlowResetClock())) {
+            updateUser.setLastFlowResetAt(System.currentTimeMillis());
+        }
         updateUser.setRoleId(newRoleId);
         updateUser.setDemoMode(newDemoMode);
         updateUser.setDisableReason(User.resolveDisableReason(beforeUpdate.getStatus(), beforeUpdate.getDisableReason(), newStatus));
@@ -643,7 +649,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
     /**
      * 个人中心「重置密码」：当前密码校验通过后，新密码留空则随机生成；用户名留空表示不修改
-     * 注意：不做token失效/强制下线其他设备（当前JWT为无状态签名，暂不支持该能力）
      *
      * @param resetPasswordDto 重置密码数据传输对象
      * @return 重置结果响应，若为随机生成密码则在data中返回一次性明文，前端需展示后引导用户重新登录
@@ -679,13 +684,18 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             updateUser.setId(user.getId());
             updateUser.setUser(newUsername);
             updateUser.setPwd(Md5Util.md5(newPassword));
+            updateUser.setSessionVersion(java.util.UUID.randomUUID().toString());
             updateUser.setUpdatedTime(System.currentTimeMillis());
 
-            boolean result = this.updateById(updateUser);
+            boolean result = this.update(updateUser, new UpdateWrapper<User>().eq("id", user.getId())
+                    .eq("pwd", user.getPwd())
+                    .eq(user.getSessionVersion() != null, "session_version", user.getSessionVersion())
+                    .isNull(user.getSessionVersion() == null, "session_version"));
             if (!result) {
                 return R.err(ERROR_UPDATE_FAILED);
             }
 
+            WebSocketServer.revokeUserSessions(user.getId(), updateUser.getSessionVersion());
             if (generated) {
                 Map<String, Object> data = new HashMap<>();
                 data.put("generatedPassword", newPassword);
@@ -896,6 +906,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         User user = new User();
         BeanUtils.copyProperties(userDto, user);
         user.setFlowResetClock(normalizeResetClock(userDto.getFlowResetClock()));
+        user.setLastFlowResetAt(System.currentTimeMillis());
         
         // 设置加密密码
         user.setPwd(Md5Util.md5(userDto.getPwd()));
@@ -1169,67 +1180,38 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
      * @return 最近24小时流量统计列表
      */
     private List<StatisticsFlow> getLast24HoursFlowStatistics(Long userId) {
-        // 按ID倒序查最近24条记录（ID越大越新，时间就是23:00, 22:00, 21:00...这样倒序）
-        List<StatisticsFlow> recentFlows = statisticsFlowService.list(
-                new QueryWrapper<StatisticsFlow>()
-                        .eq("user_id", userId)
-                        .orderByDesc("id")
-                        .last("LIMIT 24")
-        );
-
-        List<StatisticsFlow> result = new ArrayList<>(recentFlows);
-
-        // 如果查出来的记录不足24条，需要补0和对应的时间
-        if (result.size() < 24) {
-            // 获取最早记录的时间，继续往前推
-            int startHour = getCurrentHour();
-            if (!result.isEmpty()) {
-                // 从最后一条记录的时间继续往前推
-                String lastTime = result.get(result.size() - 1).getTime();
-                startHour = parseHour(lastTime) - 1;
-            }
-
-            // 补0到24条
-            while (result.size() < 24) {
-                if (startHour < 0) startHour = 23; // 跨天处理
-
-                StatisticsFlow emptyFlow = new StatisticsFlow();
-                emptyFlow.setUserId(userId);
-                emptyFlow.setFlow(0L);
-                emptyFlow.setTotalFlow(0L);
-                emptyFlow.setTime(String.format("%02d:00", startHour));
-                result.add(emptyFlow);
-
-                startHour--;
-            }
+        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+        java.time.ZonedDateTime currentHour = java.time.ZonedDateTime.now(zone)
+                .truncatedTo(java.time.temporal.ChronoUnit.HOURS);
+        long start = currentHour.minusHours(23).toInstant().toEpochMilli();
+        long end = currentHour.plusHours(1).toInstant().toEpochMilli();
+        List<StatisticsFlow> recent = statisticsFlowService.list(new QueryWrapper<StatisticsFlow>()
+                .eq("user_id", userId).ge("created_time", start).lt("created_time", end)
+                .orderByDesc("created_time", "id"));
+        Map<Long, StatisticsFlow> byHour = new HashMap<>();
+        for (StatisticsFlow row : recent) {
+            long hour = java.time.Instant.ofEpochMilli(row.getCreatedTime()).atZone(zone)
+                    .truncatedTo(java.time.temporal.ChronoUnit.HOURS).toInstant().toEpochMilli();
+            byHour.putIfAbsent(hour, row);
         }
 
-        log.info("用户 {} 获取到 {} 条实际记录，补齐为 {} 条24小时记录", userId, recentFlows.size(), result.size());
+        List<StatisticsFlow> result = new ArrayList<>(24);
+        for (int i = 0; i < 24; i++) {
+            java.time.ZonedDateTime hour = currentHour.minusHours(i);
+            long timestamp = hour.toInstant().toEpochMilli();
+            StatisticsFlow row = byHour.get(timestamp);
+            if (row == null) {
+                row = new StatisticsFlow();
+                row.setUserId(userId);
+                row.setFlow(0L);
+                row.setTotalFlow(0L);
+                row.setTime(hour.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")));
+            }
+            row.setCreatedTime(timestamp);
+            result.add(row);
+        }
         return result;
-
     }
-
-    /**
-     * 获取当前小时（0-23）
-     */
-    private int getCurrentHour() {
-        return java.time.LocalDateTime.now().getHour();
-    }
-
-    /**
-     * 解析时间字符串获取小时数
-     */
-    private int parseHour(String timeStr) {
-        try {
-            if (timeStr != null && timeStr.contains(":")) {
-                return Integer.parseInt(timeStr.split(":")[0]);
-            }
-        } catch (Exception e) {
-            // 解析失败，返回当前小时
-        }
-        return getCurrentHour();
-    }
-
 
     // ========== 内部数据类 ==========
 

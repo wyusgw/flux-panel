@@ -325,6 +325,7 @@ CREATE TABLE `user` (
   `id` int(10) NOT NULL,
   `user` varchar(100) NOT NULL,
   `pwd` varchar(100) NOT NULL,
+  `session_version` varchar(36) DEFAULT NULL,
   `role_id` int(10) NOT NULL,
   `exp_time` bigint(20) DEFAULT NULL,
   `flow` bigint(20) NOT NULL,
@@ -352,6 +353,7 @@ CREATE TABLE `user` (
   `telegram_last_expiry_reminder_date` varchar(10) DEFAULT NULL,
   `telegram_last_flow_reminder_date` varchar(10) DEFAULT NULL,
   `flow_reset_clock` varchar(5) NOT NULL DEFAULT '00:00',
+  `last_flow_reset_at` bigint(20) NOT NULL DEFAULT 0,
   `demo_mode` tinyint(4) NOT NULL DEFAULT '0',
   `demo_areas` varchar(255) DEFAULT NULL,
   `demo_restore_time` varchar(5) DEFAULT NULL,
@@ -571,6 +573,7 @@ CREATE TABLE `user_tunnel` (
   `in_flow` bigint(20) NOT NULL DEFAULT '0',
   `out_flow` bigint(20) NOT NULL DEFAULT '0',
   `flow_reset_time` bigint(20) DEFAULT NULL,
+  `last_flow_reset_at` bigint(20) NOT NULL DEFAULT 0,
   `exp_time` bigint(20) DEFAULT NULL,
   `status` int(10) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -1,9 +1,17 @@
 package com.admin.service.impl;
 
 import com.admin.entity.ViteConfig;
+import com.admin.entity.Order;
+import com.admin.mapper.OrderMapper;
+import com.admin.mapper.UserMapper;
+import com.admin.common.utils.JwtUtil;
+import com.alibaba.fastjson.JSONObject;
+import com.alibaba.fastjson.JSONArray;
 import com.admin.mapper.ViteConfigMapper;
 import com.admin.service.ViteConfigService;
 import com.admin.common.lang.R;
+import com.admin.common.interceptor.JwtInterceptor;
+import com.admin.entity.User;
 import com.admin.common.utils.TelegramBotUtil;
 import com.admin.common.utils.WebSocketServer;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
@@ -40,6 +48,12 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
 
     @Autowired
     private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private OrderMapper orderMapper;
+
+    @Autowired
+    private UserMapper userMapper;
 
     // ========== 公共接口实现 ==========
 
@@ -80,12 +94,13 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         QueryWrapper<ViteConfig> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq("name", name);
         ViteConfig config = this.getOne(queryWrapper);
+        boolean admin = isAdminRequest();
 
-        if (config == null || (isSecretConfig(config.getName()) && !isAdminRequest())) {
+        if (config == null || (isSecretConfig(config.getName()) && !admin)) {
             return R.err(ERROR_CONFIG_NOT_FOUND);
         }
 
-        if (!isAdminRequest()) {
+        if (!admin) {
             config.setValue(publicValue(config.getName(), config.getValue()));
         }
         return R.ok(config);
@@ -105,6 +120,13 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
 
         try {
             R result = transactionTemplate.execute(status -> {
+                String paymentKey = RechargeServiceImpl.CONFIG_PAYMENT_CHANNELS;
+                if (configMap.containsKey(paymentKey)) {
+                    R payment = validatePaymentChannelChanges(configText(configMap.get(paymentKey)));
+                    if (payment.getCode() != 0) {
+                        return payment;
+                    }
+                }
                 boolean telegramChanged = configMap.containsKey("telegram_bot_token")
                         || configMap.containsKey("telegram_webhook_url")
                         || "true".equals(configMap.get("telegram_enabled"));
@@ -132,6 +154,52 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         } catch (Exception e) {
             return R.err(ERROR_UPDATE_MSG + ": " + e.getMessage());
         }
+    }
+
+    private R validatePaymentChannelChanges(String updated) {
+        // Checkout takes a shared lock on the same row through the order insert.
+        ViteConfig current = this.getOne(new QueryWrapper<ViteConfig>()
+                .eq("name", RechargeServiceImpl.CONFIG_PAYMENT_CHANNELS).last("FOR UPDATE"));
+        if (current == null || !StringUtils.hasText(current.getValue()) || current.getValue().equals(updated)) {
+            return R.ok();
+        }
+        JSONArray previous = JSONArray.parseArray(current.getValue());
+        if (previous == null || previous.isEmpty()) {
+            return R.ok();
+        }
+        for (int i = 0; i < previous.size(); i++) {
+            JSONObject before = previous.getJSONObject(i);
+            String id = before.getString("id");
+            JSONObject after = RechargeServiceImpl.findChannel(updated, id);
+            if (keepsPaymentVerification(before, after)) {
+                continue;
+            }
+            List<Order> pending = orderMapper.selectList(new QueryWrapper<Order>().select("id")
+                    .eq("channel_id", id).eq("type", RechargeServiceImpl.ORDER_TYPE_RECHARGE)
+                    .eq("order_status", RechargeServiceImpl.ORDER_STATUS_PENDING).last("LIMIT 1 FOR UPDATE"));
+            if (!pending.isEmpty()) {
+                return R.err("支付渠道「" + before.getString("name")
+                        + "」仍有待付款订单。可以先停用该渠道，待订单处理完毕后再删除或修改验证资料。");
+            }
+        }
+        return R.ok();
+    }
+
+    static boolean keepsPaymentVerification(JSONObject before, JSONObject after) {
+        if (after == null || !java.util.Objects.equals(before.getString("type"), after.getString("type"))) {
+            return false;
+        }
+        JSONObject oldConfig = before.getJSONObject("config");
+        JSONObject newConfig = after.getJSONObject("config");
+        if (oldConfig == null || newConfig == null) {
+            return oldConfig == newConfig;
+        }
+        for (String field : List.of("secret", "pid", "publicKey", "apiV3Key", "appId")) {
+            if (!java.util.Objects.equals(oldConfig.getString(field), newConfig.getString(field))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 站点设置里演示账号能改的配置项，其余（注册、验证码、流量重置、日志保留、Looking Glass 隐藏 IP 等）改了影响真实用户且恢复不了后果 */
@@ -220,16 +288,20 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
     }
 
     /** 当前请求是否来自真管理员：必须带有签名和有效期都通过校验的管理员令牌，不能只看令牌里自称的角色；演示账号不算 */
-    private static boolean isAdminRequest() {
+    private boolean isAdminRequest() {
         try {
             javax.servlet.http.HttpServletRequest request = com.admin.common.utils.HttpContextUtils.getHttpServletRequest();
             if (request.getAttribute(com.admin.common.interceptor.ReadOnlyInterceptor.CONFIG_SECRETS_HIDDEN_ATTRIBUTE) != null) {
                 return false;
             }
             String token = request.getHeader("Authorization");
-            return token != null && com.admin.common.utils.JwtUtil.validateToken(token)
-                    && Integer.valueOf(0).equals(com.admin.common.utils.JwtUtil.getRoleIdFromToken(token))
-                    && !com.admin.common.utils.JwtUtil.isDemoToken(token);
+            if (token == null || !JwtUtil.validateToken(token)
+                    || !Integer.valueOf(0).equals(JwtUtil.getRoleIdFromToken(token)) || JwtUtil.isDemoToken(token)) {
+                return false;
+            }
+            User user = request.getAttribute(JwtInterceptor.AUTHENTICATED_USER) instanceof User authenticated
+                    ? authenticated : userMapper.selectById(JwtUtil.getUserIdFromToken(token));
+            return JwtUtil.matchesSession(token, user);
         } catch (Exception e) {
             return false;
         }

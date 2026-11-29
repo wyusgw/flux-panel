@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/go-gost/core/service"
 	"github.com/go-gost/x/config"
@@ -24,6 +23,13 @@ func createServices(req createServicesRequest) error {
 		config  config.ServiceConfig
 		service service.Service
 	}
+
+	var registeredServices []string
+	defer func() {
+		for _, parsed := range parsedServices[len(registeredServices):] {
+			parsed.service.Close()
+		}
+	}()
 
 	for _, serviceConfig := range req.Data {
 		name := strings.TrimSpace(serviceConfig.Name)
@@ -48,15 +54,11 @@ func createServices(req createServicesRequest) error {
 	}
 
 	// 第二阶段：注册所有服务
-	var registeredServices []string
 	for _, ps := range parsedServices {
 		if err := registry.ServiceRegistry().Register(ps.config.Name, ps.service); err != nil {
 			// 如果注册失败，回滚已注册的服务
 			for _, regName := range registeredServices {
-				if svc := registry.ServiceRegistry().Get(regName); svc != nil {
-					registry.ServiceRegistry().Unregister(regName)
-					svc.Close()
-				}
+				registry.ServiceRegistry().Unregister(regName)
 			}
 			return errors.New("service " + ps.config.Name + " already exists")
 		}
@@ -82,126 +84,83 @@ func createServices(req createServicesRequest) error {
 }
 
 func updateServices(req updateServicesRequest) error {
-
 	if len(req.Data) == 0 {
 		return errors.New("services list cannot be empty")
 	}
 
-	// 第一阶段：验证所有服务存在
-	for _, serviceConfig := range req.Data {
-		name := strings.TrimSpace(serviceConfig.Name)
+	for i := range req.Data {
+		name := strings.TrimSpace(req.Data[i].Name)
 		if name == "" {
 			return errors.New("service name is required")
 		}
-		serviceConfig.Name = name
-
-		old := registry.ServiceRegistry().Get(name)
-		if old == nil {
-			return errors.New("service " + name + " not found")
-		}
+		req.Data[i].Name = name
 	}
 
-	// 第二阶段：按照原来的updateService逻辑，逐个更新服务
 	for _, serviceConfig := range req.Data {
-		name := strings.TrimSpace(serviceConfig.Name)
-		serviceConfig.Name = name
-
-		// 1. 获取旧服务
+		name := serviceConfig.Name
 		old := registry.ServiceRegistry().Get(name)
+		if old != nil {
+			old.Close()
+		}
 
-		// 2. 关闭旧服务
-		old.Close()
-
-		// 3. 从注册表移除旧服务
-		registry.ServiceRegistry().Unregister(name)
-
-		// 4. 解析新服务配置
+		// A partially installed TCP/UDP pair may need an update and a create in the same request.
 		svc, err := parser.ParseService(&serviceConfig)
 		if err != nil {
-			return errors.New("create service " + name + " failed: " + err.Error())
+			return fmt.Errorf("create service %s failed: %w", name, err)
 		}
-
-		// 5. 注册新服务
+		if old != nil {
+			registry.ServiceRegistry().Unregister(name)
+		}
 		if err := registry.ServiceRegistry().Register(name, svc); err != nil {
 			svc.Close()
-			return errors.New("service " + name + " already exists")
+			return fmt.Errorf("service %s already exists", name)
 		}
 
-		// 6. 启动新服务
-		go svc.Serve()
-	}
-
-	// 第三阶段：更新配置
-	config.OnUpdate(func(c *config.Config) error {
-		for _, serviceConfig := range req.Data {
-			for i := range c.Services {
-				if c.Services[i].Name == serviceConfig.Name {
+		// Save each successful change so a later failure in the batch can be retried.
+		config.OnUpdate(func(c *config.Config) error {
+			for i, existing := range c.Services {
+				if existing.Name == name {
 					c.Services[i] = &serviceConfig
-					break
+					return nil
 				}
 			}
-		}
-		return nil
-	})
-
+			c.Services = append(c.Services, &serviceConfig)
+			return nil
+		})
+		go svc.Serve()
+	}
 	return nil
 }
 
 func deleteServices(req deleteServicesRequest) error {
-
 	if len(req.Services) == 0 {
 		return errors.New("services list cannot be empty")
 	}
 
-	// 第一阶段：验证所有服务是否存在
-	var servicesToDelete []struct {
-		name    string
-		service service.Service
-	}
-
+	names := make(map[string]struct{}, len(req.Services))
 	for _, serviceName := range req.Services {
 		name := strings.TrimSpace(serviceName)
 		if name == "" {
 			return errors.New("service name is required")
 		}
-
-		svc := registry.ServiceRegistry().Get(name)
-		if svc == nil {
-			return errors.New("service " + name + " not found")
-		}
-
-		servicesToDelete = append(servicesToDelete, struct {
-			name    string
-			service service.Service
-		}{name, svc})
+		names[name] = struct{}{}
 	}
 
-	// 第二阶段：删除所有服务
-	for _, std := range servicesToDelete {
-		registry.ServiceRegistry().Unregister(std.name)
-		std.service.Close()
+	for name := range names {
+		registry.ServiceRegistry().Unregister(name)
 	}
 
-	// 第三阶段：更新配置
-	config.OnUpdate(func(c *config.Config) error {
-		services := c.Services
-		c.Services = nil
-		for _, s := range services {
-			shouldDelete := false
-			for _, std := range servicesToDelete {
-				if s.Name == std.name {
-					shouldDelete = true
-					break
-				}
-			}
-			if !shouldDelete {
-				c.Services = append(c.Services, s)
+	return config.OnUpdate(func(c *config.Config) error {
+		services := c.Services[:0]
+		for _, s := range c.Services {
+			if _, deleted := names[s.Name]; !deleted {
+				services = append(services, s)
 			}
 		}
+		clear(c.Services[len(services):])
+		c.Services = services
 		return nil
 	})
-
-	return nil
 }
 
 func pauseServices(req pauseServicesRequest) error {
@@ -215,8 +174,6 @@ func pauseServices(req pauseServicesRequest) error {
 		name    string
 		service service.Service
 	}
-	//var skippedServices []string
-
 	cfg := config.Global()
 	for _, serviceName := range req.Services {
 		name := strings.TrimSpace(serviceName)
@@ -228,23 +185,6 @@ func pauseServices(req pauseServicesRequest) error {
 		if svc == nil {
 			return errors.New(fmt.Sprintf("service %s not found", name))
 		}
-
-		//// 检查服务是否已经暂停
-		//var serviceConfig *config.ServiceConfig
-		//for _, s := range cfg.Services {
-		//	if s.Name == name {
-		//		serviceConfig = s
-		//		break
-		//	}
-		//}
-		//
-		//// 如果服务已经暂停，跳过
-		//if serviceConfig != nil && serviceConfig.Metadata != nil {
-		//	if pausedVal, exists := serviceConfig.Metadata["paused"]; exists && pausedVal == true {
-		//		skippedServices = append(skippedServices, name)
-		//		continue
-		//	}
-		//}
 
 		servicesToPause = append(servicesToPause, struct {
 			name    string
@@ -272,6 +212,9 @@ func pauseServices(req pauseServicesRequest) error {
 			// 找不到配置，回滚已暂停的服务
 			rollbackPausedServices(pausedServices)
 			return errors.New(fmt.Sprintf("service %s configuration not found", stp.name))
+		}
+		if serviceConfig.Metadata["paused"] == true {
+			continue
 		}
 
 		// 暂停服务
@@ -384,14 +327,7 @@ func resumeServices(req resumeServicesRequest) error {
 
 	// 逐个恢复服务，如果失败则回滚
 	for _, str := range servicesToResume {
-		// 先关闭现有服务
-		str.service.Close()
-		registry.ServiceRegistry().Unregister(str.name)
-
-		// 等待端口释放
-		time.Sleep(100 * time.Millisecond)
-
-		// 重新解析并启动服务
+		// 暂停的服务已经释放监听端口，解析失败时保留暂停登记。
 		svc, err := parser.ParseService(str.serviceConfig)
 		if err != nil {
 			// 恢复失败，回滚已恢复的服务
@@ -399,6 +335,7 @@ func resumeServices(req resumeServicesRequest) error {
 			return errors.New(fmt.Sprintf("resume service %s failed: %s", str.name, err.Error()))
 		}
 
+		registry.ServiceRegistry().Unregister(str.name)
 		if err := registry.ServiceRegistry().Register(str.name, svc); err != nil {
 			svc.Close()
 			// 恢复失败，回滚已恢复的服务

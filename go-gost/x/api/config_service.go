@@ -542,7 +542,10 @@ func pauseService(ctx *gin.Context) {
 	cfg := config.Global()
 	for _, s := range cfg.Services {
 		if s.Name == name {
-			serviceAddr = s.Addr
+			if s.Metadata["paused"] != true {
+				svc.Close()
+				serviceAddr = s.Addr
+			}
 			break
 		}
 	}
@@ -620,20 +623,14 @@ func resumeService(ctx *gin.Context) {
 		return
 	}
 
-	// 先关闭现有服务
-	existingSvc.Close()
-	registry.ServiceRegistry().Unregister(name)
-
-	// 等待端口释放
-	time.Sleep(500 * time.Millisecond)
-
-	// 重新解析并启动服务
+	// 暂停的服务已经释放监听端口，解析失败时保留暂停登记。
 	svc, err := parser.ParseService(serviceConfig)
 	if err != nil {
 		writeError(ctx, NewError(http.StatusInternalServerError, ErrCodeFailed, fmt.Sprintf("resume service %s failed: %s", name, err.Error())))
 		return
 	}
 
+	registry.ServiceRegistry().Unregister(name)
 	if err := registry.ServiceRegistry().Register(name, svc); err != nil {
 		svc.Close()
 		writeError(ctx, NewError(http.StatusBadRequest, ErrCodeDup, fmt.Sprintf("service %s already exists", name)))
@@ -908,6 +905,8 @@ func pauseServices(ctx *gin.Context) {
 			return
 		}
 
+		stp.service.Close()
+
 		// 强制断开端口的所有连接
 		if serviceConfig.Addr != "" {
 			_ = kill.ForceClosePortConnections(serviceConfig.Addr)
@@ -1035,14 +1034,7 @@ func resumeServices(ctx *gin.Context) {
 
 	// 逐个恢复服务，如果失败则回滚
 	for _, str := range servicesToResume {
-		// 先关闭现有服务
-		str.service.Close()
-		registry.ServiceRegistry().Unregister(str.name)
-
-		// 等待端口释放
-		time.Sleep(100 * time.Millisecond)
-
-		// 重新解析并启动服务
+		// 暂停的服务已经释放监听端口，解析失败时保留暂停登记。
 		svc, err := parser.ParseService(str.serviceConfig)
 		if err != nil {
 			// 恢复失败，回滚已恢复的服务
@@ -1051,6 +1043,7 @@ func resumeServices(ctx *gin.Context) {
 			return
 		}
 
+		registry.ServiceRegistry().Unregister(str.name)
 		if err := registry.ServiceRegistry().Register(str.name, svc); err != nil {
 			svc.Close()
 			// 恢复失败，回滚已恢复的服务

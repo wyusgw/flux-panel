@@ -645,6 +645,7 @@ func (w *WebSocketReporter) routeCommand(cmd CommandMessage) {
 	fmt.Println("收到命令: ", string(jsonBytes))
 	var err error
 	var response CommandResponse
+	persistConfig := true
 
 	// 传递 requestId
 	response.RequestId = cmd.RequestId
@@ -702,6 +703,7 @@ func (w *WebSocketReporter) routeCommand(cmd CommandMessage) {
 
 	// TCP Ping 诊断命令
 	case "TcpPing":
+		persistConfig = false
 		var tcpPingResult TcpPingResponse
 		tcpPingResult, err = w.handleTcpPing(cmd.Data)
 		response.Type = "TcpPingResponse"
@@ -709,21 +711,25 @@ func (w *WebSocketReporter) routeCommand(cmd CommandMessage) {
 
 	// Looking Glass 网络诊断命令
 	case "Traceroute":
+		persistConfig = false
 		var traceResult NetworkDiagnosisResponse
 		traceResult, err = w.handleTraceroute(cmd.Data)
 		response.Type = "TracerouteResponse"
 		response.Data = traceResult
 	case "Mtr":
+		persistConfig = false
 		var mtrResult NetworkDiagnosisResponse
 		mtrResult, err = w.handleMtr(cmd.Data)
 		response.Type = "MtrResponse"
 		response.Data = mtrResult
 	case "DnsQuery":
+		persistConfig = false
 		var dnsResult NetworkDiagnosisResponse
 		dnsResult, err = w.handleDnsQuery(cmd.Data)
 		response.Type = "DnsQueryResponse"
 		response.Data = dnsResult
 	case "IcmpPing":
+		persistConfig = false
 		var icmpResult NetworkDiagnosisResponse
 		icmpResult, err = w.handleIcmpPing(cmd.Data)
 		response.Type = "IcmpPingResponse"
@@ -731,26 +737,36 @@ func (w *WebSocketReporter) routeCommand(cmd CommandMessage) {
 
 	// Protocol blocking switches
 	case "SetProtocol":
+		persistConfig = false
 		err = w.handleSetProtocol(cmd.Data)
 		response.Type = "SetProtocolResponse"
 
 	// 节点连接面板使用的代理
 	case "SetProxy":
+		persistConfig = false
 		err = w.handleSetProxy(cmd.Data)
 		response.Type = "SetProxyResponse"
 
 	default:
+		persistConfig = false
 		err = fmt.Errorf("未知命令类型: %s", cmd.Type)
 		response.Type = "UnknownCommandResponse"
 	}
 
+	if persistConfig {
+		if saveErr := saveConfig(); saveErr != nil {
+			fmt.Printf("保存节点配置失败: %v\n", saveErr)
+			if err == nil {
+				err = fmt.Errorf("无法保存节点配置: %w", saveErr)
+			}
+		}
+	}
+
 	// 发送响应
 	if err != nil {
-		saveConfig()
 		response.Success = false
 		response.Message = err.Error()
 	} else {
-		saveConfig()
 		response.Success = true
 		response.Message = "OK"
 	}

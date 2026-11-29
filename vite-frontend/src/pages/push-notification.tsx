@@ -1,3 +1,4 @@
+import { HEADER_COLUMN_CLASS, HEADER_TABLE_CLASS_NAMES } from "@/components/table-header-filter";
 import { InfoCircleFilled } from "@/components/ant-icons";
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -442,11 +443,11 @@ export default function PushNotificationPage() {
           <div>
             <h2 className="text-sm font-semibold text-foreground mb-3">设备组覆盖设置</h2>
             <div className="settings-table-scroll">
-              <Table removeWrapper aria-label="设备组离线通知覆盖设置" classNames={{ th: "management-table-heading", td: "management-table-cell", table: "min-w-[640px]" }}>
+              <Table removeWrapper aria-label="设备组离线通知覆盖设置" classNames={{ ...HEADER_TABLE_CLASS_NAMES, table: "min-w-[640px]" }}>
                 <TableHeader>
-                  <TableColumn>设备组</TableColumn>
-                  <TableColumn>自定义设备离线宽限期</TableColumn>
-                  <TableColumn>自定义设备离线保留期</TableColumn>
+                  <TableColumn className={HEADER_COLUMN_CLASS}>设备组</TableColumn>
+                  <TableColumn className={HEADER_COLUMN_CLASS}>自定义设备离线宽限期</TableColumn>
+                  <TableColumn className={HEADER_COLUMN_CLASS}>自定义设备离线保留期</TableColumn>
                 </TableHeader>
                 <TableBody emptyContent={<EmptyState text="暂无设备组" />}>
                   {groups.map(group => {
@@ -581,13 +582,13 @@ export default function PushNotificationPage() {
         </CardHeader>
         <CardBody className="p-4 lg:p-5">
           <div className="settings-table-scroll">
-            <Table removeWrapper aria-label="Telegram 发送记录" classNames={{ th: "management-table-heading", td: "management-table-cell", table: "min-w-[720px]" }}>
+            <Table removeWrapper aria-label="Telegram 发送记录" classNames={{ ...HEADER_TABLE_CLASS_NAMES, table: "min-w-[720px]" }}>
               <TableHeader>
-                <TableColumn>时间</TableColumn>
-                <TableColumn>接收者</TableColumn>
-                <TableColumn>类型</TableColumn>
-                <TableColumn>状态</TableColumn>
-                <TableColumn>内容/错误</TableColumn>
+                <TableColumn className={HEADER_COLUMN_CLASS}>时间</TableColumn>
+                <TableColumn className={HEADER_COLUMN_CLASS}>接收者</TableColumn>
+                <TableColumn className={HEADER_COLUMN_CLASS}>类型</TableColumn>
+                <TableColumn className={HEADER_COLUMN_CLASS}>状态</TableColumn>
+                <TableColumn className={HEADER_COLUMN_CLASS}>内容/错误</TableColumn>
               </TableHeader>
               <TableBody emptyContent={logsLoading ? '加载中...' : <EmptyState text="暂无发送记录" />}>
                 {logs.map((item) => (

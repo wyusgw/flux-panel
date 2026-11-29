@@ -214,15 +214,15 @@ export default function InviteCodePage() {
           </CardBody>
       </Card>
 
-      <Modal isOpen={modalOpen} onOpenChange={setModalOpen} size="md" scrollBehavior="outside" backdrop="opaque" placement="center">
+      <Modal isOpen={modalOpen} onOpenChange={setModalOpen} size="sm" classNames={{ base: "max-w-[416px]" }} scrollBehavior="inside" backdrop="opaque" placement="center" hideCloseButton>
         <ModalContent>
           {(onClose) => (
             <>
               <ModalHeader>
                 <h2 className="text-base font-semibold">批量添加邀请码</h2>
               </ModalHeader>
-              <ModalBody>
-                <div className="space-y-3 pb-4">
+              <ModalBody className="py-0">
+                <div className="dialog-form space-y-3">
                   <Input labelPlacement="outside-top" autoComplete="off"
                     size="sm"
                     label={<HelpTooltip content="每个邀请代码可被使用的次数">可用次数</HelpTooltip>}
@@ -249,8 +249,8 @@ export default function InviteCodePage() {
                 </div>
               </ModalBody>
               <ModalFooter>
-                <Button size="sm" variant="bordered" onPress={onClose}>取消</Button>
-                <Button size="sm" color="primary" onPress={handleSubmit} isLoading={submitLoading}>
+                <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
+                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>
                   创建
                 </Button>
               </ModalFooter>

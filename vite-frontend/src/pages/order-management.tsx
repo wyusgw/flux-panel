@@ -345,15 +345,15 @@ export default function OrderManagementPage() {
           </CardBody>
       </Card>
 
-      <Modal isOpen={manualModalOpen} onOpenChange={setManualModalOpen} size="lg" scrollBehavior="outside" backdrop="opaque" placement="center">
+      <Modal isOpen={manualModalOpen} onOpenChange={setManualModalOpen} size="sm" classNames={{ base: "max-w-[416px]" }} scrollBehavior="inside" backdrop="opaque" placement="center" hideCloseButton>
         <ModalContent>
           {(onClose) => (
             <>
               <ModalHeader className="flex flex-col gap-1">
                 <h2 className="text-base font-semibold">手动记账</h2>
               </ModalHeader>
-              <ModalBody>
-                <div className="space-y-4">
+              <ModalBody className="py-0">
+                <div className="dialog-form space-y-3">
                   <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                     size="sm"
                     label="用户"
@@ -401,8 +401,8 @@ export default function OrderManagementPage() {
                 </div>
               </ModalBody>
               <ModalFooter>
-                <Button size="sm" variant="bordered" onPress={onClose}>取消</Button>
-                <Button size="sm" color="primary" onPress={submitManualOrder} isLoading={manualLoading}>
+                <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
+                <Button size="sm" color="primary" className="dialog-btn" onPress={submitManualOrder} isLoading={manualLoading}>
                   创建
                 </Button>
               </ModalFooter>

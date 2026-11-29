@@ -20,7 +20,6 @@ import { Chip } from "@heroui/chip";
 import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
 import { Checkbox, CheckboxGroup } from "@heroui/checkbox";
 import { Spinner } from "@heroui/spinner";
-import { Accordion, AccordionItem } from "@heroui/accordion";
 import toast from 'react-hot-toast';
 import { copyText } from '@/utils/clipboard';
 import { EmptyState } from "@/components/empty-state";
@@ -2044,41 +2043,43 @@ export default function ForwardPage() {
         <Modal
           isOpen={modalOpen}
           onOpenChange={setModalOpen}
-          size="md"
+          classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}
           scrollBehavior="outside"
           backdrop="opaque"
           placement="center"
+          hideCloseButton
         >
           <ModalContent>
             {(onClose) => (
               <>
-                {/* 标题旁 ⇋ 切换转发方式：「入口/出口」按入口、出口设备组转发；「隧道转发」走已分配的隧道
-                    （隧道下拉里只列出分配了权限的隧道，没有可用隧道时下拉里会提示） */}
-                <ModalHeader className="flex items-center gap-1.5">
-                  <h2 className="text-base font-semibold">
-                    {isEdit ? '编辑规则' : '添加规则'}
-                  </h2>
-                  {/* 切换按钮不要悬停 / 点击时的灰色底和聚焦外框，只变图标颜色 */}
-                  <button type="button" title={entryMode === 'device' ? '切换为隧道转发' : '切换为入口 / 出口'} aria-label={entryMode === 'device' ? '切换为隧道转发' : '切换为入口 / 出口'}
-                    className="inline-flex items-center justify-center w-6 h-6 text-default-500 hover:text-foreground transition-colors outline-none focus:outline-none focus-visible:outline-none active:bg-transparent [-webkit-tap-highlight-color:transparent]"
-                    onClick={() => setEntryMode(m => m === 'device' ? 'tunnel' : 'device')}>
-                    <SwapOutlined className={`w-3.5 h-3.5 flex-shrink-0 transition-transform duration-300 ease-in-out motion-reduce:transition-none ${entryMode === 'tunnel' ? 'rotate-180' : ''}`} />
-                  </button>
-                </ModalHeader>
-                <ModalBody>
-                  <div className="space-y-4 pb-4">
-                    <Input autoComplete="off"
-                      size="sm"
-                      labelPlacement="outside-top"
-                      label="名称"
-                      placeholder="请输入转发名称"
-                      value={form.name}
-                      onChange={(e) => setForm(prev => ({ ...prev, name: e.target.value }))}
-                      isInvalid={!!errors.name}
-                      errorMessage={errors.name}
-                      variant="bordered"
-                    />
-                    
+                <ModalHeader>{isEdit ? '编辑规则' : '添加规则'}</ModalHeader>
+                <ModalBody className="py-0">
+                  <div className="dialog-form flex flex-col gap-4">
+                    <div>
+                      <div className="mb-1 flex items-center gap-x-8 text-sm">
+                        <label htmlFor="forward-rule-name" className="font-semibold">名称</label>
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 rounded-sm text-primary hover:underline focus-visible:outline-primary"
+                          aria-label={entryMode === 'device' ? '切换为隧道转发' : '切换为入口 / 出口'}
+                          onClick={() => setEntryMode(mode => mode === 'device' ? 'tunnel' : 'device')}
+                        >
+                          <SwapOutlined className="size-3.5" />
+                          {entryMode === 'device' ? '入口 / 出口' : '隧道转发'}
+                        </button>
+                      </div>
+                      <Input
+                        id="forward-rule-name"
+                        autoComplete="off"
+                        size="sm"
+                        value={form.name}
+                        onChange={(e) => setForm(prev => ({ ...prev, name: e.target.value }))}
+                        isInvalid={!!errors.name}
+                        errorMessage={errors.name}
+                        variant="bordered"
+                      />
+                    </div>
+
                     {/* 切换转发方式时，按 key 重新挂载，播放淡入 + 轻微上移的过渡 */}
                     <div key={entryMode} className="mode-swap-in space-y-4">
                       {entryMode === 'device' ? (
@@ -2088,7 +2089,6 @@ export default function ForwardPage() {
                             labelPlacement="outside-top"
                             label="入口"
                             listboxProps={{ emptyContent: <EmptyState compact /> }}
-                            placeholder="请选择入口设备组"
                             selectedKeys={form.inDeviceGroupId ? [form.inDeviceGroupId.toString()] : []}
                             onSelectionChange={(keys) => {
                               const selectedKey = Array.from(keys)[0] as string;
@@ -2211,174 +2211,178 @@ export default function ForwardPage() {
                       isInvalid={!!errors.remoteAddr}
                       errorMessage={errors.remoteAddr}
                       variant="bordered"
-                      minRows={3}
-                      maxRows={6}
-                    />
-                    
-                    
-                    <Select
-                      size="sm"
-                      labelPlacement="outside-top"
-                      label="所属分组"
-                      placeholder="未分组"
-                      listboxProps={{ emptyContent: <EmptyState compact text="暂无所属分组" /> }}
-                      selectedKeys={form.groupId ? [form.groupId.toString()] : []}
-                      onSelectionChange={(keys) => {
-                        const selectedKey = Array.from(keys)[0] as string;
-                        setForm(prev => ({ ...prev, groupId: selectedKey ? parseInt(selectedKey) : null }));
+                      disableAutosize
+                      rows={5}
+                      classNames={{
+                        inputWrapper: "min-h-[120px] px-3 py-1",
+                        input: "hide-scrollbar min-h-[110px] resize-none text-sm leading-[22px]",
                       }}
-                      variant="bordered"
-                    >
-                      {scopedForwardGroups.map(group => (
-                        <SelectItem key={group.id.toString()}>{group.name}</SelectItem>
-                      ))}
-                    </Select>
+                    />
 
-                    <Accordion variant="bordered" itemClasses={{ trigger: "py-2.5", title: "text-sm" }}>
-                      <AccordionItem key="advanced" title="高级选项">
-                        <div className="space-y-4 pb-2">
-                          <Select
-                            size="sm"
-                            labelPlacement="outside-top"
-                            label={<HelpTooltip content={"多个目标地址时，决定新连接转发到哪一个\n随机/轮询：可设权重\nip_hash：同一来源 IP 固定落到同一目标\n最小连接数：选当前连接最少的\n故障转移：优先第一个，失败才切换"}>负载均衡策略</HelpTooltip>}
-                            placeholder="请选择负载均衡策略"
-                            selectedKeys={[form.strategy]}
-                            onSelectionChange={(keys) => {
-                              const selectedKey = Array.from(keys)[0] as string;
-                              setForm(prev => ({ ...prev, strategy: selectedKey }));
-                            }}
-                            variant="bordered"
-                            isDisabled={getAddressCount(form.remoteAddr) <= 1}
-                            description={getAddressCount(form.remoteAddr) <= 1 ? (
-                              <span className="inline-flex items-center gap-1">
-                                <InfoCircleOutlined />
-                                目标地址填写两个或以上时才可选择
-                              </span>
-                            ) : undefined}
-                          >
-                            <SelectItem key="rand" textValue="随机">随机</SelectItem>
-                            <SelectItem key="round" textValue="轮询">轮询</SelectItem>
-                            <SelectItem key="hash" textValue="ip_hash">ip_hash</SelectItem>
-                            <SelectItem key="leastconn" textValue="最小连接数">最小连接数</SelectItem>
-                            <SelectItem key="fifo" textValue="故障转移">故障转移</SelectItem>
-                          </Select>
+                    <details className="group/advanced overflow-hidden rounded-lg border border-default-300">
+                      <summary className="flex min-h-[46px] cursor-pointer list-none items-center gap-2 bg-default-100 px-4 text-sm font-medium focus-visible:outline-offset-[-3px] [&::-webkit-details-marker]:hidden">
+                        <RightOutlined className="size-3 transition-transform group-open/advanced:rotate-90 motion-reduce:transition-none" />
+                        高级选项
+                      </summary>
+                      <div className="space-y-4 border-t border-default-300 bg-content1 p-4 dark:bg-[#141414]">
+                        <Select
+                          size="sm"
+                          labelPlacement="outside-top"
+                          label={<HelpTooltip content={"多个目标地址时，决定新连接转发到哪一个\n随机/轮询：可设权重\nip_hash：同一来源 IP 固定落到同一目标\n最小连接数：选当前连接最少的\n故障转移：优先第一个，失败才切换"}>负载均衡策略</HelpTooltip>}
+                          placeholder="请选择负载均衡策略"
+                          selectedKeys={[form.strategy]}
+                          onSelectionChange={(keys) => {
+                            const selectedKey = Array.from(keys)[0] as string;
+                            setForm(prev => ({ ...prev, strategy: selectedKey }));
+                          }}
+                          variant="bordered"
+                          isDisabled={getAddressCount(form.remoteAddr) <= 1}
+                          description={getAddressCount(form.remoteAddr) <= 1 ? (
+                            <span className="inline-flex items-center gap-1">
+                              <InfoCircleOutlined />
+                              目标地址填写两个或以上时才可选择
+                            </span>
+                          ) : undefined}
+                        >
+                          <SelectItem key="rand" textValue="随机">随机</SelectItem>
+                          <SelectItem key="round" textValue="轮询">轮询</SelectItem>
+                          <SelectItem key="hash" textValue="ip_hash">ip_hash</SelectItem>
+                          <SelectItem key="leastconn" textValue="最小连接数">最小连接数</SelectItem>
+                          <SelectItem key="fifo" textValue="故障转移">故障转移</SelectItem>
+                        </Select>
 
-                          {getAddressCount(form.remoteAddr) > 1 && strategySupportsWeights(form.strategy) && (
-                            <div>
-                              <FieldLabel tip="按权重比例分配流量：权重越大分到的流量越多，例如 3 和 1 表示 3:1。不填或为 1 表示平均分配">目标地址权重</FieldLabel>
-                              <div className="space-y-2">
-                                {form.remoteAddr.split('\n').map(addr => addr.trim()).filter(addr => addr).map((addr, index, list) => (
-                                  <div key={`${addr}-${index}`} className="flex items-center gap-3">
-                                    <span className="flex-1 min-w-0 truncate font-mono text-xs text-default-600" title={addr}>{addr}</span>
-                                    <Input
-                                      aria-label={`${addr} 的权重`} autoComplete="off" size="sm" variant="bordered" type="number" min={1}
-                                      className="w-24 flex-shrink-0"
-                                      value={String(weightAt(form.weights, index))}
-                                      onChange={(e) => updateWeight(index, list.length, parseInt(e.target.value, 10))}
-                                    />
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-
-                          <Select
-                            size="sm"
-                            labelPlacement="outside-top"
-                            label={<HelpTooltip content="如果打开，用户在连接时必须发送 Proxy 头，否则连接将失败。">接受 Proxy Protocol</HelpTooltip>}
-                            selectedKeys={[String(form.acceptProxyProtocol)]}
-                            onSelectionChange={(keys) => {
-                              const selectedKey = Array.from(keys)[0] as string;
-                              setForm(prev => ({ ...prev, acceptProxyProtocol: parseInt(selectedKey) }));
-                            }}
-                            variant="bordered"
-                          >
-                            <SelectItem key="0">关闭</SelectItem>
-                            <SelectItem key="1">开启 (TCP)</SelectItem>
-                          </Select>
-
-                          <Select
-                            size="sm"
-                            labelPlacement="outside-top"
-                            label={<HelpTooltip content="如果打开，转发目标必须支持读取 Proxy 头，否则连接将失败。">发送 Proxy Protocol</HelpTooltip>}
-                            selectedKeys={[String(form.sendProxyProtocol)]}
-                            onSelectionChange={(keys) => {
-                              const selectedKey = Array.from(keys)[0] as string;
-                              setForm(prev => ({ ...prev, sendProxyProtocol: parseInt(selectedKey) }));
-                            }}
-                            variant="bordered"
-                          >
-                            <SelectItem key="0">关闭</SelectItem>
-                            <SelectItem key="1">v1 (TCP)</SelectItem>
-                            <SelectItem key="3">v2 (TCP+UDP)</SelectItem>
-                            <SelectItem key="2">v2 (TCP)</SelectItem>
-                          </Select>
-
-                          <Input autoComplete="off"
-                            size="sm"
-                            labelPlacement="outside-top"
-                            label={<HelpTooltip content="用于多IP服务器指定使用那个IP请求远程地址，不懂的默认为空就行">出口网卡名或IP</HelpTooltip>}
-                            placeholder="请输入出口网卡名或IP"
-                            value={form.interfaceName}
-                            onChange={(e) => setForm(prev => ({ ...prev, interfaceName: e.target.value }))}
-                            isInvalid={!!errors.interfaceName}
-                            errorMessage={errors.interfaceName}
-                            variant="bordered"
-                          />
-
+                        {getAddressCount(form.remoteAddr) > 1 && strategySupportsWeights(form.strategy) && (
                           <div>
-                            <FieldLabel tip="该规则的最大速率，0 为不限速（与套餐/用户限速取较严格值，不同规则的限速可叠加）">规则限速</FieldLabel>
-                            <UnitField unit="Mbps">
-                              <Input autoComplete="off"
-                                aria-label="规则限速"
-                                size="sm"
-                                type="number"
-                                min={0}
-                                value={form.speedLimit.toString()}
-                                onChange={(e) => setForm(prev => ({ ...prev, speedLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
-                                variant="bordered"
-                                classNames={{ inputWrapper: "rounded-r-none" }}
-                              />
-                            </UnitField>
+                            <FieldLabel tip="按权重比例分配流量：权重越大分到的流量越多，例如 3 和 1 表示 3:1。不填或为 1 表示平均分配">目标地址权重</FieldLabel>
+                            <div className="space-y-2">
+                              {form.remoteAddr.split('\n').map(addr => addr.trim()).filter(addr => addr).map((addr, index, list) => (
+                                <div key={`${addr}-${index}`} className="flex items-center gap-3">
+                                  <span className="flex-1 min-w-0 truncate font-mono text-xs text-default-600" title={addr}>{addr}</span>
+                                  <Input
+                                    aria-label={`${addr} 的权重`} autoComplete="off" size="sm" variant="bordered" type="number" min={1}
+                                    className="w-24 flex-shrink-0"
+                                    value={String(weightAt(form.weights, index))}
+                                    onChange={(e) => updateWeight(index, list.length, parseInt(e.target.value, 10))}
+                                  />
+                                </div>
+                              ))}
+                            </div>
                           </div>
+                        )}
 
-                          <Input autoComplete="off"
-                            size="sm"
-                            labelPlacement="outside-top"
-                            label={<HelpTooltip content="单个 IP 的最大并发连接数，0 为不限制">IP 限制</HelpTooltip>}
-                            type="number"
-                            min={0}
-                            value={form.ipLimit.toString()}
-                            onChange={(e) => setForm(prev => ({ ...prev, ipLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
-                            variant="bordered"
-                          />
+                        <Select
+                          size="sm"
+                          labelPlacement="outside-top"
+                          label={<HelpTooltip content="如果打开，用户在连接时必须发送 Proxy 头，否则连接将失败。">接受 Proxy Protocol</HelpTooltip>}
+                          selectedKeys={[String(form.acceptProxyProtocol)]}
+                          onSelectionChange={(keys) => {
+                            const selectedKey = Array.from(keys)[0] as string;
+                            setForm(prev => ({ ...prev, acceptProxyProtocol: parseInt(selectedKey) }));
+                          }}
+                          variant="bordered"
+                        >
+                          <SelectItem key="0">关闭</SelectItem>
+                          <SelectItem key="1">开启 (TCP)</SelectItem>
+                        </Select>
 
-                          <Input autoComplete="off"
-                            size="sm"
-                            labelPlacement="outside-top"
-                            label={<HelpTooltip content="该规则的总并发连接数，0 为不限制">连接数限制</HelpTooltip>}
-                            type="number"
-                            min={0}
-                            value={form.connLimit.toString()}
-                            onChange={(e) => setForm(prev => ({ ...prev, connLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
-                            variant="bordered"
-                          />
+                        <Select
+                          size="sm"
+                          labelPlacement="outside-top"
+                          label={<HelpTooltip content="如果打开，转发目标必须支持读取 Proxy 头，否则连接将失败。">发送 Proxy Protocol</HelpTooltip>}
+                          selectedKeys={[String(form.sendProxyProtocol)]}
+                          onSelectionChange={(keys) => {
+                            const selectedKey = Array.from(keys)[0] as string;
+                            setForm(prev => ({ ...prev, sendProxyProtocol: parseInt(selectedKey) }));
+                          }}
+                          variant="bordered"
+                        >
+                          <SelectItem key="0">关闭</SelectItem>
+                          <SelectItem key="1">v1 (TCP)</SelectItem>
+                          <SelectItem key="3">v2 (TCP+UDP)</SelectItem>
+                          <SelectItem key="2">v2 (TCP)</SelectItem>
+                        </Select>
+
+                        <div>
+                          <FieldLabel tip="该规则的最大速率，0 为不限速（与套餐/用户限速取较严格值，不同规则的限速可叠加）">规则限速</FieldLabel>
+                          <UnitField unit="Mbps">
+                            <Input autoComplete="off"
+                              aria-label="规则限速"
+                              size="sm"
+                              type="number"
+                              min={0}
+                              value={form.speedLimit.toString()}
+                              onChange={(e) => setForm(prev => ({ ...prev, speedLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
+                              variant="bordered"
+                              classNames={{ inputWrapper: "rounded-r-none" }}
+                            />
+                          </UnitField>
                         </div>
-                      </AccordionItem>
-                    </Accordion>
+
+                        <Input autoComplete="off"
+                          size="sm"
+                          labelPlacement="outside-top"
+                          label={<HelpTooltip content="单个 IP 的最大并发连接数，0 为不限制">IP 限制</HelpTooltip>}
+                          type="number"
+                          min={0}
+                          value={form.ipLimit.toString()}
+                          onChange={(e) => setForm(prev => ({ ...prev, ipLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
+                          variant="bordered"
+                        />
+
+                        <Input autoComplete="off"
+                          size="sm"
+                          labelPlacement="outside-top"
+                          label={<HelpTooltip content="该规则的总并发连接数，0 为不限制">连接数限制</HelpTooltip>}
+                          type="number"
+                          min={0}
+                          value={form.connLimit.toString()}
+                          onChange={(e) => setForm(prev => ({ ...prev, connLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
+                          variant="bordered"
+                        />
+                        <Input autoComplete="off"
+                          size="sm"
+                          labelPlacement="outside-top"
+                          label={<HelpTooltip content="用于多IP服务器指定使用那个IP请求远程地址，不懂的默认为空就行">出口网卡名或IP</HelpTooltip>}
+                          placeholder="请输入出口网卡名或IP"
+                          value={form.interfaceName}
+                          onChange={(e) => setForm(prev => ({ ...prev, interfaceName: e.target.value }))}
+                          isInvalid={!!errors.interfaceName}
+                          errorMessage={errors.interfaceName}
+                          variant="bordered"
+                        />
+
+                        <Select
+                          size="sm"
+                          labelPlacement="outside-top"
+                          label="所属分组"
+                          placeholder="未分组"
+                          listboxProps={{ emptyContent: <EmptyState compact text="暂无所属分组" /> }}
+                          selectedKeys={form.groupId ? [form.groupId.toString()] : []}
+                          onSelectionChange={(keys) => {
+                            const selectedKey = Array.from(keys)[0] as string;
+                            setForm(prev => ({ ...prev, groupId: selectedKey ? parseInt(selectedKey) : null }));
+                          }}
+                          variant="bordered"
+                        >
+                          {scopedForwardGroups.map(group => (
+                            <SelectItem key={group.id.toString()}>{group.name}</SelectItem>
+                          ))}
+                        </Select>
+                      </div>
+                    </details>
                   </div>
                 </ModalBody>
                 <ModalFooter>
-                  <Button size="sm" variant="bordered" onPress={onClose}>
+                  <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>
                     取消
                   </Button>
                   <Button
                     size="sm"
-                    color="primary"
+                    color="primary" className="dialog-btn"
                     onPress={handleSubmit}
                     isLoading={submitLoading}
                   >
-                    {isEdit ? '保存修改' : '创建转发'}
+                    {isEdit ? '保存修改' : '确定'}
                   </Button>
                 </ModalFooter>
               </>

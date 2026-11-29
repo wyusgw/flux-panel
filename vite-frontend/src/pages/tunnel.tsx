@@ -546,13 +546,14 @@ export default function TunnelPage() {
         </Card>
 
         {/* 新增/编辑模态框 */}
-        <Modal 
+        <Modal
           isOpen={modalOpen}
           onOpenChange={setModalOpen}
           size="2xl"
-        scrollBehavior="outside"
-        backdrop="opaque"
-        placement="center"
+          scrollBehavior="inside"
+          backdrop="opaque"
+          placement="center"
+          hideCloseButton
         >
           <ModalContent>
             {(onClose) => (
@@ -562,8 +563,8 @@ export default function TunnelPage() {
                     {isEdit ? '编辑隧道' : '新增隧道'}
                   </h2>
                 </ModalHeader>
-                <ModalBody>
-                  <div className="space-y-3 pb-4">
+                <ModalBody className="py-0">
+                  <div className="dialog-form space-y-3">
                     <Input labelPlacement="outside-top"
                       size="sm" autoComplete="off"
                       label="隧道名称"
@@ -798,11 +799,11 @@ export default function TunnelPage() {
                   </div>
                 </ModalBody>
                 <ModalFooter>
-                  <Button size="sm" variant="bordered" onPress={onClose}>
+                  <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>
                     取消
                   </Button>
                   <Button size="sm"
-                    color="primary"
+                    color="primary" className="dialog-btn"
                     onPress={handleSubmit}
                     isLoading={submitLoading}
                   >
@@ -870,4 +871,4 @@ export default function TunnelPage() {
       </div>
     
   );
-} 
+}

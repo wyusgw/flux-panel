@@ -676,6 +676,16 @@ section[role="dialog"] > footer { padding: 12px 24px 20px; gap: 8px; }
 .dialog-form [data-slot="input-wrapper"], .dialog-form button[data-slot="trigger"]:has([data-slot="selectorIcon"]) { border-width: 1px !important; border-color: hsl(var(--heroui-default-300)); border-radius: 6px; }
 .dialog-form [data-slot="input-wrapper"]:not(:has(textarea)), .dialog-form button[data-slot="trigger"]:has([data-slot="selectorIcon"]) { height: 32px; min-height: 32px; }
 .dialog-form [data-slot="input-wrapper"]:has(textarea) { height: auto; }
+.user-account-form [data-field-label] { margin-bottom: 0; }
+.user-account-form [data-unit-field] [data-slot="input-wrapper"] { border-radius: 6px 0 0 6px; }
+.user-account-form [data-unit-field] > :last-child {
+  border-width: 1px 1px 1px 0;
+  border-color: hsl(var(--heroui-default-300));
+  border-radius: 0 6px 6px 0;
+  padding-inline: 12px;
+  background: hsl(var(--heroui-default-100));
+  color: hsl(var(--heroui-foreground));
+}
 /* 深色输入框：暗色主题下，所有弹窗 / 抽屉里的输入框、多行输入框、下拉框底色比弹窗（#1f1f1f）更深，接近黑色；
    悬停、聚焦时也保持（flat 样式的输入框悬停会换底色，所以加 !important） */
 html.dark:not(.theme-transparent) section[role="dialog"] [data-slot="input-wrapper"],

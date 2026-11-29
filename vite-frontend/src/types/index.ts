@@ -54,6 +54,7 @@ export interface UserTunnel {
   tunnelId: number;
   tunnelName: string;
   status: number; // 1-正常, 0-禁用
+  unsynced?: boolean;
   // 流量限制/转发数量/到期时间/流量重置日期/限速规则已不再由隧道权限单独设置，
   // 统一由账号自身的套餐控制；这几个字段仅为兼容旧数据可能非空，新分配的权限不再写入。
   flow?: number | null;

@@ -1436,11 +1436,10 @@ export default function UserPage() {
                       <TableRow key={userTunnel.id}>
                         <TableCell><span className="block max-w-48 truncate" title={userTunnel.tunnelName}>{userTunnel.tunnelName}</span></TableCell>
                         <TableCell className="whitespace-nowrap tabular-nums">{formatFlow(calculateTunnelUsedFlow(userTunnel))}</TableCell>
-                        <TableCell>
-                          <span className={`inline-flex items-center gap-1.5 whitespace-nowrap ${userTunnel.status === 1 ? STATUS_TEXT_CLASS.success : STATUS_TEXT_CLASS.danger}`}>
-                            <span className={`inline-block w-1.5 h-1.5 rounded-full ${userTunnel.status === 1 ? STATUS_DOT_CLASS.success : STATUS_DOT_CLASS.danger}`} />
-                            {userTunnel.status === 1 ? '正常' : '禁用'}
-                          </span>
+                        <TableCell className="whitespace-nowrap">
+                          {userTunnel.status !== 1 ? <span className={STATUS_TEXT_CLASS.danger}>禁用</span>
+                            : userTunnel.unsynced ? <span className="text-default-500">未同步</span>
+                            : <span className={STATUS_TEXT_CLASS.success}>正常</span>}
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-1.5 [&>button]:!border-1 [&>button]:!border-default-300">

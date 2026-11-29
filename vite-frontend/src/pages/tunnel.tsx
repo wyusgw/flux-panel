@@ -81,7 +81,9 @@ export default function TunnelPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [tunnels, setTunnels] = useState<Tunnel[]>([]);
-  const [nodes, setNodes] = useState<Node[]>([]);
+  const [nodeList, setNodeList] = useState<Node[] | null>(null);
+  const nodes = nodeList ?? [];
+  const nodesById = new Map(nodes.map(node => [node.id, node]));
   
   // 模态框状态
   const [modalOpen, setModalOpen] = useState(false);
@@ -145,8 +147,9 @@ export default function TunnelPage() {
       }
       
       if (nodesRes.code === 0) {
-        setNodes(nodesRes.data || []);
+        setNodeList(nodesRes.data || []);
       } else {
+        setNodeList(null);
         console.warn('获取节点列表失败:', nodesRes.msg);
       }
     } catch (error) {
@@ -393,20 +396,20 @@ export default function TunnelPage() {
   // 获取节点名称
   const getNodeName = (nodeId?: number): string => {
     if (!nodeId) return '-';
-    const node = nodes.find(n => n.id === nodeId);
+    const node = nodesById.get(nodeId);
     return node ? node.name : `节点${nodeId}`;
   };
 
   // 获取状态显示
-  const getStatusDisplay = (status: number) => {
-    switch (status) {
-      case 1:
-        return { text: '启用', color: 'success' };
-      case 0:
-        return { text: '禁用', color: 'default' };
-      default:
-        return { text: '未知', color: 'warning' };
-    }
+  const getStatusDisplay = (tunnel: Tunnel) => {
+    if (tunnel.status === 0) return { text: '禁用', className: 'text-default-500' };
+    if (tunnel.status !== 1 || nodeList === null) return { text: '未知', className: 'text-warning-600' };
+
+    const entryOffline = nodesById.get(tunnel.inNodeId)?.status !== 1;
+    const exitOffline = tunnel.type === 2 &&
+      (tunnel.outNodeId == null || nodesById.get(tunnel.outNodeId)?.status !== 1);
+    if (entryOffline || exitOffline) return { text: '未同步', className: 'text-default-500' };
+    return { text: '正常', className: 'text-success-600' };
   };
 
   // 获取类型显示
@@ -490,7 +493,7 @@ export default function TunnelPage() {
                   </TableHeader>
                   <TableBody items={tunnels}>
                     {(tunnel) => {
-                      const statusDisplay = getStatusDisplay(tunnel.status);
+                      const statusDisplay = getStatusDisplay(tunnel);
                       const typeDisplay = getTypeDisplay(tunnel.type);
                       return (
                         <TableRow key={tunnel.id}>
@@ -516,7 +519,7 @@ export default function TunnelPage() {
                           </TableCell>
                           <TableCell>{formatFlow(tunnel.usedFlow || 0)}</TableCell>
                           <TableCell>
-                            <Chip size="sm" variant="light" color={statusDisplay.color as any}>{statusDisplay.text}</Chip>
+                            <span className={`whitespace-nowrap text-sm ${statusDisplay.className}`}>{statusDisplay.text}</span>
                           </TableCell>
                           <TableCell>
                             <div className="flex justify-end items-center gap-1">

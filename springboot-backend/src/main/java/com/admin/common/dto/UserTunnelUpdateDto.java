@@ -1,6 +1,8 @@
 package com.admin.common.dto;
 
 import lombok.Data;
+import javax.validation.constraints.Max;
+import javax.validation.constraints.Min;
 import javax.validation.constraints.NotNull;
 
 /**
@@ -14,5 +16,7 @@ public class UserTunnelUpdateDto {
     private Integer id;
 
     @NotNull(message = "状态必选")
+    @Min(0)
+    @Max(1)
     private Integer status;
 }

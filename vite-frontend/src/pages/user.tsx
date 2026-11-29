@@ -733,11 +733,11 @@ export default function UserPage() {
 
     try {
       const response = await removeUserTunnel({ id: tunnelToDelete.id });
+      if (currentUser) {
+        loadUserTunnels(currentUser.id);
+      }
       if (response.code === 0) {
         toast.success('删除成功');
-        if (currentUser) {
-          loadUserTunnels(currentUser.id);
-        }
         onDeleteTunnelModalClose();
         setTunnelToDelete(null);
       } else {

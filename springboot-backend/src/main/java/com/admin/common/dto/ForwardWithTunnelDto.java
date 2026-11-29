@@ -39,6 +39,7 @@ public class ForwardWithTunnelDto {
      * 转发状态
      */
     private Integer status;
+    private boolean syncPending;
     
     /**
      * 创建时间

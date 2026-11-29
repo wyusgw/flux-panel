@@ -1,10 +1,12 @@
 package com.admin.controller;
 
 import com.admin.common.utils.TunnelResolver;
+import com.admin.common.lang.R;
 import com.admin.entity.Forward;
 import com.admin.entity.Tunnel;
 import com.admin.entity.UserTunnel;
 import com.admin.service.ForwardService;
+import com.admin.service.UserTunnelService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -16,12 +18,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -42,8 +42,7 @@ class FlowPauseTest {
         tunnel = new Tunnel();
         tunnel.setInNodeId(10L);
         when(resolver.resolveTunnel(any(Forward.class))).thenReturn(tunnel);
-        when(resolver.buildServiceName(any(), any(), any())).thenCallRealMethod();
-        doNothing().when(controller).pauseOnNodes(any(), anyString());
+        when(forwardService.pauseForwardForPolicy(any(), any())).thenReturn(R.ok());
     }
 
     private Forward forward(long id, int status) {
@@ -62,21 +61,17 @@ class FlowPauseTest {
     }
 
     @Test
-    void everyRuleIsPausedWithItsOwnServiceName() {
+    void onlyTheReportingRuleCarriesTheReportedServiceName() {
         Forward reported = forward(1L, 1);
         Forward deviceGroupRule = forward(2L, 1);
         Forward tunnelRule = forward(3L, 1);
         Forward adminStyleRule = forward(4L, 1);
-        when(resolver.resolveUserTunnel(5, deviceGroupRule)).thenReturn(userTunnel(-1));
-        when(resolver.resolveUserTunnel(5, tunnelRule)).thenReturn(userTunnel(77));
-
         controller.pauseService(Arrays.asList(reported, deviceGroupRule, tunnelRule, adminStyleRule), "1_5_-1");
 
-        verify(controller).pauseOnNodes(tunnel, "1_5_-1");
-        verify(controller).pauseOnNodes(tunnel, "2_5_-1");
-        verify(controller).pauseOnNodes(tunnel, "3_5_77");
-        verify(controller).pauseOnNodes(tunnel, "4_5_0");
-        verify(forwardService, times(4)).update(eq(null), any());
+        verify(forwardService).pauseForwardForPolicy(1L, "1_5_-1");
+        verify(forwardService).pauseForwardForPolicy(2L, null);
+        verify(forwardService).pauseForwardForPolicy(3L, null);
+        verify(forwardService).pauseForwardForPolicy(4L, null);
     }
 
     @Test
@@ -86,9 +81,8 @@ class FlowPauseTest {
 
         controller.pauseService(Arrays.asList(stillRunning, paused), "1_5_-1");
 
-        verify(controller).pauseOnNodes(tunnel, "1_5_-1");
-        verify(controller, never()).pauseOnNodes(tunnel, "2_5_0");
-        verify(forwardService, times(1)).update(eq(null), any());
+        verify(forwardService).pauseForwardForPolicy(1L, "1_5_-1");
+        verify(forwardService, never()).pauseForwardForPolicy(org.mockito.ArgumentMatchers.eq(2L), any());
     }
 
     @Test
@@ -144,12 +138,20 @@ class FlowPauseTest {
     }
 
     @Test
-    void ruleWithoutTunnelIsMarkedPausedWithoutCallingNodes() {
-        when(resolver.resolveTunnel(any(Forward.class))).thenReturn(null);
+    void disabledGrantWithoutLegacyQuotaStillPausesRules() {
+        UserTunnelService grants = mock(UserTunnelService.class);
+        controller.userTunnelService = grants;
+        UserTunnel grant = userTunnel(77);
+        grant.setTunnelId(4);
+        grant.setStatus(1);
+        when(grants.getById("77")).thenReturn(grant);
+        when(forwardService.list(any())).thenReturn(Collections.singletonList(forward(2L, 1)));
 
-        controller.pauseService(Collections.singletonList(forward(2L, 1)), "1_5_-1");
+        controller.checkUserTunnelRelatedLimits("77", "2_5_77", "5");
+        verify(forwardService, never()).pauseForwardForPolicy(any(), any());
 
-        verify(controller, never()).pauseOnNodes(any(), anyString());
-        verify(forwardService).update(eq(null), any());
+        grant.setStatus(0);
+        controller.checkUserTunnelRelatedLimits("77", "2_5_77", "5");
+        verify(forwardService).pauseForwardForPolicy(2L, "2_5_77");
     }
 }

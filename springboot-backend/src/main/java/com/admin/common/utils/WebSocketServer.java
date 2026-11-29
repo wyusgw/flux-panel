@@ -769,6 +769,11 @@ public class WebSocketServer extends TextWebSocketHandler {
 
 
 
+    public static boolean hasOpenNodeSession(Long nodeId) {
+        WebSocketSession session = nodeSessions.get(nodeId);
+        return session != null && session.isOpen();
+    }
+
     public static GostDto send_msg(Long node_id, Object msg, String type) {
         return send_msg(node_id, msg, type, 10);
     }

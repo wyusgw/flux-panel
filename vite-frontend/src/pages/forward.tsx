@@ -103,6 +103,7 @@ interface Forward {
   strategy: string;
   weights?: string;
   status: number;
+  syncPending?: boolean;
   inFlow: number;
   outFlow: number;
   serviceRunning: boolean;
@@ -471,6 +472,8 @@ export default function ForwardPage() {
   // 入口/出口设备组模式（对齐 demo：转发规则直接选设备组，不需要预先建隧道）
   const [entryMode, setEntryMode] = useState<'device' | 'tunnel'>('device');
   const [deviceGroups, setDeviceGroups] = useState<DeviceGroupOption[]>([]);
+  const entryGroup = deviceGroups.find(group => group.id === form.inDeviceGroupId);
+  const entryDirectMode = getDirectMode(entryGroup);
 
   // 加载套餐流量/到期/规则数上限，用于顶部信息条
   const loadPackageInfo = async () => {
@@ -662,7 +665,7 @@ export default function ForwardPage() {
     } else {
       if (!form.inDeviceGroupId) {
         newErrors.inDeviceGroupId = '入口设备组不能为空';
-      } else if (getDirectMode(deviceGroups.find(g => g.id === form.inDeviceGroupId)) === 0 && !form.outDeviceGroupId) {
+      } else if (entryDirectMode === 0 && !form.outDeviceGroupId) {
         newErrors.outDeviceGroupId = '该入口不允许直接转发，请选择出口';
       }
     }
@@ -946,7 +949,11 @@ export default function ForwardPage() {
       // 根据入口模式，二选一填入 tunnelId 或 入口/出口设备组ID
       const entryFields = entryMode === 'tunnel'
         ? { tunnelId: form.tunnelId, inDeviceGroupId: null, outDeviceGroupId: null }
-        : { tunnelId: null, inDeviceGroupId: form.inDeviceGroupId, outDeviceGroupId: form.outDeviceGroupId };
+        : {
+            tunnelId: null,
+            inDeviceGroupId: form.inDeviceGroupId,
+            outDeviceGroupId: entryDirectMode === 2 ? null : form.outDeviceGroupId,
+          };
 
       let res;
       if (isEdit) {
@@ -1549,6 +1556,7 @@ export default function ForwardPage() {
   // 规则状态：在后端状态（1 正常 / 0 暂停 / -1 异常）基础上，应当运行的规则若入口或出口设备组离线、没有设备，
   // 配置推送不到节点（等节点上线后由同步重试队列补推），显示为「未同步」
   const getRuleStatusKey = (forward: Forward): string => {
+    if (forward.syncPending) return 'unsynced';
     if (forward.status === 1) {
       const groups = [findDeviceGroup(forward.inDeviceGroupId), findDeviceGroup(forward.outDeviceGroupId)].filter(Boolean) as DeviceGroupOption[];
       if (groups.some(group => !isDeviceGroupOnline(group))) return 'unsynced';
@@ -2119,14 +2127,17 @@ export default function ForwardPage() {
                           </Select>
 
                           {/* 先选择入口后才显示出口选择 */}
-                          {form.inDeviceGroupId && getDirectMode(deviceGroups.find(g => g.id === form.inDeviceGroupId)) !== 2 && (
+                          {form.inDeviceGroupId && entryDirectMode === 2 && form.outDeviceGroupId != null && (
+                            <p className="text-sm text-default-600">此入口已设为强制直接转发，保存后将从入口直出。</p>
+                          )}
+                          {form.inDeviceGroupId && entryDirectMode !== 2 && (
                           <Select
                             size="sm"
                             labelPlacement="outside-top"
                             label={<HelpTooltip content="不选择出口时，流量将直接从入口转发至目标地址">出口</HelpTooltip>}
                             listboxProps={{ emptyContent: <EmptyState compact /> }}
-                            placeholder={getDirectMode(deviceGroups.find(g => g.id === form.inDeviceGroupId)) === 0 ? '请选择出口' : '留空则为直接端口转发'}
-                            disallowEmptySelection={getDirectMode(deviceGroups.find(g => g.id === form.inDeviceGroupId)) === 0}
+                            placeholder={entryDirectMode === 0 ? '请选择出口' : '留空则为直接端口转发'}
+                            disallowEmptySelection={entryDirectMode === 0}
                             isInvalid={!!errors.outDeviceGroupId}
                             errorMessage={errors.outDeviceGroupId}
                             selectedKeys={form.outDeviceGroupId ? [form.outDeviceGroupId.toString()] : []}
@@ -2138,7 +2149,7 @@ export default function ForwardPage() {
                             renderValue={(items) => items.map((item) => <div key={item.key}>{item.rendered}</div>)}
                           >
                             {deviceGroups.filter((group) => isExitGroup(group)
-                                && isPairAllowed(deviceGroups.find(g => g.id === form.inDeviceGroupId), group)
+                                && isPairAllowed(entryGroup, group)
                             ).map((group) => (
                               <SelectItem key={group.id.toString()} textValue={group.name}>
                                 <div className="flex items-center gap-1.5 flex-wrap">

@@ -190,52 +190,35 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
         if (nameValidationResult.getCode() != 0) {
             return nameValidationResult;
         }
-        int up = 0;
-        if (!Objects.equals(existingTunnel.getTcpListenAddr(), tunnelUpdateDto.getTcpListenAddr()) ||
-                !Objects.equals(existingTunnel.getUdpListenAddr(), tunnelUpdateDto.getUdpListenAddr()) ||
-                !Objects.equals(existingTunnel.getProtocol(), tunnelUpdateDto.getProtocol()) ||
-                !Objects.equals(existingTunnel.getInterfaceName(), tunnelUpdateDto.getInterfaceName())) {
-            up++;
-        }
+        String interfaceName = StringUtils.defaultString(tunnelUpdateDto.getInterfaceName()).trim();
+        boolean configurationChanged = !Objects.equals(existingTunnel.getTcpListenAddr(), tunnelUpdateDto.getTcpListenAddr())
+                || !Objects.equals(existingTunnel.getUdpListenAddr(), tunnelUpdateDto.getUdpListenAddr())
+                || !Objects.equals(existingTunnel.getProtocol(), tunnelUpdateDto.getProtocol())
+                || !StringUtils.defaultString(existingTunnel.getInterfaceName()).equals(interfaceName);
 
-
-        // 5. 更新允许修改的字段
         existingTunnel.setName(tunnelUpdateDto.getName());
         existingTunnel.setFlow(tunnelUpdateDto.getFlow());
         existingTunnel.setTcpListenAddr(tunnelUpdateDto.getTcpListenAddr());
         existingTunnel.setUdpListenAddr(tunnelUpdateDto.getUdpListenAddr());
         existingTunnel.setTrafficRatio(tunnelUpdateDto.getTrafficRatio());
         existingTunnel.setProtocol(tunnelUpdateDto.getProtocol());
-        existingTunnel.setInterfaceName(tunnelUpdateDto.getInterfaceName());
-        this.updateById(existingTunnel);
-        int err = 0;
-        if (up != 0){
-            System.out.println("123123");
-            List<Forward> tunnel = forwardService.list(new QueryWrapper<Forward>().eq("tunnel_id", tunnelUpdateDto.getId()));
-            if (!tunnel.isEmpty()) {
-                for (Forward forward : tunnel) {
-                    R r = forwardService.syncForwardForTunnel(toForwardUpdateDto(forward));
-                    if (r.getCode() != 0){
-                        err++;
-                    }
-                }
+        existingTunnel.setInterfaceName(interfaceName);
+        existingTunnel.setUpdatedTime(System.currentTimeMillis());
+        if (!this.updateById(existingTunnel)) {
+            return R.err("隧道更新失败");
+        }
+
+        int pending = 0;
+        Integer tunnelId = existingTunnel.getId().intValue();
+        List<Forward> forwards = forwardService.list(new QueryWrapper<Forward>().eq("tunnel_id", tunnelId));
+        for (Forward forward : forwards) {
+            R result = forwardService.syncForwardForTunnel(forward.getId(), tunnelId, configurationChanged);
+            if (result.getCode() != 0) {
+                pending++;
             }
         }
-
-        if (err != 0) {
-            return R.err("隧道信息更新成功，但部分转发同步更新失败");
-        }
-        return R.ok("隧道更新成功");
-    }
-
-    /**
-     * 隧道配置变化时重新同步规则用：复制规则的全部配置。漏掉的字段（如连接数、IP 数、限速、Proxy Protocol）
-     * 按空值下发，节点上对应的限制就被删除了。
-     */
-    static ForwardUpdateDto toForwardUpdateDto(Forward forward) {
-        ForwardUpdateDto dto = new ForwardUpdateDto();
-        BeanUtils.copyProperties(forward, dto);
-        return dto;
+        return R.ok(pending == 0 ? "隧道更新成功"
+                : "隧道已保存，" + pending + " 条转发等待同步");
     }
 
     /**

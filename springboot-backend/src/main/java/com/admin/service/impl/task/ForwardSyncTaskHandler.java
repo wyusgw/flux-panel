@@ -13,7 +13,7 @@ import javax.annotation.Resource;
 /**
  * <p>
  * 任务队列的「转发同步」处理器：转发规则因目标节点离线导致 gost 配置推送失败时登记的任务，
- * 由此处理器负责重试推送。payload 约定：{"forwardId": 123, "summary": "..."}
+ * 由此处理器负责重试推送或暂停。payload 可包含触发暂停的上报服务名。
  * </p>
  *
  * @author QAQ
@@ -43,6 +43,8 @@ public class ForwardSyncTaskHandler implements TaskHandler {
         if (forwardId == null) {
             return R.err("任务数据缺少 forwardId");
         }
-        return forwardService.retrySyncForward(forwardId);
+        String reportedServiceName = payload.getString("reportedServiceName");
+        return reportedServiceName == null ? forwardService.retrySyncForward(forwardId)
+                : forwardService.retrySyncForward(forwardId, reportedServiceName);
     }
 }

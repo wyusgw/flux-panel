@@ -108,6 +108,9 @@ class RuleServiceBlockTest {
             grant.setExpTime(now - 1000);
             org.mockito.Mockito.when(resolver.resolveUserTunnel(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(Integer.class), org.mockito.ArgumentMatchers.any())).thenReturn(grant);
             org.springframework.test.util.ReflectionTestUtils.setField(service, "userService", users);
+            com.admin.service.PackagePlanService plans = org.mockito.Mockito.mock(com.admin.service.PackagePlanService.class);
+            org.mockito.Mockito.when(plans.getById(1L)).thenReturn(new com.admin.entity.PackagePlan());
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "packagePlanService", plans);
             org.springframework.test.util.ReflectionTestUtils.setField(service, "tunnelResolver", resolver);
             org.springframework.test.util.ReflectionTestUtils.setField(service, "deviceGroupService", org.mockito.Mockito.mock(com.admin.service.DeviceGroupService.class));
             org.springframework.test.util.ReflectionTestUtils.setField(service, "viteConfigService", org.mockito.Mockito.mock(com.admin.service.ViteConfigService.class));

@@ -40,9 +40,11 @@ class AdminFlowLimitTest {
         service = spy(new ForwardServiceImpl());
         users = mock(UserService.class);
         ReflectionTestUtils.setField(service, "userService", users);
+        ReflectionTestUtils.setField(service, "taskQueueService", mock(com.admin.service.TaskQueueService.class));
         TunnelResolver resolver = mock(TunnelResolver.class);
         Tunnel disabled = new Tunnel();
         disabled.setStatus(0);
+        disabled.setType(1);
         when(resolver.resolveTunnel(any(Forward.class))).thenReturn(disabled);
         ReflectionTestUtils.setField(service, "tunnelResolver", resolver);
     }
@@ -117,7 +119,7 @@ class AdminFlowLimitTest {
         assertEquals(403, service.createForward(new ForwardDto()).getCode());
         assertEquals(403, service.updateForward(updateOf(rule(ADMIN_ID))).getCode());
         assertNotEquals(403, service.updateForward(updateOf(rule(99))).getCode());
-        assertNotEquals(403, service.syncForwardForTunnel(updateOf(rule(ADMIN_ID))).getCode());
+        assertNotEquals(403, service.syncForwardForTunnel(rule(ADMIN_ID).getId(), 3, true).getCode());
 
         ReflectionTestUtils.setField(service, "tunnelResolver", enabledTunnelResolver());
         rule(ADMIN_ID);
@@ -163,7 +165,7 @@ class AdminFlowLimitTest {
     void tunnelSyncIsNotBlockedByTheAdminsFlow() {
         loginAs(admin(0, 0, 0));
 
-        assertNotEquals(403, service.syncForwardForTunnel(updateOf(rule(ADMIN_ID))).getCode());
+        assertNotEquals(403, service.syncForwardForTunnel(rule(ADMIN_ID).getId(), 3, true).getCode());
     }
 
     @Test
@@ -174,7 +176,7 @@ class AdminFlowLimitTest {
         assertEquals(403, service.resumeForward(7L).getCode());
 
         // 管理员恢复别人的规则不受自己的流量限制；节点不存在时规则记为运行中并登记同步任务，不再报错
-        doReturn(true).when(service).updateById(any(com.admin.entity.Forward.class));
+        doReturn(true).when(service).update(org.mockito.ArgumentMatchers.isNull(), any());
         ReflectionTestUtils.setField(service, "taskQueueService", mock(com.admin.service.TaskQueueService.class));
         rule(99);
         assertNotEquals(403, service.resumeForward(7L).getCode());

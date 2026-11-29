@@ -7,10 +7,10 @@ import com.admin.common.dto.GostDto;
 import com.admin.common.lang.R;
 import com.admin.common.task.CheckGostConfigAsync;
 import com.admin.common.utils.AESCrypto;
-import com.admin.common.utils.ExitFailover;
 import com.admin.common.utils.GostUtil;
 import com.admin.common.utils.TunnelResolver;
 import com.admin.entity.*;
+import com.admin.service.PackagePlanService;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
@@ -22,6 +22,7 @@ import javax.annotation.Resource;
 import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
+import java.util.Collections;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
@@ -73,6 +74,9 @@ public class FlowController extends BaseController {
 
     @Resource
     TunnelResolver tunnelResolver;
+
+    @Resource
+    PackagePlanService packagePlanService;
 
     @Resource
     com.admin.common.utils.FlowRecordBuffer flowRecordBuffer;
@@ -270,8 +274,10 @@ public class FlowController extends BaseController {
 
         // 7. 检查和服务暂停操作
         if (Objects.equals(userTunnelId, DEFAULT_USER_TUNNEL_ID)) {
-            // 查不到隧道授权：管理员转发完全跳过限额检查；普通用户（如撤销授权时规则没删掉）仍要检查账号额度
-            if (!isAdminOwner(userService.getById(userId))) {
+            User owner = userService.getById(userId);
+            if (forward.getTunnelId() != null && !isAdminOwner(owner)) {
+                pauseService(Collections.singletonList(forward), name);
+            } else if (!isAdminOwner(owner) || Objects.equals(owner.getStatus(), 0)) {
                 checkUserRelatedLimits(userId, name);
             }
         } else if (Objects.equals(userTunnelId, DEVICE_GROUP_USER_TUNNEL_ID)) {
@@ -329,6 +335,12 @@ public class FlowController extends BaseController {
         User updatedUser = userService.getById(userId);
         if (updatedUser == null) return;
 
+        if (Objects.equals(updatedUser.getStatus(), 0) || (!isAdminOwner(updatedUser)
+                && (updatedUser.getPackageId() == null || packagePlanService.getById(updatedUser.getPackageId()) == null))) {
+            pauseAllUserServices(userId, name);
+            return;
+        }
+
         // 检查用户总流量限制
         long userFlowLimit = updatedUser.getFlow() * BYTES_TO_GB;
         long userCurrentFlow = updatedUser.getInFlow() + updatedUser.getOutFlow();
@@ -339,12 +351,6 @@ public class FlowController extends BaseController {
 
         // 检查用户到期时间
         if (updatedUser.getExpTime() != null && updatedUser.getExpTime() <= new Date().getTime()) {
-            pauseAllUserServices(userId, name);
-            return;
-        }
-
-        // 检查用户状态
-        if (updatedUser.getStatus() != 1) {
             pauseAllUserServices(userId, name);
         }
     }
@@ -358,22 +364,12 @@ public class FlowController extends BaseController {
 
         UserTunnel userTunnel = userTunnelService.getById(userTunnelId);
         if (userTunnel == null) return;
-        long flow = userTunnel.getInFlow() + userTunnel.getOutFlow();
-        if (flow >= userTunnel.getFlow() *  BYTES_TO_GB) {
-            pauseSpecificForward(userTunnel.getTunnelId(), name, userId);
-            return;
-        }
-
-        if (userTunnel.getExpTime() != null && userTunnel.getExpTime() <= System.currentTimeMillis()) {
-            pauseSpecificForward(userTunnel.getTunnelId(), name, userId);
-            return;
-        }
-
-        if (userTunnel.getStatus() != 1) {
+        if (!Objects.equals(userTunnel.getStatus(), 1)
+                || (userTunnel.getExpTime() != null && userTunnel.getExpTime() <= System.currentTimeMillis())
+                || (userTunnel.getFlow() != null
+                    && userTunnel.getInFlow() + userTunnel.getOutFlow() >= userTunnel.getFlow() * BYTES_TO_GB)) {
             pauseSpecificForward(userTunnel.getTunnelId(), name, userId);
         }
-
-
     }
 
     private void pauseSpecificForward(Integer tunnelId, String name, String userId) {
@@ -390,12 +386,10 @@ public class FlowController extends BaseController {
             if (!shouldPause(forward, reportedName)) {
                 continue;
             }
-            Tunnel tunnel = tunnelResolver.resolveTunnel(forward);
-            if (tunnel != null) {
-                pauseOnNodes(tunnel, pauseServiceName(forward, reportedName));
+            R result = forwardService.pauseForwardForPolicy(forward.getId(), isReportedForward(forward, reportedName) ? reportedName : null);
+            if (result.getCode() != 0) {
+                log.warn("暂停转发 {} 失败: {}", forward.getId(), result.getMsg());
             }
-            // 只改状态：写回整个对象会用旧值覆盖其他请求刚累加的流量
-            forwardService.update(null, new UpdateWrapper<Forward>().eq("id", forward.getId()).set("status", 0));
         }
     }
 
@@ -406,31 +400,6 @@ public class FlowController extends BaseController {
     /** 已暂停的规则不用重复发送；但正在上报流量的规则说明节点上还在运行，即使后台显示已暂停也要再停一次 */
     static boolean shouldPause(Forward forward, String reportedName) {
         return isReportedForward(forward, reportedName) || !Objects.equals(forward.getStatus(), 0);
-    }
-
-    /** 上报的规则直接用节点上真实的服务名，其他规则按创建时的规则拼出服务名 */
-    private String pauseServiceName(Forward forward, String reportedName) {
-        if (isReportedForward(forward, reportedName)) {
-            return reportedName;
-        }
-        UserTunnel userTunnel = tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
-        return tunnelResolver.buildServiceName(forward.getId(), forward.getUserId(), userTunnel != null ? userTunnel.getId() : null);
-    }
-
-    void pauseOnNodes(Tunnel tunnel, String serviceName) {
-        GostDto result = GostUtil.PauseService(tunnel.getInNodeId(), serviceName);
-        if (!Objects.equals(result.getMsg(), "OK")) {
-            log.warn("暂停节点 {} 上的服务 {} 失败: {}", tunnel.getInNodeId(), serviceName, result.getMsg());
-        }
-        if (tunnel.getType() == 2) {
-            // 主出口和备用出口上的远端服务都要暂停
-            for (Long outNodeId : ExitFailover.allOutNodeIds(tunnel)) {
-                GostDto remoteResult = GostUtil.PauseRemoteService(outNodeId, serviceName);
-                if (!Objects.equals(remoteResult.getMsg(), "OK")) {
-                    log.warn("暂停节点 {} 上的远端服务 {} 失败: {}", outNodeId, serviceName, remoteResult.getMsg());
-                }
-            }
-        }
     }
 
     /**

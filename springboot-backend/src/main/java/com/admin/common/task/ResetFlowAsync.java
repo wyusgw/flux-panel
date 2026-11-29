@@ -1,10 +1,7 @@
 package com.admin.common.task;
 
-import com.admin.common.utils.ExitFailover;
-import com.admin.common.utils.GostUtil;
-import com.admin.common.utils.TunnelResolver;
+import com.admin.common.lang.R;
 import com.admin.entity.Forward;
-import com.admin.entity.Tunnel;
 import com.admin.entity.User;
 import com.admin.entity.UserTunnel;
 import com.admin.service.ForwardService;
@@ -21,7 +18,6 @@ import javax.annotation.Resource;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Date;
 import java.util.List;
 
 @Slf4j
@@ -37,9 +33,6 @@ public class ResetFlowAsync {
 
     @Resource
     ForwardService forwardService;
-
-    @Resource
-    TunnelResolver tunnelResolver;
 
     /**
      * 每天0点执行流量重置任务
@@ -70,16 +63,6 @@ public class ResetFlowAsync {
             resetUserTunnelFlow(currentDay, lastDayOfMonth);
             
             log.info("流量重置任务执行完成");
-
-
-            // 处理过期账号
-            user();
-
-            // 处理过期隧道
-            userTunnel();
-
-            log.info("到期任务执行完成");
-            
         } catch (Exception e) {
             log.info("定时任务执行失败", e);
         }
@@ -217,56 +200,45 @@ public class ResetFlowAsync {
     }
 
 
-    public void user(){
-        // 查询过期用户
-        List<User> user_list = userService.list(new QueryWrapper<User>().ne("role_id", 0).eq("status", 1).isNotNull("exp_time").lt("exp_time", new Date().getTime()));
-        for (User user : user_list) {
-            // 查询对应转发
-            List<Forward> forwardList = forwardService.list(new QueryWrapper<Forward>().eq("user_id", user.getId()).eq("status", 1));
-            for (Forward forward : forwardList) {
-                UserTunnel userTunnel = tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
-                pauseForwardService(forward, userTunnel != null ? userTunnel.getId() : 0);
-                forward.setStatus(0);
-                forwardService.updateById(forward);
-            }
-            user.setStatus(0);
-            user.setDisableReason(User.DISABLE_REASON_EXPIRED);
-            userService.updateById(user);
-        }
+    @Scheduled(cron = "20 * * * * ?")
+    public void pauseExpiredForwards() {
+        user();
+        userTunnel();
     }
 
-
-    public void userTunnel(){
-        // 查询过期隧道
-        List<UserTunnel> user_tunnel_list = userTunnelService.list(new QueryWrapper<UserTunnel>().eq("status", 1).isNotNull("exp_time").lt("exp_time", new Date().getTime()));
-        // 查询对应转发
-        for (UserTunnel userTunnel : user_tunnel_list) {
-            List<Forward> forwardList = forwardService.list(new QueryWrapper<Forward>().eq("tunnel_id", userTunnel.getTunnelId()).eq("user_id", userTunnel.getUserId()).eq("status", 1));
-            for (Forward forward : forwardList) {
-                pauseForwardService(forward, userTunnel.getId());
-                forward.setStatus(0);
-                forwardService.updateById(forward);
-            }
-            userTunnel.setStatus(0);
-            userTunnelService.updateById(userTunnel);
-        }
-    }
-
-
-    private void pauseForwardService(Forward forward, Integer userTunnelId) {
-        Tunnel tunnel = tunnelResolver.resolveTunnel(forward);
-        if (tunnel == null) return;
-
-        GostUtil.PauseService(tunnel.getInNodeId(), buildServiceName(forward.getId(), forward.getUserId(), userTunnelId));
-        if (tunnel.getType() == 2){
-            for (Long outNodeId : ExitFailover.allOutNodeIds(tunnel)) {
-                GostUtil.PauseRemoteService(outNodeId, buildServiceName(forward.getId(), forward.getUserId(), userTunnelId));
+    public void user() {
+        List<User> expiredUsers = userService.list(new QueryWrapper<User>()
+                .ne("role_id", 0).eq("status", 1).le("exp_time", System.currentTimeMillis()));
+        for (User user : expiredUsers) {
+            if (pauseAllForwards(new QueryWrapper<Forward>().eq("user_id", user.getId()))) {
+                userService.update(null, new UpdateWrapper<User>().eq("id", user.getId())
+                        .eq("status", 1).eq("exp_time", user.getExpTime())
+                        .set("status", 0).set("disable_reason", User.DISABLE_REASON_EXPIRED));
             }
         }
     }
 
+    public void userTunnel() {
+        List<UserTunnel> expiredGrants = userTunnelService.list(new QueryWrapper<UserTunnel>()
+                .eq("status", 1).le("exp_time", System.currentTimeMillis()));
+        for (UserTunnel grant : expiredGrants) {
+            if (pauseAllForwards(new QueryWrapper<Forward>()
+                    .eq("user_id", grant.getUserId()).eq("tunnel_id", grant.getTunnelId()))) {
+                userTunnelService.update(null, new UpdateWrapper<UserTunnel>().eq("id", grant.getId())
+                        .eq("status", 1).eq("exp_time", grant.getExpTime()).set("status", 0));
+            }
+        }
+    }
 
-    private String buildServiceName(Long forwardId, Integer userId, Integer userTunnelId) {
-        return forwardId + "_" + userId + "_" + userTunnelId;
+    private boolean pauseAllForwards(QueryWrapper<Forward> query) {
+        boolean saved = true;
+        for (Forward forward : forwardService.list(query)) {
+            R result = forwardService.pauseForwardForPolicy(forward.getId(), null);
+            if (result.getCode() != 0) {
+                saved = false;
+                log.warn("到期规则 {} 暂停失败: {}", forward.getId(), result.getMsg());
+            }
+        }
+        return saved;
     }
 }

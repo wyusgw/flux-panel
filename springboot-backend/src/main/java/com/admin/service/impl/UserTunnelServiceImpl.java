@@ -6,28 +6,19 @@ import com.admin.common.dto.UserTunnelUpdateDto;
 import com.admin.common.dto.UserTunnelWithDetailDto;
 import com.admin.common.lang.R;
 import com.admin.entity.UserTunnel;
-import com.admin.mapper.TunnelMapper;
 import com.admin.mapper.UserTunnelMapper;
-import com.admin.service.TunnelService;
 import com.admin.service.UserTunnelService;
 import com.admin.service.ForwardService;
-import com.admin.service.NodeService;
-import com.admin.common.utils.GostUtil;
 import com.admin.entity.Forward;
-import com.admin.entity.Tunnel;
-import com.admin.entity.Node;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
 import java.util.List;
-import java.util.Map;
 
 /**
  * <p>
@@ -64,13 +55,6 @@ public class UserTunnelServiceImpl extends ServiceImpl<UserTunnelMapper, UserTun
     @Lazy
     private ForwardService forwardService;
     
-    @Autowired
-    @Lazy
-    private TunnelService tunnelService;
-    
-    @Autowired
-    private NodeService nodeService;
-
     // ========== 公共接口实现 ==========
 
     /**
@@ -120,36 +104,31 @@ public class UserTunnelServiceImpl extends ServiceImpl<UserTunnelMapper, UserTun
      * @return 删除结果响应
      */
     @Override
-    public R removeUserTunnel(Integer id) {
-        // 1. 获取用户隧道权限信息
-        UserTunnel userTunnel = this.getById(id);
-        if (userTunnel == null) {
+    public synchronized R removeUserTunnel(Integer id) {
+        UserTunnel grant = this.getById(id);
+        if (grant == null) {
             return R.err(ERROR_PERMISSION_NOT_FOUND);
         }
-        
-        // 2. 删除该用户在该隧道下的所有转发
-        try {
-            removeUserTunnelForwards(userTunnel.getUserId(), userTunnel.getTunnelId());
-        } catch (Exception e) {
-            // 转发删除失败，记录日志但不阻止权限删除
+        if (!Integer.valueOf(0).equals(grant.getStatus())
+                && !this.update(null, new UpdateWrapper<UserTunnel>().eq("id", id).set("status", 0))) {
+            return R.err("无法禁用隧道权限");
         }
 
-        
-        // 4. 删除用户隧道权限记录
-        boolean success = this.removeById(id);
-        return success ? R.ok(SUCCESS_REMOVE_MSG) : R.err(ERROR_PERMISSION_NOT_FOUND);
+        R cleanup = forwardService.deleteForwardsForGrant(grant);
+        if (cleanup.getCode() != 0) {
+            return R.err("权限已禁用，仍有转发未能删除：" + cleanup.getMsg());
+        }
+        return this.removeById(id) ? R.ok(SUCCESS_REMOVE_MSG) : R.err("权限已禁用，删除记录失败");
     }
 
-
     /**
-     * 更新用户隧道权限
-     * 支持更新流量限制、数量限制、流量重置时间、过期时间和限速规则
+     * 更新用户隧道权限，禁用时暂停关联的转发。
      * 
      * @param updateDto 用户隧道权限更新数据传输对象
      * @return 更新结果响应
      */
     @Override
-    public R updateUserTunnel(UserTunnelUpdateDto updateDto) {
+    public synchronized R updateUserTunnel(UserTunnelUpdateDto updateDto) {
         // 1. 验证用户隧道权限是否存在
         UserTunnel existingUserTunnel = this.getById(updateDto.getId());
         if (existingUserTunnel == null) {
@@ -157,10 +136,26 @@ public class UserTunnelServiceImpl extends ServiceImpl<UserTunnelMapper, UserTun
         }
 
         // 2. 更新状态（启用/禁用），其余额度字段已不再由管理员单独设置
-        existingUserTunnel.setStatus(updateDto.getStatus());
-        boolean success = this.updateById(existingUserTunnel);
-
-        return success ? R.ok(SUCCESS_UPDATE_MSG) : R.err(ERROR_UPDATE_FAILED);
+        boolean success = this.update(null, new UpdateWrapper<UserTunnel>().eq("id", updateDto.getId())
+                .set("status", updateDto.getStatus()));
+        if (!success) {
+            return R.err(ERROR_UPDATE_FAILED);
+        }
+        if (Integer.valueOf(0).equals(updateDto.getStatus())) {
+            List<Forward> forwards = forwardService.list(new QueryWrapper<Forward>()
+                    .eq("user_id", existingUserTunnel.getUserId()).eq("tunnel_id", existingUserTunnel.getTunnelId()));
+            String error = null;
+            for (Forward forward : forwards) {
+                R result = forwardService.pauseForwardForPolicy(forward.getId(), null);
+                if (result.getCode() != 0) {
+                    error = result.getMsg();
+                }
+            }
+            if (error != null) {
+                return R.err("权限已禁用，部分转发暂停失败：" + error);
+            }
+        }
+        return R.ok(SUCCESS_UPDATE_MSG);
     }
 
     // ========== 私有辅助方法 ==========
@@ -200,120 +195,5 @@ public class UserTunnelServiceImpl extends ServiceImpl<UserTunnelMapper, UserTun
     private List<UserTunnelWithDetailDto> getUserTunnelDetailsFromDatabase(Integer userId) {
         return this.baseMapper.getUserTunnelWithDetails(userId);
     }
-
-    /**
-     * 删除用户在指定隧道下的所有转发
-     * 
-     * @param userId 用户ID
-     * @param tunnelId 隧道ID
-     */
-    private void removeUserTunnelForwards(Integer userId, Integer tunnelId) {
-        // 查询该用户在该隧道下的所有转发
-        QueryWrapper<Forward> queryWrapper = new QueryWrapper<>();
-        queryWrapper.eq("user_id", userId).eq("tunnel_id", tunnelId);
-
-        List<Forward> userTunnelForwards = forwardService.list(queryWrapper);
-
-        if (!userTunnelForwards.isEmpty()) {
-            // 获取用户隧道权限信息，用于构建服务名称
-            UserTunnel userTunnel = getUserTunnelByUserAndTunnel(userId, tunnelId);
-
-            for (Forward forward : userTunnelForwards) {
-                try {
-                    // 先调用GostUtil删除/停止服务
-                    stopForwardService(forward, userId, userTunnel != null ? userTunnel.getId() : 0);
-
-                    // 然后删除数据库记录
-                    forwardService.removeById(forward.getId());
-
-                } catch (Exception e) {
-                    // 单个转发删除失败，记录错误但继续处理其他转发
-                }
-            }
-
-        }
-    }
-    
-    /**
-     * 删除转发服务（按创建的反向顺序删除：主服务 -> 远端服务 -> 转发链）
-     * 
-     * @param forward 转发对象
-     * @param userId 用户ID
-     * @param userTunnelId 用户隧道ID
-     */
-    private void stopForwardService(Forward forward, Integer userId, Integer userTunnelId) {
-        try {
-            Tunnel tunnel = tunnelService.getById(forward.getTunnelId());
-            if (tunnel == null) {
-                return;
-            }
-
-            Node inNode = nodeService.getById(tunnel.getInNodeId());
-            Node outNode = nodeService.getById(tunnel.getOutNodeId());
-            
-            String serviceName = buildServiceName(forward.getId(), Long.valueOf(userId), userTunnelId);
-            
-            // 1. 先删除主服务
-            if (inNode != null) {
-                try {
-                    GostUtil.DeleteService(inNode.getId(), serviceName);
-                } catch (Exception e) {
-                    // 主服务删除失败，记录但继续
-                }
-            }
-            
-            // 2. 如果是隧道转发，删除远端服务
-            if (tunnel.getType() == 1 && outNode != null && !outNode.getId().equals(inNode != null ? inNode.getId() : null)) {
-                try {
-                    GostUtil.DeleteRemoteService(outNode.getId(), serviceName);
-                } catch (Exception e) {
-                    // 远端服务删除失败，记录但继续
-                }
-            }
-            
-            // 3. 如果是隧道转发，最后删除转发链
-            if (tunnel.getType() == 1 && inNode != null) {
-                try {
-                    GostUtil.DeleteChains(inNode.getId(), serviceName);
-                } catch (Exception e) {
-                    // 转发链删除失败，记录但继续
-                }
-            }
-            
-        } catch (Exception e) {
-            // 服务删除失败，记录错误
-            throw new RuntimeException("删除转发服务失败，转发ID：" + forward.getId() + "，错误：" + e.getMessage(), e);
-        }
-    }
-    
-    /**
-     * 根据用户ID和隧道ID获取用户隧道权限
-     * 
-     * @param userId 用户ID
-     * @param tunnelId 隧道ID
-     * @return 用户隧道权限对象
-     */
-    private UserTunnel getUserTunnelByUserAndTunnel(Integer userId, Integer tunnelId) {
-        try {
-            QueryWrapper<UserTunnel> queryWrapper = new QueryWrapper<>();
-            queryWrapper.eq("user_id", userId).eq("tunnel_id", tunnelId);
-            return this.getOne(queryWrapper);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-    
-    /**
-     * 构建服务名称
-     * 
-     * @param forwardId 转发ID
-     * @param userId 用户ID
-     * @param userTunnelId 用户隧道ID
-     * @return 服务名称
-     */
-    private String buildServiceName(Long forwardId, Long userId, Integer userTunnelId) {
-        return forwardId + "_" + userId + "_" + userTunnelId;
-    }
-
 
 }

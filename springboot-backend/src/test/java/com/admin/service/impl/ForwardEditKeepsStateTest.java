@@ -1,10 +1,13 @@
 package com.admin.service.impl;
 
-import com.admin.common.dto.ForwardUpdateDto;
 import com.admin.common.dto.GostDto;
 import com.admin.common.lang.R;
+import com.admin.common.utils.TunnelResolver;
 import com.admin.entity.Forward;
 import com.admin.entity.Tunnel;
+import com.admin.entity.TaskQueue;
+import com.admin.service.NodeService;
+import com.admin.service.UserService;
 import com.admin.service.TaskQueueService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,6 +26,7 @@ import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class ForwardEditKeepsStateTest {
 
@@ -126,10 +130,33 @@ class ForwardEditKeepsStateTest {
     }
 
     @Test
-    void offlineTunnelChangeIsSavedWithoutQueueing() {
-        service.saveUpdatedForward(updated, exist(0), tunnel, true, NAME, R.err("节点不在线"));
+    void offlineTunnelChangeDoesNotSaveNewPathOrChangeTheOldState() {
+        R result = service.saveUpdatedForward(updated, exist(0), tunnel, true, NAME, R.err("节点不在线"));
 
-        assertEquals(0, updated.getStatus());
+        assertEquals(-1, result.getCode());
+        assertEquals("节点不在线", result.getMsg());
+        verify(service, never()).updateById(any(Forward.class));
+        verify(service, never()).restorePausedStatus(anyLong());
+        assertEquals(0, enqueued());
+    }
+
+    @Test
+    void pathSwitchChecksOldNodesBeforeRemovingAnyService() {
+        Forward previous = exist(1);
+        Tunnel oldTunnel = new Tunnel();
+        oldTunnel.setInNodeId(99L);
+        oldTunnel.setType(1);
+        TunnelResolver resolver = mock(TunnelResolver.class);
+        doReturn(oldTunnel).when(resolver).resolveTunnel(previous);
+        ReflectionTestUtils.setField(service, "tunnelResolver", resolver);
+
+        R result = ReflectionTestUtils.invokeMethod(service, "updateGostServicesWithTunnelChange",
+                previous, updated, tunnel, null, null, null);
+
+        assertEquals(-1, result.getCode());
+        assertEquals("节点 99 不在线，请等相关节点上线后再切换转发路径", result.getMsg());
+        verify(service, never()).updateById(any(Forward.class));
+        verify(resolver, never()).resolveUserTunnel(any(), any(Forward.class));
         assertEquals(0, enqueued());
     }
 
@@ -186,40 +213,22 @@ class ForwardEditKeepsStateTest {
     }
 
     @Test
-    void tunnelSyncCopiesEveryRuleSetting() {
-        Forward forward = new Forward();
-        forward.setId(7L);
-        forward.setUserId(5);
-        forward.setName("rule");
-        forward.setTunnelId(3);
-        forward.setRemoteAddr("198.51.100.9:443");
-        forward.setStrategy("round");
-        forward.setWeights("1,2");
-        forward.setInPort(3001);
-        forward.setInterfaceName("eth0");
-        forward.setGroupId(4L);
-        forward.setAcceptProxyProtocol(1);
-        forward.setSendProxyProtocol(2);
-        forward.setIpLimit(10);
-        forward.setConnLimit(20);
-        forward.setSpeedLimit(30);
+    void unchangedTunnelEditRetriesPendingRuleSync() {
+        updated.setTunnelId(3);
+        updated.setStatus(1);
+        tunnel.setStatus(1);
+        TunnelResolver resolver = mock(TunnelResolver.class);
+        ReflectionTestUtils.setField(service, "tunnelResolver", resolver);
+        ReflectionTestUtils.setField(service, "nodeService", mock(NodeService.class));
+        ReflectionTestUtils.setField(service, "userService", mock(UserService.class));
+        when(resolver.resolveTunnel(updated)).thenReturn(tunnel);
+        doReturn(updated).when(service).getById(7L);
+        TaskQueue pending = new TaskQueue();
+        pending.setPayload("{\"forwardId\":7}");
+        when(taskQueue.getOne(any())).thenReturn(null, pending);
 
-        ForwardUpdateDto dto = TunnelServiceImpl.toForwardUpdateDto(forward);
-
-        assertEquals(7L, dto.getId());
-        assertEquals(5, dto.getUserId());
-        assertEquals("rule", dto.getName());
-        assertEquals(3, dto.getTunnelId());
-        assertEquals("198.51.100.9:443", dto.getRemoteAddr());
-        assertEquals("round", dto.getStrategy());
-        assertEquals("1,2", dto.getWeights());
-        assertEquals(3001, dto.getInPort());
-        assertEquals("eth0", dto.getInterfaceName());
-        assertEquals(4L, dto.getGroupId());
-        assertEquals(1, dto.getAcceptProxyProtocol());
-        assertEquals(2, dto.getSendProxyProtocol());
-        assertEquals(10, dto.getIpLimit());
-        assertEquals(20, dto.getConnLimit());
-        assertEquals(30, dto.getSpeedLimit());
+        assertEquals("入口节点不存在", service.syncForwardForTunnel(7L, 3, true).getMsg());
+        assertEquals("入口节点不存在", service.syncForwardForTunnel(7L, 3, false).getMsg());
+        assertEquals(2, enqueued());
     }
 }

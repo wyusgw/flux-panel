@@ -90,16 +90,52 @@ public class GostUtil {
             JSONObject service = createServiceConfig(name, in_port, limiter, remoteAddr, protocol, fow_type, tunnel, strategy, weights, interfaceName, climiter, acceptProxyProtocol, sendProxyProtocol);
             services.add(service);
         }
-        return WebSocketServer.send_msg(node_id, services, "UpdateService");
+        GostDto result = WebSocketServer.send_msg(node_id, services, "UpdateService");
+        if (!isMissingService(result, name + "_tcp") && !isMissingService(result, name + "_udp")) {
+            return result;
+        }
+        // 旧节点批量更新要求 TCP、UDP 同时存在；逐个补齐缺少的服务。
+        for (Object service : services) {
+            String serviceName = ((JSONObject) service).getString("name");
+            JSONArray single = new JSONArray(Collections.singletonList(service));
+            result = WebSocketServer.send_msg(node_id, single, "UpdateService");
+            if (isMissingService(result, serviceName)) {
+                result = WebSocketServer.send_msg(node_id, single, "AddService");
+            }
+            if (!"OK".equals(result.getMsg())) {
+                return result;
+            }
+        }
+        return result;
     }
 
     public static GostDto DeleteService(Long node_id, String name) {
+        String tcp = name + "_tcp";
+        String udp = name + "_udp";
+        GostDto result = deleteServices(node_id, tcp, udp);
+        if (isMissingService(result, tcp)) {
+            return DeleteNamedService(node_id, udp);
+        }
+        if (isMissingService(result, udp)) {
+            return DeleteNamedService(node_id, tcp);
+        }
+        return result;
+    }
+
+    public static GostDto DeleteNamedService(Long nodeId, String name) {
+        GostDto result = deleteServices(nodeId, name);
+        if (isMissingService(result, name)) {
+            result.setMsg("OK");
+        }
+        return result;
+    }
+
+    private static GostDto deleteServices(Long nodeId, String... names) {
         JSONObject data = new JSONObject();
         JSONArray services = new JSONArray();
-        services.add(name + "_tcp");
-        services.add(name + "_udp");
+        Collections.addAll(services, names);
         data.put("services", services);
-        return WebSocketServer.send_msg(node_id, data, "DeleteService");
+        return WebSocketServer.send_msg(nodeId, data, "DeleteService");
     }
 
     public static GostDto AddRemoteService(Long node_id, String name, Integer out_port, String remoteAddr,  String protocol, String strategy, String weights, String interfaceName) {
@@ -162,12 +198,17 @@ public class GostUtil {
     }
 
     public static GostDto PauseService(Long node_id, String name) {
-        JSONObject data = new JSONObject();
-        JSONArray services = new JSONArray();
-        services.add(name + "_tcp");
-        services.add(name + "_udp");
-        data.put("services", services);
-        return WebSocketServer.send_msg(node_id, data, "PauseService");
+        String tcp = name + "_tcp";
+        String udp = name + "_udp";
+        GostDto result = pauseServices(node_id, tcp, udp);
+        // 旧节点在批量请求中只要有一个服务不存在，就不会暂停仍在运行的那个。
+        if (isMissingService(result, tcp)) {
+            return pauseIfPresent(node_id, udp);
+        }
+        if (isMissingService(result, udp)) {
+            return pauseIfPresent(node_id, tcp);
+        }
+        return result;
     }
 
     public static GostDto ResumeService(Long node_id, String name) {
@@ -180,11 +221,27 @@ public class GostUtil {
     }
 
     public static GostDto PauseRemoteService(Long node_id, String name) {
+        return pauseIfPresent(node_id, name + "_tls");
+    }
+
+    private static GostDto pauseIfPresent(Long nodeId, String name) {
+        GostDto result = pauseServices(nodeId, name);
+        if (isMissingService(result, name)) {
+            result.setMsg("OK");
+        }
+        return result;
+    }
+
+    private static boolean isMissingService(GostDto result, String name) {
+        return ("service " + name + " not found").equals(result.getMsg());
+    }
+
+    private static GostDto pauseServices(Long nodeId, String... names) {
         JSONObject data = new JSONObject();
         JSONArray services = new JSONArray();
-        services.add(name + "_tls");
+        Collections.addAll(services, names);
         data.put("services", services);
-        return WebSocketServer.send_msg(node_id, data, "PauseService");
+        return WebSocketServer.send_msg(nodeId, data, "PauseService");
     }
 
     public static GostDto ResumeRemoteService(Long node_id, String name) {

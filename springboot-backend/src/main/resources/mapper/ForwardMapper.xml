@@ -2,6 +2,15 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.admin.mapper.ForwardMapper">
 
+    <sql id="pendingSync">
+        EXISTS (
+            SELECT 1 FROM task_queue q
+            WHERE q.task_type = 'FORWARD_SYNC'
+              AND q.dedup_key = CONCAT('', f.id)
+              AND q.status = 'PENDING'
+        ) AS syncPending
+    </sql>
+
     <!-- 查询所有转发信息（包含隧道信息） -->
     <select id="selectAllForwardsWithTunnel" resultType="com.admin.common.dto.ForwardWithTunnelDto">
         SELECT
@@ -13,6 +22,7 @@
             f.out_port AS outPort,
             f.remote_addr AS remoteAddr,
             f.status,
+            <include refid="pendingSync"/>,
             f.created_time AS createdTime,
             f.updated_time AS updatedTime,
             f.user_name AS userName,
@@ -54,6 +64,7 @@
             f.out_port AS outPort,
             f.remote_addr AS remoteAddr,
             f.status,
+            <include refid="pendingSync"/>,
             f.created_time AS createdTime,
             f.updated_time AS updatedTime,
             f.user_name AS userName,

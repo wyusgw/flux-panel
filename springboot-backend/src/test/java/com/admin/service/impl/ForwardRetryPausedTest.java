@@ -101,7 +101,7 @@ class ForwardRetryPausedTest {
         verify(service, never()).pauseOnNode(any(), anyString());
     }
 
-    /** 走真实的 retrySyncForward：节点未连接时推送失败，暂停的规则要还原，不能停留在异常状态 */
+    /** 走真实的 retrySyncForward，节点会话未连接 */
     private R retryWithOfflineNodes() {
         TunnelResolver resolver = mock(TunnelResolver.class);
         NodeService nodeService = mock(NodeService.class);
@@ -111,6 +111,7 @@ class ForwardRetryPausedTest {
         when(resolver.resolveTunnel(forward)).thenReturn(tunnel);
         ReflectionTestUtils.setField(service, "tunnelResolver", resolver);
         ReflectionTestUtils.setField(service, "nodeService", nodeService);
+        ReflectionTestUtils.setField(service, "userService", mock(com.admin.service.UserService.class));
         doReturn(forward).when(service).getById(7L);
         doReturn(true).when(service).updateById(any(Forward.class));
         return service.retrySyncForward(7L);
@@ -122,7 +123,9 @@ class ForwardRetryPausedTest {
 
         assertNotEquals(0, result.getCode());
         assertEquals(0, forward.getStatus());
-        verify(service).restorePausedStatus(7L);
+        verify(service).pauseOnNode(10L, "7_5_0");
+        verify(service).pauseRemoteOnNode(20L, "7_5_0");
+        verify(service, never()).updateById(any(Forward.class));
     }
 
     @Test

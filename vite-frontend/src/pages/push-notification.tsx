@@ -346,7 +346,9 @@ export default function PushNotificationPage() {
               <HelpTooltip content="用于向用户 / 管理员发送充值到账、设备上下线等推送通知，采用长轮询方式接收 Telegram 消息，无需公网 HTTPS 入口">Telegram Bot 推送通道</HelpTooltip>
             </h1>
           </div>
-          <Button size="sm" color={telegramChanged ? 'primary' : 'default'} isDisabled={!telegramChanged} onPress={saveTelegramChannel} isLoading={telegramSaving}>保存通道配置</Button>
+          <Button size="sm" color={telegramChanged ? 'primary' : 'default'} isDisabled={!telegramChanged && !(telegramEnabled && telegramToken)} onPress={saveTelegramChannel} isLoading={telegramSaving}>
+            {telegramChanged ? '保存通道配置' : '重新同步通道配置'}
+          </Button>
         </CardHeader>
         <CardBody className="p-4 lg:p-5 space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-center">

@@ -5,9 +5,12 @@ import com.admin.mapper.ViteConfigMapper;
 import com.admin.service.ViteConfigService;
 import com.admin.common.lang.R;
 import com.admin.common.utils.TelegramBotUtil;
+import com.admin.common.utils.WebSocketServer;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import java.util.HashMap;
@@ -34,6 +37,9 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
     private static final String ERROR_UPDATE_MSG = "配置更新失败";
     private static final String ERROR_CONFIG_NOT_FOUND = "配置不存在";
     private static final String ERROR_CONFIG_NAME_REQUIRED = "配置名称不能为空";
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     // ========== 公共接口实现 ==========
 
@@ -92,23 +98,37 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
      * @return 更新结果响应
      */
     @Override
-    public R updateConfigs(Map<String, String> configMap) {
+    public synchronized R updateConfigs(Map<String, String> configMap) {
         if (configMap == null || configMap.isEmpty()) {
             return R.err("配置数据不能为空");
         }
 
         try {
-            for (Map.Entry<String, String> entry : configMap.entrySet()) {
-                String name = entry.getKey();
-                String value = entry.getValue();
-                
-                if (!StringUtils.hasText(name)) {
-                    continue; // 跳过无效的配置名
+            R result = transactionTemplate.execute(status -> {
+                boolean telegramChanged = configMap.containsKey("telegram_bot_token")
+                        || configMap.containsKey("telegram_webhook_url")
+                        || "true".equals(configMap.get("telegram_enabled"));
+                String previousToken = telegramChanged ? configText(getConfigValueInternal("telegram_bot_token")) : "";
+                String previousUrl = telegramChanged ? configText(getConfigValueInternal("telegram_webhook_url")) : "";
+                for (Map.Entry<String, String> entry : configMap.entrySet()) {
+                    if (StringUtils.hasText(entry.getKey())) {
+                        updateOrCreateConfig(entry.getKey(), configText(entry.getValue()));
+                    }
                 }
-                
-                updateOrCreateConfig(name, value);
+                if (telegramChanged) {
+                    R telegram = applyTelegramChannel(configMap, previousToken, previousUrl);
+                    if (telegram.getCode() != 0) {
+                        status.setRollbackOnly();
+                        return telegram;
+                    }
+                }
+                return R.ok(SUCCESS_UPDATE_MSG);
+            });
+            if (result.getCode() == 0 && (configMap.containsKey("device_offline_retain_enabled")
+                    || configMap.containsKey("device_offline_retain_seconds"))) {
+                WebSocketServer.broadcastMessage("{\"type\":\"deviceOfflineConfigChanged\"}");
             }
-            return R.ok(SUCCESS_UPDATE_MSG);
+            return result;
         } catch (Exception e) {
             return R.err(ERROR_UPDATE_MSG + ": " + e.getMessage());
         }
@@ -157,6 +177,10 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
 
     private static String emptyToNull(String value) {
         return value == null || value.isEmpty() ? null : value;
+    }
+
+    private static String configText(String value) {
+        return value == null ? "" : value;
     }
 
     // ========== 私有辅助方法 ==========
@@ -221,62 +245,42 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         queryWrapper.eq("name", name);
         ViteConfig existingConfig = this.getOne(queryWrapper);
 
-        if (existingConfig != null) {
-            // 更新现有配置
-            existingConfig.setValue(value);
-            existingConfig.setTime(System.currentTimeMillis());
-            this.updateById(existingConfig);
-        } else {
-            // 创建新配置
-            ViteConfig newConfig = new ViteConfig();
-            newConfig.setName(name);
-            newConfig.setValue(value);
-            newConfig.setTime(System.currentTimeMillis());
-            this.save(newConfig);
+        ViteConfig config = existingConfig != null ? existingConfig : new ViteConfig();
+        if (existingConfig != null && java.util.Objects.equals(config.getValue(), value)) {
+            return;
         }
-
-        // Bot Token 保存时顺带校验并自动回填机器人用户名，供绑定页面生成 t.me 深链
-        if ("telegram_bot_token".equals(name)) {
-            String username = TelegramBotUtil.getMe(value);
-            if (username != null) {
-                QueryWrapper<ViteConfig> usernameQuery = new QueryWrapper<>();
-                usernameQuery.eq("name", "telegram_bot_username");
-                ViteConfig usernameConfig = this.getOne(usernameQuery);
-                if (usernameConfig != null) {
-                    usernameConfig.setValue(username);
-                    usernameConfig.setTime(System.currentTimeMillis());
-                    this.updateById(usernameConfig);
-                } else {
-                    ViteConfig newUsernameConfig = new ViteConfig();
-                    newUsernameConfig.setName("telegram_bot_username");
-                    newUsernameConfig.setValue(username);
-                    newUsernameConfig.setTime(System.currentTimeMillis());
-                    this.save(newUsernameConfig);
-                }
-            }
-        }
-
-        // Bot Token 或 Webhook URL 任一项变更时，都需要按最新的两个值重新同步 Webhook 注册状态：
-        // Webhook URL 非空则注册 Webhook（此后长轮询会自动让路）；为空则取消注册，回退为长轮询。
-        if ("telegram_bot_token".equals(name) || "telegram_webhook_url".equals(name)) {
-            syncTelegramWebhook();
+        config.setName(name);
+        config.setValue(value);
+        config.setTime(System.currentTimeMillis());
+        if (!(existingConfig != null ? this.updateById(config) : this.save(config))) {
+            throw new IllegalStateException("无法保存配置项 " + name);
         }
     }
 
-    /**
-     * 按当前保存的 telegram_bot_token / telegram_webhook_url 同步 Telegram 的 Webhook 注册状态
-     */
-    private void syncTelegramWebhook() {
-        String token = getConfigValueInternal("telegram_bot_token");
-        String webhookUrl = getConfigValueInternal("telegram_webhook_url");
-        if (token == null || token.isEmpty()) {
-            return;
+    private R applyTelegramChannel(Map<String, String> changes, String previousToken, String previousUrl) {
+        String token = configText(changes.getOrDefault("telegram_bot_token", previousToken));
+        String url = configText(changes.getOrDefault("telegram_webhook_url", previousUrl));
+        if ("false".equals(changes.get("telegram_enabled")) && token.equals(previousToken) && url.equals(previousUrl)) {
+            return R.ok();
         }
-        if (webhookUrl != null && !webhookUrl.isEmpty()) {
-            TelegramBotUtil.setWebhook(token, webhookUrl);
-        } else {
-            TelegramBotUtil.deleteWebhook(token);
+        if (token.isEmpty() && (!url.isEmpty() || "true".equals(changes.get("telegram_enabled")))) {
+            return R.err("请先填写 Telegram Bot Token");
         }
+        if (!token.equals(previousToken)) {
+            String username = token.isEmpty() ? "" : TelegramBotUtil.getMe(token);
+            if (username == null) {
+                return R.err("Telegram Bot Token 验证失败，请检查配置后重试");
+            }
+            updateOrCreateConfig("telegram_bot_username", username);
+        }
+
+        // Telegram 确认后才提交配置；Webhook 失败时保留原设置与接收方式。
+        if (!url.isEmpty()) {
+            return TelegramBotUtil.setWebhook(token, url) ? R.ok() : R.err("Telegram Webhook 注册失败，原配置已保留");
+        }
+        String pollingToken = token.isEmpty() && !previousUrl.isEmpty() ? previousToken : token;
+        return pollingToken.isEmpty() || TelegramBotUtil.deleteWebhook(pollingToken)
+                ? R.ok() : R.err("Telegram Webhook 取消失败，原配置已保留");
     }
 
     private String getConfigValueInternal(String name) {

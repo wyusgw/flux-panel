@@ -19,6 +19,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -62,7 +63,7 @@ public class NodeTrafficCycleServiceImpl extends ServiceImpl<NodeTrafficCycleMap
                 state.setLastRawUp(rawUp);
                 state.setLastRawDown(rawDown);
             }
-            if (state.getCycleStart() == null || state.getCycleStart() < cycleStart) {
+            if (!Objects.equals(state.getCycleStart(), cycleStart)) {
                 // 进入新周期（或重置日被改动后起点落在新的位置）：清零重新累计
                 state.setCycleStart(cycleStart);
                 state.setUpBytes(0L);
@@ -125,7 +126,7 @@ public class NodeTrafficCycleServiceImpl extends ServiceImpl<NodeTrafficCycleMap
         NodeTrafficCycle state = states.computeIfAbsent(nodeId, this::loadOrCreate);
         synchronized (state) {
             long cycleStart = currentCycleStart(System.currentTimeMillis(), getResetDay(), getResetTime());
-            if (state.getCycleStart() == null || state.getCycleStart() < cycleStart) {
+            if (!Objects.equals(state.getCycleStart(), cycleStart)) {
                 return 0L;
             }
             return state.getUpBytes() + state.getDownBytes();

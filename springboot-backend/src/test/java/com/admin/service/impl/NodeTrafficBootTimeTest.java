@@ -1,8 +1,11 @@
 package com.admin.service.impl;
 
+import com.admin.entity.NodeTrafficCycle;
 import com.admin.service.ViteConfigService;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.LocalTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -70,6 +73,23 @@ class NodeTrafficBootTimeTest {
         service.record(1L, 100, 100);
         // 不知道是否重启：读数变小当作重启，本次读数整体计入
         assertEquals(200, service.usedBytes(1L));
+    }
+
+    @Test
+    void adoptsEarlierCycleStartAndKeepsRawCounters() {
+        NodeTrafficCycleServiceImpl service = cycles();
+        long cycleStart = NodeTrafficCycleServiceImpl.currentCycleStart(System.currentTimeMillis(), 1, LocalTime.MIDNIGHT);
+        NodeTrafficCycle saved = new NodeTrafficCycle();
+        saved.setCycleStart(cycleStart + 60_000L);
+        saved.setUpBytes(500L);
+        saved.setDownBytes(600L);
+        saved.setLastRawUp(1000L);
+        saved.setLastRawDown(2000L);
+        doReturn(saved).when(service).getOne(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+
+        assertEquals(0L, service.usedBytes(1L));
+        assertEquals(cycleStart, service.record(1L, 1010L, 2020L).getCycleStart());
+        assertEquals(30L, service.usedBytes(1L));
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.admin.common.lang.R;
 import com.admin.entity.PackagePlan;
 import com.admin.entity.User;
 import com.admin.entity.UserGroup;
+import com.admin.mapper.UserMapper;
 import com.admin.service.ForwardService;
 import com.admin.service.UserGroupService;
 import com.admin.service.UserService;
@@ -39,6 +40,7 @@ class PackagePlanPushTest {
     private UserService users;
     private UserGroupService groups;
     private ForwardService forwards;
+    private UserMapper userMapper;
 
     @BeforeEach
     void setUp() {
@@ -46,6 +48,8 @@ class PackagePlanPushTest {
         users = mock(UserService.class);
         groups = mock(UserGroupService.class);
         forwards = mock(ForwardService.class);
+        userMapper = mock(UserMapper.class);
+        when(users.getBaseMapper()).thenReturn(userMapper);
         ReflectionTestUtils.setField(service, "userService", users);
         ReflectionTestUtils.setField(service, "userGroupService", groups);
         ReflectionTestUtils.setField(service, "forwardService", forwards);
@@ -71,7 +75,7 @@ class PackagePlanPushTest {
     @SuppressWarnings("unchecked")
     private String pushedSql() {
         ArgumentCaptor<Wrapper<User>> captor = ArgumentCaptor.forClass(Wrapper.class);
-        verify(users).update(eq(null), captor.capture());
+        verify(userMapper).update(eq(null), captor.capture());
         return ((UpdateWrapper<User>) captor.getValue()).getSqlSet();
     }
 
@@ -79,6 +83,7 @@ class PackagePlanPushTest {
     void pushesOnlyTheChosenFieldsToHoldersOfThePlan() {
         doReturn(plan(PackagePlan.TYPE_MONTHLY, 0, 8)).when(service).getById(7L);
         when(users.list(any(Wrapper.class))).thenReturn(Arrays.asList(user(1), user(2)));
+        when(userMapper.update(eq(null), any(Wrapper.class))).thenReturn(2);
 
         R result = service.pushPackagePlanToUsers(7L, true, false, true, false);
 
@@ -98,11 +103,12 @@ class PackagePlanPushTest {
     void unlimitedTrafficAndRulesAreWrittenAsTheUnlimitedMarker() {
         doReturn(plan(PackagePlan.TYPE_TRAFFIC, 0, 0)).when(service).getById(7L);
         when(users.list(any(Wrapper.class))).thenReturn(Collections.singletonList(user(1)));
+        when(userMapper.update(eq(null), any(Wrapper.class))).thenReturn(1);
 
         service.pushPackagePlanToUsers(7L, true, false, true, false);
 
         ArgumentCaptor<Wrapper<User>> captor = ArgumentCaptor.forClass(Wrapper.class);
-        verify(users).update(eq(null), captor.capture());
+        verify(userMapper).update(eq(null), captor.capture());
         UpdateWrapper<User> wrapper = (UpdateWrapper<User>) captor.getValue();
         assertTrue(wrapper.getParamNameValuePairs().values().stream().filter(v -> Long.valueOf(99999L).equals(v)).count() >= 2);
     }
@@ -115,10 +121,21 @@ class PackagePlanPushTest {
 
         service.pushPackagePlanToUsers(7L, false, false, false, true);
 
-        verify(users, never()).update(any(), any(Wrapper.class));
+        verify(userMapper, never()).update(any(), any(Wrapper.class));
         ArgumentCaptor<Collection<Integer>> ids = ArgumentCaptor.forClass(Collection.class);
         verify(forwards).refreshLimitsAfterCommit(ids.capture());
         assertEquals(Arrays.asList(1, 2), ids.getValue());
+    }
+
+    @Test
+    void reportsNoWriteAsFailureAndCountsOnlyUpdatedHolders() {
+        doReturn(plan(PackagePlan.TYPE_MONTHLY, 10, 8)).when(service).getById(7L);
+        when(users.list(any(Wrapper.class))).thenReturn(Arrays.asList(user(1), user(2)));
+        when(userMapper.update(eq(null), any(Wrapper.class))).thenReturn(0, 1);
+
+        assertEquals(-1, service.pushPackagePlanToUsers(7L, true, false, false, true).getCode());
+        verify(forwards, never()).refreshLimitsAfterCommit(any());
+        assertEquals(1, service.pushPackagePlanToUsers(7L, true, false, false, false).getData());
     }
 
     @Test
@@ -128,7 +145,7 @@ class PackagePlanPushTest {
 
         doReturn(plan(PackagePlan.TYPE_MONTHLY, 10, 0)).when(service).getById(7L);
         assertEquals("请选择要推送的内容", service.pushPackagePlanToUsers(7L, false, false, false, false).getMsg());
-        verify(users, never()).update(any(), any(Wrapper.class));
+        verify(userMapper, never()).update(any(), any(Wrapper.class));
     }
 
     @Test
@@ -137,7 +154,7 @@ class PackagePlanPushTest {
         when(users.list(any(Wrapper.class))).thenReturn(Collections.emptyList());
 
         assertEquals(0, service.pushPackagePlanToUsers(7L, true, true, true, true).getData());
-        verify(users, never()).update(any(), any(Wrapper.class));
+        verify(userMapper, never()).update(any(), any(Wrapper.class));
         verify(forwards, never()).refreshLimitsAfterCommit(any());
     }
 }

@@ -208,8 +208,9 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
             return R.ok(0);
         }
 
+        int affected = userIds.size();
         if (flow || group || rules) {
-            UpdateWrapper<User> wrapper = new UpdateWrapper<User>().eq("package_id", plan.getId());
+            UpdateWrapper<User> wrapper = new UpdateWrapper<User>().eq("package_id", plan.getId()).in("id", userIds);
             if (flow) {
                 wrapper.set("flow", plan.getTraffic() == null || plan.getTraffic() <= 0 ? UNLIMITED_QUOTA : plan.getTraffic());
             }
@@ -220,13 +221,16 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
                 wrapper.set("num", plan.getMaxRules() == null || plan.getMaxRules() <= 0 ? UNLIMITED_QUOTA : plan.getMaxRules());
             }
             wrapper.set("updated_time", System.currentTimeMillis());
-            userService.update(null, wrapper);
+            affected = userService.getBaseMapper().update(null, wrapper);
+            if (affected == 0) {
+                return R.err("套餐推送失败，未更新任何用户");
+            }
         }
         if (limits) {
             forwardService.refreshLimitsAfterCommit(userIds);
         }
         // 返回推送到的用户数，前端据此提示
-        return R.ok(userIds.size());
+        return R.ok(affected);
     }
 
     /**

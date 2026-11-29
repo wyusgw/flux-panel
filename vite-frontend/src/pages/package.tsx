@@ -218,7 +218,14 @@ export default function PackagePlanPage() {
     try {
       const res = await pushPackagePlanUpdate({ id: pushTarget.id, ...pushOptions });
       if (res.code === 0) {
-        toast.success(res.data > 0 ? `已推送给 ${res.data} 个用户` : '没有持有此套餐的用户');
+        const limitsOnly = pushOptions.limits && !pushOptions.flow && !pushOptions.group && !pushOptions.rules;
+        if (res.data <= 0) {
+          toast.success('没有持有此套餐的用户');
+        } else if (limitsOnly) {
+          toast.success(`已安排 ${res.data} 个用户的限速同步`);
+        } else {
+          toast.success(`已推送给 ${res.data} 个用户`);
+        }
         setPushTarget(null);
       } else {
         showApiFailure('套餐推送', res);

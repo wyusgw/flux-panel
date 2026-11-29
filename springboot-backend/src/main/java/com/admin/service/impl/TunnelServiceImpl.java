@@ -55,9 +55,6 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
     /** 隧道状态常量 */
     private static final int TUNNEL_STATUS_ACTIVE = 1;      // 启用状态
     
-    /** 节点状态常量 */
-    private static final int NODE_STATUS_ONLINE = 1;        // 节点在线状态
-    
     /** 用户角色常量 */
     private static final int ADMIN_ROLE_ID = 0;             // 管理员角色ID
     
@@ -78,8 +75,6 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
     private static final String ERROR_IN_PORT_RANGE_INVALID = "入口端口开始不能大于结束端口";
     private static final String ERROR_OUT_PORT_RANGE_INVALID = "出口端口开始不能大于结束端口";
     private static final String ERROR_NO_AVAILABLE_TUNNELS = "暂无可用隧道";
-    private static final String ERROR_IN_NODE_OFFLINE = "入口节点当前离线，请确保节点正常运行";
-    private static final String ERROR_OUT_NODE_OFFLINE = "出口节点当前离线，请确保节点正常运行";
     
     /** 使用检查相关消息 */
     private static final String ERROR_FORWARDS_IN_USE = "该隧道还有 %d 个转发在使用，请先删除相关转发";
@@ -124,17 +119,17 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
             }
         }
 
-        // 3. 验证入口节点和端口
-        NodeValidationResult inNodeValidation = validateInNode(tunnelDto);
-        if (inNodeValidation.isHasError()) {
-            return R.err(inNodeValidation.getErrorMessage());
+        // 创建隧道只保存配置，入口、出口设备可以离线。
+        Node inNode = nodeService.getById(tunnelDto.getInNodeId());
+        if (inNode == null) {
+            return R.err(ERROR_IN_NODE_NOT_FOUND);
         }
 
         // 4. 构建隧道实体
-        Tunnel tunnel = buildTunnelEntity(tunnelDto, inNodeValidation.getNode());
+        Tunnel tunnel = buildTunnelEntity(tunnelDto, inNode);
 
         // 5. 根据隧道类型设置出口参数
-        R outNodeSetupResult = setupOutNodeParameters(tunnel, tunnelDto, inNodeValidation.getNode().getServerIp());
+        R outNodeSetupResult = setupOutNodeParameters(tunnel, tunnelDto, inNode.getServerIp());
         if (outNodeSetupResult.getCode() != 0) {
             return outNodeSetupResult;
         }
@@ -348,27 +343,6 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
     }
 
     /**
-     * 验证入口节点和端口
-     * 
-     * @param tunnelDto 隧道创建DTO
-     * @return 节点验证结果
-     */
-    private NodeValidationResult validateInNode(TunnelDto tunnelDto) {
-        // 验证入口节点是否存在
-        Node inNode = nodeService.getById(tunnelDto.getInNodeId());
-        if (inNode == null) {
-            return NodeValidationResult.error(ERROR_IN_NODE_NOT_FOUND);
-        }
-
-        // 验证入口节点是否在线
-        if (inNode.getStatus() != NODE_STATUS_ONLINE) {
-            return NodeValidationResult.error(ERROR_IN_NODE_OFFLINE);
-        }
-
-        return NodeValidationResult.success(inNode);
-    }
-
-    /**
      * 构建隧道实体对象
      * 
      * @param tunnelDto 隧道创建DTO
@@ -472,10 +446,6 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
             return R.err(ERROR_OUT_NODE_NOT_FOUND);
         }
         
-        // 验证出口节点是否在线
-        if (outNode.getStatus() != NODE_STATUS_ONLINE) {
-            return R.err(ERROR_OUT_NODE_OFFLINE);
-        }
         // 设置出口参数
         tunnel.setOutNodeId(tunnelDto.getOutNodeId());
         tunnel.setOutIp(outNode.getServerIp());
@@ -777,30 +747,6 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
     private static class UserInfo {
         private final Integer userId;
         private final Integer roleId;
-    }
-
-    /**
-     * 节点验证结果封装类
-     */
-    @Data
-    private static class NodeValidationResult {
-        private final boolean hasError;
-        private final String errorMessage;
-        private final Node node;
-
-        private NodeValidationResult(boolean hasError, String errorMessage, Node node) {
-            this.hasError = hasError;
-            this.errorMessage = errorMessage;
-            this.node = node;
-        }
-
-        public static NodeValidationResult success(Node node) {
-            return new NodeValidationResult(false, null, node);
-        }
-
-        public static NodeValidationResult error(String errorMessage) {
-            return new NodeValidationResult(true, errorMessage, null);
-        }
     }
 
 }

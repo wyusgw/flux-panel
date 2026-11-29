@@ -594,28 +594,29 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
      */
     @Override
     public R reset(ResetFlowDto resetFlowDto) {
-        if (resetFlowDto.getType() == 1){ // 清零账号流量
+        if (Integer.valueOf(1).equals(resetFlowDto.getType())) {
             User user = this.getById(resetFlowDto.getId());
             if (user == null) return R.err(ERROR_USER_NOT_FOUND);
             // 和修改、删除用户一致：管理员账号只有全权限管理员能操作
             if (Integer.valueOf(ADMIN_ROLE_ID).equals(user.getRoleId()) && !isCurrentFullAdmin()) {
                 return R.err(403, ERROR_NEED_FULL_ADMIN);
             }
-            user.setInFlow(0L);
-            user.setOutFlow(0L);
-            this.updateById(user);
-        }else { // 清零隧道流量
+            boolean updated = this.update(null, new UpdateWrapper<User>().eq("id", user.getId())
+                    .set("in_flow", 0L).set("out_flow", 0L));
+            return updated ? R.ok() : R.err("账号流量重置失败");
+        }
+        if (Integer.valueOf(2).equals(resetFlowDto.getType())) {
             UserTunnel tunnel = userTunnelService.getById(resetFlowDto.getId());
             if (tunnel == null) return R.err("隧道不存在");
             User owner = this.getById(tunnel.getUserId());
             if (owner != null && Integer.valueOf(ADMIN_ROLE_ID).equals(owner.getRoleId()) && !isCurrentFullAdmin()) {
                 return R.err(403, ERROR_NEED_FULL_ADMIN);
             }
-            tunnel.setInFlow(0L);
-            tunnel.setOutFlow(0L);
-            userTunnelService.updateById(tunnel);
+            boolean updated = userTunnelService.update(null, new UpdateWrapper<UserTunnel>().eq("id", tunnel.getId())
+                    .set("in_flow", 0L).set("out_flow", 0L));
+            return updated ? R.ok() : R.err("隧道流量重置失败");
         }
-        return R.ok();
+        return R.err("流量重置类型无效");
     }
 
     /**

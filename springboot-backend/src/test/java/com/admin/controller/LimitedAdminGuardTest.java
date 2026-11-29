@@ -21,6 +21,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -108,7 +109,7 @@ class LimitedAdminGuardTest {
             doReturn(record).when(users).getById(record.getId());
             doReturn(record).when(users).getById(record.getId().intValue());
         }
-        doReturn(true).when(users).updateById(any(User.class));
+        doReturn(true).when(users).update(isNull(), any(Wrapper.class));
         return users;
     }
 

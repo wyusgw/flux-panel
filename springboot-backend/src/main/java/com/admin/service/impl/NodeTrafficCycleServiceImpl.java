@@ -134,18 +134,32 @@ public class NodeTrafficCycleServiceImpl extends ServiceImpl<NodeTrafficCycleMap
     }
 
     @Override
-    public void clear(Long nodeId) {
+    public boolean clear(Long nodeId) {
         NodeTrafficCycle state = states.computeIfAbsent(nodeId, this::loadOrCreate);
         synchronized (state) {
             // 从没上报过就没有可清的，也不能落库：周期起点不允许为空
             if (state.getCycleStart() == null) {
-                return;
+                return true;
             }
-            // 只清累计值，网卡计数基准要保留，否则下次上报会把整个网卡计数都算成增量
-            state.setUpBytes(0L);
-            state.setDownBytes(0L);
-            state.setUpdatedTime(System.currentTimeMillis());
-            dirty.add(nodeId);
+            // 保留网卡计数基准，落库成功后再更新内存。
+            NodeTrafficCycle cleared = snapshot(state);
+            cleared.setUpBytes(0L);
+            cleared.setDownBytes(0L);
+            cleared.setUpdatedTime(System.currentTimeMillis());
+            try {
+                if (!this.saveOrUpdate(cleared)) {
+                    return false;
+                }
+            } catch (RuntimeException e) {
+                log.warn("重置节点周期流量落库失败: nodeId={}", nodeId, e);
+                return false;
+            }
+            state.setId(cleared.getId());
+            state.setUpBytes(cleared.getUpBytes());
+            state.setDownBytes(cleared.getDownBytes());
+            state.setUpdatedTime(cleared.getUpdatedTime());
+            dirty.remove(nodeId);
+            return true;
         }
     }
 
@@ -216,32 +230,40 @@ public class NodeTrafficCycleServiceImpl extends ServiceImpl<NodeTrafficCycleMap
     public void flush() {
         for (Long nodeId : dirty.toArray(new Long[0])) {
             NodeTrafficCycle state = states.get(nodeId);
-            if (state == null || !dirty.remove(nodeId)) {
+            if (state == null) {
                 continue;
             }
-            try {
-                NodeTrafficCycle copy;
-                synchronized (state) {
-                    copy = new NodeTrafficCycle();
-                    copy.setId(state.getId());
-                    copy.setNodeId(state.getNodeId());
-                    copy.setCycleStart(state.getCycleStart());
-                    copy.setUpBytes(state.getUpBytes());
-                    copy.setDownBytes(state.getDownBytes());
-                    copy.setLastRawUp(state.getLastRawUp());
-                    copy.setLastRawDown(state.getLastRawDown());
-                    copy.setLastBootTime(state.getLastBootTime());
-                    copy.setUpdatedTime(state.getUpdatedTime());
+            synchronized (state) {
+                if (!dirty.contains(nodeId)) {
+                    continue;
                 }
-                this.saveOrUpdate(copy);
-                synchronized (state) {
-                    state.setId(copy.getId());
+                try {
+                    NodeTrafficCycle copy = snapshot(state);
+                    if (this.saveOrUpdate(copy)) {
+                        state.setId(copy.getId());
+                        dirty.remove(nodeId);
+                    } else {
+                        log.warn("节点周期流量未写入，下次再试: nodeId={}", nodeId);
+                    }
+                } catch (RuntimeException e) {
+                    log.warn("节点周期流量落库失败，下次再试: nodeId={}, {}", nodeId, e.getMessage());
                 }
-            } catch (Exception e) {
-                dirty.add(nodeId);
-                log.warn("节点周期流量落库失败，下次再试: nodeId={}, {}", nodeId, e.getMessage());
             }
         }
+    }
+
+    private NodeTrafficCycle snapshot(NodeTrafficCycle state) {
+        NodeTrafficCycle copy = new NodeTrafficCycle();
+        copy.setId(state.getId());
+        copy.setNodeId(state.getNodeId());
+        copy.setCycleStart(state.getCycleStart());
+        copy.setUpBytes(state.getUpBytes());
+        copy.setDownBytes(state.getDownBytes());
+        copy.setLastRawUp(state.getLastRawUp());
+        copy.setLastRawDown(state.getLastRawDown());
+        copy.setLastBootTime(state.getLastBootTime());
+        copy.setUpdatedTime(state.getUpdatedTime());
+        return copy;
     }
 
     @PreDestroy

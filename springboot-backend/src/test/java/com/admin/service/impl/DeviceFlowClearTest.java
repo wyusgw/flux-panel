@@ -21,6 +21,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class DeviceFlowClearTest {
 
@@ -28,6 +29,7 @@ class DeviceFlowClearTest {
         NodeTrafficCycleServiceImpl service = spy(new NodeTrafficCycleServiceImpl());
         ReflectionTestUtils.setField(service, "viteConfigService", mock(ViteConfigService.class));
         doReturn(null).when(service).getOne(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        doReturn(true).when(service).saveOrUpdate(any(NodeTrafficCycle.class));
         return service;
     }
 
@@ -38,7 +40,10 @@ class DeviceFlowClearTest {
         service.record(1L, 1100, 2200);
         assertEquals(300, service.usedBytes(1L));
 
-        service.clear(1L);
+        assertTrue(service.clear(1L));
+        verify(service).saveOrUpdate(org.mockito.ArgumentMatchers.argThat(saved ->
+                saved.getUpBytes() == 0 && saved.getDownBytes() == 0
+                        && saved.getLastRawUp() == 1100 && saved.getLastRawDown() == 2200));
         assertEquals(0, service.usedBytes(1L));
 
         // 基准还在：下次只计增量，不会把整个网卡计数都算进来
@@ -53,9 +58,21 @@ class DeviceFlowClearTest {
         NodeTrafficCycleServiceImpl service = cycles();
 
         assertEquals(0, service.usedBytes(2L));
-        service.clear(2L);
+        assertTrue(service.clear(2L));
 
+        verify(service, never()).saveOrUpdate(any(NodeTrafficCycle.class));
         assertTrue(((java.util.Set<?>) ReflectionTestUtils.getField(service, "dirty")).isEmpty());
+    }
+
+    @Test
+    void failedWriteLeavesTheExistingUsageInMemory() {
+        NodeTrafficCycleServiceImpl service = cycles();
+        service.record(1L, 1000, 2000);
+        service.record(1L, 1100, 2200);
+        doReturn(false).when(service).saveOrUpdate(any(NodeTrafficCycle.class));
+
+        assertFalse(service.clear(1L));
+        assertEquals(300, service.usedBytes(1L));
     }
 
     private DeviceGroup group(long id, long owner, Long nodeId) {
@@ -79,12 +96,25 @@ class DeviceFlowClearTest {
     @Test
     void ownerCanClearTheirDevices() {
         NodeTrafficCycleService cycle = mock(NodeTrafficCycleService.class);
+        when(cycle.clear(11L)).thenReturn(true);
+        when(cycle.clear(12L)).thenReturn(true);
 
         R result = groups(cycle).clearMyDeviceFlow(5, Arrays.asList(1L, 2L, 4L));
 
         assertEquals(0, result.getCode());
         verify(cycle).clear(11L);
         verify(cycle).clear(12L);
+    }
+
+    @Test
+    void reportsPartialResetWhenADeviceCannotBeSaved() {
+        NodeTrafficCycleService cycle = mock(NodeTrafficCycleService.class);
+        when(cycle.clear(11L)).thenReturn(true);
+
+        R result = groups(cycle).clearMyDeviceFlow(5, Arrays.asList(1L, 2L));
+
+        assertEquals(-1, result.getCode());
+        assertTrue(result.getMsg().contains("已重置 1 台设备，1 台设备重置失败"));
     }
 
     @Test

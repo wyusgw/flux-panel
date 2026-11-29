@@ -551,8 +551,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             return R.err("用户不存在");
         }
         String token = newSubscriptionToken();
-        this.update(null, new UpdateWrapper<User>().eq("id", userId).set("sub_token", token));
-        return R.ok(Collections.singletonMap("token", token));
+        boolean updated = this.update(null, new UpdateWrapper<User>().eq("id", userId).set("sub_token", token));
+        return updated ? R.ok(Collections.singletonMap("token", token)) : R.err("订阅地址重置失败");
     }
 
     /** 128 位随机数的十六进制（32 位），猜不出来，也不含账号信息 */

@@ -25,6 +25,7 @@ import com.admin.mapper.NodeGroupRelationMapper;
 import com.admin.mapper.NodeMapper;
 import com.admin.mapper.TunnelMapper;
 import com.admin.mapper.UserMapper;
+import com.admin.service.ForwardService;
 import com.admin.service.NodeService;
 import com.admin.service.TunnelService;
 import com.admin.service.ViteConfigService;
@@ -36,6 +37,7 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.beans.BeanUtils;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.Resource;
 import java.util.ArrayList;
@@ -131,6 +133,10 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     @Resource
     @Lazy
     private TunnelService tunnelService;
+
+    @Resource
+    @Lazy
+    private ForwardService forwardService;
 
     @Resource
     ViteConfigService viteConfigService;
@@ -276,6 +282,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
      * @return 更新结果响应
      */
     @Override
+    @Transactional
     public R updateNode(NodeUpdateDto nodeUpdateDto) {
         // 1. 验证节点是否存在
         Node node = this.getById(nodeUpdateDto.getId());
@@ -350,34 +357,38 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
 
 
-        // 2. 构建更新对象并执行更新
         Node updateNode = buildUpdateNode(nodeUpdateDto);
-        boolean result = this.updateById(updateNode);
-
-        // 节点归属的节点组：不传（null）表示不修改现有归属
-        if (result && nodeUpdateDto.getNodeGroupIds() != null) {
-            syncNodeGroupRelations(updateNode.getId(), nodeUpdateDto.getNodeGroupIds());
+        if (!this.updateById(updateNode)) {
+            return R.err(ERROR_UPDATE_MSG);
         }
 
-        // 更新隧道入口ip
-        List<Tunnel> inNodeId = tunnelService.list(new QueryWrapper<Tunnel>().eq("in_node_id", updateNode.getId()));
-        if (!inNodeId.isEmpty()) {
-            for (Tunnel tunnel : inNodeId) {
-                tunnel.setInIp(updateNode.getIp());
+        Long nodeId = node.getId();
+        if (nodeUpdateDto.getNodeGroupIds() != null) {
+            syncNodeGroupRelations(nodeId, nodeUpdateDto.getNodeGroupIds());
+        }
+        if (updateNode.getIp() != null && !Objects.equals(node.getIp(), updateNode.getIp())) {
+            updateTunnelAddress(nodeId, "in_node_id", "in_ip", updateNode.getIp());
+        }
+        if (updateNode.getServerIp() != null && !Objects.equals(node.getServerIp(), updateNode.getServerIp())) {
+            List<Long> tunnelIds = updateTunnelAddress(nodeId, "out_node_id", "out_ip", updateNode.getServerIp());
+            forwardService.syncForNodeAddressChange(nodeId, tunnelIds);
+        }
+
+        return R.ok(SUCCESS_UPDATE_MSG);
+    }
+
+    private List<Long> updateTunnelAddress(Long nodeId, String nodeColumn, String ipColumn, String ip) {
+        List<Long> tunnelIds = tunnelService.list(new QueryWrapper<Tunnel>().select("id").eq(nodeColumn, nodeId))
+                .stream().map(Tunnel::getId).collect(Collectors.toList());
+        if (!tunnelIds.isEmpty()) {
+            boolean updated = tunnelService.update(null, new UpdateWrapper<Tunnel>().in("id", tunnelIds)
+                    .eq(nodeColumn, nodeId).set(ipColumn, ip));
+            if (!updated && tunnelService.count(new QueryWrapper<Tunnel>().in("id", tunnelIds)
+                    .eq(nodeColumn, nodeId).eq(ipColumn, ip)) != tunnelIds.size()) {
+                throw new IllegalStateException("隧道地址更新失败");
             }
-            tunnelService.updateBatchById(inNodeId);
         }
-
-        // 更新服务器出口ip
-        List<Tunnel> outNodeId = tunnelService.list(new QueryWrapper<Tunnel>().eq("out_node_id", updateNode.getId()));
-        if (!outNodeId.isEmpty()) {
-            for (Tunnel tunnel : outNodeId) {
-                tunnel.setOutIp(updateNode.getServerIp());
-            }
-            tunnelService.updateBatchById(outNodeId);
-        }
-
-        return result ? R.ok(SUCCESS_UPDATE_MSG) : R.err(ERROR_UPDATE_MSG);
+        return tunnelIds;
     }
 
     /**

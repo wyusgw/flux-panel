@@ -36,6 +36,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import javax.annotation.Resource;
@@ -277,7 +278,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         enqueueForwardSyncTask(forward, tunnel, error, null);
     }
 
-    private void enqueueForwardSyncTask(Forward forward, Tunnel tunnel, String error, String reportedServiceName) {
+    private Long enqueueForwardSyncTask(Forward forward, Tunnel tunnel, String error, String reportedServiceName) {
         JSONObject payload = new JSONObject();
         payload.put("forwardId", forward.getId());
         payload.put("summary", "转发规则「" + forward.getName() + "」");
@@ -288,7 +289,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         List<Long> nodeIds = tunnel == null ? Collections.emptyList() : new ArrayList<>(forwardingNodeIds(tunnel));
         // 新的目标状态用新的队列项，避免正在结束的旧任务把它标成成功。
         taskQueueService.removeByTypeAndKey("FORWARD_SYNC", key);
-        taskQueueService.enqueue("FORWARD_SYNC", key, payload.toJSONString(), nodeIds, error);
+        return taskQueueService.enqueue("FORWARD_SYNC", key, payload.toJSONString(), nodeIds, error);
     }
 
     @Override
@@ -341,6 +342,37 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                 enqueueForwardSyncTask(forward, tunnel, result.getMsg(), reportedServiceName);
             }
             return result;
+        }
+    }
+
+    @Override
+    public void syncForNodeAddressChange(Long nodeId, List<Long> tunnelIds) {
+        List<Forward> candidates = this.list(new QueryWrapper<Forward>()
+                .eq("status", FORWARD_STATUS_ACTIVE)
+                .and(query -> query.isNotNull("out_device_group_id")
+                        .or(!tunnelIds.isEmpty()).in(!tunnelIds.isEmpty(), "tunnel_id", tunnelIds)));
+        Set<Long> groupIds = deviceGroupService.list(new QueryWrapper<DeviceGroup>().select("id").eq("node_id", nodeId))
+                .stream().map(DeviceGroup::getId).collect(Collectors.toSet());
+
+        for (Forward forward : candidates) {
+            boolean affected;
+            if (forward.getTunnelId() != null) {
+                affected = tunnelIds.contains(forward.getTunnelId().longValue());
+            } else {
+                List<ChainExitHop> hops = ChainExit.parse(forward.getChainHops());
+                affected = hops.isEmpty()
+                        ? groupIds.contains(forward.getOutDeviceGroupId())
+                                || ExitFailover.parse(forward.getBackupOutNodeIds()).contains(nodeId)
+                        : ChainExit.nodeIds(hops).contains(nodeId);
+            }
+            if (affected) {
+                Tunnel tunnel = resolveTunnelForStatus(forward);
+                Long taskId = enqueueForwardSyncTask(forward, tunnel, null, null);
+                if (taskId == null) {
+                    throw new IllegalStateException("无法登记转发 " + forward.getId() + " 的节点地址同步任务");
+                }
+                taskQueueService.dispatch(taskId);
+            }
         }
     }
 
@@ -666,21 +698,32 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     @Override
+    @Transactional
     public R clearForwardFlow(List<Long> ids) {
         if (ids == null || ids.isEmpty()) {
             return R.err("请选择要清空流量的规则");
         }
         UserInfo currentUser = getCurrentUserInfo();
         Set<Long> unique = new LinkedHashSet<>(ids);
-        for (Long id : unique) {
-            if (validateForwardExists(id, currentUser) == null) {
-                return R.err("转发规则不存在或无权限操作");
-            }
+        List<Forward> selected = this.list(new QueryWrapper<Forward>()
+                .select("id", "in_flow", "out_flow").in("id", unique)
+                .eq(currentUser.getRoleId() != ADMIN_ROLE_ID, "user_id", currentUser.getUserId())
+                .orderByAsc("id").last("FOR UPDATE"));
+        if (selected.size() != unique.size()) {
+            return R.err("转发规则不存在或无权限操作");
         }
-        // 直接把计数归零：节点上报流量是在数据库里累加（in_flow = in_flow + x），清空和上报不会互相覆盖
-        this.update(null, new UpdateWrapper<Forward>().in("id", unique)
+        List<Long> toReset = selected.stream()
+                .filter(forward -> !Objects.equals(forward.getInFlow(), 0L) || !Objects.equals(forward.getOutFlow(), 0L))
+                .map(Forward::getId).collect(Collectors.toList());
+        if (toReset.isEmpty()) {
+            return R.ok();
+        }
+        int updated = baseMapper.update(null, new UpdateWrapper<Forward>().in("id", toReset)
                 .set("in_flow", 0L)
                 .set("out_flow", 0L));
+        if (updated != toReset.size()) {
+            throw new IllegalStateException("规则流量重置失败");
+        }
         return R.ok();
     }
 

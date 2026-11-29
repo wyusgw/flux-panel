@@ -42,6 +42,9 @@ public interface ForwardService extends IService<Forward> {
     /** 隧道配置变化或上次同步未完成时，推送该规则当前配置。 */
     R syncForwardForTunnel(Long forwardId, Integer tunnelId, boolean configurationChanged);
 
+    /** 下发使用该出口地址的运行中规则，失败时保留队列重试。 */
+    void syncForNodeAddressChange(Long nodeId, List<Long> tunnelIds);
+
     /**
      * 删除端口转发
      * @param id 转发ID

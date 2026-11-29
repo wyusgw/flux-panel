@@ -1091,7 +1091,7 @@ export default function DeviceGroupPage() {
                   {typeChosen && (form.direction === 'outbound' || form.direction === 'both') && (
                     <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
                       size="sm"
-                      label="故障转移组"
+                      label={<HelpTooltip content="新规则会使用此故障转移组。已有规则需重新保存，才会采用新的备用出口。">故障转移组</HelpTooltip>}
                       disallowEmptySelection
                       selectedKeys={[(form.failoverGroupId || 0).toString()]}
                       onSelectionChange={(keys) => {
@@ -1176,7 +1176,9 @@ export default function DeviceGroupPage() {
 
                   {typeChosen && form.direction === 'chain' && (chainPanelOpen || form.chainHops.length > 0 || !!errors.chainHops ? (
                     <div className="rounded-small border-1 border-foreground/80">
-                      <div className="border-b-1 border-default-200 px-3 py-2 text-sm font-semibold text-foreground">链式出口配置</div>
+                      <div className="border-b-1 border-default-200 px-3 py-2 text-sm font-semibold text-foreground">
+                        <HelpTooltip content="新规则会使用此链路。已有规则需重新保存，才会采用更新后的跳配置。">链式出口配置</HelpTooltip>
+                      </div>
                       <div className="space-y-3 p-3">
                         <p className="text-xs text-default-500">流量依次经过每一跳，最后一跳连到目标地址；修改跳数后，已在使用的转发规则重新保存才会按新配置部署。</p>
                         {errors.chainHops && <p className="text-xs text-danger">{errors.chainHops}</p>}

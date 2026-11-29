@@ -656,6 +656,7 @@ func (w *WebSocketReporter) routeCommand(cmd CommandMessage) {
 		err = w.handleAddService(cmd.Data)
 		response.Type = "AddServiceResponse"
 	case "UpdateService":
+		persistConfig = false
 		err = w.handleUpdateService(cmd.Data)
 		response.Type = "UpdateServiceResponse"
 	case "DeleteService":

@@ -543,7 +543,10 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
     }
 
     private void notifyProbeVisibilityChanged() {
-        String message = "{\"type\":\"deviceGroupVisibilityChanged\"}";
+        notifyProbeAfterCommit("{\"type\":\"deviceGroupVisibilityChanged\"}");
+    }
+
+    private void notifyProbeAfterCommit(String message) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             WebSocketServer.broadcastMessage(message);
             return;
@@ -715,20 +718,26 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         if (ids == null || ids.isEmpty()) {
             return R.err("请选择要清空流量的设备");
         }
-        List<DeviceGroup> owned = new ArrayList<>();
+        LinkedHashSet<Long> nodeIds = new LinkedHashSet<>();
         for (Long id : ids) {
             DeviceGroup group = findOwnedGroupOrNull(userId, id);
             if (group == null) {
                 return R.err("设备组不存在或无权限操作");
             }
-            owned.add(group);
-        }
-        for (DeviceGroup group : owned) {
             if (group.getNodeId() != null) {
-                nodeTrafficCycleService.clear(group.getNodeId());
+                nodeIds.add(group.getNodeId());
             }
         }
-        return R.ok();
+        int failed = 0;
+        for (Long nodeId : nodeIds) {
+            if (!nodeTrafficCycleService.clear(nodeId)) {
+                failed++;
+            }
+        }
+        if (failed == 0) {
+            return R.ok();
+        }
+        return R.err("已重置 " + (nodeIds.size() - failed) + " 台设备，" + failed + " 台设备重置失败");
     }
 
     @Override
@@ -788,27 +797,26 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
     }
 
     @Override
+    @Transactional
     public R updateOfflineConfig(List<Map<String, Object>> groups) {
         if (groups == null || groups.isEmpty()) {
             return R.ok("离线通知配置保存成功");
         }
 
-        List<DeviceGroup> toUpdate = new ArrayList<>();
         for (Map<String, Object> item : groups) {
-            DeviceGroup group = new DeviceGroup();
-            group.setId(Long.valueOf(item.get("id").toString()));
-            group.setOfflineGraceEnabled(Boolean.TRUE.equals(item.get("offlineGraceEnabled")) ? 1 : 0);
-            group.setOfflineGraceSeconds(parseNullableInt(item.get("offlineGraceSeconds")));
-            group.setOfflineRetainEnabled(Boolean.TRUE.equals(item.get("offlineRetainEnabled")) ? 1 : 0);
-            group.setOfflineRetainSeconds(parseNullableInt(item.get("offlineRetainSeconds")));
-            toUpdate.add(group);
+            Long id = Long.valueOf(item.get("id").toString());
+            boolean updated = this.update(Wrappers.<DeviceGroup>lambdaUpdate()
+                    .eq(DeviceGroup::getId, id)
+                    .set(DeviceGroup::getOfflineGraceEnabled, Boolean.TRUE.equals(item.get("offlineGraceEnabled")) ? 1 : 0)
+                    .set(DeviceGroup::getOfflineGraceSeconds, parseNullableInt(item.get("offlineGraceSeconds")))
+                    .set(DeviceGroup::getOfflineRetainEnabled, Boolean.TRUE.equals(item.get("offlineRetainEnabled")) ? 1 : 0)
+                    .set(DeviceGroup::getOfflineRetainSeconds, parseNullableInt(item.get("offlineRetainSeconds"))));
+            if (!updated) {
+                throw new IllegalStateException("设备组 #" + id + " 的离线通知配置保存失败");
+            }
         }
-
-        boolean result = this.updateBatchById(toUpdate);
-        if (result) {
-            WebSocketServer.broadcastMessage("{\"type\":\"deviceOfflineConfigChanged\"}");
-        }
-        return result ? R.ok("离线通知配置保存成功") : R.err("离线通知配置保存失败");
+        notifyProbeAfterCommit("{\"type\":\"deviceOfflineConfigChanged\"}");
+        return R.ok("离线通知配置保存成功");
     }
 
     private Integer parseNullableInt(Object value) {

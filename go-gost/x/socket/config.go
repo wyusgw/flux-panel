@@ -7,24 +7,26 @@ import (
 )
 
 func saveConfig() error {
-	return config.OnUpdate(func(c *config.Config) error {
-		f, err := os.CreateTemp(".", ".gost-*.json")
-		if err != nil {
-			return err
-		}
-		defer os.Remove(f.Name())
+	return config.OnUpdate(writeConfig)
+}
 
-		writeErr := c.Write(f, "json")
-		if writeErr == nil {
-			writeErr = f.Sync()
-		}
-		closeErr := f.Close()
-		if writeErr != nil {
-			return writeErr
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-		return os.Rename(f.Name(), "gost.json")
-	})
+func writeConfig(c *config.Config) error {
+	f, err := os.CreateTemp(".", ".gost-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+
+	writeErr := c.Write(f, "json")
+	if writeErr == nil {
+		writeErr = f.Sync()
+	}
+	closeErr := f.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), "gost.json")
 }

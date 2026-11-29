@@ -143,6 +143,7 @@ export default function SingleTunnelPage() {
         loadData();
       } else {
         showApiFailure('重置设备流量', res);
+        loadData();
       }
     } catch {
       showApiFailure('重置设备流量', null);

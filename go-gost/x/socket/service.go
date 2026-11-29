@@ -88,46 +88,102 @@ func updateServices(req updateServicesRequest) error {
 		return errors.New("services list cannot be empty")
 	}
 
+	replacements := make(map[string]*config.ServiceConfig, len(req.Data))
 	for i := range req.Data {
 		name := strings.TrimSpace(req.Data[i].Name)
 		if name == "" {
 			return errors.New("service name is required")
 		}
+		if _, exists := replacements[name]; exists {
+			return fmt.Errorf("service %s appears more than once", name)
+		}
 		req.Data[i].Name = name
+		replacements[name] = &req.Data[i]
 	}
 
-	for _, serviceConfig := range req.Data {
-		name := serviceConfig.Name
-		old := registry.ServiceRegistry().Get(name)
-		if old != nil {
-			old.Close()
+	reg := registry.ServiceRegistry()
+	previous := make(map[string]*config.ServiceConfig, len(req.Data))
+	config.OnUpdate(func(c *config.Config) error {
+		for _, entry := range c.Services {
+			if _, updating := replacements[entry.Name]; updating {
+				previous[entry.Name] = entry
+			}
 		}
+		return nil
+	})
 
-		// A partially installed TCP/UDP pair may need an update and a create in the same request.
-		svc, err := parser.ParseService(&serviceConfig)
-		if err != nil {
-			return fmt.Errorf("create service %s failed: %w", name, err)
+	registered := make(map[string]service.Service, len(req.Data))
+	stopped := make([]string, 0, len(req.Data))
+	rollback := func(updateErr error) error {
+		for name := range registered {
+			reg.Unregister(name)
 		}
-		if old != nil {
-			registry.ServiceRegistry().Unregister(name)
-		}
-		if err := registry.ServiceRegistry().Register(name, svc); err != nil {
-			svc.Close()
-			return fmt.Errorf("service %s already exists", name)
-		}
-
-		// Save each successful change so a later failure in the batch can be retried.
-		config.OnUpdate(func(c *config.Config) error {
-			for i, existing := range c.Services {
-				if existing.Name == name {
-					c.Services[i] = &serviceConfig
-					return nil
+		for _, name := range stopped {
+			svc, err := parser.ParseService(previous[name])
+			if err == nil {
+				err = reg.Register(name, svc)
+				if err == nil {
+					go svc.Serve()
+				} else {
+					svc.Close()
 				}
 			}
-			c.Services = append(c.Services, &serviceConfig)
-			return nil
-		})
-		go svc.Serve()
+			if err != nil {
+				updateErr = errors.Join(updateErr, fmt.Errorf("restore service %s failed: %w", name, err))
+			}
+		}
+		return updateErr
+	}
+
+	for i := range req.Data {
+		entry := &req.Data[i]
+		name := entry.Name
+		if reg.IsRegistered(name) {
+			if previous[name] == nil {
+				return rollback(fmt.Errorf("running service %s has no configuration to restore", name))
+			}
+			reg.Unregister(name)
+			stopped = append(stopped, name)
+		}
+
+		// The same request may replace a listener and install its missing TCP/UDP counterpart.
+		svc, err := parser.ParseService(entry)
+		if err != nil {
+			return rollback(fmt.Errorf("create service %s failed: %w", name, err))
+		}
+		if err := reg.Register(name, svc); err != nil {
+			svc.Close()
+			return rollback(fmt.Errorf("register service %s failed: %w", name, err))
+		}
+		registered[name] = svc
+	}
+	err := config.OnUpdate(func(c *config.Config) error {
+		next := *c
+		next.Services = make([]*config.ServiceConfig, 0, len(c.Services)+len(req.Data))
+		for _, entry := range c.Services {
+			if replacement := replacements[entry.Name]; replacement != nil {
+				next.Services = append(next.Services, replacement)
+				delete(replacements, entry.Name)
+			} else {
+				next.Services = append(next.Services, entry)
+			}
+		}
+		for i := range req.Data {
+			if entry := replacements[req.Data[i].Name]; entry != nil {
+				next.Services = append(next.Services, entry)
+			}
+		}
+		if err := writeConfig(&next); err != nil {
+			return err
+		}
+		c.Services = next.Services
+		return nil
+	})
+	if err != nil {
+		return rollback(fmt.Errorf("save services failed: %w", err))
+	}
+	for _, entry := range req.Data {
+		go registered[entry.Name].Serve()
 	}
 	return nil
 }

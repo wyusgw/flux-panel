@@ -1,3 +1,6 @@
+import { ResetFlowDialog } from "@/components/reset-flow-dialog";
+import { formatFlow } from "@/utils/format-flow";
+import { showApiFailure } from "@/components/error-dialog";
 import { TipButton } from "@/components/tip-button";
 import { ApiOutlined, CopyOutlined, FireOutlined, KeyOutlined, SettingOutlined } from "@/components/ant-icons";
 import { GroupManageDrawer } from "@/components/group-manage-drawer";
@@ -50,18 +53,6 @@ interface MyDeviceGroup {
   status?: number;
   usedFlow?: number;
 }
-
-/** 流量以字节计，按 1024 进位显示，和转发规则页一样最大到 GB */
-const formatFlow = (bytes?: number) => {
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let value = bytes || 0;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${unit === 0 ? value : value.toFixed(2)} ${units[unit]}`;
-};
 
 interface SingleTunnelGroupOption {
   id: number;
@@ -146,15 +137,15 @@ export default function SingleTunnelPage() {
     try {
       const res = await clearMyDeviceGroupFlow(selectedDevices.map(device => device.id));
       if (res.code === 0) {
-        toast.success('流量已清空');
+        toast.success('设备流量已重置');
         setClearFlowOpen(false);
         setSelectedKeys(new Set([]));
         loadData();
       } else {
-        toast.error(res.msg || '清空失败');
+        showApiFailure('重置设备流量', res);
       }
-    } catch (error) {
-      toast.error('清空失败');
+    } catch {
+      showApiFailure('重置设备流量', null);
     } finally {
       setClearFlowLoading(false);
     }
@@ -492,7 +483,7 @@ export default function SingleTunnelPage() {
           </div>
           <div className="flex flex-wrap items-center gap-3.5">
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加设备</Button>
-            <Button size="sm" variant="bordered" startContent={<FireOutlined />} isDisabled={selectedDevices.length === 0} onPress={() => setClearFlowOpen(true)}>清空流量</Button>
+            <Button size="sm" variant="bordered" startContent={<FireOutlined />} isDisabled={selectedDevices.length === 0} onPress={() => setClearFlowOpen(true)}>重置流量</Button>
             <RefreshButton onRefresh={() => loadData(false)} />
           </div>
           <div>
@@ -744,16 +735,16 @@ export default function SingleTunnelPage() {
         loading={resetLoading}
       />
 
-      <ConfirmDialog
+      <ResetFlowDialog
         isOpen={clearFlowOpen}
-        onOpenChange={setClearFlowOpen}
-        title="清空流量"
-        message={<>确定要清空选中的 {selectedDevices.length} 台设备的已用流量吗？清空后无法恢复。这里只是设备的流量统计，不影响账号的流量额度。</>}
-        confirmText="确定"
-        confirmColor="danger"
+        onClose={() => setClearFlowOpen(false)}
+        title="重置设备流量"
+        usage={selectedDevices.reduce((total, device) => total + (device.usedFlow ?? 0), 0)}
         onConfirm={confirmClearFlow}
         loading={clearFlowLoading}
-      />
+      >
+        仅重置选中的 <strong>{selectedDevices.length} 台设备</strong> 的已用流量，账号流量额度不变。
+      </ResetFlowDialog>
 
       <GroupManageDrawer
         isOpen={groupManageModalOpen}

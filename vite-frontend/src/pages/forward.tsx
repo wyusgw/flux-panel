@@ -1,3 +1,4 @@
+import { ResetFlowDialog } from "@/components/reset-flow-dialog";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch } from "@/components/rule-search-modal";
@@ -1715,15 +1716,15 @@ export default function ForwardPage() {
     try {
       const res = await clearForwardFlow(ids);
       if (res.code === 0) {
-        toast.success('流量已清空');
+        toast.success('规则流量已重置');
         setClearFlowOpen(false);
         setSelectedKeys(new Set([]));
         loadData();
       } else {
-        toast.error(res.msg || '清空失败');
+        showApiFailure('重置规则流量', res);
       }
-    } catch (error) {
-      toast.error('清空失败');
+    } catch {
+      showApiFailure('重置规则流量', null);
     } finally {
       setClearFlowLoading(false);
     }
@@ -1747,6 +1748,16 @@ export default function ForwardPage() {
   const myForwardsAll = forwards.filter(f => f.userId === scopeUserId);
   const scopedForwardGroups = forwardGroups.filter(g => g.userId === scopeUserId);
   const selectedIds = getSelectedIds();
+  const selectedRuleUsage = { inFlow: 0, outFlow: 0 };
+  if (clearFlowOpen) {
+    const ids = new Set(selectedIds);
+    for (const rule of displayForwards) {
+      if (ids.has(rule.id)) {
+        selectedRuleUsage.inFlow += rule.inFlow ?? 0;
+        selectedRuleUsage.outFlow += rule.outFlow ?? 0;
+      }
+    }
+  }
   const GB = 1024 * 1024 * 1024;
   const usedGiB = ((packageInfo?.inFlow || 0) + (packageInfo?.outFlow || 0)) / GB;
 
@@ -1830,7 +1841,7 @@ export default function ForwardPage() {
           <Button size="sm" variant="bordered" startContent={<IconImport />} onPress={handleImport}>批量导入</Button>
           <Button size="sm" variant="bordered" startContent={<IconExport />} isDisabled={selectedIds.length === 0} onPress={handleExport}>批量导出</Button>
           <Button size="sm" variant="bordered" startContent={<IconToggle />} isDisabled={selectedIds.length === 0} isLoading={batchLoading} onPress={handleBatchToggle}>批量切换</Button>
-          <Button size="sm" variant="bordered" startContent={<IconFlow />} isDisabled={selectedIds.length === 0} onPress={handleBatchClearFlow}>清空流量</Button>
+          <Button size="sm" variant="bordered" startContent={<IconFlow />} isDisabled={selectedIds.length === 0} onPress={handleBatchClearFlow}>重置流量</Button>
           <Button size="sm" variant="bordered" startContent={<IconDelete />} isDisabled={selectedIds.length === 0} isLoading={batchLoading} onPress={handleBatchDelete}>删除选中</Button>
         </div>
 
@@ -2404,16 +2415,16 @@ export default function ForwardPage() {
           loading={deleteLoading}
         />
 
-        <ConfirmDialog
+        <ResetFlowDialog
           isOpen={clearFlowOpen}
-          onOpenChange={setClearFlowOpen}
-          title="清空流量"
-          message={<>确定要清空选中的 {selectedIds.length} 条规则的已用流量吗？清空后无法恢复。这里只是规则的流量统计，不影响账号的流量额度。</>}
-          confirmText="确定"
-          confirmColor="danger"
+          onClose={() => setClearFlowOpen(false)}
+          title="重置规则流量"
+          usage={selectedRuleUsage}
           onConfirm={confirmClearFlow}
           loading={clearFlowLoading}
-        />
+        >
+          仅重置选中的 <strong>{selectedIds.length} 条规则</strong> 的已用流量，账号流量额度不变。
+        </ResetFlowDialog>
 
         <ConfirmDialog
           isOpen={batchDeleteOpen}

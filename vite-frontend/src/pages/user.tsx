@@ -1,3 +1,5 @@
+import { ResetFlowDialog } from "@/components/reset-flow-dialog";
+import { formatFlow } from "@/utils/format-flow";
 import { TipButton } from "@/components/tip-button";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch, RuleSearchFilters } from "@/components/rule-search-modal";
 import { getDeviceGroupList, getForwardList } from "@/api";
@@ -78,19 +80,6 @@ import { DayOfMonthPicker } from "@/components/day-of-month-picker";
 import { isTimeConfigured, formatExpiryTime } from "@/utils/time";
 import { computePackageExpTime } from "@/utils/package-type";
 
-
-// 工具函数
-const formatFlow = (value: number, unit: string = 'bytes'): string => {
-  if (unit === 'gb') {
-    return `${value} GB`;
-  } else {
-    if (value === 0) return '0 B';
-    if (value < 1024) return `${value} B`;
-    if (value < 1024 * 1024) return `${(value / 1024).toFixed(2)} KB`;
-    if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(2)} MB`;
-    return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-  }
-};
 
 const getExpireStatus = (expTime: number) => {
   const now = Date.now();
@@ -771,15 +760,15 @@ export default function UserPage() {
       });
       
       if (response.code === 0) {
-        toast.success('流量重置成功');
+        toast.success('账号流量已重置');
         onResetFlowModalClose();
         setUserToReset(null);
         loadUsers(); // 重新加载用户列表
       } else {
-        toast.error(response.msg || '重置失败');
+        showApiFailure('重置账号流量', response);
       }
-    } catch (error) {
-      toast.error('重置失败');
+    } catch {
+      showApiFailure('重置账号流量', null);
     } finally {
       setResetFlowLoading(false);
     }
@@ -802,17 +791,17 @@ export default function UserPage() {
       });
       
       if (response.code === 0) {
-        toast.success('隧道流量重置成功');
+        toast.success('隧道流量已重置');
         onResetTunnelFlowModalClose();
         setTunnelToReset(null);
         if (currentUser) {
           loadUserTunnels(currentUser.id); // 重新加载隧道权限列表
         }
       } else {
-        toast.error(response.msg || '重置失败');
+        showApiFailure('重置隧道流量', response);
       }
-    } catch (error) {
-      toast.error('重置失败');
+    } catch {
+      showApiFailure('重置隧道流量', null);
     } finally {
       setResetTunnelFlowLoading(false);
     }
@@ -998,7 +987,7 @@ export default function UserPage() {
             <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleEditPackage(user)} isDisabled={user.roleId === 0} title="编辑用户套餐">
               <ShoppingOutlined />
             </TipButton>
-            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleResetFlow(user)} title="重置流量">
+            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleResetFlow(user)} title="重置账号流量">
               <FireOutlined />
             </TipButton>
             <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleDelete(user)} isDisabled={user.roleId === 0 && user.demoMode !== 1} title="删除">
@@ -1450,7 +1439,7 @@ export default function UserPage() {
                               color="default"
                               isIconOnly
                               onClick={() => handleResetTunnelFlow(userTunnel)}
-                              title="重置流量"
+                              title="重置隧道流量"
                             >
                               <FireOutlined />
                             </TipButton>
@@ -1659,39 +1648,26 @@ export default function UserPage() {
         onConfirm={handleConfirmRemoveTunnel}
       />
 
-      {/* 重置流量确认对话框 */}
-      <ConfirmDialog
+      <ResetFlowDialog
+        title="重置账号流量"
+        usage={userToReset}
         isOpen={isResetFlowModalOpen}
-        onOpenChange={(open) => !open && onResetFlowModalClose()}
-        title="确认重置流量"
-        confirmText="确定"
-        confirmColor="warning"
+        onClose={onResetFlowModalClose}
         onConfirm={handleConfirmResetFlow}
         loading={resetFlowLoading}
-        message={
-          <>
-            <p>你确定要重置用户 {userToReset?.user} 的流量吗？重置后上下行流量将归零，只重置账号流量，不重置隧道权限流量，此操作不可撤销。</p>
-            <p>当前已用：上行 {userToReset ? formatFlow(userToReset.inFlow || 0) : '-'}，下行 {userToReset ? formatFlow(userToReset.outFlow || 0) : '-'}，总计 {userToReset ? formatFlow(calculateUserTotalUsedFlow(userToReset)) : '-'}。</p>
-          </>
-        }
-      />
-
-      {/* 重置隧道流量确认对话框 */}
-      <ConfirmDialog
+      >
+        仅重置用户 <strong>{userToReset?.user}</strong> 的账号已用流量。
+      </ResetFlowDialog>
+      <ResetFlowDialog
+        title="重置隧道流量"
+        usage={tunnelToReset}
         isOpen={isResetTunnelFlowModalOpen}
-        onOpenChange={(open) => !open && onResetTunnelFlowModalClose()}
-        title="确认重置隧道流量"
-        confirmText="确定"
-        confirmColor="warning"
+        onClose={onResetTunnelFlowModalClose}
         onConfirm={handleConfirmResetTunnelFlow}
         loading={resetTunnelFlowLoading}
-        message={
-          <>
-            <p>你确定要重置用户 {currentUser?.user} 对隧道 {tunnelToReset?.tunnelName} 的流量吗？重置后上下行流量将归零，只重置隧道权限流量，不重置账号流量，此操作不可撤销。</p>
-            <p>当前已用：上行 {tunnelToReset ? formatFlow(tunnelToReset.inFlow || 0) : '-'}，下行 {tunnelToReset ? formatFlow(tunnelToReset.outFlow || 0) : '-'}，总计 {tunnelToReset ? formatFlow(calculateTunnelUsedFlow(tunnelToReset)) : '-'}。</p>
-          </>
-        }
-      />
+      >
+        仅重置用户 <strong>{currentUser?.user}</strong> 在隧道 <strong>{tunnelToReset?.tunnelName}</strong> 的已用流量。
+      </ResetFlowDialog>
       </div>
     
   );

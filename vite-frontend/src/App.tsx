@@ -27,7 +27,6 @@ import UserGroupPage from "@/pages/usergroup";
 import PackagePlanPage from "@/pages/package";
 import ConfigPage from "@/pages/config";
 import PushNotificationPage from "@/pages/push-notification";
-import { SettingsPage } from "@/pages/settings";
 
 import AdminLayout from "@/layouts/admin";
 import StandaloneLayout from "@/layouts/standalone";
@@ -347,10 +346,6 @@ function App() {
             <PushNotificationPage />
           </ProtectedRoute>
         }
-      />
-      <Route
-        path="/settings"
-        element={<SettingsPage />}
       />
     </Routes>
   );

@@ -1,50 +1,16 @@
 import axios, { AxiosResponse } from 'axios';
-import { getPanelAddresses, isWebViewFunc} from '@/utils/panel';
 
+const baseURL = import.meta.env.VITE_API_BASE ? `${import.meta.env.VITE_API_BASE}/api/v1/` : '/api/v1/';
+axios.defaults.baseURL = baseURL;
 
-interface PanelAddress {
-  name: string;
-  address: string;   
-  inx: boolean;
-}
-
-const setPanelAddressesFunc = (newAddress: PanelAddress[]) => {
-  newAddress.forEach(item => {
-    if (item.inx) {
-      baseURL = `${item.address}/api/v1/`;
-      axios.defaults.baseURL = baseURL;
-    }
-  });
-}
-
-function getWebViewPanelAddress() {
-  (window as any).setAddresses = setPanelAddressesFunc
-  getPanelAddresses("setAddresses");
-};
-
-let baseURL: string = '';
-
-// 当前访问的面板地址（主机:端口）：后端在站点设置里没有填写「面板后端地址」时，用它自动生成节点安装命令。
-// baseURL 是相对路径时就是浏览器地址栏里的地址；App 里是设置的面板地址（绝对路径），取其中的主机和端口
-export const getPanelHost = (): string => {
+// 站点未设置面板后端地址时，用 API 地址的主机和端口生成节点安装命令。
+const getPanelHost = (): string => {
   try {
-    return new URL(baseURL || '/', window.location.href).host;
+    return new URL(baseURL, window.location.href).host;
   } catch {
     return window.location.host;
   }
 };
-
-export const reinitializeBaseURL = () => {
-  if (isWebViewFunc()) {
-    getWebViewPanelAddress();
-  } else {
-    baseURL = import.meta.env.VITE_API_BASE ? `${import.meta.env.VITE_API_BASE}/api/v1/` : '/api/v1/';
-    axios.defaults.baseURL = baseURL;
-  }
-};
-
-reinitializeBaseURL();
-
 
 interface ApiResponse<T = any> {
   code: number;
@@ -101,12 +67,6 @@ function responseFromError<T>(error: any, label: string): ApiResponse<T> | null 
 const Network = {
   get: function<T = any>(path: string = '', data: any = {}): Promise<ApiResponse<T>> {
     return new Promise(function(resolve) {
-      // 如果baseURL是默认值且是WebView环境，说明没有设置面板地址
-      if (baseURL === '') {
-        resolve({"code": -1, "msg": " - 请先设置面板地址", "data": null as T});
-        return;
-      }
-
       axios.get(path, {
         params: data,
         timeout: 30000,
@@ -134,12 +94,6 @@ const Network = {
 
   post: function<T = any>(path: string = '', data: any = {}, timeout: number = 30000): Promise<ApiResponse<T>> {
     return new Promise(function(resolve) {
-      // 如果baseURL是默认值且是WebView环境，说明没有设置面板地址
-      if (baseURL === '') {
-        resolve({"code": -1, "msg": " - 请先设置面板地址", "data": null as T});
-        return;
-      }
-
       axios.post(path, data, {
         timeout,
         headers: {
@@ -166,4 +120,4 @@ const Network = {
   }
 };
 
-export default Network; 
+export default Network;

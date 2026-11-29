@@ -1,4 +1,3 @@
-import { SettingOutlined } from "@/components/ant-icons";
 import { useState, useEffect } from "react";
 import { Link } from "@heroui/link";
 import {
@@ -6,7 +5,6 @@ import {
   NavbarBrand,
   NavbarContent,
 } from "@heroui/navbar";
-import { isWebViewFunc } from '@/utils/panel';
 import { useNavigate } from "react-router-dom";
 
 import { GuestMenu } from "@/components/user-menu";
@@ -17,13 +15,6 @@ export const Navbar = () => {
   const navigate = useNavigate();
   // 初始状态使用siteConfig中已经从缓存读取的值，避免闪烁
   const [appName, setAppName] = useState(siteConfig.name);
-  const [isWebView, setIsWebView] = useState(false);
-
-  // 检测是否在WebView中运行
-  useEffect(() => {
-    setIsWebView(isWebViewFunc());
-
-  }, []);
 
   useEffect(() => {
     // 异步检查是否有更新的配置
@@ -82,16 +73,6 @@ export const Navbar = () => {
         <NavbarContent className="basis-1/5 sm:basis-full" justify="end">
           {!localStorage.getItem('token') && <GuestMenu onLogin={() => navigate('/')} />}
           <ThemeSwitch />
-          {/* WebView设置图标 */}
-          {isWebView && (
-            <button
-              className="p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
-              onClick={() => navigate('/settings')}
-              title="面板设置"
-            >
-              <SettingOutlined className="w-4 h-4" />
-            </button>
-          )}
         </NavbarContent>
       </HeroUINavbar>
     </>

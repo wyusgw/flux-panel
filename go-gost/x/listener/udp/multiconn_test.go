@@ -4,6 +4,9 @@ import (
 	"net"
 	"testing"
 	"time"
+
+	"github.com/go-gost/core/logger"
+	udpnet "github.com/go-gost/x/internal/net/udp"
 )
 
 func freeUDPPort(t *testing.T) int {
@@ -89,8 +92,82 @@ func TestSourceInOutRepliesFromSameIP(t *testing.T) {
 		}
 		tested++
 	}
+	t.Logf("verified replies from %d IPv4 addresses", tested)
 	if tested == 0 {
 		t.Skip("no ipv4 socket tested")
+	}
+}
+
+func TestSourceInOutKeepsSeparateSessionsForSameClient(t *testing.T) {
+	listen := func() *net.UDPConn {
+		t.Helper()
+		c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	client, first, second := listen(), listen(), listen()
+	mc := newMultiPacketConn([]*net.UDPConn{first, second}, 0)
+	if err := client.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	ln := udpnet.NewListener(mc, &udpnet.ListenConfig{
+		Backlog: 2, ReadQueueSize: 2, ReadBufferSize: 1500, Keepalive: true, TTL: time.Minute,
+		Logger: logger.Default(),
+	})
+	t.Cleanup(func() { ln.Close() })
+	sessions := make(chan net.Conn, 2)
+	go func() {
+		for i := 0; i < cap(sessions); i++ {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			sessions <- c
+		}
+	}()
+	writeAndAccept := func(dst net.Addr) net.Conn {
+		t.Helper()
+		if _, err := client.WriteTo([]byte("ping"), dst); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case conn := <-sessions:
+			return conn
+		case <-time.After(time.Second):
+			t.Fatalf("no separate session for %s", dst)
+			return nil
+		}
+	}
+
+	firstSession := writeAndAccept(first.LocalAddr())
+	secondSession := writeAndAccept(second.LocalAddr())
+	for _, reply := range []struct {
+		conn net.Conn
+		from net.Addr
+	}{
+		{firstSession, first.LocalAddr()},
+		{secondSession, second.LocalAddr()},
+	} {
+		if _, ok := reply.conn.RemoteAddr().(*net.UDPAddr); !ok {
+			t.Fatalf("unexpected remote address type %T", reply.conn.RemoteAddr())
+		}
+		if reply.conn.LocalAddr().String() != reply.from.String() {
+			t.Fatalf("session local address is %s, want %s", reply.conn.LocalAddr(), reply.from)
+		}
+		if _, err := reply.conn.Write([]byte("pong")); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 16)
+		n, from, err := client.ReadFromUDP(buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if from.String() != reply.from.String() || string(buf[:n]) != "pong" {
+			t.Fatalf("got %q from %s, want pong from %s", buf[:n], from, reply.from)
+		}
 	}
 }
 

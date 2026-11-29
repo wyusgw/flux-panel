@@ -8,61 +8,50 @@ import (
 )
 
 // 源进源出：对监听通配地址的 UDP 服务，改为在每个网卡的 IP 上各监听一个套接字，
-// 并记住每个客户端地址是从哪个套接字进来的，回包时从同一个套接字（同一个源 IP）发出。
+// 每个会话保留接收报文的套接字，回包从同一个源 IP 发出。
 
-const (
-	sourceMapTTL      = 10 * time.Minute
-	sourceMapMaxSize  = 65536
-	sourceReadChanLen = 256
-)
+const sourceReadChanLen = 256
 
 type multiPacket struct {
 	data []byte
-	addr net.Addr
-	src  *net.UDPConn
+	addr *sourceAddr
 }
 
-type sourceEntry struct {
-	conn *net.UDPConn
-	seen time.Time
+type sourceAddr struct {
+	*net.UDPAddr
+	socket *net.UDPConn
 }
+
+func (a *sourceAddr) LocalAddr() net.Addr  { return a.socket.LocalAddr() }
+func (a *sourceAddr) RemoteAddr() net.Addr { return a.UDPAddr }
 
 type multiPacketConn struct {
 	conns []*net.UDPConn
 	ch    chan multiPacket
 
-	mu      sync.Mutex
-	sources map[string]sourceEntry
-	lastGC  time.Time
-
 	closeOnce sync.Once
 	closed    chan struct{}
-	wg        sync.WaitGroup
 }
 
 func newMultiPacketConn(conns []*net.UDPConn, bufSize int) *multiPacketConn {
 	m := &multiPacketConn{
-		conns:   conns,
-		ch:      make(chan multiPacket, sourceReadChanLen),
-		sources: make(map[string]sourceEntry),
-		lastGC:  time.Now(),
-		closed:  make(chan struct{}),
+		conns:  conns,
+		ch:     make(chan multiPacket, sourceReadChanLen),
+		closed: make(chan struct{}),
 	}
 	if bufSize <= 0 {
 		bufSize = 65535
 	}
 	for _, c := range conns {
-		m.wg.Add(1)
 		go m.readLoop(c, bufSize)
 	}
 	return m
 }
 
 func (m *multiPacketConn) readLoop(c *net.UDPConn, bufSize int) {
-	defer m.wg.Done()
 	buf := make([]byte, bufSize)
 	for {
-		n, addr, err := c.ReadFrom(buf)
+		n, addr, err := c.ReadFromUDP(buf)
 		if err != nil {
 			select {
 			case <-m.closed:
@@ -78,28 +67,11 @@ func (m *multiPacketConn) readLoop(c *net.UDPConn, bufSize int) {
 		}
 		data := make([]byte, n)
 		copy(data, buf[:n])
-		m.remember(addr, c)
 		select {
-		case m.ch <- multiPacket{data: data, addr: addr, src: c}:
+		case m.ch <- multiPacket{data: data, addr: &sourceAddr{UDPAddr: addr, socket: c}}:
 		case <-m.closed:
 			return
 		}
-	}
-}
-
-func (m *multiPacketConn) remember(addr net.Addr, c *net.UDPConn) {
-	now := time.Now()
-	key := addr.String()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.sources[key] = sourceEntry{conn: c, seen: now}
-	if now.Sub(m.lastGC) > time.Minute || len(m.sources) > sourceMapMaxSize {
-		for k, e := range m.sources {
-			if now.Sub(e.seen) > sourceMapTTL {
-				delete(m.sources, k)
-			}
-		}
-		m.lastGC = now
 	}
 }
 
@@ -114,13 +86,11 @@ func (m *multiPacketConn) ReadFrom(b []byte) (int, net.Addr, error) {
 }
 
 func (m *multiPacketConn) WriteTo(b []byte, addr net.Addr) (int, error) {
-	m.mu.Lock()
-	e, ok := m.sources[addr.String()]
-	m.mu.Unlock()
-	if !ok {
-		return 0, errors.New("udp: no source socket for " + addr.String())
+	peer, ok := addr.(*sourceAddr)
+	if !ok || peer == nil {
+		return 0, errors.New("udp: no source socket for peer")
 	}
-	return e.conn.WriteTo(b, addr)
+	return peer.socket.WriteToUDP(b, peer.UDPAddr)
 }
 
 func (m *multiPacketConn) Close() error {

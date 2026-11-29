@@ -1136,7 +1136,7 @@ export default function DeviceGroupPage() {
                   {typeChosen && (form.direction === 'inbound' || form.direction === 'both') && (
                     <div className="flex items-center gap-3">
                       <span className="whitespace-nowrap text-sm font-semibold text-foreground">
-                        <HelpTooltip content="通过监听每个网卡的 IP 地址实现 UDP 源进源出。双 IP 的机器且对 UDP 有需求的，建议打开。需要节点版本 1.2.7 及以上；修改后，已有的转发规则需要重新保存或重启后才会生效">UDP 智能绑定 (源进源出)</HelpTooltip>
+                        <HelpTooltip content="监听入口节点的多个本机 IP，让 UDP 回包使用收到数据包的本机 IP。仅对设备组模式的 UDP 通配监听生效，需要节点版本 1.2.7 及以上。修改后，请重新保存已有转发规则，将配置下发到节点。">UDP 智能绑定 (源进源出)</HelpTooltip>
                       </span>
                       <Switch size="sm" aria-label="UDP 智能绑定 (源进源出)" isSelected={form.udpSourceInOut} onValueChange={(v) => setForm(prev => ({ ...prev, udpSourceInOut: v }))} />
                     </div>

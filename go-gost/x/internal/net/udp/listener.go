@@ -110,17 +110,35 @@ func (ln *listener) Close() error {
 }
 
 func (ln *listener) getConn(raddr net.Addr) *conn {
-	c, ok := ln.connPool.Get(raddr.String())
+	var laddr net.Addr
+	peer := raddr
+	var replyAddr net.Addr
+	key := raddr.String()
+	// 多地址监听时，同一个客户端可能同时访问不同的本机地址。
+	if routed, ok := raddr.(interface {
+		LocalAddr() net.Addr
+		RemoteAddr() net.Addr
+	}); ok {
+		laddr = routed.LocalAddr()
+		peer = routed.RemoteAddr()
+		replyAddr = raddr
+		key += " -> " + laddr.String()
+	}
+	c, ok := ln.connPool.Get(key)
 	if ok && !c.isClosed() {
 		return c
 	}
 
-	c = newConn(ln.conn, ln.Addr(), raddr, ln.config.ReadQueueSize, ln.config.Keepalive)
+	if laddr == nil {
+		laddr = ln.Addr()
+	}
+	c = newConn(ln.conn, laddr, peer, ln.config.ReadQueueSize, ln.config.Keepalive)
+	c.replyAddr = replyAddr
 	activeSessions.Add(1)
 	c.counted.Store(true)
 	select {
 	case ln.cqueue <- c:
-		ln.connPool.Set(raddr.String(), c)
+		ln.connPool.Set(key, c)
 		return c
 	default:
 		c.Close()
@@ -134,6 +152,7 @@ type conn struct {
 	net.PacketConn
 	localAddr  net.Addr
 	remoteAddr net.Addr
+	replyAddr  net.Addr
 	rc         chan []byte // data receive queue
 	idle       int32       // indicate the connection is idle
 	counted    atomic.Bool
@@ -178,6 +197,9 @@ func (c *conn) Read(b []byte) (n int, err error) {
 func (c *conn) WriteTo(b []byte, addr net.Addr) (n int, err error) {
 	if !c.keepalive {
 		defer c.Close()
+	}
+	if c.replyAddr != nil && addr != nil && addr.String() == c.remoteAddr.String() {
+		addr = c.replyAddr
 	}
 	return c.PacketConn.WriteTo(b, addr)
 }

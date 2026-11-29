@@ -62,7 +62,7 @@ public class ExpiryReminderAsync {
             LocalTime now = LocalTime.now();
             int reminderHour = getConfiguredReminderHour();
             // 只在配置小时的头 5 分钟窗口内真正执行一次全表扫描，其余时间直接跳过
-            if (now.getHour() != reminderHour || now.getMinute() >= 5) {
+            if (now.getHour() != reminderHour || now.getMinute() >= 5 || !notificationUtil.isTelegramEnabled()) {
                 return;
             }
             doRemind();

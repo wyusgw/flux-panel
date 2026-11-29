@@ -21,6 +21,18 @@ import java.math.BigDecimal;
 public class User extends BaseEntity {
 
     private static final long serialVersionUID = 1L;
+    public static final long UNLIMITED_TRAFFIC_GB = 99999L;
+    public static final long BYTES_PER_GB = 1024L * 1024 * 1024;
+
+    public boolean hasExhaustedRenewableTraffic() {
+        if (flow == null || flow <= 0 || flow >= UNLIMITED_TRAFFIC_GB) {
+            return false;
+        }
+        long quota = flow * BYTES_PER_GB;
+        long inbound = inFlow == null ? 0L : inFlow;
+        long outbound = outFlow == null ? 0L : outFlow;
+        return inbound >= quota || outbound >= quota - inbound;
+    }
 
     /**
      * 主键ID

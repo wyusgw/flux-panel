@@ -581,9 +581,9 @@ export default function UserPage() {
 
     try {
       const response = await deleteUser(userToDelete.id);
+      loadUsers();
       if (response.code === 0) {
         toast.success('删除成功');
-        loadUsers();
         onDeleteModalClose();
         setUserToDelete(null);
       } else {

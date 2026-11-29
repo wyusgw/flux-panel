@@ -86,7 +86,7 @@ class WalletConsistencyTest {
     @Test
     void purchaseUsesFreshLockedDataForExpiryAndDebitsAtomically() {
         User stale = user(1, 7L, 1000L);
-        when(plans.getById(7L)).thenReturn(plan(7, "10.00", 0));
+        when(plans.lockPlan(7L)).thenReturn(plan(7, "10.00", 0));
         when(users.getOne(any(Wrapper.class))).thenReturn(user(1, 7L, NOW_FUTURE));
         when(users.update(eq(null), any(Wrapper.class))).thenReturn(true);
 
@@ -102,8 +102,51 @@ class WalletConsistencyTest {
     }
 
     @Test
+    void repeatedTrafficRenewalDoesNotChargeAgainForAResetPermanentPlan() {
+        long permanent = PackagePlan.PERMANENT_EXP_TIME;
+        PackagePlan trafficPlan = plan(7, "10.00", 0);
+        trafficPlan.setType(PackagePlan.TYPE_TRAFFIC);
+        trafficPlan.setTraffic(2L);
+        when(plans.lockPlan(7L)).thenReturn(trafficPlan);
+
+        User exhausted = user(1, 7L, permanent);
+        exhausted.setAutoRenew(1);
+        exhausted.setFlow(2L);
+        exhausted.setInFlow(User.BYTES_PER_GB);
+        exhausted.setOutFlow(User.BYTES_PER_GB);
+        User renewed = user(1, 7L, permanent);
+        renewed.setAutoRenew(1);
+        renewed.setFlow(2L);
+        renewed.setInFlow(0L);
+        renewed.setOutFlow(0L);
+        when(users.getOne(any(Wrapper.class))).thenReturn(exhausted, renewed);
+        when(users.update(eq(null), any(Wrapper.class))).thenReturn(true);
+
+        assertEquals(new BigDecimal("10.00"), orders.renewPackageForUser(1L, 7L, permanent, true).getData());
+        assertEquals(null, orders.renewPackageForUser(1L, 7L, permanent, true).getData());
+        verify(users).update(eq(null), any(Wrapper.class));
+        verify(orders).save(any(Order.class));
+    }
+
+    @Test
+    void reexecutingPurchaseTaskDoesNotChargeAgain() {
+        User buyer = user(1, 7L, NOW_FUTURE);
+        when(plans.lockPlan(7L)).thenReturn(plan(7, "10.00", 0));
+        when(users.getOne(any(Wrapper.class))).thenReturn(buyer);
+        when(users.update(eq(null), any(Wrapper.class))).thenReturn(true);
+        doReturn(0, 1).when(orders).count(any(Wrapper.class));
+
+        assertEquals(0, orders.purchasePackageForTask(42L, buyer, 7L, null).getCode());
+        assertEquals(0, orders.purchasePackageForTask(42L, buyer, 7L, null).getCode());
+        verify(users).update(eq(null), any(Wrapper.class));
+        ArgumentCaptor<Order> saved = ArgumentCaptor.forClass(Order.class);
+        verify(orders).save(saved.capture());
+        assertEquals("QP42", saved.getValue().getOrderNo());
+    }
+
+    @Test
     void insufficientBalanceStopsBeforeConsumingCodeOrApplyingPlan() {
-        when(plans.getById(7L)).thenReturn(plan(7, "10.00", 0));
+        when(plans.lockPlan(7L)).thenReturn(plan(7, "10.00", 0));
         when(users.getOne(any(Wrapper.class))).thenReturn(user(1, null, null));
         when(users.update(eq(null), any(Wrapper.class))).thenReturn(false);
         RedeemCode code = new RedeemCode();
@@ -120,7 +163,7 @@ class WalletConsistencyTest {
 
     @Test
     void codeRaceAfterDebitThrowsSoTheTransactionRollsBack() {
-        when(plans.getById(7L)).thenReturn(plan(7, "10.00", 0));
+        when(plans.lockPlan(7L)).thenReturn(plan(7, "10.00", 0));
         when(users.getOne(any(Wrapper.class))).thenReturn(user(1, null, null));
         when(users.update(eq(null), any(Wrapper.class))).thenReturn(true);
         RedeemCode code = new RedeemCode();
@@ -134,7 +177,7 @@ class WalletConsistencyTest {
 
     @Test
     void accountDisabledWhileWaitingForTheLockIsNotCharged() {
-        when(plans.getById(7L)).thenReturn(plan(7, "10.00", 0));
+        when(plans.lockPlan(7L)).thenReturn(plan(7, "10.00", 0));
         User disabled = user(1, 7L, null);
         disabled.setStatus(0);
         disabled.setDisableReason(User.DISABLE_REASON_MANUAL);
@@ -159,7 +202,7 @@ class WalletConsistencyTest {
 
     @Test
     void hiddenPlanIsRejectedWithoutCharging() {
-        when(plans.getById(7L)).thenReturn(plan(7, "0", 1));
+        when(plans.lockPlan(7L)).thenReturn(plan(7, "0", 1));
         when(users.getOne(any(Wrapper.class))).thenReturn(user(1, null, null));
 
         assertEquals("套餐不存在或已下架", orders.purchasePackageForUser(user(1, null, null), 7L, null).getMsg());

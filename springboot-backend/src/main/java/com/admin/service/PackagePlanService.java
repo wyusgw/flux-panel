@@ -25,6 +25,9 @@ public interface PackagePlanService extends IService<PackagePlan> {
 
     R updatePackagePlan(PackagePlanUpdateDto packagePlanUpdateDto);
 
+    /** 在当前事务中锁定套餐，供绑定用户和删除时使用。 */
+    PackagePlan lockPlan(Long id);
+
     R deletePackagePlan(Long id);
 
     /**

@@ -89,7 +89,7 @@ class PackagePlanTypeTest {
     }
 
     private User purchase(PackagePlan plan, User current) {
-        when(plans.getById(7L)).thenReturn(plan);
+        when(plans.lockPlan(7L)).thenReturn(plan);
         when(users.getOne(any(Wrapper.class))).thenReturn(current);
         assertEquals(0, orders.purchasePackageForUser(current, 7L, null).getCode());
         ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);

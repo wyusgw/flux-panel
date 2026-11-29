@@ -94,12 +94,24 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
      */
     @Override
     public R purchasePackage(Long packageId, String redeemCode) {
+        long submittedAt = System.currentTimeMillis();
         Integer userId = JwtUtil.getUserIdFromToken();
         if (userId == null) {
             return R.err("用户未登录或token无效");
         }
 
-        User user = userService.getById(userId);
+        R admission = transactionTemplate.execute(status -> enqueuePurchase(userId, packageId, redeemCode, submittedAt));
+        if (admission.getCode() != 0) {
+            return admission;
+        }
+        Long queueId = (Long) admission.getData();
+        taskQueueService.dispatch(queueId);
+        return awaitPurchase(queueId);
+    }
+
+    private R enqueuePurchase(Integer userId, Long packageId, String redeemCode, long submittedAt) {
+        // 预校验和登记在用户行锁之内；等待队列结果之前先提交事务。
+        User user = lockUser(userId.longValue());
         if (user == null) {
             return R.err(ERROR_USER_NOT_FOUND);
         }
@@ -109,13 +121,11 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             return rejected;
         }
 
-        // 同一用户已有一笔订单在处理中就不再接收新的，避免连点或重复提交造成重复扣款
         long processing = taskQueueService.count(new QueryWrapper<TaskQueue>()
                 .eq("task_type", OrderPurchaseTaskHandler.TASK_TYPE)
                 .likeRight("dedup_key", userId + ":")
-                .eq("status", "PENDING").lt("retry_count", 1)
-                // 只看最近 2 分钟内登记的：服务重启等异常留下的悬空记录不应永久挡住该用户下单
-                .ge("created_time", System.currentTimeMillis() - 2 * 60 * 1000L));
+                .and(w -> w.nested(pending -> pending.eq("status", "PENDING").eq("retry_count", 0))
+                        .or(done -> done.eq("status", "SUCCESS").ge("completed_time", submittedAt))));
         if (processing > 0) {
             return R.err("您有一笔订单正在处理中，请稍后再试");
         }
@@ -130,8 +140,10 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         payload.put("summary", "用户「" + user.getUser() + "」购买套餐「" + (plan != null ? plan.getName() : "#" + packageId) + "」");
         Long queueId = taskQueueService.enqueue(OrderPurchaseTaskHandler.TASK_TYPE,
                 userId + ":" + UUID.randomUUID(), payload.toJSONString(), Collections.emptyList(), null);
-        taskQueueService.dispatch(queueId);
+        return queueId == null ? R.err("订单登记失败") : R.ok(queueId);
+    }
 
+    private R awaitPurchase(Long queueId) {
         long deadline = System.currentTimeMillis() + PURCHASE_WAIT_MS;
         while (System.currentTimeMillis() < deadline) {
             TaskQueue item = taskQueueService.getById(queueId);
@@ -201,29 +213,73 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     @Override
     @Transactional(rollbackFor = Exception.class)
     public R purchasePackageForUser(User user, Long packageId, String redeemCode) {
+        return purchasePackageForUser(user, packageId, redeemCode, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public R purchasePackageForTask(Long taskId, User user, Long packageId, String redeemCode) {
+        if (taskId == null) {
+            return R.err("订单任务缺少 ID");
+        }
+        return purchasePackageForUser(user, packageId, redeemCode, "QP" + taskId);
+    }
+
+    private R purchasePackageForUser(User user, Long packageId, String redeemCode, String orderNo) {
         // 管理员禁用的账号付款后也恢复不了，不能扣款；手动购买和自动续费都经过这里
-        if (User.disabledByAdmin(user)) {
+        if (orderNo == null && User.disabledByAdmin(user)) {
             return R.err(ERROR_ACCOUNT_DISABLED);
         }
 
-        PackagePlan packagePlan = packagePlanService.getById(packageId);
-        if (packagePlan == null) {
+        PackagePlan packagePlan = packagePlanService.lockPlan(packageId);
+        if (orderNo == null && packagePlan == null) {
             return R.err(ERROR_PACKAGE_NOT_FOUND);
         }
-
         // 锁住用户记录再读最新数据：传入的 user 是事务外查的，并发购买时余额和到期时间都已过期，
         // 会出现只扣一次钱却买到两次，或扣两次钱却只延长一次
-        user = userService.getOne(new QueryWrapper<User>().eq("id", user.getId()).last("FOR UPDATE"));
+        user = lockUser(user.getId());
         if (user == null) {
             return R.err(ERROR_USER_NOT_FOUND);
         }
+        if (orderNo != null && this.count(new QueryWrapper<Order>().eq("order_no", orderNo).eq("user_id", user.getId())) > 0) {
+            return R.ok("购买成功");
+        }
+        if (packagePlan == null) {
+            return R.err(ERROR_PACKAGE_NOT_FOUND);
+        }
         if (User.disabledByAdmin(user)) {
             return R.err(ERROR_ACCOUNT_DISABLED);
         }
+        return applyPackagePurchase(user, packagePlan, redeemCode, orderNo);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public R renewPackageForUser(Long userId, Long packageId, Long expectedExpiry, boolean exhaustedTraffic) {
+        PackagePlan plan = packagePlanService.lockPlan(packageId);
+        User user = lockUser(userId);
+        if (user == null || User.disabledByAdmin(user) || !Integer.valueOf(1).equals(user.getAutoRenew())
+                || !Objects.equals(packageId, user.getPackageId()) || !Objects.equals(expectedExpiry, user.getExpTime())
+                || (exhaustedTraffic && !user.hasExhaustedRenewableTraffic())) {
+            return R.ok();
+        }
+        if (plan == null || PackagePlan.TYPE_TRAFFIC_STACK.equals(plan.effectiveType())) {
+            return R.err(ERROR_PACKAGE_NOT_FOUND);
+        }
+        R result = applyPackagePurchase(user, plan, null, null);
+        return result.getCode() == 0 ? R.ok(plan.getPrice() != null ? plan.getPrice() : BigDecimal.ZERO) : result;
+    }
+
+    private User lockUser(Long id) {
+        return userService.getOne(new QueryWrapper<User>().eq("id", id).last("FOR UPDATE"));
+    }
+
+    private R applyPackagePurchase(User user, PackagePlan packagePlan, String redeemCode, String orderNo) {
         if (!isPlanPurchasable(packagePlan, user, redeemCode)) {
             return R.err(ERROR_PACKAGE_NOT_FOUND);
         }
 
+        Long packageId = packagePlan.getId();
         BigDecimal price = packagePlan.getPrice() != null ? packagePlan.getPrice() : BigDecimal.ZERO;
 
         // 校验兑换码（此阶段仅校验，不消耗次数，避免余额不足等后续校验失败时误耗兑换码）
@@ -309,7 +365,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
 
         // 记录订单
         Order order = new Order();
-        order.setOrderNo(generateOrderNo());
+        order.setOrderNo(orderNo == null ? generateOrderNo() : orderNo);
         order.setUserId(user.getId());
         order.setUserName(user.getUser());
         order.setType(ORDER_TYPE_PACKAGE);

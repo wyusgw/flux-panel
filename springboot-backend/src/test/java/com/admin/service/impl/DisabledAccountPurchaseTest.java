@@ -69,7 +69,7 @@ class DisabledAccountPurchaseTest {
 
         // 查不到套餐时返回套餐不存在，说明通过了禁用校验
         assertEquals("套餐不存在或已下架", service.purchasePackageForUser(expired, 1L, null).getMsg());
-        verify(plans).getById(1L);
+        verify(plans).lockPlan(1L);
     }
 
     @Test
@@ -85,7 +85,7 @@ class DisabledAccountPurchaseTest {
 
         assertEquals(0, handler.handle(task).getCode());
 
-        verify(orders, never()).purchasePackageForUser(any(), any(), any());
+        verify(orders, never()).renewPackageForUser(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
     }
 
     @Test

@@ -27,6 +27,12 @@ public interface OrderService extends IService<Order> {
      */
     R purchasePackageForUser(User user, Long packageId, String redeemCode);
 
+    /** 执行购买队列任务；同一任务重放时只创建一笔订单。 */
+    R purchasePackageForTask(Long taskId, User user, Long packageId, String redeemCode);
+
+    /** 自动续费在用户记录锁内复核资格，实际扣款时返回金额。 */
+    R renewPackageForUser(Long userId, Long packageId, Long expectedExpiry, boolean exhaustedTraffic);
+
     /**
      * 仅凭兑换码兑换套餐：根据兑换码反查其绑定的套餐后按该套餐结算
      * @param redeemCode 兑换码

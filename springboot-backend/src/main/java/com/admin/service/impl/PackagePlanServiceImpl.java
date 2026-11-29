@@ -19,8 +19,10 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Collections;
 import java.util.Objects;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -128,22 +130,37 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
     }
 
     @Override
-    public R deletePackagePlan(Long id) {
-        PackagePlan packagePlan = this.getById(id);
-        if (packagePlan == null) {
-            return R.err(ERROR_PACKAGE_NOT_FOUND);
-        }
-
-        boolean result = this.removeById(id);
-        return result ? R.ok(SUCCESS_DELETE_MSG) : R.err("套餐删除失败");
+    public PackagePlan lockPlan(Long id) {
+        return this.getOne(new QueryWrapper<PackagePlan>().eq("id", id).last("FOR UPDATE"));
     }
 
     @Override
+    @Transactional
+    public R deletePackagePlan(Long id) {
+        if (lockPlan(id) == null) {
+            return R.err(ERROR_PACKAGE_NOT_FOUND);
+        }
+
+        return deleteUnusedPlans(Collections.singletonList(id));
+    }
+
+    @Override
+    @Transactional
     public R batchDeletePackagePlans(List<Long> ids) {
         if (ids == null || ids.isEmpty()) {
             return R.err("请选择要删除的套餐");
         }
 
+        List<Long> existing = this.list(new QueryWrapper<PackagePlan>().in("id", ids)
+                        .orderByAsc("id").last("FOR UPDATE"))
+                .stream().map(PackagePlan::getId).collect(Collectors.toList());
+        return existing.isEmpty() ? R.err(ERROR_PACKAGE_NOT_FOUND) : deleteUnusedPlans(existing);
+    }
+
+    private R deleteUnusedPlans(List<Long> ids) {
+        if (userService.count(new QueryWrapper<User>().in("package_id", ids)) > 0) {
+            return R.err("所选套餐仍有用户使用，请改为隐藏，或先为用户更换套餐");
+        }
         boolean result = this.removeByIds(ids);
         return result ? R.ok(SUCCESS_DELETE_MSG) : R.err("套餐删除失败");
     }

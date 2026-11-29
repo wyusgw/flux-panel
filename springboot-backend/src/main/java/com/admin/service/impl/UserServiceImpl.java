@@ -7,7 +7,6 @@ import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import com.admin.common.dto.*;
 import com.admin.common.lang.R;
-import com.admin.common.utils.GostUtil;
 import com.admin.common.utils.CaptchaProviderUtil;
 import com.admin.common.utils.HttpContextUtils;
 import com.admin.common.utils.JwtUtil;
@@ -15,9 +14,7 @@ import com.admin.common.utils.HttpContextUtils;
 import com.admin.common.utils.LoginAttemptLimiter;
 import com.admin.common.utils.Md5Util;
 import com.admin.common.utils.NotificationUtil;
-import com.admin.common.utils.TunnelResolver;
 import com.admin.entity.*;
-import com.admin.mapper.ForwardMapper;
 import com.admin.mapper.UserMapper;
 import com.admin.mapper.UserTunnelMapper;
 import com.admin.service.*;
@@ -31,6 +28,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.annotation.Resource;
 import java.util.ArrayList;
@@ -39,6 +37,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
 /**
  * <p>
@@ -70,8 +69,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     private static final int USER_STATUS_ACTIVE = 1;   // 用户启用状态
     private static final int USER_STATUS_DISABLED = 0; // 用户停用状态
     
-    /** 隧道类型常量 */
-    private static final int TUNNEL_TYPE_TUNNEL_FORWARD = 2; // 隧道转发类型
     
     /** 成功响应消息 */
     private static final String SUCCESS_CREATE_MSG = "用户创建成功";
@@ -111,16 +108,10 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     @Resource
     private UserMapper userMapper;
     
-    @Resource
-    @Lazy
-    private ForwardMapper forwardMapper;
     
     @Resource
     private UserTunnelMapper userTunnelMapper;
     
-    @Resource
-    @Lazy
-    private TunnelService tunnelService;
 
     @Resource
     @Lazy
@@ -130,9 +121,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     @Lazy
     private InviteCodeService inviteCodeService;
     
-    @Resource
-    @Lazy
-    private NodeService nodeService;
 
     @Resource
     UserTunnelService userTunnelService;
@@ -158,12 +146,12 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     private PackagePlanService packagePlanService;
 
     @Resource
-    @Lazy
-    private NotificationUtil notificationUtil;
+    private TransactionTemplate transactionTemplate;
 
     @Resource
     @Lazy
-    private TunnelResolver tunnelResolver;
+    private NotificationUtil notificationUtil;
+
 
     // ========== 公共接口实现 ==========
 
@@ -280,11 +268,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 return R.err("邀请码无效或已用完");
             }
         }
-        // 先扣减再建号：与本项目兑换码的既有处理方式一致（OrderServiceImpl 购买套餐时同样是先扣减兑换码次数）。
-        // 原子条件更新，避免并发下同一个邀请码被多个注册请求同时用完
-        if (inviteCode != null && !inviteCodeService.consumeInviteCode(inviteCode.getId())) {
-            return R.err("邀请码已被使用完，请重试");
-        }
         // 4. 创建普通用户，默认无套餐、无配额，需管理员或后续购买套餐后才能使用转发功能
         User user = new User();
         user.setUser(registerDto.getUsername());
@@ -304,8 +287,20 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         user.setCreatedTime(currentTime);
         user.setUpdatedTime(currentTime);
 
-        boolean result = this.save(user);
-        return result ? R.ok("注册成功") : R.err(ERROR_CREATE_FAILED);
+        if (inviteCode == null) {
+            return this.save(user) ? R.ok("注册成功") : R.err(ERROR_CREATE_FAILED);
+        }
+        Long codeId = inviteCode.getId();
+        return transactionTemplate.execute(status -> {
+            if (!inviteCodeService.consumeInviteCode(codeId)) {
+                return R.err("邀请码已被使用完，请重试");
+            }
+            if (!this.save(user)) {
+                status.setRollbackOnly();
+                return R.err(ERROR_CREATE_FAILED);
+            }
+            return R.ok("注册成功");
+        });
     }
 
     /**
@@ -328,14 +323,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
         // 2. 构建用户实体并保存
         User user = buildNewUserEntity(userDto);
-        boolean result = this.save(user);
-        
-        if (result) {
-            // 3. 添加到期时间延时任务
-            return R.ok(SUCCESS_CREATE_MSG);
-        } else {
-            return R.err(ERROR_CREATE_FAILED);
-        }
+        R saved = writeWithPackage(user.getPackageId(), () -> this.save(user), ERROR_CREATE_FAILED);
+        return saved.getCode() == 0 ? R.ok(SUCCESS_CREATE_MSG) : saved;
     }
 
     /**
@@ -394,7 +383,14 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         updateUser.setRoleId(newRoleId);
         updateUser.setDemoMode(newDemoMode);
         updateUser.setDisableReason(User.resolveDisableReason(beforeUpdate.getStatus(), beforeUpdate.getDisableReason(), newStatus));
-        boolean result = this.updateById(updateUser);
+        boolean clearGroup = userUpdateDto.isGroupIdSpecified() && userUpdateDto.getGroupId() == null;
+        boolean clearPackage = userUpdateDto.isPackageIdSpecified() && userUpdateDto.getPackageId() == null;
+        R saved = writeWithPackage(updateUser.getPackageId(), () -> clearGroup || clearPackage
+                ? this.update(updateUser, new UpdateWrapper<User>().eq("id", userUpdateDto.getId())
+                        .set(clearGroup, "group_id", null)
+                        .set(clearPackage, "package_id", null))
+                : this.updateById(updateUser), ERROR_UPDATE_FAILED);
+        boolean result = saved.getCode() == 0;
 
         // 角色变了：两种角色能分配的页面不同，旧设置不再有意义，恢复为新角色的全部页面
         if (result && !Objects.equals(beforeUpdate.getRoleId(), newRoleId)) {
@@ -414,15 +410,46 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         }
 
         if (result) {
-            // 套餐换了：套餐限速随之变化，把该用户名下运行中规则的限速刷新到节点
-            if (userUpdateDto.getPackageId() != null && !Objects.equals(oldPackageId, userUpdateDto.getPackageId())) {
+            boolean packageChanged = userUpdateDto.isPackageIdSpecified()
+                    && !Objects.equals(oldPackageId, userUpdateDto.getPackageId());
+            Long packageAfterUpdate = userUpdateDto.isPackageIdSpecified() ? userUpdateDto.getPackageId() : oldPackageId;
+            boolean lostPackage = newRoleId != ADMIN_ROLE_ID && packageAfterUpdate == null
+                    && (clearPackage || !Objects.equals(beforeUpdate.getRoleId(), newRoleId));
+            if (newStatus == USER_STATUS_DISABLED || lostPackage) {
+                String pauseError = pauseUserForwards(userUpdateDto.getId());
+                if (pauseError != null) {
+                    return R.err("用户信息已保存，部分转发暂停失败：" + pauseError);
+                }
+            } else if (packageChanged) {
                 forwardService.refreshLimitsAfterCommit(Collections.singletonList(userUpdateDto.getId().intValue()));
             }
-            // 5. 处理到期时间延时任务
             return R.ok(SUCCESS_UPDATE_MSG);
         } else {
-            return R.err(ERROR_UPDATE_FAILED);
+            return saved;
         }
+    }
+
+    private R writeWithPackage(Long packageId, BooleanSupplier write, String error) {
+        if (packageId == null) {
+            return write.getAsBoolean() ? R.ok() : R.err(error);
+        }
+        return transactionTemplate.execute(status -> {
+            if (packagePlanService.lockPlan(packageId) == null) {
+                return R.err("套餐不存在");
+            }
+            return write.getAsBoolean() ? R.ok() : R.err(error);
+        });
+    }
+
+    private String pauseUserForwards(Long userId) {
+        String error = null;
+        for (Forward forward : forwardService.list(new QueryWrapper<Forward>().eq("user_id", userId))) {
+            R result = forwardService.pauseForwardForPolicy(forward.getId(), null);
+            if (result.getCode() != 0) {
+                error = result.getMsg();
+            }
+        }
+        return error;
     }
 
     /**
@@ -438,8 +465,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     }
 
     /**
-     * 删除用户
-     * 级联删除用户相关的所有数据，包括转发、Gost服务和隧道权限
+     * 停用账号并清理节点上的转发，确认后再删除用户、隧道权限和流量统计。
      * 
      * @param id 用户ID
      * @return 删除结果响应
@@ -459,13 +485,36 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         try {
             // 删除演示账号前先撤销它还没恢复的改动
             demoChangeService.restore(id);
-            // 2. 级联删除用户相关数据
-            deleteUserRelatedData(id);
-            statisticsFlowService.remove(new QueryWrapper<StatisticsFlow>().eq("user_id", id));
-            // 3. 删除用户
-            boolean result = this.removeById(id);
-            return result ? R.ok(SUCCESS_DELETE_MSG) : R.err(ERROR_DELETE_FAILED);
-            
+            // 先停用账号。节点未确认删除时保留账号和部署记录，便于重试。
+            boolean disabled = this.update(null, new UpdateWrapper<User>().eq("id", id)
+                    .set("status", USER_STATUS_DISABLED).set("disable_reason", User.DISABLE_REASON_MANUAL)
+                    .set("updated_time", System.currentTimeMillis()));
+            if (!disabled && !User.disabledByAdmin(this.getById(id))) {
+                return R.err("账号停用失败");
+            }
+            R cleanup = forwardService.deleteForwardsForUser(id);
+            if (cleanup.getCode() != 0) {
+                return R.err("账号已停用，仍有转发未能删除：" + cleanup.getMsg());
+            }
+            return transactionTemplate.execute(status -> {
+                User locked = this.getOne(new QueryWrapper<User>().eq("id", id).last("FOR UPDATE"));
+                if (locked == null) {
+                    return R.err(ERROR_USER_NOT_FOUND);
+                }
+                if (!User.disabledByAdmin(locked)) {
+                    return R.err("账号已重新启用，删除已取消");
+                }
+                if (forwardService.count(new QueryWrapper<Forward>().eq("user_id", id)) > 0) {
+                    return R.err("账号已停用，仍有转发未能删除");
+                }
+                deleteUserTunnelPermissions(id);
+                statisticsFlowService.remove(new QueryWrapper<StatisticsFlow>().eq("user_id", id));
+                if (!this.removeById(id)) {
+                    status.setRollbackOnly();
+                    return R.err(ERROR_DELETE_FAILED);
+                }
+                return R.ok(SUCCESS_DELETE_MSG);
+            });
         } catch (Exception e) {
             e.printStackTrace();
             return R.err("删除用户时发生错误：" + e.getMessage());
@@ -971,105 +1020,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
         return R.ok();
     }
-
-    /**
-     * 删除用户相关的所有数据
-     * 
-     * @param userId 用户ID
-     */
-    private void deleteUserRelatedData(Long userId) {
-        // 1. 删除用户的所有转发和对应的Gost服务
-        deleteUserForwardsAndGostServices(userId);
-        
-        // 2. 删除用户隧道权限
-        deleteUserTunnelPermissions(userId);
-    }
-
-    /**
-     * 删除用户转发和对应的Gost服务
-     * 
-     * @param userId 用户ID
-     */
-    private void deleteUserForwardsAndGostServices(Long userId) {
-        QueryWrapper<Forward> forwardQuery = new QueryWrapper<>();
-        forwardQuery.eq("user_id", userId);
-        List<Forward> userForwards = forwardMapper.selectList(forwardQuery);
-        
-        for (Forward forward : userForwards) {
-            try {
-                // 删除Gost服务
-                deleteGostServicesForForward(forward, userId);
-            } catch (Exception e) {
-                // 记录错误但继续删除，避免因为Gost服务删除失败而阻断用户删除
-                System.err.println("删除用户转发对应的Gost服务失败，转发ID: " + forward.getId() + ", 错误: " + e.getMessage());
-            }
-            
-            // 删除数据库中的转发记录
-            forwardMapper.deleteById(forward.getId());
-        }
-    }
-
-    /**
-     * 删除转发对应的Gost服务
-     * 
-     * @param forward 转发对象
-     * @param userId 用户ID
-     */
-    private void deleteGostServicesForForward(Forward forward, Long userId) {
-        Tunnel tunnel = tunnelResolver.resolveTunnel(forward);
-        if (tunnel == null) return;
-
-        Node inNode = nodeService.getNodeById(tunnel.getInNodeId());
-        if (inNode == null) return;
-
-        // 获取用户隧道关系
-        UserTunnel userTunnel = tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
-        if (userTunnel == null) return;
-
-        String serviceName = buildServiceName(forward.getId(), userId, userTunnel.getId());
-
-        // 删除主服务
-        GostUtil.DeleteService(inNode.getId(), serviceName);
-
-        // 清理连接数/IP限制器（如果存在，忽略不存在的错误）
-        if ((forward.getConnLimit() != null && forward.getConnLimit() > 0)
-                || (forward.getIpLimit() != null && forward.getIpLimit() > 0)) {
-            GostUtil.DeleteCLimiters(inNode.getId(), forward.getId());
-        }
-
-        // 如果是隧道转发，还需要删除链和远程服务
-        if (tunnel.getType() == TUNNEL_TYPE_TUNNEL_FORWARD) {
-            deleteGostTunnelForwardServices(tunnel, serviceName, inNode);
-        }
-    }
-
-    /**
-     * 删除隧道转发相关的Gost服务
-     * 
-     * @param tunnel 隧道对象
-     * @param serviceName 服务名称
-     * @param inNode 入口节点
-     */
-    private void deleteGostTunnelForwardServices(Tunnel tunnel, String serviceName, Node inNode) {
-        Node outNode = nodeService.getNodeById(tunnel.getOutNodeId());
-        if (outNode != null) {
-            GostUtil.DeleteChains(inNode.getId(), serviceName);
-            GostUtil.DeleteRemoteService(outNode.getId(), serviceName);
-        }
-    }
-
-    /**
-     * 构建服务名称
-     * 
-     * @param forwardId 转发ID
-     * @param userId 用户ID
-     * @param userTunnelId 用户隧道ID
-     * @return 服务名称
-     */
-    private String buildServiceName(Long forwardId, Long userId, Integer userTunnelId) {
-        return forwardId + "_" + userId + "_" + userTunnelId;
-    }
-
 
     /**
      * 删除用户隧道权限

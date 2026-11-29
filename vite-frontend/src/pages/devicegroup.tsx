@@ -1332,7 +1332,7 @@ export default function DeviceGroupPage() {
                 <div className="dialog-form space-y-3">
                   <div>
                     <div className="text-sm font-semibold text-foreground">
-                      <HelpTooltip content="开启开关后，该设备屏蔽对应协议">屏蔽协议</HelpTooltip>
+                      <HelpTooltip content="节点在线时可修改。保存后，该设备会按设置屏蔽对应协议。">屏蔽协议</HelpTooltip>
                     </div>
                     <div className="mt-1">
                       {([
@@ -1350,7 +1350,7 @@ export default function DeviceGroupPage() {
                   </div>
 
                   <Input labelPlacement="outside-top" size="sm" autoComplete="off" variant="bordered"
-                    label={<HelpTooltip content="节点连接面板使用的 SOCKS5 或 SSH 代理，留空表示直连">代理</HelpTooltip>}
+                    label={<HelpTooltip content="节点连接面板使用的 SOCKS5 或 SSH 代理，留空表示直连。请在节点在线时修改。">代理</HelpTooltip>}
                     placeholder="socks5://用户名:密码@主机:端口 或 ssh://用户名:密码@主机:端口"
                     value={advancedForm.proxy}
                     onChange={(e) => setAdvancedForm(prev => ({ ...prev, proxy: e.target.value }))}

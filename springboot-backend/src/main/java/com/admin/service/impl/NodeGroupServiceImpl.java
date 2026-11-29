@@ -3,6 +3,7 @@ package com.admin.service.impl;
 import com.admin.common.dto.NodeGroupDto;
 import com.admin.common.dto.NodeGroupUpdateDto;
 import com.admin.common.lang.R;
+import com.admin.common.utils.WebSocketServer;
 import com.admin.entity.NodeGroup;
 import com.admin.entity.NodeGroupRelation;
 import com.admin.mapper.NodeGroupMapper;
@@ -67,7 +68,7 @@ public class NodeGroupServiceImpl extends ServiceImpl<NodeGroupMapper, NodeGroup
 
     @Override
     public R getAllNodeGroups() {
-        List<NodeGroup> groups = this.list();
+        List<NodeGroup> groups = this.list(new QueryWrapper<NodeGroup>().orderByAsc("sort", "id"));
 
         // 统计每个节点组下挂了多少个节点
         Map<Long, Long> nodeCountMap = new HashMap<>();
@@ -91,7 +92,7 @@ public class NodeGroupServiceImpl extends ServiceImpl<NodeGroupMapper, NodeGroup
 
     @Override
     public R listNames() {
-        List<NodeGroup> groups = this.list();
+        List<NodeGroup> groups = this.list(new QueryWrapper<NodeGroup>().orderByAsc("sort", "id"));
         List<Map<String, Object>> result = groups.stream().map(group -> {
             Map<String, Object> item = new HashMap<>();
             item.put("id", group.getId());
@@ -157,6 +158,9 @@ public class NodeGroupServiceImpl extends ServiceImpl<NodeGroupMapper, NodeGroup
         }
 
         boolean result = this.updateBatchById(toUpdate);
+        if (result) {
+            WebSocketServer.broadcastMessage("{\"type\":\"nodeGroupOrderChanged\"}");
+        }
         return result ? R.ok("排序更新成功") : R.err("排序更新失败");
     }
 }

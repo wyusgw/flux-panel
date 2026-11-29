@@ -25,11 +25,15 @@ import com.admin.service.SingleTunnelGroupService;
 import com.admin.service.UserService;
 import com.admin.service.ViteConfigService;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -38,6 +42,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Service
@@ -156,6 +161,9 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
 
         if (isChain) {
             saveChainHops(group.getId(), dto.getChainHops());
+        }
+        if (group.getNodeId() != null && !Integer.valueOf(0).equals(group.getHideInProbe())) {
+            notifyProbeVisibilityChanged();
         }
 
         return R.ok();
@@ -413,6 +421,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         }
 
         Long oldNodeId = group.getNodeId();
+        Integer oldHideInProbe = group.getHideInProbe();
 
         group.setName(dto.getName());
         group.setNodeId(isChain ? null : dto.getNodeId());
@@ -432,7 +441,13 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         }
         group.setUpdatedTime(System.currentTimeMillis());
 
-        boolean result = this.updateById(group);
+        LambdaUpdateWrapper<DeviceGroup> update = Wrappers.<DeviceGroup>lambdaUpdate()
+                .eq(DeviceGroup::getId, group.getId())
+                .set(group.getAllowedOutGroupIds() == null, DeviceGroup::getAllowedOutGroupIds, null)
+                .set(group.getAllowedInGroupIds() == null, DeviceGroup::getAllowedInGroupIds, null)
+                .set(group.getFailoverGroupId() == null, DeviceGroup::getFailoverGroupId, null)
+                .set(isChain, DeviceGroup::getNodeId, null);
+        boolean result = this.update(group, update);
         if (!result) {
             return R.err(ERROR_UPDATE_FAILED);
         }
@@ -455,6 +470,10 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             }
         }
 
+        if (!Objects.equals(oldHideInProbe, group.getHideInProbe())
+                || !Objects.equals(oldNodeId, group.getNodeId())) {
+            notifyProbeVisibilityChanged();
+        }
         return R.ok(SUCCESS_UPDATE_MSG);
     }
 
@@ -517,7 +536,24 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             }
         }
 
+        if (group.getNodeId() != null) {
+            notifyProbeVisibilityChanged();
+        }
         return R.ok(SUCCESS_DELETE_MSG);
+    }
+
+    private void notifyProbeVisibilityChanged() {
+        String message = "{\"type\":\"deviceGroupVisibilityChanged\"}";
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            WebSocketServer.broadcastMessage(message);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                WebSocketServer.broadcastMessage(message);
+            }
+        });
     }
 
     // ------------------------- 单端隧道：普通用户自建设备组 -------------------------
@@ -769,6 +805,9 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         }
 
         boolean result = this.updateBatchById(toUpdate);
+        if (result) {
+            WebSocketServer.broadcastMessage("{\"type\":\"deviceOfflineConfigChanged\"}");
+        }
         return result ? R.ok("离线通知配置保存成功") : R.err("离线通知配置保存失败");
     }
 

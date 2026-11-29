@@ -30,6 +30,7 @@ import com.admin.service.TunnelService;
 import com.admin.service.ViteConfigService;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.beans.BeanUtils;
@@ -112,6 +113,10 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     private OfflineRetainPolicy offlineRetainPolicy;
 
     @Resource
+    @Lazy
+    private WebSocketServer webSocketServer;
+
+    @Resource
     private com.admin.common.utils.NodeRegionLookup nodeRegionLookup;
 
     @Resource
@@ -167,7 +172,8 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
 
         QueryWrapper<DeviceGroup> groupQuery = new QueryWrapper<DeviceGroup>()
-                .eq("hide_in_probe", 0);
+                .eq("hide_in_probe", 0)
+                .notInSql("node_id", "SELECT node_id FROM device_group WHERE hide_in_probe = 2 AND node_id IS NOT NULL");
         Long userGroupId = user.getGroupId();
         groupQuery.and(w -> {
             w.and(w2 -> w2.isNull("owner_user_id"));
@@ -299,16 +305,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         Integer newSs = nodeUpdateDto.getSs();
         boolean ssChanged = newSs != null && !newSs.equals(node.getSs());
 
-        // 旧版节点不认识 ss，会直接返回成功但实际没有屏蔽；节点离线时也无法确认版本，所以开启前必须确认
-        if (ssChanged && newSs == 1) {
-            if (!online) {
-                return R.err("节点离线，无法开启屏蔽 Shadowsocks");
-            }
-            if (!supportsSsBlock(node.getVersion())) {
-                return R.err("节点版本过低，请先更新节点后再开启屏蔽 Shadowsocks");
-            }
-        }
-
         // 代理：null 表示不修改；空字符串表示改为直连
         String newProxy = null;
         if (nodeUpdateDto.getProxy() != null) {
@@ -319,7 +315,14 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
             }
         }
         boolean proxyChanged = newProxy != null && !newProxy.equals(StrUtil.nullToEmpty(node.getProxy()));
-        if (proxyChanged && online) {
+        boolean protocolChanged = httpChanged || tlsChanged || socksChanged || ssChanged;
+        if (!online && (protocolChanged || proxyChanged)) {
+            return R.err("节点离线，请在节点上线后修改协议屏蔽或代理");
+        }
+        if (ssChanged && newSs == 1 && !supportsSsBlock(node.getVersion())) {
+            return R.err("节点版本过低，请先更新节点后再开启屏蔽 Shadowsocks");
+        }
+        if (proxyChanged) {
             if (!supportsProxy(node.getVersion())) {
                 return R.err("节点版本过低，请先更新节点后再设置代理");
             }
@@ -332,12 +335,12 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
             }
         }
 
-        if (online && (httpChanged || tlsChanged || socksChanged || ssChanged)) {
+        if (protocolChanged) {
             JSONObject req = new JSONObject();
-            req.put("http", newHttp);
-            req.put("tls", newTls);
-            req.put("socks", newSocks);
             // 节点按全量设置，没传时沿用现有值，否则会被关掉
+            req.put("http", newHttp != null ? newHttp : node.getHttp());
+            req.put("tls", newTls != null ? newTls : node.getTls());
+            req.put("socks", newSocks != null ? newSocks : node.getSocks());
             req.put("ss", newSs != null ? newSs : node.getSs());
 
             GostDto gostResult = WebSocketServer.send_msg(node.getId(), req, "SetProtocol");
@@ -695,11 +698,20 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
             return R.err(ERROR_NODE_NOT_FOUND);
         }
 
+        String previousSecret = node.getSecret();
         node.setSecret(IdUtil.simpleUUID());
-        node.setUpdatedTime(System.currentTimeMillis());
-        this.updateById(node);
+        R installCommand = buildInstallCommand(node);
+        if (installCommand.getCode() != 0) {
+            return installCommand;
+        }
+        boolean saved = this.update(null, new UpdateWrapper<Node>().eq("id", id).eq("secret", previousSecret)
+                .set("secret", node.getSecret()).set("updated_time", System.currentTimeMillis()));
+        if (!saved) {
+            return R.err("节点 Token 重置失败，请重试");
+        }
 
-        return buildInstallCommand(node);
+        webSocketServer.revokeNodeSession(id, previousSecret);
+        return installCommand;
     }
 
     /** 这两个值会被拼进管理员复制执行的 shell 命令，格式不对就当作没有 */

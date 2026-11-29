@@ -84,7 +84,16 @@ const formatRetainedUntil = (value: number) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-const formatBytes = (value = 0) => value >= 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(2)} GB` : value >= 1024 ** 2 ? `${(value / 1024 ** 2).toFixed(2)} MB` : `${(value / 1024).toFixed(2)} KB`;
+const formatBytes = (value = 0) => {
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let scaled = value / 1024;
+  let unit = 0;
+  while (scaled >= 1024 && unit < units.length - 1) {
+    scaled /= 1024;
+    unit++;
+  }
+  return `${scaled.toFixed(2)} ${units[unit]}`;
+};
 const formatSpeed = (value = 0) => `${formatBytes(value)}/s`;
 const formatUptime = (value = 0) => {
   if (value >= 86400) return `${Math.floor(value / 86400)} 天`;
@@ -276,43 +285,55 @@ export default function NodeProbePage() {
   const socketRef = useRef<WebSocket | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const groupRequest = useRef(0);
+  const nodeGroupRequest = useRef(0);
+  const nodeListRequest = useRef(0);
 
-  const loadDeviceGroups = useCallback(async (): Promise<DeviceGroup[]> => {
+  const loadDeviceGroups = useCallback(async () => {
     const request = ++groupRequest.current;
     const response = await getDeviceGroupList();
-    if (response.code !== 0) return [];
+    if (response.code !== 0) return;
     const deviceGroups = response.data || [];
     if (request === groupRequest.current) setGroups(deviceGroups);
-    return deviceGroups;
+  }, []);
+
+  const loadNodeGroups = useCallback(async () => {
+    const request = ++nodeGroupRequest.current;
+    const response = await getNodeGroupNames();
+    if (request === nodeGroupRequest.current && response.code === 0) {
+      setNodeGroups(response.data || []);
+    }
   }, []);
 
   const load = useCallback(async () => {
+    const request = ++nodeListRequest.current;
     setLoading(true);
     try {
-      const [nodeResponse, deviceGroups, userGroupResponse, nodeGroupResponse] = await Promise.all([getNodeList(), loadDeviceGroups(), getUserGroupNames(), getNodeGroupNames()]);
-      const nodesById = new Map<number, Node>();
-      if (nodeResponse.code === 0) (nodeResponse.data || []).forEach((node: Node) => nodesById.set(node.id, node));
-      deviceGroups.forEach(group => { if (group.node) nodesById.set(group.node.id, { ...group.node, ...nodesById.get(group.node.id) }); });
+      const [nodeResponse, userGroupResponse] = await Promise.all([getNodeList(), getUserGroupNames(), loadNodeGroups(), loadDeviceGroups()]);
+      if (request !== nodeListRequest.current) return;
+      const visibleNodes: Node[] = nodeResponse.code === 0 ? (nodeResponse.data || []) : [];
       // 离线但还在保留期内的节点，先显示离线前最后一次上报的状态
       const now = Date.now();
-      setNodes(Array.from(nodesById.values()).map(node => {
-        const retained = node.status !== 1 && node.retainedInfo && node.retainedUntil && node.retainedUntil > now;
-        let systemInfo: Node['systemInfo'] = null;
-        if (retained) {
-          try {
-            systemInfo = toSystemInfo(JSON.parse(node.retainedInfo as string), null);
-          } catch {
-            systemInfo = null;
+      setNodes(current => {
+        const previous = new Map(current.map(node => [node.id, node]));
+        return visibleNodes.map(node => {
+          const retained = node.status !== 1 && node.retainedInfo && node.retainedUntil && node.retainedUntil > now;
+          const cached = previous.get(node.id);
+          let systemInfo: Node['systemInfo'] = node.status === 1 && cached?.connectionStatus === 'online' ? cached.systemInfo : null;
+          if (retained) {
+            try {
+              systemInfo = toSystemInfo(JSON.parse(node.retainedInfo as string), null);
+            } catch {
+              systemInfo = null;
+            }
           }
-        }
-        return { ...node, connectionStatus: node.status === 1 ? 'online' : 'offline', systemInfo, retainedUntil: systemInfo ? node.retainedUntil : null };
-      }));
+          return { ...node, connectionStatus: node.status === 1 ? 'online' : 'offline', systemInfo, retainedUntil: retained && systemInfo ? node.retainedUntil : null };
+        });
+      });
       if (userGroupResponse.code === 0) setUserGroups(userGroupResponse.data || []);
-      if (nodeGroupResponse.code === 0) setNodeGroups(nodeGroupResponse.data || []);
     } finally {
-      setLoading(false);
+      if (request === nodeListRequest.current) setLoading(false);
     }
-  }, [loadDeviceGroups]);
+  }, [loadDeviceGroups, loadNodeGroups]);
 
   const closeDetail = useCallback(() => { setDetailKey(null); setDetailRect(null); setDetailPinned(false); }, []);
 
@@ -402,12 +423,20 @@ export default function NodeProbePage() {
             void loadDeviceGroups().catch(() => {});
             return;
           }
+          if (message.type === 'nodeGroupOrderChanged') {
+            void loadNodeGroups().catch(() => {});
+            return;
+          }
+          if (message.type === 'deviceGroupVisibilityChanged' || message.type === 'deviceOfflineConfigChanged') {
+            closeDetail();
+            void load().catch(() => {});
+            return;
+          }
           setNodes(current => current.map(node => {
             if (node.id !== Number(message.id)) return node;
             if (message.type === 'status') {
               if (message.data === 1) return { ...node, connectionStatus: 'online', retainedUntil: null };
-              // 设备离线保留期：带 retainedUntil 时按保留期处理（保留期内保留最后状态、速度归零，保留期为 0 则立即清空）；
-              // 没带表示没启用，沿用原来的行为
+              // 保留期内保留最后状态并清零速度；未开启或已过期时清空状态。
               if (typeof message.retainedUntil === 'number') {
                 const keep = message.retainedUntil > Date.now() && node.systemInfo;
                 return {
@@ -415,7 +444,7 @@ export default function NodeProbePage() {
                   systemInfo: keep && node.systemInfo ? { ...node.systemInfo, uploadSpeed: 0, downloadSpeed: 0 } : null,
                 };
               }
-              return { ...node, connectionStatus: 'offline' };
+              return { ...node, connectionStatus: 'offline', retainedInfo: null, retainedUntil: null, systemInfo: null };
             }
             if (message.type !== 'info') return node;
             const info = typeof message.data === 'string' ? JSON.parse(message.data) : message.data;
@@ -439,7 +468,7 @@ export default function NodeProbePage() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       socketRef.current?.close();
     };
-  }, [load, loadDeviceGroups]);
+  }, [closeDetail, load, loadDeviceGroups, loadNodeGroups]);
 
   // IPv4 / IPv6 地区由后端在服务器地址和连接地址里分别找公网 IPv4、IPv6（域名先解析）查询并缓存，
   // 不再从浏览器把节点地址发给第三方；节点列表加载完再单独取，不拖慢页面
@@ -462,6 +491,11 @@ export default function NodeProbePage() {
     return map;
   }, [groups]);
 
+  const hiddenProbeNodeIds = useMemo(
+    () => new Set(groups.filter(group => group.hideInProbe === 2).map(group => group.nodeId)),
+    [groups],
+  );
+
   // 按节点组分类：一个节点可同时属于多个节点组，所以这里是按 nodeGroupIds 展开，而不是每个节点只出现一次；
   // 只展示至少绑了一个节点的节点组，避免空组占位；沿用设备组的"在探针中隐藏"设置过滤非管理员不可见的节点
   const visibleNodeGroups = useMemo(() => {
@@ -481,13 +515,13 @@ export default function NodeProbePage() {
         id: nodeGroup.id,
         name: nodeGroup.name || `#${nodeGroup.id}`,
         nodes: orderedNodes.filter(node => {
-          if (!(node.nodeGroupIds || []).includes(nodeGroup.id)) return false;
+          if (hiddenProbeNodeIds.has(node.id) || !(node.nodeGroupIds || []).includes(nodeGroup.id)) return false;
           const meta = groupMetaByNodeId.get(node.id);
           return effectiveAdmin || (meta?.hideInProbe ?? 0) === 0;
         })
       }))
       .filter(nodeGroup => nodeGroup.nodes.length > 0);
-  }, [nodeGroups, nodes, groupMetaByNodeId, effectiveAdmin]);
+  }, [nodeGroups, nodes, groupMetaByNodeId, hiddenProbeNodeIds, effectiveAdmin]);
 
   // 状态详情 popover 的实际内容：每次渲染都从当前最新的 nodes/groupMetaByNodeId 现算，
   // 而不是打开时存一份快照，这样弹窗开着的时候节点数据更新了也能跟着刷新

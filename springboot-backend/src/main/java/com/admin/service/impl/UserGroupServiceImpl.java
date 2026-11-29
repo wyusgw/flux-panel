@@ -4,9 +4,13 @@ import com.admin.common.dto.UserGroupDto;
 import com.admin.common.dto.UserGroupUpdateDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.NodeGroupScope;
+import com.admin.entity.DeviceGroupUserGroupRelation;
+import com.admin.entity.PackagePlan;
 import com.admin.entity.User;
 import com.admin.entity.UserGroup;
 import com.admin.mapper.UserGroupMapper;
+import com.admin.mapper.DeviceGroupUserGroupRelationMapper;
+import com.admin.service.PackagePlanService;
 import com.admin.service.UserGroupService;
 import com.admin.service.UserService;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
@@ -16,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +45,13 @@ public class UserGroupServiceImpl extends ServiceImpl<UserGroupMapper, UserGroup
     @Autowired
     @Lazy
     private UserService userService;
+
+    @Autowired
+    @Lazy
+    private PackagePlanService packagePlanService;
+
+    @Autowired
+    private DeviceGroupUserGroupRelationMapper deviceGroupUserGroupRelationMapper;
 
     @Override
     public R createUserGroup(UserGroupDto userGroupDto) {
@@ -130,9 +142,7 @@ public class UserGroupServiceImpl extends ServiceImpl<UserGroupMapper, UserGroup
             return R.err(ERROR_GROUP_NOT_FOUND);
         }
 
-        // 删除用户组不会对已分配的用户产生实际影响
-        boolean result = this.removeById(id);
-        return result ? R.ok(SUCCESS_DELETE_MSG) : R.err("用户组删除失败");
+        return deleteUnusedGroups(Collections.singletonList(id));
     }
 
     @Override
@@ -141,6 +151,16 @@ public class UserGroupServiceImpl extends ServiceImpl<UserGroupMapper, UserGroup
             return R.err("请选择要删除的用户组");
         }
 
+        return deleteUnusedGroups(ids);
+    }
+
+    private R deleteUnusedGroups(List<Long> ids) {
+        if (userService.count(new QueryWrapper<User>().in("group_id", ids)) > 0
+                || packagePlanService.count(new QueryWrapper<PackagePlan>().in("group_id", ids)) > 0
+                || deviceGroupUserGroupRelationMapper.selectCount(new QueryWrapper<DeviceGroupUserGroupRelation>()
+                        .in("user_group_id", ids)) > 0) {
+            return R.err("用户组仍有关联的用户、套餐或设备权限，请先解除关联");
+        }
         boolean result = this.removeByIds(ids);
         return result ? R.ok(SUCCESS_DELETE_MSG) : R.err("用户组删除失败");
     }

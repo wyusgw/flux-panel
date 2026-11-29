@@ -81,14 +81,14 @@ public class NodeGroupScope {
         return sb.toString();
     }
 
-    /** 用户所在用户组限定的可用节点组；不限制（没有用户组、用户组不存在或没设置）时返回 null */
+    /** 未分组或未设置限制时返回 null；已有分组 ID 但记录缺失时拒绝访问。 */
     public Set<Long> allowedNodeGroups(User user) {
-        if (user == null || user.getGroupId() == null) {
+        if (user == null || user.getGroupId() == null || user.getGroupId() <= 0) {
             return null;
         }
         UserGroup group = userGroupMapper.selectById(user.getGroupId());
         if (group == null) {
-            return null;
+            return Collections.emptySet();
         }
         Set<Long> ids = parseIds(group.getNodeGroupIds());
         return ids.isEmpty() ? null : ids;

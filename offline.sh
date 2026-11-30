@@ -9,11 +9,47 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_DIR="/etc/gost"
 
-while getopts "a:s:p:" opt; do
+# Carry over only a spool belonging to the same credential or a confirmed rotation.
+traffic_spool_sha() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum | awk '{print $1}'
+  else
+    shasum -a 256 | awk '{print $1}'
+  fi
+}
+
+previous_config_matches_node() {
+  local fingerprint
+  [[ -n "$1" ]] || return 1
+  [[ "$1" != "$SECRET" ]] || return 0
+  [[ -n "${ROTATE_FROM:-}" ]] || return 1
+  fingerprint=$(printf '%s' "$1" | traffic_spool_sha)
+  [[ "$fingerprint" =~ ^[0-9a-f]{64}$ ]] || return 2
+  [[ ",$ROTATE_FROM," == *,"$fingerprint",* ]]
+}
+
+link_previous_traffic_spool() {
+  local old_address old_secret old_spool new_spool
+  old_secret="$1"
+  old_address=$(LC_ALL=C grep -Eo '"addr"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" |
+    sed -E 's/^[^:]*:[[:space:]]*"([^"]*)"$/\1/')
+  [[ -n "$old_address" ]] || return 0
+  old_spool=$(printf '%s' "http://$old_address/flow/upload?secret=$old_secret" | traffic_spool_sha)
+  [[ "$old_spool" =~ ^[0-9a-f]{64}$ ]] || return 1
+  [[ -d "$INSTALL_DIR/.traffic-outbox/$old_spool" ]] || return 0
+  new_spool=$(printf '%s' "http://$SERVER_ADDR/flow/upload?secret=$SECRET" | traffic_spool_sha)
+  [[ "$new_spool" =~ ^[0-9a-f]{64}$ ]] || return 1
+  [[ "$old_spool" != "$new_spool" ]] || return 0
+  (umask 077; mkdir -p "$INSTALL_DIR/.traffic-outbox/$new_spool" &&
+    printf '%s\n' "$old_spool" >> "$INSTALL_DIR/.traffic-outbox/$new_spool/.previous-spools")
+}
+
+while getopts "a:s:p:r:" opt; do
   case $opt in
     a) SERVER_ADDR="$OPTARG" ;;
     s) SECRET="$OPTARG" ;;
     p) PROXY="$OPTARG" ;;
+    r) ROTATE_FROM="$OPTARG" ;;
     *) echo "无效参数"; exit 1 ;;
   esac
 done
@@ -53,13 +89,42 @@ echo "已安装本地 gost 二进制"
 # 打印版本
 echo "gost 版本：$($INSTALL_DIR/gost -V)"
 
-# 写入 config.json（离线部署时总是创建新的）
+# 重装时保留现有协议开关
 CONFIG_FILE="$INSTALL_DIR/config.json"
-echo "创建新配置: config.json"
+PROTOCOL_SETTINGS=""
+SETTINGS_REVISION=0
+if [[ -f "$CONFIG_FILE" ]]; then
+  PROTOCOL_SETTINGS=$(LC_ALL=C grep -Eo '"(http|tls|socks|ss)"[[:space:]]*:[[:space:]]*[01][[:space:]]*([,}]|$)' "$CONFIG_FILE" |
+    sed -E 's/[[:space:]]*[,}]$//' |
+    awk '{ printf ",\n  %s", $0 }')
+  PREVIOUS_SECRET=$(LC_ALL=C grep -Eo '"secret"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" | sed -E 's/^[^:]*:[[:space:]]*"([^"]*)"$/\1/')
+  if previous_config_matches_node "$PREVIOUS_SECRET"; then
+    if ! link_previous_traffic_spool "$PREVIOUS_SECRET"; then
+      echo "保存旧流量补送目录失败，未覆盖现有配置" >&2
+      exit 1
+    fi
+    SETTINGS_REVISION=$(LC_ALL=C grep -Eo '"settingsRevision"[[:space:]]*:[[:space:]]*[0-9]+' "$CONFIG_FILE" | sed -E 's/[^:]*:[[:space:]]*//')
+    SETTINGS_REVISION=${SETTINGS_REVISION:-0}
+    PREVIOUS_PROXY=$(LC_ALL=C grep -Eo '"proxy"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" | sed -E 's/^[^:]*:[[:space:]]*"([^"]*)"$/\1/')
+    if [[ "$PREVIOUS_PROXY" != "${PROXY:-}" ]]; then
+      # 配置改动必须高于旧版本，面板才能在节点上线后接受新值。
+      NOW_MILLIS="$(date +%s)000"
+      SETTINGS_REVISION=$((SETTINGS_REVISION + 1))
+      if (( SETTINGS_REVISION < NOW_MILLIS )); then
+        SETTINGS_REVISION=$NOW_MILLIS
+      fi
+    fi
+  elif [[ $? -ne 1 ]]; then
+    echo "无法验证旧节点凭证，未覆盖现有配置" >&2
+    exit 1
+  fi
+fi
+echo "写入配置: config.json"
 cat > "$CONFIG_FILE" <<EOF
 {
   "addr": "$SERVER_ADDR",
-  "secret": "$SECRET"$( [[ -n "$PROXY" ]] && printf ',\n  "proxy": "%s"' "$PROXY" )
+  "secret": "$SECRET",
+  "settingsRevision": ${SETTINGS_REVISION}${PROTOCOL_SETTINGS}$( [[ -n "$PROXY" ]] && printf ',\n  "proxy": "%s"' "$PROXY" )
 }
 EOF
 

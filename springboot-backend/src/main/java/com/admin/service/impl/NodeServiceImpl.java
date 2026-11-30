@@ -819,11 +819,11 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         // 处理服务器地址，如果是IPv6需要添加方括号
         String processedServerAddr = processServerAddress(serverAddr);
 
-        // 发布时写入了版本和校验值就固定到这个版本并校验脚本；开发环境没有这些值时沿用 latest，不校验
+        // 发布包与脚本使用同一版本；没有发布版本的开发环境沿用 latest。
         boolean verified = isValidInstallPin(releaseTag, installScriptSha256);
-        String scriptUrl = verified
-                ? "https://github.com/wyusgw/flux-panel/releases/download/" + releaseTag + "/install.sh"
-                : "https://github.com/wyusgw/flux-panel/releases/latest/download/install.sh";
+        String releaseBase = "https://github.com/wyusgw/flux-panel/releases/"
+                + (verified ? "download/" + releaseTag : "latest/download");
+        String scriptUrl = releaseBase + "/install.sh";
         // 自动探测路线：依次尝试多个加速镜像下载安装脚本，全部失败则回退到 GitHub 原始地址，
         // 适合大陆网络访问 GitHub 受限的服务器
         String[] mirrorPrefixes = {
@@ -865,19 +865,41 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         result.put("addr", processedServerAddr);
         result.put("secret", node.getSecret());
 
-        // 离线部署：提供打包好 gost 二进制 + offline.sh 的离线包下载链接（按架构区分），
-        // 下载解压后运行 offline.sh 即可一键完成本地安装+对接，无需再手动下载二进制、手写配置文件
         JSONObject downloadUrls = new JSONObject();
-        downloadUrls.put("offlineAmd64", "https://github.com/wyusgw/flux-panel/releases/latest/download/flux-panel-offline-amd64.zip");
-        downloadUrls.put("offlineArm64", "https://github.com/wyusgw/flux-panel/releases/latest/download/flux-panel-offline-arm64.zip");
+        downloadUrls.put("offlineAmd64", releaseBase + "/flux-panel-offline-amd64.zip");
+        downloadUrls.put("offlineArm64", releaseBase + "/flux-panel-offline-arm64.zip");
+        downloadUrls.put("offlineScript", releaseBase + "/offline.sh");
         result.put("downloadUrls", downloadUrls);
 
-        String offlineDir = "/tmp/flux-panel-offline";
-        result.put("offlineCommand", "unzip -o offline.zip -d " + offlineDir
-                + " && " + installSettings + " bash " + offlineDir + "/offline.sh -a \"" + processedServerAddr + "\" -s \"" + node.getSecret() + "\""
-                + rotation + (hasProxy ? " -p \"" + node.getProxy().trim() + "\"" : ""));
+        String offlineArgs = " -a \"" + processedServerAddr + "\" -s \"" + node.getSecret() + "\""
+                + rotation + (hasProxy ? " -p \"" + node.getProxy().trim() + "\"" : "");
+        result.put("offlineCommand", buildOfflineCommand(installSettings, offlineArgs));
 
         return R.ok(result);
+    }
+
+    private static String buildOfflineCommand(String installSettings, String arguments) {
+        return """
+                (
+                  bundle=offline.zip
+                  if [ ! -f "$bundle" ]; then
+                    case "$(uname -m)" in
+                      x86_64|amd64) bundle=flux-panel-offline-amd64.zip ;;
+                      aarch64|arm64) bundle=flux-panel-offline-arm64.zip ;;
+                      *) echo "当前机器架构没有对应的离线包" >&2; exit 1 ;;
+                    esac
+                  fi
+                  [ -f "$bundle" ] || { echo "未找到离线包：$bundle" >&2; exit 1; }
+                  workdir=$(mktemp -d "${TMPDIR:-/tmp}/flux-panel-offline.XXXXXX") || exit 1
+                  trap 'rm -rf -- "$workdir"' EXIT
+                  unzip -q "$bundle" -d "$workdir" || exit 1
+                  if [ ! -f "$workdir/offline.sh" ]; then
+                    [ -f ./offline.sh ] || { echo "离线包缺少 offline.sh，请单独下载并放到离线包旁边" >&2; exit 1; }
+                    cp ./offline.sh "$workdir/offline.sh" || exit 1
+                  fi
+                  %s bash "$workdir/offline.sh"%s
+                )
+                """.formatted(installSettings, arguments).stripTrailing();
     }
 
     /** 面板地址只允许主机名、IP（含 IPv6 方括号）、冒号和端口，其余字符一律拒绝，避免拼进安装命令后被当成 shell 语法 */

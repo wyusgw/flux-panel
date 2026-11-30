@@ -1,4 +1,5 @@
 import { ResetFlowDialog } from "@/components/reset-flow-dialog";
+import { OfflineScriptDownload } from "@/components/offline-script-download";
 import { formatFlow } from "@/utils/format-flow";
 import { showApiFailure } from "@/components/error-dialog";
 import { TipButton } from "@/components/tip-button";
@@ -76,7 +77,7 @@ interface InstallInfo {
   commandAuto: string;
   commandOverseas: string;
   offlineCommand: string;
-  downloadUrls: { offlineAmd64: string; offlineArm64: string };
+  downloadUrls: { offlineAmd64: string; offlineArm64: string; offlineScript?: string };
 }
 
 const DEFAULT_FORM: GroupForm = {
@@ -679,11 +680,12 @@ export default function SingleTunnelPage() {
               <ModalBody>
                 <div className="space-y-4 text-sm">
                   <div className="space-y-2">
-                    <div className="text-default-600">请按机器的架构下载合适的包：</div>
+                    <div className="text-default-600">请按目标机器的架构下载离线包。</div>
                     <div className="flex flex-col gap-1">
                       <a className="text-primary underline break-all" href={offlineInfo?.downloadUrls.offlineAmd64} target="_blank" rel="noopener noreferrer">flux-panel-offline-amd64.zip（x86_64）</a>
                       <a className="text-primary underline break-all" href={offlineInfo?.downloadUrls.offlineArm64} target="_blank" rel="noopener noreferrer">flux-panel-offline-arm64.zip（aarch64）</a>
                     </div>
+                    <OfflineScriptDownload url={offlineInfo?.downloadUrls.offlineScript} />
                   </div>
 
                   <div className="space-y-2 pt-1 border-t border-default-100">
@@ -702,7 +704,9 @@ export default function SingleTunnelPage() {
                   </div>
 
                   <p className="text-default-500 text-xs leading-relaxed">
-                    使用方法：上传离线包到【无法在线对接的机器】并重命名为 offline.zip。然后 cd 切换到【离线包所在目录】运行以上命令。
+                    {offlineInfo?.downloadUrls.offlineScript
+                      ? '将离线包上传到目标机器，保留原文件名或改名为 offline.zip，在离线包所在目录运行以上命令。如果包内缺少脚本，请将单独下载的 offline.sh 放到离线包旁边。'
+                      : '将离线包上传到目标机器并重命名为 offline.zip，再在离线包所在目录运行以上命令。'}
                   </p>
                   <p className="text-default-400 text-xs">提示：离线安装依赖 unzip 命令，请自行安装。</p>
                 </div>

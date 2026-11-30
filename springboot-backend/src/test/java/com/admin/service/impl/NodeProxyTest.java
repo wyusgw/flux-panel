@@ -97,6 +97,8 @@ class NodeProxyTest {
         ReflectionTestUtils.setField(service, "trafficSpoolAliases", aliases);
 
         JSONObject commands = (JSONObject) service.getInstallCommand(8L).getData();
+        assertEquals("https://github.com/wyusgw/flux-panel/releases/latest/download/offline.sh",
+                commands.getJSONObject("downloadUrls").getString("offlineScript"));
         for (String key : List.of("commandAuto", "commandOverseas", "offlineCommand")) {
             String command = commands.getString(key);
             assertTrue(command.contains("GOST_INSTALL_SETTINGS=120,1,0,0,1 "));
@@ -104,6 +106,13 @@ class NodeProxyTest {
             assertFalse(command.contains("previous-secret"));
         }
 
+        ReflectionTestUtils.setField(service, "releaseTag", "0.2.6");
+        ReflectionTestUtils.setField(service, "installScriptSha256", "a".repeat(64));
+        JSONObject urls = ((JSONObject) service.getInstallCommand(8L).getData()).getJSONObject("downloadUrls");
+        String versionedBase = "https://github.com/wyusgw/flux-panel/releases/download/0.2.6/";
+        assertEquals(versionedBase + "offline.sh", urls.getString("offlineScript"));
+        assertEquals(versionedBase + "flux-panel-offline-amd64.zip", urls.getString("offlineAmd64"));
+        assertEquals(versionedBase + "flux-panel-offline-arm64.zip", urls.getString("offlineArm64"));
     }
 
     @Test

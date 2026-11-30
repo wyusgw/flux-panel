@@ -63,17 +63,23 @@ public class NodeTrafficCycleServiceImpl extends ServiceImpl<NodeTrafficCycleMap
                 state.setLastRawUp(rawUp);
                 state.setLastRawDown(rawDown);
             }
-            if (!Objects.equals(state.getCycleStart(), cycleStart)) {
+            Long previousStart = state.getCycleStart();
+            Long previousReport = state.getUpdatedTime() == null ? previousStart : state.getUpdatedTime();
+            boolean newCycle = !Objects.equals(previousStart, cycleStart);
+            if (newCycle) {
                 // 进入新周期（或重置日被改动后起点落在新的位置）：清零重新累计
                 state.setCycleStart(cycleStart);
                 state.setUpBytes(0L);
                 state.setDownBytes(0L);
             }
             Boolean rebooted = rebooted(state.getLastBootTime(), bootTime);
-            long deltaUp = delta(state.getLastRawUp(), rawUp, rebooted);
-            long deltaDown = delta(state.getLastRawDown(), rawDown, rebooted);
-            state.setUpBytes(state.getUpBytes() + deltaUp);
-            state.setDownBytes(state.getDownBytes() + deltaDown);
+            boolean spansBoundary = newCycle && (previousReport == null || previousReport < cycleStart);
+            // A reboot inside the cycle provides a known counter origin even if the previous report was before it.
+            boolean rebootInCycle = Boolean.TRUE.equals(rebooted) && bootTime >= cycleStart / 1000 && bootTime <= now / 1000;
+            if (!spansBoundary || rebootInCycle) {
+                state.setUpBytes(state.getUpBytes() + delta(state.getLastRawUp(), rawUp, rebooted));
+                state.setDownBytes(state.getDownBytes() + delta(state.getLastRawDown(), rawDown, rebooted));
+            }
             state.setLastRawUp(rawUp);
             state.setLastRawDown(rawDown);
             if (bootTime != null && bootTime > 0) {
@@ -145,7 +151,6 @@ public class NodeTrafficCycleServiceImpl extends ServiceImpl<NodeTrafficCycleMap
             NodeTrafficCycle cleared = snapshot(state);
             cleared.setUpBytes(0L);
             cleared.setDownBytes(0L);
-            cleared.setUpdatedTime(System.currentTimeMillis());
             try {
                 if (!this.saveOrUpdate(cleared)) {
                     return false;
@@ -157,7 +162,6 @@ public class NodeTrafficCycleServiceImpl extends ServiceImpl<NodeTrafficCycleMap
             state.setId(cleared.getId());
             state.setUpBytes(cleared.getUpBytes());
             state.setDownBytes(cleared.getDownBytes());
-            state.setUpdatedTime(cleared.getUpdatedTime());
             dirty.remove(nodeId);
             return true;
         }

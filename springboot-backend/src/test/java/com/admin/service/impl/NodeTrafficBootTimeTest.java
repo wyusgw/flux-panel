@@ -93,6 +93,46 @@ class NodeTrafficBootTimeTest {
     }
 
     @Test
+    void reconnectingAfterTheCycleBoundaryStartsFromAFreshCounterBaseline() {
+        NodeTrafficCycleServiceImpl service = cycles();
+        long start = NodeTrafficCycleServiceImpl.currentCycleStart(System.currentTimeMillis(), 1, LocalTime.MIDNIGHT);
+        NodeTrafficCycle previous = previousCycle(start);
+        doReturn(previous).when(service).getOne(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        long rawUp = previous.getLastRawUp() + (64L << 30);
+        long rawDown = previous.getLastRawDown();
+
+        NodeTrafficCycle first = service.record(1L, rawUp, rawDown, previous.getLastBootTime());
+        assertEquals(start, first.getCycleStart());
+        assertEquals(0L, service.usedBytes(1L));
+
+        service.record(1L, rawUp + 15L, rawDown + 30L, previous.getLastBootTime());
+        assertEquals(45L, service.usedBytes(1L));
+    }
+
+    @Test
+    void aRebootAfterTheBoundaryProvidesAKnownCounterBaseline() {
+        NodeTrafficCycleServiceImpl service = cycles();
+        long start = NodeTrafficCycleServiceImpl.currentCycleStart(System.currentTimeMillis(), 1, LocalTime.MIDNIGHT);
+        doReturn(previousCycle(start)).when(service).getOne(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+
+        NodeTrafficCycle first = service.record(1L, 500L, 600L, start / 1000);
+        assertEquals(start, first.getCycleStart());
+        assertEquals(1100L, service.usedBytes(1L));
+    }
+
+    private static NodeTrafficCycle previousCycle(long currentStart) {
+        var previous = new NodeTrafficCycle();
+        previous.setCycleStart(NodeTrafficCycleServiceImpl.currentCycleStart(currentStart - 1, 1, LocalTime.MIDNIGHT));
+        previous.setUpBytes(500L);
+        previous.setDownBytes(600L);
+        previous.setLastRawUp(1000L);
+        previous.setLastRawDown(2000L);
+        previous.setLastBootTime(currentStart / 1000 - 3600);
+        previous.setUpdatedTime(currentStart - 1_000L);
+        return previous;
+    }
+
+    @Test
     void rebootDecision() {
         assertNull(NodeTrafficCycleServiceImpl.rebooted(BOOT, null));
         assertNull(NodeTrafficCycleServiceImpl.rebooted(BOOT, 0L));

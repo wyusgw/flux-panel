@@ -3,6 +3,7 @@ package socket
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -226,8 +227,6 @@ func updateServices(req updateServicesRequest) error {
 	return nil
 }
 
-var serviceLifecycleMu sync.Mutex
-
 var ErrDeleteServiceNotFound = errors.New("not found")
 
 func deleteServices(req deleteServicesRequest) error {
@@ -340,99 +339,164 @@ func abortServiceRetirements(prepared map[string]func(bool) error) {
 	}
 }
 
-func pauseServices(req pauseServicesRequest) error {
+var ErrPauseServiceNotFound = errors.New("not found")
 
-	if len(req.Services) == 0 {
+var serviceLifecycleMu sync.Mutex
+
+func pauseServices(req pauseServicesRequest) error {
+	return pauseConfiguredServices(req.Services, writeConfig)
+}
+
+// PauseServices applies a pause to the node management API's running configuration.
+func PauseServices(requested []string) error {
+	return pauseConfiguredServices(requested, nil)
+}
+
+func pauseConfiguredServices(requested []string, save func(*config.Config) error) error {
+	if len(requested) == 0 {
 		return errors.New("services list cannot be empty")
 	}
+	serviceLifecycleMu.Lock()
+	defer serviceLifecycleMu.Unlock()
 
-	// 第一阶段：验证所有服务是否存在，并筛选需要暂停的服务
-	var servicesToPause []struct {
-		name    string
-		service service.Service
+	reg := registry.ServiceRegistry()
+	serviceConfigs := make(map[string]*config.ServiceConfig)
+	for _, entry := range config.Global().Services {
+		serviceConfigs[entry.Name] = entry
 	}
-	cfg := config.Global()
-	for _, serviceName := range req.Services {
+	names := make([]string, 0, len(requested))
+	active := make(map[string]service.Service, len(requested))
+	for _, serviceName := range requested {
 		name := strings.TrimSpace(serviceName)
 		if name == "" {
 			return errors.New("service name is required")
 		}
-
-		svc := registry.ServiceRegistry().Get(name)
+		svc := reg.Get(name)
 		if svc == nil {
-			return errors.New(fmt.Sprintf("service %s not found", name))
+			return fmt.Errorf("service %s %w", name, ErrPauseServiceNotFound)
 		}
-
-		servicesToPause = append(servicesToPause, struct {
-			name    string
-			service service.Service
-		}{name, svc})
-	}
-
-	// 第二阶段：事务性暂停所有服务
-	var pausedServices []struct {
-		name          string
-		service       service.Service
-		serviceConfig *config.ServiceConfig
-	}
-
-	// 获取服务配置
-	serviceConfigs := make(map[string]*config.ServiceConfig)
-	for _, s := range cfg.Services {
-		serviceConfigs[s.Name] = s
-	}
-
-	// 逐个暂停服务，如果失败则回滚
-	for _, stp := range servicesToPause {
-		serviceConfig := serviceConfigs[stp.name]
-		if serviceConfig == nil {
-			// 找不到配置，回滚已暂停的服务
-			rollbackPausedServices(pausedServices)
-			return errors.New(fmt.Sprintf("service %s configuration not found", stp.name))
+		entry := serviceConfigs[name]
+		if entry == nil {
+			return fmt.Errorf("service %s configuration not found", name)
 		}
-		if serviceConfig.Metadata["paused"] == true {
+		if active[name] == nil {
+			active[name] = svc
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+
+	prepared := make(map[string]func(bool) error, len(names))
+	defer abortServiceRetirements(prepared)
+	stopping := make([]*config.ServiceConfig, 0, len(names))
+	for _, name := range names {
+		entry, svc := serviceConfigs[name], active[name]
+		if entry.Metadata["paused"] == true {
+			if err := FlushPausedTraffic(svc); err != nil {
+				return fmt.Errorf("service %s is paused, but its last traffic checkpoint failed: %w", name, err)
+			}
+			delete(active, name)
 			continue
 		}
-
-		// 暂停服务
-		stp.service.Close()
-
-		// 强制断开端口的所有连接
-		if serviceConfig.Addr != "" {
-			_ = kill.ForceClosePortConnections(serviceConfig.Addr)
+		if preparer, ok := svc.(interface {
+			PreparePause() (func(bool) error, error)
+		}); ok {
+			finish, err := preparer.PreparePause()
+			if err != nil {
+				return fmt.Errorf("prepare pause for service %s failed: %w", name, err)
+			}
+			prepared[name] = finish
 		}
-
-		// 记录已暂停的服务
-		pausedServices = append(pausedServices, struct {
-			name          string
-			service       service.Service
-			serviceConfig *config.ServiceConfig
-		}{stp.name, stp.service, serviceConfig})
+		stopping = append(stopping, entry)
+	}
+	if len(stopping) == 0 {
+		return nil
 	}
 
-	// 第三阶段：更新配置，标记暂停状态
+	// A service without a pause preparation hook must return its close error
+	// before the paused configuration is written.
+	var stopped []*config.ServiceConfig
+	for _, entry := range stopping {
+		if prepared[entry.Name] != nil {
+			continue
+		}
+		if err := active[entry.Name].Close(); err != nil {
+			return errors.Join(fmt.Errorf("pause service %s failed: %w", entry.Name, err), restorePauseListeners(stopped))
+		}
+		stopped = append(stopped, entry)
+		if entry.Addr != "" {
+			_ = kill.ForceClosePortConnections(entry.Addr)
+		}
+	}
+
 	err := config.OnUpdate(func(c *config.Config) error {
-		for _, stp := range servicesToPause {
-			for i := range c.Services {
-				if c.Services[i].Name == stp.name {
-					if c.Services[i].Metadata == nil {
-						c.Services[i].Metadata = make(map[string]any)
-					}
-					c.Services[i].Metadata["paused"] = true
-					break
-				}
+		next := *c
+		next.Services = append([]*config.ServiceConfig(nil), c.Services...)
+		for i, entry := range next.Services {
+			if active[entry.Name] == nil {
+				continue
+			}
+			paused := *entry
+			paused.Metadata = maps.Clone(entry.Metadata)
+			if paused.Metadata == nil {
+				paused.Metadata = make(map[string]any)
+			}
+			paused.Metadata["paused"] = true
+			next.Services[i] = &paused
+		}
+		if save != nil {
+			if err := save(&next); err != nil {
+				return err
 			}
 		}
+		c.Services = next.Services
 		return nil
 	})
-
 	if err != nil {
-		// 配置更新失败，需要回滚所有暂停的服务
-		rollbackPausedServices(pausedServices)
-		return errors.New(fmt.Sprintf("Failed to update config, rolling back paused services: %v", err))
+		return errors.Join(fmt.Errorf("save paused services failed: %w", err), restorePauseListeners(stopped))
 	}
 
+	// The pause has committed. Keep the paused instances registered so a
+	// retry can save any traffic recorded while their connections closed.
+	var finishErr error
+	for _, entry := range stopping {
+		if finish := prepared[entry.Name]; finish != nil {
+			delete(prepared, entry.Name)
+			if err := finish(true); err != nil {
+				finishErr = errors.Join(finishErr, fmt.Errorf("service %s is paused, but finalization failed: %w", entry.Name, err))
+			}
+		}
+	}
+	return finishErr
+}
+
+// FlushPausedTraffic leaves the instance registered until its remaining traffic is saved.
+func FlushPausedTraffic(svc service.Service) error {
+	if paused, ok := svc.(interface{ FlushPausedTraffic() error }); ok {
+		return paused.FlushPausedTraffic()
+	}
 	return nil
+}
+
+func restorePauseListeners(stopped []*config.ServiceConfig) error {
+	reg := registry.ServiceRegistry()
+	var result error
+	for _, entry := range stopped {
+		svc, err := parser.ParseService(entry)
+		if err == nil {
+			reg.Unregister(entry.Name)
+			err = reg.Register(entry.Name, svc)
+			if err == nil {
+				go svc.Serve()
+			} else {
+				svc.Close()
+			}
+		}
+		if err != nil {
+			result = errors.Join(result, fmt.Errorf("restore service %s failed: %w", entry.Name, err))
+		}
+	}
+	return result
 }
 
 func resumeServices(req resumeServicesRequest) error {
@@ -504,6 +568,10 @@ func resumeServices(req resumeServicesRequest) error {
 
 	// 逐个恢复服务，如果失败则回滚
 	for _, str := range servicesToResume {
+		if err := FlushPausedTraffic(str.service); err != nil {
+			rollbackResumedServices(resumedServices)
+			return fmt.Errorf("save paused service %s traffic before resuming: %w", str.name, err)
+		}
 		// 暂停的服务已经释放监听端口，解析失败时保留暂停登记。
 		svc, err := parser.ParseService(str.serviceConfig)
 		if err != nil {
@@ -552,43 +620,6 @@ func resumeServices(req resumeServicesRequest) error {
 	}
 
 	return nil
-}
-
-func rollbackPausedServices(pausedServices []struct {
-	name          string
-	service       service.Service
-	serviceConfig *config.ServiceConfig
-}) {
-	for _, pss := range pausedServices {
-		// 重新解析并启动服务
-		svc, err := parser.ParseService(pss.serviceConfig)
-		if err != nil {
-			continue // 回滚失败，记录日志但继续处理其他服务
-		}
-
-		if err := registry.ServiceRegistry().Register(pss.name, svc); err != nil {
-			svc.Close()
-			continue // 回滚失败，记录日志但继续处理其他服务
-		}
-
-		go svc.Serve()
-
-		// 移除暂停状态标记
-		config.OnUpdate(func(c *config.Config) error {
-			for i := range c.Services {
-				if c.Services[i].Name == pss.name {
-					if c.Services[i].Metadata != nil {
-						delete(c.Services[i].Metadata, "paused")
-						if len(c.Services[i].Metadata) == 0 {
-							c.Services[i].Metadata = nil
-						}
-					}
-					break
-				}
-			}
-			return nil
-		})
-	}
 }
 
 func rollbackResumedServices(resumedServices []struct {

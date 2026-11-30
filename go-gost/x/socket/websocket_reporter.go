@@ -709,6 +709,7 @@ func (w *WebSocketReporter) runCommand(cmd CommandMessage, replyConn *websocket.
 		err = w.handleDeleteService(cmd.Data)
 		response.Type = "DeleteServiceResponse"
 	case "PauseService":
+		persistConfig = false
 		err = w.handlePauseService(cmd.Data)
 		response.Type = "PauseServiceResponse"
 	case "ResumeService":

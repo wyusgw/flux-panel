@@ -244,6 +244,10 @@ func (s *retirementTestService) PrepareRetire() (func(bool) error, error) {
 	}, nil
 }
 
+func (s *retirementTestService) PreparePause() (func(bool) error, error) {
+	return s.PrepareRetire()
+}
+
 func TestDeleteServicesRollsBackBatchWhenCheckpointFails(t *testing.T) {
 	const first, second = "delete-first", "delete-second"
 	listener := &retirementTestService{}
@@ -263,6 +267,71 @@ func TestDeleteServicesRollsBackBatchWhenCheckpointFails(t *testing.T) {
 	}
 	if services.Get(first) != listener || services.Get(second) != failing {
 		t.Fatal("failed batch deletion removed a service")
+	}
+}
+
+func TestPauseServicesKeepsTheBatchRunningUntilTrafficIsSaved(t *testing.T) {
+	useTemporaryConfigDirectory(t)
+	previous := config.Global()
+	t.Cleanup(func() { config.Set(previous) })
+	first := &config.ServiceConfig{Name: "pause-first"}
+	second := &config.ServiceConfig{Name: "pause-second", Metadata: map[string]any{"keepAlive": true}}
+	config.Set(&config.Config{Services: []*config.ServiceConfig{first, second}})
+	checkpointErr := errors.New("checkpoint failed")
+	listener := &retirementTestService{}
+	failing := &retirementTestService{err: checkpointErr}
+	services := registry.ServiceRegistry()
+	for name, svc := range map[string]*retirementTestService{first.Name: listener, second.Name: failing} {
+		if err := services.Register(name, svc); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { services.Unregister(name) })
+	}
+	req := pauseServicesRequest{Services: []string{first.Name, second.Name}}
+	if err := pauseServices(req); !errors.Is(err, checkpointErr) {
+		t.Fatalf("expected checkpoint failure, got %v", err)
+	}
+	if listener.closed || listener.prepared || failing.closed || failing.prepared ||
+		first.Metadata["paused"] == true || second.Metadata["paused"] == true {
+		t.Fatal("failed checkpoint partially paused the batch")
+	}
+	if _, err := os.Stat("gost.json"); !os.IsNotExist(err) {
+		t.Fatalf("failed checkpoint changed the saved config: %v", err)
+	}
+
+	failing.err = nil
+	if err := os.Mkdir("gost.json", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := pauseServices(req); err == nil {
+		t.Fatal("expected configuration save failure")
+	}
+	if listener.closed || listener.prepared || failing.closed || failing.prepared {
+		t.Fatal("failed configuration write stopped a service")
+	}
+	if err := os.Remove("gost.json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := pauseServices(req); err != nil {
+		t.Fatal(err)
+	}
+	if !listener.closed || !failing.closed || services.Get(first.Name) != listener || services.Get(second.Name) != failing {
+		t.Fatal("retry must close both listeners and keep their registrations for resume")
+	}
+	persisted := &config.Config{}
+	contents, err := os.ReadFile("gost.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(contents, persisted); err != nil {
+		t.Fatal(err)
+	}
+	if persisted.Services[0].Metadata["paused"] != true || persisted.Services[1].Metadata["paused"] != true ||
+		persisted.Services[1].Metadata["keepAlive"] != true {
+		t.Fatal("retry did not persist both paused states and preserve the other metadata")
+	}
+	if err := pauseServices(req); err != nil {
+		t.Fatalf("repeating an acknowledged pause must succeed: %v", err)
 	}
 }
 

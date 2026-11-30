@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 
 	"net/http"
@@ -12,8 +13,8 @@ import (
 	"github.com/go-gost/core/service"
 	"github.com/go-gost/x/config"
 	parser "github.com/go-gost/x/config/parsing/service"
-	kill "github.com/go-gost/x/internal/util/port"
 	"github.com/go-gost/x/registry"
+	"github.com/go-gost/x/socket"
 )
 
 // swagger:parameters createServiceRequest
@@ -387,32 +388,7 @@ func deleteService(ctx *gin.Context) {
 	var req deleteServiceRequest
 	ctx.ShouldBindUri(&req)
 
-	name := strings.TrimSpace(req.Service)
-
-	svc := registry.ServiceRegistry().Get(name)
-	if svc == nil {
-		writeError(ctx, NewError(http.StatusBadRequest, ErrCodeNotFound, fmt.Sprintf("service %s not found", name)))
-		return
-	}
-
-	registry.ServiceRegistry().Unregister(name)
-	svc.Close()
-
-	config.OnUpdate(func(c *config.Config) error {
-		services := c.Services
-		c.Services = nil
-		for _, s := range services {
-			if s.Name == name {
-				continue
-			}
-			c.Services = append(c.Services, s)
-		}
-		return nil
-	})
-
-	ctx.JSON(http.StatusOK, Response{
-		Msg: "OK",
-	})
+	deleteConfiguredServices(ctx, []string{req.Service})
 }
 
 func deleteServices(ctx *gin.Context) {
@@ -429,64 +405,29 @@ func deleteServices(ctx *gin.Context) {
 	var req deleteServicesRequest
 	ctx.ShouldBindJSON(&req)
 
-	if len(req.Services) == 0 {
+	deleteConfiguredServices(ctx, req.Services)
+}
+
+func deleteConfiguredServices(ctx *gin.Context, names []string) {
+	if len(names) == 0 {
 		writeError(ctx, NewError(http.StatusBadRequest, ErrCodeInvalid, "services list cannot be empty"))
 		return
 	}
-
-	// 第一阶段：验证所有服务是否存在
-	var servicesToDelete []struct {
-		name    string
-		service service.Service
-	}
-
-	for _, serviceName := range req.Services {
-		name := strings.TrimSpace(serviceName)
-		if name == "" {
+	for _, name := range names {
+		if strings.TrimSpace(name) == "" {
 			writeError(ctx, NewError(http.StatusBadRequest, ErrCodeInvalid, "service name is required"))
 			return
 		}
-
-		svc := registry.ServiceRegistry().Get(name)
-		if svc == nil {
-			writeError(ctx, NewError(http.StatusBadRequest, ErrCodeNotFound, fmt.Sprintf("service %s not found", name)))
-			return
-		}
-
-		servicesToDelete = append(servicesToDelete, struct {
-			name    string
-			service service.Service
-		}{name, svc})
 	}
-
-	// 第二阶段：删除所有服务
-	for _, std := range servicesToDelete {
-		registry.ServiceRegistry().Unregister(std.name)
-		std.service.Close()
-	}
-
-	// 第三阶段：更新配置
-	config.OnUpdate(func(c *config.Config) error {
-		services := c.Services
-		c.Services = nil
-		for _, s := range services {
-			shouldDelete := false
-			for _, std := range servicesToDelete {
-				if s.Name == std.name {
-					shouldDelete = true
-					break
-				}
-			}
-			if !shouldDelete {
-				c.Services = append(c.Services, s)
-			}
+	if err := socket.DeleteServices(names); err != nil {
+		if errors.Is(err, socket.ErrDeleteServiceNotFound) {
+			writeError(ctx, NewError(http.StatusBadRequest, ErrCodeNotFound, err.Error()))
+		} else {
+			writeError(ctx, NewError(http.StatusInternalServerError, ErrCodeFailed, err.Error()))
 		}
-		return nil
-	})
-
-	ctx.JSON(http.StatusOK, Response{
-		Msg: "OK",
-	})
+		return
+	}
+	ctx.JSON(http.StatusOK, Response{Msg: "OK"})
 }
 
 // swagger:parameters pauseServiceRequest
@@ -529,49 +470,7 @@ func pauseService(ctx *gin.Context) {
 	var req pauseServiceRequest
 	ctx.ShouldBindUri(&req)
 
-	name := strings.TrimSpace(req.Service)
-
-	svc := registry.ServiceRegistry().Get(name)
-	if svc == nil {
-		writeError(ctx, NewError(http.StatusBadRequest, ErrCodeNotFound, fmt.Sprintf("service %s not found", name)))
-		return
-	}
-
-	// 获取服务地址用于强制断开连接
-	var serviceAddr string
-	cfg := config.Global()
-	for _, s := range cfg.Services {
-		if s.Name == name {
-			if s.Metadata["paused"] != true {
-				svc.Close()
-				serviceAddr = s.Addr
-			}
-			break
-		}
-	}
-
-	// 强制断开端口的所有连接
-	if serviceAddr != "" {
-		_ = kill.ForceClosePortConnections(serviceAddr)
-	}
-
-	// 更新配置中的暂停状态
-	config.OnUpdate(func(c *config.Config) error {
-		for i := range c.Services {
-			if c.Services[i].Name == name {
-				if c.Services[i].Metadata == nil {
-					c.Services[i].Metadata = make(map[string]any)
-				}
-				c.Services[i].Metadata["paused"] = true
-				break
-			}
-		}
-		return nil
-	})
-
-	ctx.JSON(http.StatusOK, Response{
-		Msg: "OK",
-	})
+	pauseConfiguredServices(ctx, []string{req.Service})
 }
 
 func resumeService(ctx *gin.Context) {
@@ -620,6 +519,12 @@ func resumeService(ctx *gin.Context) {
 	paused, exists := serviceConfig.Metadata["paused"]
 	if !exists || paused != true {
 		writeError(ctx, NewError(http.StatusBadRequest, ErrCodeInvalid, fmt.Sprintf("service %s is not paused", name)))
+		return
+	}
+
+	if err := socket.FlushPausedTraffic(existingSvc); err != nil {
+		writeError(ctx, NewError(http.StatusInternalServerError, ErrCodeFailed,
+			fmt.Sprintf("save paused service %s traffic before resuming: %v", name, err)))
 		return
 	}
 
@@ -729,45 +634,6 @@ func getServiceStatus(ctx *gin.Context) {
 	})
 }
 
-// 回滚已暂停的服务 - 重新启动它们
-func rollbackPausedServices(pausedServices []struct {
-	name          string
-	service       service.Service
-	serviceConfig *config.ServiceConfig
-}) {
-	for _, pss := range pausedServices {
-		// 重新解析并启动服务
-		svc, err := parser.ParseService(pss.serviceConfig)
-		if err != nil {
-			continue // 回滚失败，记录日志但继续处理其他服务
-		}
-
-		if err := registry.ServiceRegistry().Register(pss.name, svc); err != nil {
-			svc.Close()
-			continue // 回滚失败，记录日志但继续处理其他服务
-		}
-
-		go svc.Serve()
-
-		// 移除暂停状态标记
-		config.OnUpdate(func(c *config.Config) error {
-			for i := range c.Services {
-				if c.Services[i].Name == pss.name {
-					if c.Services[i].Metadata != nil {
-						delete(c.Services[i].Metadata, "paused")
-						if len(c.Services[i].Metadata) == 0 {
-							c.Services[i].Metadata = nil
-						}
-					}
-					break
-				}
-			}
-			return nil
-		})
-	}
-}
-
-// 回滚已恢复的服务 - 将它们重新暂停
 func rollbackResumedServices(resumedServices []struct {
 	name          string
 	service       service.Service
@@ -833,119 +699,29 @@ func pauseServices(ctx *gin.Context) {
 	var req pauseServicesRequest
 	ctx.ShouldBindJSON(&req)
 
-	if len(req.Services) == 0 {
+	pauseConfiguredServices(ctx, req.Services)
+}
+
+func pauseConfiguredServices(ctx *gin.Context, names []string) {
+	if len(names) == 0 {
 		writeError(ctx, NewError(http.StatusBadRequest, ErrCodeInvalid, "services list cannot be empty"))
 		return
 	}
-
-	// 第一阶段：验证所有服务是否存在，并筛选需要暂停的服务
-	var servicesToPause []struct {
-		name    string
-		service service.Service
-	}
-	var skippedServices []string
-
-	cfg := config.Global()
-	for _, serviceName := range req.Services {
-		name := strings.TrimSpace(serviceName)
-		if name == "" {
+	for _, name := range names {
+		if strings.TrimSpace(name) == "" {
 			writeError(ctx, NewError(http.StatusBadRequest, ErrCodeInvalid, "service name is required"))
 			return
 		}
-
-		svc := registry.ServiceRegistry().Get(name)
-		if svc == nil {
-			writeError(ctx, NewError(http.StatusBadRequest, ErrCodeNotFound, fmt.Sprintf("service %s not found", name)))
-			return
-		}
-
-		// 检查服务是否已经暂停
-		var serviceConfig *config.ServiceConfig
-		for _, s := range cfg.Services {
-			if s.Name == name {
-				serviceConfig = s
-				break
-			}
-		}
-
-		// 如果服务已经暂停，跳过
-		if serviceConfig != nil && serviceConfig.Metadata != nil {
-			if pausedVal, exists := serviceConfig.Metadata["paused"]; exists && pausedVal == true {
-				skippedServices = append(skippedServices, name)
-				continue
-			}
-		}
-
-		servicesToPause = append(servicesToPause, struct {
-			name    string
-			service service.Service
-		}{name, svc})
 	}
-
-	// 第二阶段：事务性暂停所有服务
-	var pausedServices []struct {
-		name          string
-		service       service.Service
-		serviceConfig *config.ServiceConfig
-	}
-
-	// 获取服务配置
-	serviceConfigs := make(map[string]*config.ServiceConfig)
-	for _, s := range cfg.Services {
-		serviceConfigs[s.Name] = s
-	}
-
-	// 逐个暂停服务，如果失败则回滚
-	for _, stp := range servicesToPause {
-		serviceConfig := serviceConfigs[stp.name]
-		if serviceConfig == nil {
-			// 找不到配置，回滚已暂停的服务
-			rollbackPausedServices(pausedServices)
-			writeError(ctx, NewError(http.StatusInternalServerError, ErrCodeFailed, fmt.Sprintf("service %s configuration not found", stp.name)))
-			return
+	if err := socket.PauseServices(names); err != nil {
+		if errors.Is(err, socket.ErrPauseServiceNotFound) {
+			writeError(ctx, NewError(http.StatusBadRequest, ErrCodeNotFound, err.Error()))
+		} else {
+			writeError(ctx, NewError(http.StatusInternalServerError, ErrCodeFailed, err.Error()))
 		}
-
-		stp.service.Close()
-
-		// 强制断开端口的所有连接
-		if serviceConfig.Addr != "" {
-			_ = kill.ForceClosePortConnections(serviceConfig.Addr)
-		}
-
-		// 记录已暂停的服务
-		pausedServices = append(pausedServices, struct {
-			name          string
-			service       service.Service
-			serviceConfig *config.ServiceConfig
-		}{stp.name, stp.service, serviceConfig})
-	}
-
-	// 第三阶段：更新配置，标记暂停状态
-	err := config.OnUpdate(func(c *config.Config) error {
-		for _, stp := range servicesToPause {
-			for i := range c.Services {
-				if c.Services[i].Name == stp.name {
-					if c.Services[i].Metadata == nil {
-						c.Services[i].Metadata = make(map[string]any)
-					}
-					c.Services[i].Metadata["paused"] = true
-					break
-				}
-			}
-		}
-		return nil
-	})
-
-	if err != nil {
-		// 配置更新失败，需要回滚所有暂停的服务
-		rollbackPausedServices(pausedServices)
-		writeError(ctx, NewError(http.StatusInternalServerError, ErrCodeFailed, fmt.Sprintf("Failed to update config, rolling back paused services: %v", err)))
 		return
 	}
-
-	ctx.JSON(http.StatusOK, Response{
-		Msg: "OK",
-	})
+	ctx.JSON(http.StatusOK, Response{Msg: "OK"})
 }
 
 func resumeServices(ctx *gin.Context) {
@@ -1016,6 +792,12 @@ func resumeServices(ctx *gin.Context) {
 		if !paused {
 			skippedServices = append(skippedServices, name)
 			continue
+		}
+
+		if err := socket.FlushPausedTraffic(svc); err != nil {
+			writeError(ctx, NewError(http.StatusInternalServerError, ErrCodeFailed,
+				fmt.Sprintf("save paused service %s traffic before resuming: %v", name, err)))
+			return
 		}
 
 		servicesToResume = append(servicesToResume, struct {

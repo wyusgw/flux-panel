@@ -81,6 +81,9 @@ class NodeProxyTest {
         Node node = new Node();
         node.setId(8L);
         node.setSecret("current-secret");
+        node.setSettingsRevision(120L);
+        node.setHttp(1);
+        node.setSs(1);
         doReturn(node).when(service).getById(8L);
         ViteConfig address = new ViteConfig();
         address.setValue("new-panel.invalid:8443");
@@ -96,9 +99,11 @@ class NodeProxyTest {
         JSONObject commands = (JSONObject) service.getInstallCommand(8L).getData();
         for (String key : List.of("commandAuto", "commandOverseas", "offlineCommand")) {
             String command = commands.getString(key);
+            assertTrue(command.contains("GOST_INSTALL_SETTINGS=120,1,0,0,1 "));
             assertTrue(command.contains(" -r " + String.join(",", previous)));
             assertFalse(command.contains("previous-secret"));
         }
+
     }
 
     @Test

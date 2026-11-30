@@ -54,6 +54,15 @@ while getopts "a:s:p:r:" opt; do
   esac
 done
 
+INSTALL_REVISION=""
+if [[ -n "${GOST_INSTALL_SETTINGS:-}" ]]; then
+  if [[ ! "$GOST_INSTALL_SETTINGS" =~ ^(0|[1-9][0-9]{0,18}),[01],[01],[01],[01]$ ]]; then
+    echo "面板安装设置格式不正确" >&2
+    exit 1
+  fi
+  IFS=, read -r INSTALL_REVISION INSTALL_HTTP INSTALL_TLS INSTALL_SOCKS INSTALL_SS <<< "$GOST_INSTALL_SETTINGS"
+fi
+
 if [[ -z "$SERVER_ADDR" || -z "$SECRET" ]]; then
   echo "请输入配置参数："
   [[ -z "$SERVER_ADDR" ]] && read -p "服务器地址: " SERVER_ADDR
@@ -89,35 +98,42 @@ echo "已安装本地 gost 二进制"
 # 打印版本
 echo "gost 版本：$($INSTALL_DIR/gost -V)"
 
-# 重装时保留现有协议开关
+# 从面板取得整组设置；仅在凭证匹配时读取本地设置。
 CONFIG_FILE="$INSTALL_DIR/config.json"
 PROTOCOL_SETTINGS=""
 SETTINGS_REVISION=0
 if [[ -f "$CONFIG_FILE" ]]; then
-  PROTOCOL_SETTINGS=$(LC_ALL=C grep -Eo '"(http|tls|socks|ss)"[[:space:]]*:[[:space:]]*[01][[:space:]]*([,}]|$)' "$CONFIG_FILE" |
-    sed -E 's/[[:space:]]*[,}]$//' |
-    awk '{ printf ",\n  %s", $0 }')
   PREVIOUS_SECRET=$(LC_ALL=C grep -Eo '"secret"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" | sed -E 's/^[^:]*:[[:space:]]*"([^"]*)"$/\1/')
   if previous_config_matches_node "$PREVIOUS_SECRET"; then
     if ! link_previous_traffic_spool "$PREVIOUS_SECRET"; then
       echo "保存旧流量补送目录失败，未覆盖现有配置" >&2
       exit 1
     fi
+    PROTOCOL_SETTINGS=$(LC_ALL=C grep -Eo '"(http|tls|socks|ss)"[[:space:]]*:[[:space:]]*[01][[:space:]]*([,}]|$)' "$CONFIG_FILE" |
+      sed -E 's/[[:space:]]*[,}]$//' |
+      awk '{ printf ",\n  %s", $0 }')
     SETTINGS_REVISION=$(LC_ALL=C grep -Eo '"settingsRevision"[[:space:]]*:[[:space:]]*[0-9]+' "$CONFIG_FILE" | sed -E 's/[^:]*:[[:space:]]*//')
     SETTINGS_REVISION=${SETTINGS_REVISION:-0}
     PREVIOUS_PROXY=$(LC_ALL=C grep -Eo '"proxy"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" | sed -E 's/^[^:]*:[[:space:]]*"([^"]*)"$/\1/')
-    if [[ "$PREVIOUS_PROXY" != "${PROXY:-}" ]]; then
-      # 配置改动必须高于旧版本，面板才能在节点上线后接受新值。
-      NOW_MILLIS="$(date +%s)000"
-      SETTINGS_REVISION=$((SETTINGS_REVISION + 1))
-      if (( SETTINGS_REVISION < NOW_MILLIS )); then
-        SETTINGS_REVISION=$NOW_MILLIS
+    if [[ -n "${INSTALL_REVISION:-}" && "$INSTALL_REVISION" -lt "$SETTINGS_REVISION" ]]; then
+      PROXY=$PREVIOUS_PROXY
+    elif [[ -z "${INSTALL_REVISION:-}" ]]; then
+      if [[ -z ${PROXY+x} ]]; then
+        PROXY=$PREVIOUS_PROXY
+      elif [[ "$PREVIOUS_PROXY" != "$PROXY" ]]; then
+        # 手动指定的代理用于初次连接，面板仍可下发其已保存的整组设置。
+        SETTINGS_REVISION=0
       fi
     fi
   elif [[ $? -ne 1 ]]; then
     echo "无法验证旧节点凭证，未覆盖现有配置" >&2
     exit 1
   fi
+fi
+if [[ -n "${INSTALL_REVISION:-}" && "$INSTALL_REVISION" -ge "$SETTINGS_REVISION" ]]; then
+  SETTINGS_REVISION=$INSTALL_REVISION
+  PROTOCOL_SETTINGS=$(printf ',\n  "http": %s,\n  "tls": %s,\n  "socks": %s,\n  "ss": %s' \
+    "$INSTALL_HTTP" "$INSTALL_TLS" "$INSTALL_SOCKS" "$INSTALL_SS")
 fi
 echo "写入配置: config.json"
 cat > "$CONFIG_FILE" <<EOF

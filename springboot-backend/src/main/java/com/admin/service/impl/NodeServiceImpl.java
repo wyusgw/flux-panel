@@ -4,6 +4,7 @@ import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.StrUtil;
 import com.admin.common.dto.GostDto;
 import com.admin.common.dto.NodeDto;
+import com.admin.common.dto.NodeSettingsSnapshot;
 import com.admin.common.dto.NodeUpdateDto;
 import com.admin.common.interceptor.ReadOnlyInterceptor;
 import com.admin.common.lang.R;
@@ -832,7 +833,10 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         };
         // 脚本可能来自第三方加速镜像，面板命令是唯一可信的起点：校验不通过就不会执行脚本
         String verifyScript = verified ? "echo \"" + installScriptSha256 + "  ./install.sh\" | sha256sum -c - && " : "";
-        String chmodAndRun = verifyScript + "chmod +x ./install.sh && ./install.sh"
+        NodeSettingsSnapshot settings = NodeSettingsSnapshot.from(node);
+        String installSettings = "GOST_INSTALL_SETTINGS=" + settings.revision() + "," + settings.http()
+                + "," + settings.tls() + "," + settings.socks() + "," + settings.ss();
+        String chmodAndRun = verifyScript + "chmod +x ./install.sh && " + installSettings + " ./install.sh"
                 + " -a " + processedServerAddr   // 服务器地址
                 + " -s " + node.getSecret();     // 节点密钥
         Set<String> previousTokens = new LinkedHashSet<>(trafficSpoolAliases.previousTokens(node.getId()));
@@ -870,7 +874,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
 
         String offlineDir = "/tmp/flux-panel-offline";
         result.put("offlineCommand", "unzip -o offline.zip -d " + offlineDir
-                + " && bash " + offlineDir + "/offline.sh -a \"" + processedServerAddr + "\" -s \"" + node.getSecret() + "\""
+                + " && " + installSettings + " bash " + offlineDir + "/offline.sh -a \"" + processedServerAddr + "\" -s \"" + node.getSecret() + "\""
                 + rotation + (hasProxy ? " -p \"" + node.getProxy().trim() + "\"" : ""));
 
         return R.ok(result);

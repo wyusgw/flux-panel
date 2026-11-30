@@ -13,11 +13,12 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { getUserPackageInfo, getConfigByName } from "@/api";
 
 interface UserInfo {
+  id?: number;
   flow: number;
   inFlow: number;
   outFlow: number;
   num: number;
-  expTime?: string;
+  expTime?: string | number;
   flowResetTime?: number;
 }
 
@@ -29,7 +30,7 @@ interface UserTunnel {
   inFlow: number;
   outFlow: number;
   num: number;
-  expTime?: string;
+  expTime?: string | number;
   flowResetTime?: number;
   tunnelFlow: number;
 }
@@ -76,93 +77,40 @@ export default function DashboardPage() {
   const [addressList, setAddressList] = useState<AddressItem[]>([]);
   const [announcement, setAnnouncement] = useState('');
 
-  // 检查有效期通知
   const checkExpirationNotifications = (userInfo: UserInfo, tunnels: UserTunnel[]) => {
-    // 避免重复通知，检查是否已经显示过
-    const notificationKey = `expiration-${userInfo.expTime}-${tunnels.map(t => t.expTime).join(',')}`;
-    const lastNotified = localStorage.getItem('lastNotified');
-    
-    if (lastNotified === notificationKey) {
-      return; // 已经通知过，不重复显示
-    }
-    
-    let hasNotification = false;
-    
-    // 检查主账户有效期
-    if (userInfo.expTime) {
-      const expDate = new Date(userInfo.expTime);
-      const now = new Date();
-      
-      if (!isNaN(expDate.getTime()) && expDate > now) {
-        const diffTime = expDate.getTime() - now.getTime();
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-        
-        if (diffDays <= 7 && diffDays > 0) {
-          hasNotification = true;
-          if (diffDays === 1) {
-            toast('账户将于明天过期，请及时续费', { 
-              icon: '',
-              duration: 6000,
-              style: { background: '#f59e0b', color: '#fff' }
-            });
-          } else {
-            toast(`账户将于${diffDays}天后过期，请及时续费`, { 
-              icon: '',
-              duration: 6000,
-              style: { background: '#f59e0b', color: '#fff' }
-            });
-          }
-        } else if (diffDays <= 0) {
-          hasNotification = true;
-          toast('账户已过期，请立即续费', { 
-            icon: '',
-            duration: 8000,
-            style: { background: '#ef4444', color: '#fff' }
-          });
-        }
-      }
-    }
-    
-    // 检查隧道有效期
-    tunnels.forEach(tunnel => {
-      if (tunnel.expTime) {
-        const expDate = new Date(tunnel.expTime);
-        const now = new Date();
-        
-        if (!isNaN(expDate.getTime()) && expDate > now) {
-          const diffTime = expDate.getTime() - now.getTime();
-          const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-          
-          if (diffDays <= 7 && diffDays > 0) {
-            hasNotification = true;
-            if (diffDays === 1) {
-              toast(`隧道"${tunnel.tunnelName}"将于明天过期`, { 
-                icon: '',
-                duration: 5000,
-                style: { background: '#f59e0b', color: '#fff' }
-              });
-            } else {
-              toast(`隧道"${tunnel.tunnelName}"将于${diffDays}天后过期`, { 
-                icon: '',
-                duration: 5000,
-                style: { background: '#f59e0b', color: '#fff' }
-              });
-            }
-          } else if (diffDays <= 0) {
-            hasNotification = true;
-            toast(`隧道"${tunnel.tunnelName}"已过期`, { 
-              icon: '',
-              duration: 6000,
-              style: { background: '#ef4444', color: '#fff' }
-            });
-          }
-        }
-      }
-    });
-    
-    // 如果显示了通知，记录防止重复
-    if (hasNotification) {
-      localStorage.setItem('lastNotified', notificationKey);
+    if (userInfo.id == null) return;
+
+    const storageKey = `expiration-notices:${userInfo.id}`;
+    const previous = new URLSearchParams(localStorage.getItem(storageKey) ?? '');
+    const shown = new URLSearchParams();
+    const now = Date.now();
+
+    const showNotice = (key: string, expiry: UserInfo['expTime'], label: string, account = false) => {
+      if (!expiry || expiry === '0') return;
+      const expiresAt = new Date(expiry).getTime();
+      if (!Number.isFinite(expiresAt)) return;
+
+      const days = Math.ceil((expiresAt - now) / (1000 * 60 * 60 * 24));
+      if (days > 7) return;
+
+      const expired = expiresAt <= now;
+      const state = `${expiresAt}:${expired ? 'expired' : 'expiring'}`;
+      shown.set(key, state);
+      if (previous.get(key) === state) return;
+
+      const message = expired
+        ? `${label}已过期${account ? '，请立即续费' : ''}`
+        : `${label}将在${days === 1 ? ' 24 小时内' : ` ${days} 天内`}过期${account ? '，请及时续费' : ''}`;
+      toast(message, {
+        duration: account ? (expired ? 8000 : 6000) : (expired ? 6000 : 5000),
+        style: { background: expired ? '#ef4444' : '#f59e0b', color: '#fff' },
+      });
+    };
+
+    showNotice('account', userInfo.expTime, '账户', true);
+    tunnels.forEach(tunnel => showNotice(`tunnel-${tunnel.id}`, tunnel.expTime, `隧道“${tunnel.tunnelName}”`));
+    if (shown.toString() !== previous.toString()) {
+      localStorage.setItem(storageKey, shown.toString());
     }
   };
 
@@ -206,7 +154,7 @@ export default function DashboardPage() {
         setStatisticsFlows(data.statisticsFlows || []);
         
         // 检查有效期并显示通知
-        checkExpirationNotifications(data.userInfo, data.tunnelPermissions || []);
+        if (data.userInfo) checkExpirationNotifications(data.userInfo, data.tunnelPermissions || []);
       } else {
         toast.error(res.msg || '获取套餐信息失败');
       }
@@ -255,7 +203,7 @@ export default function DashboardPage() {
   };
 
 
-  const getExpStatus = (expTime?: string) => {
+  const getExpStatus = (expTime: UserInfo['expTime']) => {
     if (!expTime) return { 
       color: 'text-green-600 dark:text-green-400', 
       bg: 'bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/20',

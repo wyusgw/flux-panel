@@ -544,6 +544,8 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         flowBillingHistory.recordChange(FlowBillingHistory.Source.DEVICE_GROUP, group.getId(), previousRate,
                 new FlowBillingHistory.Rate(false, group.getRatio()), group.getUpdatedTime());
         flowBillingHistory.recordDeviceEntryChange(group.getId(), oldNodeId, group.getNodeId(), group.getUpdatedTime());
+        Set<Long> previousUserGroups = new LinkedHashSet<>(getUserGroupIds(group.getId()));
+        Set<Long> nextUserGroups = dto.getUserGroupIds() == null ? Set.of() : new LinkedHashSet<>(dto.getUserGroupIds());
         syncUserGroupRelations(group.getId(), dto.getUserGroupIds());
 
         if (isChain) {
@@ -564,7 +566,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         }
 
         if (!Objects.equals(oldHideInProbe, group.getHideInProbe())
-                || !Objects.equals(oldNodeId, group.getNodeId())) {
+                || !Objects.equals(oldNodeId, group.getNodeId()) || !previousUserGroups.equals(nextUserGroups)) {
             notifyProbeVisibilityChanged();
         }
         int directMode = group.getDirectForwardMode();

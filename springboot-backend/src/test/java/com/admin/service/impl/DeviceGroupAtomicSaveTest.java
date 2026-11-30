@@ -7,6 +7,7 @@ import com.admin.common.lang.R;
 import com.admin.entity.Node;
 import com.admin.entity.DeviceGroup;
 import com.admin.entity.DeviceGroupChainHop;
+import com.admin.entity.DeviceGroupUserGroupRelation;
 import com.admin.mapper.DeviceGroupChainHopMapper;
 import com.admin.mapper.DeviceGroupMapper;
 import com.admin.mapper.DeviceGroupUserGroupRelationMapper;
@@ -30,6 +31,9 @@ import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -42,6 +46,50 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class DeviceGroupAtomicSaveTest {
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void refreshesOpenProbesWhenTheVisibleUserGroupsChange(boolean changed) {
+        var service = spy(new DeviceGroupServiceImpl());
+        var group = new DeviceGroup();
+        group.setId(7L);
+        group.setDirection("inbound");
+        group.setNodeId(10L);
+        group.setHideInProbe(0);
+        group.setDirectForwardMode(1);
+        doReturn(group).when(service).getOne(any());
+        ReflectionTestUtils.setField(service, "forwardService", mock(ForwardService.class));
+        var nodes = mock(NodeService.class);
+        var node = new Node();
+        node.setServerIp("192.0.2.1");
+        when(nodes.getById(10L)).thenReturn(node);
+        ReflectionTestUtils.setField(service, "nodeService", nodes);
+        ReflectionTestUtils.setField(service, "chainHopMapper", mock(DeviceGroupChainHopMapper.class));
+        var relations = mock(DeviceGroupUserGroupRelationMapper.class);
+        var previous = new DeviceGroupUserGroupRelation();
+        previous.setDeviceGroupId(7L);
+        previous.setUserGroupId(42L);
+        when(relations.selectList(any())).thenReturn(List.of(previous));
+        ReflectionTestUtils.setField(service, "userGroupRelationMapper", relations);
+        ReflectionTestUtils.setField(service, "flowBillingHistory", mock(FlowBillingHistory.class));
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), DeviceGroup.class);
+        doReturn(true).when(service).update(any(DeviceGroup.class), any(Wrapper.class));
+
+        var update = new DeviceGroupUpdateDto();
+        update.setId(7L);
+        update.setNodeId(10L);
+        update.setDirection("inbound");
+        update.setUserGroupIds(List.of(changed ? 43L : 42L));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            assertEquals(0, service.updateDeviceGroup(update).getCode());
+            verify(relations).insert(any(DeviceGroupUserGroupRelation.class));
+            assertEquals(changed ? 1 : 0, TransactionSynchronizationManager.getSynchronizations().size());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
 
     @Test
     void aGroupInUseCannotChangeItsBoundNode() {

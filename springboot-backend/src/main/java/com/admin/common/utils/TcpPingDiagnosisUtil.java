@@ -207,43 +207,40 @@ public class TcpPingDiagnosisUtil {
             result.setTargetPort(port);
             result.setDescription(description);
             result.setTimestamp(System.currentTimeMillis());
-            result.setRecovered(gostResult != null && "OK".equals(gostResult.getMsg()));
-            result.setDispatchFailed(!result.isRecovered() && isDispatchFailure(gostResult != null ? gostResult.getMsg() : null));
+            result.setAverageTime(-1.0);
+            result.setPacketLoss(100.0);
+            String reply = gostResult == null ? null : gostResult.getMsg();
+            if (!"OK".equals(reply)) {
+                result.setDispatchFailed(isDispatchFailure(reply));
+                result.setMessage(Objects.toString(reply, "节点无响应"));
+                return result;
+            }
 
-            if (result.isRecovered()) {
-                try {
-                    if (gostResult.getData() != null) {
-                        JSONObject tcpPingResponse = (JSONObject) gostResult.getData();
-                        boolean success = tcpPingResponse.getBooleanValue("success");
+            if (!(gostResult.getData() instanceof JSONObject data) || !(data.get("success") instanceof Boolean success)) {
+                result.setMessage("节点未返回有效的 TCP 诊断结果");
+                return result;
+            }
 
-                        result.setSuccess(success);
-                        result.setAttempts(parsePingAttempts(tcpPingResponse));
-                        if (success) {
-                            result.setMessage("TCP连接成功");
-                            result.setAverageTime(tcpPingResponse.getDoubleValue("averageTime"));
-                            result.setPacketLoss(tcpPingResponse.getDoubleValue("packetLoss"));
-                        } else {
-                            result.setMessage(tcpPingResponse.getString("errorMessage"));
-                            result.setAverageTime(-1.0);
-                            result.setPacketLoss(100.0);
-                        }
-                    } else {
-                        result.setSuccess(true);
-                        result.setMessage("TCP连接成功");
-                        result.setAverageTime(0.0);
-                        result.setPacketLoss(0.0);
+            try {
+                List<Map<String, Object>> attempts = parsePingAttempts(data);
+                if (success) {
+                    Double averageTime = data.getDouble("averageTime");
+                    Double packetLoss = data.getDouble("packetLoss");
+                    if (averageTime == null || packetLoss == null) {
+                        result.setMessage("节点未返回完整的 TCP 诊断结果");
+                        return result;
                     }
-                } catch (Exception e) {
-                    result.setSuccess(true);
-                    result.setMessage("TCP连接成功，但无法解析详细数据");
-                    result.setAverageTime(0.0);
-                    result.setPacketLoss(0.0);
+                    result.setAverageTime(averageTime);
+                    result.setPacketLoss(packetLoss);
+                    result.setMessage("TCP连接成功");
+                } else {
+                    result.setMessage(Objects.toString(data.get("errorMessage"), "TCP连接失败"));
                 }
-            } else {
-                result.setSuccess(false);
-                result.setMessage(gostResult != null ? gostResult.getMsg() : "节点无响应");
-                result.setAverageTime(-1.0);
-                result.setPacketLoss(100.0);
+                result.setAttempts(attempts);
+                result.setSuccess(success);
+                result.setRecovered(true);
+            } catch (RuntimeException e) {
+                result.setMessage("无法解析节点返回的 TCP 诊断结果");
             }
 
             return result;

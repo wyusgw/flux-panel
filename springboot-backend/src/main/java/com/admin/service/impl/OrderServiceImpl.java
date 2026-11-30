@@ -488,6 +488,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
 
         List<Order> orders = this.list(new QueryWrapper<Order>()
                 .eq("user_id", userId)
+                .eq("status", 1)
                 .orderByDesc("created_time"));
 
         return R.ok(orders);
@@ -495,7 +496,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
 
     @Override
     public R getAllOrdersForAdmin() {
-        List<Order> orders = this.list(new QueryWrapper<Order>().orderByDesc("created_time"));
+        List<Order> orders = this.list(new QueryWrapper<Order>().eq("status", 1).orderByDesc("created_time"));
         return R.ok(orders);
     }
 
@@ -550,15 +551,20 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     }
 
     @Override
+    @Transactional
     public R batchDeleteOrders(List<Long> ids) {
         if (ids == null || ids.isEmpty()) {
             return R.err("请选择要删除的订单");
         }
-        boolean result = this.removeByIds(ids);
-        return result ? R.ok("删除成功") : R.err("删除失败");
+        // Recharge callbacks must still find the order after it is removed from the list.
+        boolean archived = this.update(new UpdateWrapper<Order>().in("id", ids)
+                .eq("type", ORDER_TYPE_RECHARGE).eq("status", 1).set("status", 0));
+        boolean removed = this.remove(new QueryWrapper<Order>().in("id", ids).ne("type", ORDER_TYPE_RECHARGE));
+        return archived || removed ? R.ok("删除成功") : R.err("删除失败");
     }
 
     @Override
+    @Transactional
     public R updateOrderStatus(Long id, Integer orderStatus) {
         if (orderStatus == null || (orderStatus != ORDER_STATUS_PENDING && orderStatus != ORDER_STATUS_PAID && orderStatus != ORDER_STATUS_CANCELLED)) {
             return R.err("状态值不正确");
@@ -574,6 +580,12 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             // 已支付的充值订单不能改回：余额不会退回，之后再标记已支付或网关重发通知都会再加一次钱
             if (current != null && current == ORDER_STATUS_PAID && orderStatus != ORDER_STATUS_PAID) {
                 return R.err("已支付的充值订单不能修改状态");
+            }
+            if (orderStatus == ORDER_STATUS_PENDING && !Integer.valueOf(ORDER_STATUS_PENDING).equals(current)) {
+                User user = userService.getOne(new QueryWrapper<User>().eq("id", order.getUserId()).last("FOR UPDATE"));
+                if (user == null || User.disabledByAdmin(user)) {
+                    return R.err("账号不可充值");
+                }
             }
             if (orderStatus == ORDER_STATUS_PAID) {
                 // 待支付改为已支付：委托给充值服务，与网关回调走相同的原子更新+钱包加值逻辑

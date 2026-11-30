@@ -443,6 +443,7 @@ CREATE TABLE `orders` (
   `package_id` bigint(20) DEFAULT NULL,
   `redeem_code` varchar(100) DEFAULT NULL,
   `channel_id` varchar(64) DEFAULT NULL,
+  `payment_verification` text DEFAULT NULL,
   `trade_no` varchar(64) DEFAULT NULL,
   `info` varchar(500) DEFAULT NULL,
   `amount` decimal(10,2) NOT NULL DEFAULT '0.00',

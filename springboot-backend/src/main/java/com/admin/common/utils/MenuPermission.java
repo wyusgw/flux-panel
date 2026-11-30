@@ -98,7 +98,7 @@ public final class MenuPermission {
                 "userDeviceGroup/create", "userDeviceGroup/delete", "userDeviceGroup/install", "userDeviceGroup/list",
                 "userDeviceGroup/resetSecret", "userDeviceGroup/update", "userDeviceGroup/clearFlow");
         gate(new String[]{"lookingGlass"}, "lookingGlass/run");
-        gate(new String[]{"adminDashboard"}, "dashboard/flowStats", "dashboard/nodeOnlineTrend");
+        gate(new String[]{"adminDashboard"}, "dashboard/flowStats", "dashboard/rechargeStats", "dashboard/nodeOnlineTrend");
         gate(new String[]{"adminDashboard", "orderManagement"}, "order/admin/list");
         gate(new String[]{"orderManagement"}, "order/batchDelete", "order/manualCreate", "order/updateStatus");
         gate(new String[]{"orders"}, "order/list");

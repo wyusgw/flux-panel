@@ -1008,6 +1008,14 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         return versionAtLeast(version, 1, 2, 9);
     }
 
+    static boolean supportsUdpSourceInOut(String version) {
+        return versionAtLeast(version, 1, 2, 7);
+    }
+
+    static boolean supportsRequiredProxyHeader(String version) {
+        return versionAtLeast(version, 1, 2, 9);
+    }
+
     static boolean supportsUdpProxyProtocol(String version) {
         return versionAtLeast(version, 1, 2, 9);
     }

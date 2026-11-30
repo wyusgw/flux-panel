@@ -2299,7 +2299,7 @@ export default function ForwardPage() {
                         <Select
                           size="sm"
                           labelPlacement="outside-top"
-                          label={<HelpTooltip content="如果打开，用户在连接时必须发送 Proxy 头，否则连接将失败。">接受 Proxy Protocol</HelpTooltip>}
+                          label={<HelpTooltip content="入口节点需为 1.2.9 或以上。开启后，TCP 客户端必须发送 Proxy 头才能连接。">接受 Proxy Protocol</HelpTooltip>}
                           selectedKeys={[String(form.acceptProxyProtocol)]}
                           onSelectionChange={(keys) => {
                             const selectedKey = Array.from(keys)[0] as string;

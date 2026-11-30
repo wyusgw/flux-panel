@@ -228,7 +228,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
         Forward forward = createForwardEntity(forwardDto, effectiveUser, portAllocation);
         recordDeployedRoute(forward, tunnel);
-        NodeInfo nodeInfo = getRequiredNodes(tunnel, forward.getSendProxyProtocol());
+        NodeInfo nodeInfo = getRequiredNodes(tunnel, forward);
         if (nodeInfo.isHasError()) {
             return R.err(nodeInfo.getErrorMessage());
         }
@@ -617,7 +617,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             attempted.setOutPort(ports.getOutPort());
         }
         recordDeployedRoute(attempted, desired);
-        NodeInfo nodes = getRequiredNodes(desired, attempted.getSendProxyProtocol());
+        NodeInfo nodes = getRequiredNodes(desired, attempted);
         if (nodes.isHasError()) {
             return R.err(nodes.getErrorMessage());
         }
@@ -809,7 +809,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             // 目标可能只允许从原来的出口访问，先暂停并保留配置供用户修正。
             return pauseForIngressPolicy(rule, policy);
         }
-        NodeInfo nodes = getRequiredNodes(direct, rule.getSendProxyProtocol());
+        NodeInfo nodes = getRequiredNodes(direct, rule);
         if (nodes.isHasError()) {
             return R.err(nodes.getErrorMessage());
         }
@@ -1053,7 +1053,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         Forward updatedForward = updateForwardEntity(forwardUpdateDto, existForward, tunnel, backupsChanged);
 
         // 7. 获取所需的节点信息
-        NodeInfo nodeInfo = getRequiredNodes(tunnel, updatedForward.getSendProxyProtocol());
+        NodeInfo nodeInfo = getRequiredNodes(tunnel, updatedForward);
         if (nodeInfo.isHasError()) {
             return R.err(nodeInfo.getErrorMessage());
         }
@@ -1408,9 +1408,9 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         // 按当前配置恢复，避免节点直接启动暂停前的旧套餐限速。
         NodeInfo nodeInfo = getRequiredNodes(tunnel);
         if (!nodeInfo.isHasError()) {
-            String proxyError = udpProxyProtocolError(nodeInfo.getInNode(), forward.getSendProxyProtocol());
-            if (proxyError != null) {
-                return R.err(proxyError);
+            String settingsError = entrySettingsError(nodeInfo.getInNode(), tunnel, forward);
+            if (settingsError != null) {
+                return R.err(settingsError);
             }
         }
         R result = nodeInfo.isHasError()
@@ -1903,18 +1903,10 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 获取所需的节点信息
      */
     private NodeInfo getRequiredNodes(Tunnel tunnel) {
-        return getRequiredNodes(tunnel, null);
-    }
-
-    private NodeInfo getRequiredNodes(Tunnel tunnel, Integer sendProxyProtocol) {
         // 设备组没有绑定设备时节点 ID 为空，直接按节点不存在处理
         Node inNode = tunnel.getInNodeId() == null ? null : nodeService.getNodeById(tunnel.getInNodeId());
         if (inNode == null) {
             return NodeInfo.error("入口节点不存在");
-        }
-        String proxyError = udpProxyProtocolError(inNode, sendProxyProtocol);
-        if (proxyError != null) {
-            return NodeInfo.error(proxyError);
         }
 
         Node outNode = null;
@@ -1928,9 +1920,31 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         return NodeInfo.success(inNode, outNode);
     }
 
-    private static String udpProxyProtocolError(Node entry, Integer sendProxyProtocol) {
-        return Integer.valueOf(3).equals(sendProxyProtocol) && !NodeServiceImpl.supportsUdpProxyProtocol(entry.getVersion())
-                ? "发送 Proxy Protocol v2 (TCP+UDP) 需要入口节点版本 1.2.9 或以上" : null;
+    private NodeInfo getRequiredNodes(Tunnel tunnel, Forward forward) {
+        NodeInfo nodes = getRequiredNodes(tunnel);
+        if (nodes.isHasError()) {
+            return nodes;
+        }
+
+        String settingsError = entrySettingsError(nodes.getInNode(), tunnel, forward);
+        return settingsError == null ? nodes : NodeInfo.error(settingsError);
+    }
+
+    private static String entrySettingsError(Node entry, Tunnel tunnel, Forward forward) {
+        if (entry == null) {
+            return "入口节点不存在";
+        }
+        if (Boolean.TRUE.equals(tunnel.getUdpSourceInOut()) && !NodeServiceImpl.supportsUdpSourceInOut(entry.getVersion())) {
+            return "UDP 智能绑定需要入口节点版本 1.2.7 或以上，请升级节点后重试";
+        }
+        if (forward.getAcceptProxyProtocol() != null && forward.getAcceptProxyProtocol() > 0
+                && !NodeServiceImpl.supportsRequiredProxyHeader(entry.getVersion())) {
+            return "强制接受 Proxy Protocol (TCP) 需要入口节点版本 1.2.9 或以上，请升级节点后重试";
+        }
+        if (Integer.valueOf(3).equals(forward.getSendProxyProtocol()) && !NodeServiceImpl.supportsUdpProxyProtocol(entry.getVersion())) {
+            return "发送 Proxy Protocol v2 (TCP+UDP) 需要入口节点版本 1.2.9 或以上";
+        }
+        return null;
     }
 
     /**
@@ -3271,9 +3285,9 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 更新主服务
      */
     private R updateMainService(Node inNode, String serviceName, Forward forward, Integer limiter, Integer tunnelType, Tunnel tunnel, String strategy, String interfaceName) {
-        String proxyError = udpProxyProtocolError(inNode, forward.getSendProxyProtocol());
-        if (proxyError != null) {
-            return R.err(proxyError);
+        String settingsError = entrySettingsError(inNode, tunnel, forward);
+        if (settingsError != null) {
+            return R.err(settingsError);
         }
         Long climiter = resolveCLimiterId(forward);
         if (climiter != null) {
@@ -3590,7 +3604,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return;
         }
         UserTunnel userTunnel = tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
-        NodeInfo nodeInfo = getRequiredNodes(tunnel, forward.getSendProxyProtocol());
+        NodeInfo nodeInfo = getRequiredNodes(tunnel, forward);
         if (nodeInfo.isHasError()) {
             return;
         }
@@ -3718,7 +3732,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         if (tunnel.getStatus() != TUNNEL_STATUS_ACTIVE) {
             return R.err("隧道已禁用");
         }
-        NodeInfo nodeInfo = getRequiredNodes(tunnel, forward.getSendProxyProtocol());
+        NodeInfo nodeInfo = getRequiredNodes(tunnel, forward);
         if (nodeInfo.isHasError()) {
             return R.err(nodeInfo.getErrorMessage());
         }

@@ -112,6 +112,7 @@ class IngressPolicySyncTest {
         var nodes = mock(NodeService.class);
         var entry = new Node();
         entry.setId(ENTRY_ID);
+        entry.setVersion("1.2.9");
         entry.setPortSta(15000);
         entry.setPortEnd(15100);
         when(nodes.getNodeById(ENTRY_ID)).thenReturn(entry);
@@ -335,6 +336,51 @@ class IngressPolicySyncTest {
         assertEquals(":15000", services.getJSONObject(0).getString("addr"));
         assertEquals(":15000", services.getJSONObject(1).getString("addr"));
         assertTrue(services.getJSONObject(1).getJSONObject("listener").getJSONObject("metadata").getBooleanValue("sourceInOut"));
+    }
+
+    @Test
+    void udpSettingsWaitForTheEntryToSupportSourceBinding() {
+        group.setDirectForwardMode(1);
+        resolver.resolveTunnel(rule).setUdpSourceInOut(true);
+        doReturn(rule).when(forwards).getById(rule.getId());
+        NodeService nodes = (NodeService) ReflectionTestUtils.getField(forwards, "nodeService");
+        Node entry = nodes.getNodeById(ENTRY_ID);
+        entry.setVersion("1.2.6");
+
+        var unsupported = forwards.retryDeviceGroupSync(GROUP_ID, true, List.of(), null);
+        assertNotEquals(0, unsupported.getCode());
+        assertTrue(unsupported.getMsg().contains("1.2.7"));
+        assertFalse(sent("UpdateService", ENTRY_ID));
+
+        entry.setVersion("1.2.7");
+        assertEquals(0, forwards.retryDeviceGroupSync(GROUP_ID, true, List.of(), null).getCode());
+        assertTrue(sent("UpdateService", ENTRY_ID));
+    }
+
+    @Test
+    void acceptingProxyHeadersRequiresAnEntryThatCanEnforceThem() {
+        group.setDirectForwardMode(1);
+        rule.setAcceptProxyProtocol(1);
+        doReturn(rule).when(forwards).getById(rule.getId());
+        NodeService nodes = (NodeService) ReflectionTestUtils.getField(forwards, "nodeService");
+        Node entry = nodes.getNodeById(ENTRY_ID);
+        entry.setVersion("1.2.7");
+
+        R unsupported = forwards.retryDeviceGroupSync(GROUP_ID, true, List.of(), null);
+        assertNotEquals(0, unsupported.getCode());
+        assertTrue(unsupported.getMsg().contains("1.2.9"));
+        assertTrue(commands.isEmpty());
+
+        rule.setAcceptProxyProtocol(0);
+        assertEquals(0, forwards.retryDeviceGroupSync(GROUP_ID, true, List.of(), null).getCode());
+        assertTrue(sent("UpdateService", ENTRY_ID));
+        commands.clear();
+
+        rule.setAcceptProxyProtocol(1);
+        entry.setVersion("1.2.9");
+        assertEquals(0, forwards.retryDeviceGroupSync(GROUP_ID, true, List.of(), null).getCode());
+        JSONObject update = commands.stream().filter(cmd -> "UpdateService".equals(cmd.getString("type"))).findFirst().orElseThrow();
+        assertEquals(1, update.getJSONArray("data").getJSONObject(0).getJSONObject("metadata").getIntValue("proxyProtocol"));
     }
 
     @ParameterizedTest

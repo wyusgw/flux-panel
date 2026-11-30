@@ -998,7 +998,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
                 throw new IllegalStateException("设备组 #" + id + " 的离线通知配置保存失败");
             }
         }
-        WebSocketServer.broadcastAfterCommit("{\"type\":\"deviceOfflineConfigChanged\"}");
+        WebSocketServer.offlineConfigChangedAfterCommit(true);
         return R.ok("离线通知配置保存成功");
     }
 

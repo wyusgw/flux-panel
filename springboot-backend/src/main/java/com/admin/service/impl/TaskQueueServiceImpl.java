@@ -98,8 +98,15 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
         return t;
     });
 
+    private final ExecutorService nodeRetryExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "task-queue-node-retry");
+        t.setDaemon(true);
+        return t;
+    });
+
     @PreDestroy
     private void shutdownDispatchExecutor() {
+        nodeRetryExecutor.shutdown();
         dispatchExecutor.shutdown();
     }
 
@@ -282,6 +289,16 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
         if (nodeId == null) {
             return;
         }
+        nodeRetryExecutor.submit(() -> {
+            try {
+                retryPendingNodeTasks(nodeId);
+            } catch (Exception e) {
+                log.warn("节点 {} 上线后重试任务队列异常: {}", nodeId, e.getMessage(), e);
+            }
+        });
+    }
+
+    private void retryPendingNodeTasks(Long nodeId) {
         List<TaskQueueNode> links = taskQueueNodeService.list(new QueryWrapper<TaskQueueNode>().eq("node_id", nodeId));
         if (links.isEmpty()) {
             return;

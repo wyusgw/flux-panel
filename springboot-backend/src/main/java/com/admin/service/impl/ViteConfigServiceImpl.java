@@ -148,9 +148,11 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
                 }
                 return R.ok(SUCCESS_UPDATE_MSG);
             });
-            if (result.getCode() == 0 && (configMap.containsKey("device_offline_retain_enabled")
+            boolean graceChanged = configMap.containsKey("device_offline_grace_enabled")
+                    || configMap.containsKey("device_offline_grace_seconds");
+            if (result.getCode() == 0 && (graceChanged || configMap.containsKey("device_offline_retain_enabled")
                     || configMap.containsKey("device_offline_retain_seconds"))) {
-                WebSocketServer.broadcastMessage("{\"type\":\"deviceOfflineConfigChanged\"}");
+                WebSocketServer.offlineConfigChangedAfterCommit(graceChanged);
             }
             return result;
         } catch (Exception e) {

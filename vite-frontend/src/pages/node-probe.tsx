@@ -434,8 +434,11 @@ export default function NodeProbePage() {
           }
           setNodes(current => current.map(node => {
             if (node.id !== Number(message.id)) return node;
+            const version = typeof message.version === 'string' ? message.version : node.version;
             if (message.type === 'status') {
-              if (message.data === 1) return { ...node, connectionStatus: 'online', retainedUntil: null };
+              if (message.data === 1) {
+                return { ...node, connectionStatus: 'online', retainedUntil: null, version };
+              }
               // 保留期内保留最后状态并清零速度；未开启或已过期时清空状态。
               if (typeof message.retainedUntil === 'number') {
                 const keep = message.retainedUntil > Date.now() && node.systemInfo;
@@ -448,7 +451,7 @@ export default function NodeProbePage() {
             }
             if (message.type !== 'info') return node;
             const info = typeof message.data === 'string' ? JSON.parse(message.data) : message.data;
-            return { ...node, connectionStatus: 'online', retainedUntil: null, systemInfo: toSystemInfo(info, node.systemInfo) };
+            return { ...node, connectionStatus: 'online', retainedUntil: null, systemInfo: toSystemInfo(info, node.systemInfo), version };
           }));
         } catch {}
       };

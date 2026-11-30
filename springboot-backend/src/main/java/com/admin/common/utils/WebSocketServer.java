@@ -41,6 +41,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.UUID;
 
 
@@ -96,8 +97,9 @@ public class WebSocketServer extends TextWebSocketHandler {
     private static final long NODE_HEARTBEAT_TIMEOUT_MILLIS = 20_000L;
     private static final long MIN_HEARTBEAT_GRACE_MILLIS = 3_000L;
     private static final long OFFLINE_WRITE_RETRY_SECONDS = 3L;
-    private record OfflineTransition(long offlineTime) {}
+    private record OfflineTransition(long lastSeen, long graceMillis, long offlineTime, long graceRevision) {}
     private static final ConcurrentHashMap<Long, OfflineTransition> pendingOffline = new ConcurrentHashMap<>();
+    private static final AtomicLong offlineGraceRevision = new AtomicLong();
 
     // 为每个session提供锁对象，防止并发发送消息
     private static final ConcurrentHashMap<String, Object> sessionLocks = new ConcurrentHashMap<>();
@@ -166,6 +168,7 @@ public class WebSocketServer extends TextWebSocketHandler {
             event.put("id", nodeId.toString());
             event.put("type", "info");
             event.put("data", info);
+            event.put("version", session.getAttributes().get("nodeVersion"));
             String broadcast = event.toJSONString();
             for (WebSocketSession target : activeSessions) {
                 if (target.isOpen() && canSeeNode(target, nodeId)) {
@@ -305,6 +308,7 @@ public class WebSocketServer extends TextWebSocketHandler {
 
             Long nodeId = Long.valueOf(session.getAttributes().get("id").toString());
             String secret = (String) session.getAttributes().get("nodeSecret");
+            String version = (String) session.getAttributes().get("nodeVersion");
             NodeSettingsSnapshot settings = (NodeSettingsSnapshot) session.getAttributes().get("nodeSettings");
             Node node;
             WebSocketSession previous;
@@ -319,7 +323,7 @@ public class WebSocketServer extends TextWebSocketHandler {
                 Node update = new Node();
                 update.setId(nodeId);
                 update.setStatus(1);
-                update.setVersion((String) session.getAttributes().get("nodeVersion"));
+                update.setVersion(version);
                 if (!nodeService.update(update, new UpdateWrapper<Node>().eq("id", nodeId).eq("secret", secret))) {
                     session.close(CloseStatus.POLICY_VIOLATION);
                     return;
@@ -354,17 +358,14 @@ public class WebSocketServer extends TextWebSocketHandler {
             event.put("id", nodeId.toString());
             event.put("type", "status");
             event.put("data", 1);
+            if (version != null) {
+                event.put("version", version);
+            }
             broadcastNodeMessage(nodeId, event.toJSONString());
             if (wasOffline) {
                 notificationUtil.notifyDeviceStatus(node, true);
             }
-            offlineCheckScheduler.execute(() -> {
-                try {
-                    taskQueueService.retryByNodeId(nodeId);
-                } catch (Exception e) {
-                    log.warn("节点 {} 上线后重试任务队列异常: {}", nodeId, e.getMessage(), e);
-                }
-            });
+            taskQueueService.retryByNodeId(nodeId);
         } catch (Exception e) {
             log.info("建立连接时发生异常: {}", e.getMessage(), e);
             closeNodeSession(session, CloseStatus.SERVER_ERROR);
@@ -437,7 +438,7 @@ public class WebSocketServer extends TextWebSocketHandler {
         }
     }
 
-    private void closeNodeSession(WebSocketSession session, CloseStatus status) {
+    private static void closeNodeSession(WebSocketSession session, CloseStatus status) {
         sessionLocks.remove(session.getId());
         try {
             if (session.isOpen()) {
@@ -449,13 +450,16 @@ public class WebSocketServer extends TextWebSocketHandler {
     }
 
     private boolean handleNodeSessionGone(Long nodeId, WebSocketSession session) {
-        return nodeSessions.get(nodeId) == session
-                && handleNodeSessionGone(nodeId, session, null, configuredGraceMillis(nodeId));
+        if (nodeSessions.get(nodeId) != session) {
+            return false;
+        }
+        long revision = offlineGraceRevision.get();
+        return handleNodeSessionGone(nodeId, session, null, configuredGraceMillis(nodeId), revision);
     }
 
     /** 只处理当前连接；宽限期从最后一次心跳开始计算。 */
-    private boolean handleNodeSessionGone(Long nodeId, WebSocketSession session, Long observedLastSeen, long graceMillis) {
-        long delay;
+    private boolean handleNodeSessionGone(Long nodeId, WebSocketSession session, Long observedLastSeen,
+                                          long graceMillis, long revision) {
         OfflineTransition transition;
         synchronized (nodeSessions) {
             Long lastSeen = nodeLastSeen.get(nodeId);
@@ -465,16 +469,41 @@ public class WebSocketServer extends TextWebSocketHandler {
             }
             nodeLastSeen.remove(nodeId);
             long now = System.currentTimeMillis();
-            delay = lastSeen == null ? graceMillis : Math.max(0L, graceMillis - (now - lastSeen));
-            transition = new OfflineTransition(now + delay);
+            long basis = lastSeen == null ? now : lastSeen;
+            transition = new OfflineTransition(basis, graceMillis,
+                    now + Math.max(0L, graceMillis - (now - basis)), revision);
             pendingOffline.put(nodeId, transition);
         }
-        if (delay == 0) {
+        sessionLocks.remove(session.getId());
+        scheduleOfflineTransition(nodeId, transition);
+        return true;
+    }
+
+    private void scheduleOfflineTransition(Long nodeId, OfflineTransition transition) {
+        long delay = transition.offlineTime() - System.currentTimeMillis();
+        if (delay <= 0) {
             markNodeOffline(nodeId, transition);
         } else {
             offlineCheckScheduler.schedule(() -> markNodeOffline(nodeId, transition), delay, TimeUnit.MILLISECONDS);
         }
-        return true;
+    }
+
+    private void refreshOfflineTransition(Long nodeId, OfflineTransition transition) {
+        long revision = offlineGraceRevision.get();
+        if (transition.graceRevision() == revision || pendingOffline.get(nodeId) != transition) {
+            return;
+        }
+        long grace = configuredGraceMillis(nodeId);
+        long now = System.currentTimeMillis();
+        long deadline = grace == transition.graceMillis() ? transition.offlineTime()
+                : now + Math.max(0L, grace - (now - transition.lastSeen()));
+        OfflineTransition updated = new OfflineTransition(transition.lastSeen(), grace, deadline, revision);
+        synchronized (nodeSessions) {
+            if (!pendingOffline.replace(nodeId, transition, updated)) {
+                return;
+            }
+        }
+        scheduleOfflineTransition(nodeId, updated);
     }
 
     private long configuredGraceMillis(Long nodeId) {
@@ -486,17 +515,23 @@ public class WebSocketServer extends TextWebSocketHandler {
     /** 无关闭通知的半开连接按配置检测；未设置宽限期时保留默认心跳超时。 */
     @Scheduled(fixedRate = 1000)
     public void checkNodeHeartbeat() {
+        pendingOffline.forEach(this::refreshOfflineTransition);
         long now = System.currentTimeMillis();
         for (java.util.Map.Entry<Long, WebSocketSession> entry : nodeSessions.entrySet()) {
             Long nodeId = entry.getKey();
             WebSocketSession session = entry.getValue();
+            if (!session.isOpen()) {
+                handleNodeSessionGone(nodeId, session);
+                continue;
+            }
             Long lastSeen = nodeLastSeen.get(nodeId);
             if (lastSeen == null || now - lastSeen < MIN_HEARTBEAT_GRACE_MILLIS) {
                 continue;
             }
+            long revision = offlineGraceRevision.get();
             long grace = configuredGraceMillis(nodeId);
             long timeout = grace == 0 ? NODE_HEARTBEAT_TIMEOUT_MILLIS : grace;
-            if (now - lastSeen >= timeout && handleNodeSessionGone(nodeId, session, lastSeen, timeout)) {
+            if (now - lastSeen >= timeout && handleNodeSessionGone(nodeId, session, lastSeen, timeout, revision)) {
                 log.info("节点 {} 心跳超时，关闭连接", nodeId);
                 offlineCheckScheduler.execute(() -> closeNodeSession(session, CloseStatus.NORMAL));
             }
@@ -505,6 +540,10 @@ public class WebSocketServer extends TextWebSocketHandler {
 
     // 将节点标记为离线：更新状态、广播给管理端、发送离线通知
     private void markNodeOffline(Long nodeId, OfflineTransition transition) {
+        if (transition.graceRevision() != offlineGraceRevision.get()) {
+            refreshOfflineTransition(nodeId, transition);
+            return;
+        }
         Node node;
         long offlineTime = transition.offlineTime();
         try {
@@ -609,7 +648,11 @@ public class WebSocketServer extends TextWebSocketHandler {
                     }
                 } catch (Exception e) {
                     log.info("发送WebSocket消息失败 [sessionId={}]: {}", sessionId, e.getMessage());
-                    cleanupSession(socketSession);
+                    if ("1".equals(socketSession.getAttributes().get("type"))) {
+                        offlineCheckScheduler.execute(() -> closeNodeSession(socketSession, CloseStatus.SERVER_ERROR));
+                    } else {
+                        cleanupSession(socketSession);
+                    }
                 }
             }
         } else {
@@ -618,7 +661,7 @@ public class WebSocketServer extends TextWebSocketHandler {
     }
     
     /**
-     * 清理失效的session，自动识别是节点session还是管理员session
+     * 清理失效的网页会话。节点映射由离线状态流程移除。
      */
     private static void cleanupSession(WebSocketSession session) {
         if (session == null) return;
@@ -628,16 +671,7 @@ public class WebSocketServer extends TextWebSocketHandler {
         // 清理session锁
         sessionLocks.remove(sessionId);
         
-        boolean removedFromAdmin = activeSessions.remove(session);
-        
-        if (!removedFromAdmin) {
-            nodeSessions.entrySet().removeIf(entry -> {
-                if (entry.getValue() == session) {
-                    return true;
-                }
-                return false;
-            });
-        }
+        activeSessions.remove(session);
     }
 
     /** 节点消息只发给能看到这个节点的连接：普通用户不该收到隐藏节点和别人的自建节点 */
@@ -760,6 +794,15 @@ public class WebSocketServer extends TextWebSocketHandler {
         afterCommit(() -> broadcastMessage(message));
     }
 
+    public static void offlineConfigChangedAfterCommit(boolean graceChanged) {
+        afterCommit(() -> {
+            if (graceChanged) {
+                offlineGraceRevision.incrementAndGet();
+            }
+            broadcastMessage("{\"type\":\"deviceOfflineConfigChanged\"}");
+        });
+    }
+
     private static void afterCommit(Runnable action) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             action.run();
@@ -859,9 +902,7 @@ public class WebSocketServer extends TextWebSocketHandler {
         }
 
         if (!nodeSession.isOpen()) {
-            log.info("发送消息失败：节点 {} 连接已断开，清理会话", node_id);
-            nodeSessions.remove(node_id, nodeSession);
-            sessionLocks.remove(nodeSession.getId());
+            log.info("发送消息失败：节点 {} 连接已断开", node_id);
             GostDto result = new GostDto();
             result.setMsg("节点连接已断开");
             return result;

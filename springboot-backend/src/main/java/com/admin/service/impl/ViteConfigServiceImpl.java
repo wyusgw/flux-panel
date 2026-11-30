@@ -47,7 +47,6 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
     private static final String ERROR_UPDATE_MSG = "配置更新失败";
     private static final String ERROR_CONFIG_NOT_FOUND = "配置不存在";
     private static final String ERROR_CONFIG_NAME_REQUIRED = "配置名称不能为空";
-
     private static final String TELEGRAM_WEBHOOK_PATH = "/api/v1/telegram/webhook/";
 
     @Autowired
@@ -122,6 +121,11 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
             return R.err("配置数据不能为空");
         }
 
+        String reminderError = validateTelegramReminderSettings(configMap);
+        if (reminderError != null) {
+            return R.err(reminderError);
+        }
+
         try {
             R result = transactionTemplate.execute(status -> {
                 String paymentKey = RechargeServiceImpl.CONFIG_PAYMENT_CHANNELS;
@@ -160,6 +164,39 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
             return result;
         } catch (Exception e) {
             return R.err(ERROR_UPDATE_MSG + ": " + e.getMessage());
+        }
+    }
+
+    private static String validateTelegramReminderSettings(Map<String, String> configMap) {
+        String hour = configMap.get("telegram_reminder_hour");
+        if (StringUtils.hasText(hour) && !isIntegerInRange(hour, 0, 23)) {
+            return "每日推送时间必须是 0 到 23 的整数";
+        }
+        String days = configMap.get("telegram_expiry_reminder_days");
+        if (StringUtils.hasText(days) && !isIntegerInRange(days, 1, Integer.MAX_VALUE)) {
+            return "到期提醒阈值必须是大于 0 的整数";
+        }
+        String percent = configMap.get("telegram_flow_reminder_percent");
+        if (StringUtils.hasText(percent)) {
+            try {
+                double value = Double.parseDouble(percent.trim());
+                if (value > 0 && value <= 100) {
+                    return null;
+                }
+            } catch (NumberFormatException ignored) {
+                // 与超出范围的数值共用错误提示。
+            }
+            return "流量提醒阈值必须大于 0 且不超过 100";
+        }
+        return null;
+    }
+
+    private static boolean isIntegerInRange(String text, int min, int max) {
+        try {
+            int value = Integer.parseInt(text.trim());
+            return value >= min && value <= max;
+        } catch (NumberFormatException e) {
+            return false;
         }
     }
 

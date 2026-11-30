@@ -1,5 +1,6 @@
 package com.admin.common.task;
 
+import cn.hutool.crypto.digest.DigestUtil;
 import com.admin.common.utils.TelegramBotUtil;
 import com.admin.entity.User;
 import com.admin.entity.ViteConfig;
@@ -66,17 +67,9 @@ public class TelegramPollingTask {
                 return;
             }
 
-            long offset = 0L;
-            String offsetStr = getConfigValue("telegram_update_offset");
-            if (offsetStr != null && !offsetStr.isEmpty()) {
-                try {
-                    offset = Long.parseLong(offsetStr);
-                } catch (NumberFormatException ignored) {
-                }
-            }
-
+            long offset = readOffset(token);
             List<TelegramBotUtil.TelegramUpdate> updates = TelegramBotUtil.getUpdates(token, offset);
-            if (updates.isEmpty()) {
+            if (updates.isEmpty() || !token.equals(getConfigValue("telegram_bot_token"))) {
                 return;
             }
 
@@ -85,9 +78,23 @@ public class TelegramPollingTask {
                 maxUpdateId = Math.max(maxUpdateId, update.updateId);
                 handleUpdate(token, update);
             }
-            setConfigValue("telegram_update_offset", String.valueOf(maxUpdateId + 1));
+            setConfigValue(offsetKey(token), String.valueOf(maxUpdateId + 1));
         } catch (Exception e) {
             log.warn("Telegram 轮询任务异常: {}", e.getMessage());
+        }
+    }
+
+    // A response from an old bot can only move that bot's cursor, even during a token change.
+    static String offsetKey(String token) {
+        return "telegram_token_offset_" + DigestUtil.sha256Hex(token);
+    }
+
+    long readOffset(String token) {
+        String value = getConfigValue(offsetKey(token));
+        try {
+            return value == null ? 0L : Math.max(0L, Long.parseLong(value));
+        } catch (NumberFormatException ignored) {
+            return 0L;
         }
     }
 

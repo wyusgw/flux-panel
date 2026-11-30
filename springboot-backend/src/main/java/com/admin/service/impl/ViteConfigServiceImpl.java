@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
+import java.net.URI;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +47,8 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
     private static final String ERROR_UPDATE_MSG = "配置更新失败";
     private static final String ERROR_CONFIG_NOT_FOUND = "配置不存在";
     private static final String ERROR_CONFIG_NAME_REQUIRED = "配置名称不能为空";
+
+    private static final String TELEGRAM_WEBHOOK_PATH = "/api/v1/telegram/webhook/";
 
     @Autowired
     private TransactionTemplate transactionTemplate;
@@ -357,11 +360,38 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
 
         // Telegram 确认后才提交配置；Webhook 失败时保留原设置与接收方式。
         if (!url.isEmpty()) {
-            return TelegramBotUtil.setWebhook(token, url) ? R.ok() : R.err("Telegram Webhook 注册失败，原配置已保留");
+            String webhookUrl;
+            try {
+                webhookUrl = webhookUrlForToken(url, token);
+            } catch (IllegalArgumentException e) {
+                return R.err("Telegram Webhook URL 格式不正确");
+            }
+            if (!webhookUrl.equals(url)) {
+                updateOrCreateConfig("telegram_webhook_url", webhookUrl);
+            }
+            return TelegramBotUtil.setWebhook(token, webhookUrl) ? R.ok() : R.err("Telegram Webhook 注册失败，原配置已保留");
         }
         String pollingToken = token.isEmpty() && !previousUrl.isEmpty() ? previousToken : token;
         return pollingToken.isEmpty() || TelegramBotUtil.deleteWebhook(pollingToken)
                 ? R.ok() : R.err("Telegram Webhook 取消失败，原配置已保留");
+    }
+
+    static String webhookUrlForToken(String url, String token) {
+        URI uri = URI.create(url);
+        String path = uri.getRawPath();
+        int endpoint = path == null ? -1 : path.lastIndexOf(TELEGRAM_WEBHOOK_PATH);
+        if (endpoint < 0) {
+            return url;
+        }
+        int tokenStart = endpoint + TELEGRAM_WEBHOOK_PATH.length();
+        if (path.indexOf('/', tokenStart) >= 0) {
+            return url;
+        }
+
+        String query = uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery();
+        String fragment = uri.getRawFragment() == null ? "" : "#" + uri.getRawFragment();
+        int pathStart = url.length() - query.length() - fragment.length() - path.length();
+        return url.substring(0, pathStart + tokenStart) + token + query + fragment;
     }
 
     private String getConfigValueInternal(String name) {

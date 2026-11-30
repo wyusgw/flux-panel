@@ -55,18 +55,14 @@ func (l *udpListener) Init(md md.Metadata) (err error) {
 	}
 
 	var conn net.PacketConn
-	// 源进源出：仅对监听通配地址的服务生效，改为在每个网卡的 IP 上各监听一个套接字，回包原路返回；
-	// 取不到可用地址时退回普通监听
+	// 源进源出：通配监听为每个可用 IP 建立套接字，只有全部绑定成功才启用。
 	if l.md.sourceInOut && (laddr.IP == nil || laddr.IP.IsUnspecified()) {
-		if mc := listenSourceInOut(laddr.Port, network == "udp4"); mc != nil {
-			conn = mc
-		}
-	}
-	if conn == nil {
+		conn, err = listenSourceInOut(laddr.Port, network == "udp4")
+	} else {
 		conn, err = net.ListenUDP(network, laddr)
-		if err != nil {
-			return
-		}
+	}
+	if err != nil {
+		return
 	}
 	conn = metrics.WrapPacketConn(l.options.Service, conn)
 	conn = stats.WrapPacketConn(conn, l.options.Stats)

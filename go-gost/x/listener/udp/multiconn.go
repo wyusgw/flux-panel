@@ -2,6 +2,7 @@ package udp
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"sync"
 	"time"
@@ -108,7 +109,11 @@ func (m *multiPacketConn) Close() error {
 
 func (m *multiPacketConn) LocalAddr() net.Addr {
 	a := m.conns[0].LocalAddr().(*net.UDPAddr)
-	// 对外展示为通配地址:端口，与未开启源进源出时一致
+	for _, conn := range m.conns {
+		if conn.LocalAddr().(*net.UDPAddr).IP.To4() == nil {
+			return &net.UDPAddr{IP: net.IPv6zero, Port: a.Port}
+		}
+	}
 	return &net.UDPAddr{IP: net.IPv4zero, Port: a.Port}
 }
 
@@ -134,13 +139,12 @@ func (m *multiPacketConn) each(f func(*net.UDPConn) error) error {
 	return first
 }
 
-// listenSourceInOut 在 port 上为每个网卡的单播 IP 各监听一个 UDP 套接字；
-// 没有可用地址或全部监听失败时返回 nil，调用方应退回普通的通配监听。
+// listenSourceInOut 在 port 上为每个网卡的可用单播 IP 各监听一个 UDP 套接字。
 // ipv4Only 为 true 时只监听 IPv4 地址。
-func listenSourceInOut(port int, ipv4Only bool) *multiPacketConn {
+func listenSourceInOut(port int, ipv4Only bool) (*multiPacketConn, error) {
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("list UDP source addresses: %w", err)
 	}
 	var conns []*net.UDPConn
 	seen := map[string]bool{}
@@ -168,12 +172,15 @@ func listenSourceInOut(port int, ipv4Only bool) *multiPacketConn {
 		seen[key] = true
 		c, err := net.ListenUDP(network, &net.UDPAddr{IP: ip, Port: port})
 		if err != nil {
-			continue
+			for _, bound := range conns {
+				bound.Close()
+			}
+			return nil, fmt.Errorf("bind UDP source address %s: %w", ip, err)
 		}
 		conns = append(conns, c)
 	}
 	if len(conns) == 0 {
-		return nil
+		return nil, errors.New("no local UDP source addresses available")
 	}
-	return newMultiPacketConn(conns, 0)
+	return newMultiPacketConn(conns, 0), nil
 }

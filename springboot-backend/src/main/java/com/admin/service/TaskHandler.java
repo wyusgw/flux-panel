@@ -45,4 +45,9 @@ public interface TaskHandler {
     default boolean isRetryable() {
         return true;
     }
+
+    /** Database-only handlers may commit their writes with the queue acknowledgement. */
+    default boolean requiresAtomicCompletion() {
+        return false;
+    }
 }

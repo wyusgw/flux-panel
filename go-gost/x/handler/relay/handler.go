@@ -177,7 +177,7 @@ func (h *relayHandler) Handle(ctx context.Context, conn net.Conn, opts ...handle
 	}
 
 	var user, pass string
-	var address string
+	var source, destination *relay.AddrFeature
 	var networkID relay.NetworkID
 	for _, f := range req.Features {
 		switch f.Type() {
@@ -187,7 +187,7 @@ func (h *relayHandler) Handle(ctx context.Context, conn net.Conn, opts ...handle
 			}
 		case relay.FeatureAddr:
 			if feature, _ := f.(*relay.AddrFeature); feature != nil {
-				address = net.JoinHostPort(feature.Host, strconv.Itoa(int(feature.Port)))
+				source, destination = destination, feature
 			}
 		case relay.FeatureNetwork:
 			if feature, _ := f.(*relay.NetworkFeature); feature != nil {
@@ -215,11 +215,19 @@ func (h *relayHandler) Handle(ctx context.Context, conn net.Conn, opts ...handle
 	if (req.Cmd & relay.FUDP) == relay.FUDP {
 		network = "udp"
 	}
+	var address string
+	if destination != nil {
+		address = net.JoinHostPort(destination.Host, strconv.Itoa(int(destination.Port)))
+	}
 	ro.Network = network
 	ro.Host = address
 
 	if h.hop != nil {
-		// forward mode
+		// A relay forward can use the original client address for ip_hash and pass it to the next hop.
+		if source != nil && net.ParseIP(source.Host) != nil {
+			ctx = ctxvalue.ContextWithClientAddr(ctx,
+				ctxvalue.ClientAddr(net.JoinHostPort(source.Host, strconv.Itoa(int(source.Port)))))
+		}
 		return h.handleForward(ctx, conn, network, log)
 	}
 

@@ -246,6 +246,12 @@ func ParseService(cfg *config.ServiceConfig) (service.Service, error) {
 		listenerLogger.Error("init: ", err)
 		return nil, err
 	}
+	listenerInUse := false
+	defer func() {
+		if !listenerInUse {
+			ln.Close()
+		}
+	}()
 
 	handlerLogger := serviceLogger.WithFields(map[string]any{
 		"kind": "handler",
@@ -370,6 +376,7 @@ func ParseService(cfg *config.ServiceConfig) (service.Service, error) {
 		xservice.LoggerOption(serviceLogger),
 	)
 
+	listenerInUse = true
 	serviceLogger.Infof("listening on %s/%s", s.Addr().String(), s.Addr().Network())
 	return s, nil
 }

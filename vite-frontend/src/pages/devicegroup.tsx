@@ -1,3 +1,6 @@
+import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
+import { OfflineDeploymentDownloads, type OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
+import { CopyableCommand } from "@/components/copyable-command";
 import { TipButton } from "@/components/tip-button";
 import { CopyOutlined, DisconnectOutlined, EditFilled, InboxOutlined, InfoCircleOutlined, PlusOutlined, SettingOutlined } from "@/components/ant-icons";
 import { JsonEditor } from "@/components/json-editor";
@@ -20,13 +23,14 @@ import { DEFAULT_PORT_END, DEFAULT_PORT_STA, parsePortRange, PORT_RANGE_ERROR } 
 
 import {
   createDeviceGroup,
+  createDeviceGroupWithNode,
   getDeviceGroupList,
   updateDeviceGroup,
+  updateDeviceGroupWithNode,
   deleteDeviceGroup,
   batchDeleteDeviceGroups,
   reorderDeviceGroups,
   getNodeList,
-  createNode,
   updateNode,
   deleteNode,
   getUserGroupList,
@@ -43,18 +47,6 @@ import RefreshButton from "@/components/refresh-button";
 const DeviceSettingIcon = () => <SettingOutlined />;
 
 const KeyIcon = () => <DisconnectOutlined />;
-
-const DragHandleIcon = () => (
-  <svg className="w-4 h-4 text-default-400" viewBox="0 0 24 24" fill="currentColor">
-    <circle cx="9" cy="6" r="1.5" /><circle cx="15" cy="6" r="1.5" />
-    <circle cx="9" cy="12" r="1.5" /><circle cx="15" cy="12" r="1.5" />
-    <circle cx="9" cy="18" r="1.5" /><circle cx="15" cy="18" r="1.5" />
-  </svg>
-);
-
-const IconCopy = () => (
-  <CopyOutlined />
-);
 
 interface ChainHopItem {
   hopOrder: number;
@@ -117,7 +109,7 @@ interface InstallInfo {
   addr: string;
   secret: string;
   offlineCommand: string;
-  downloadUrls: { offlineAmd64: string; offlineArm64: string };
+  downloadUrls: OfflineDownloadUrls;
 }
 
 interface ChainHopForm {
@@ -347,6 +339,7 @@ const HIDE_OPTIONS = [
 export default function DeviceGroupPage() {
   const [loading, setLoading] = useState(true);
   const [groups, setGroups] = useState<DeviceGroupItem[]>([]);
+  const savingGroupOrder = useRef(false);
   const [nodes, setNodes] = useState<NodeItem[]>([]);
   const [orphanNodes, setOrphanNodes] = useState<NodeItem[]>([]);
   const [userGroups, setUserGroups] = useState<UserGroupItem[]>([]);
@@ -397,7 +390,6 @@ export default function DeviceGroupPage() {
   const [selectedKeys, setSelectedKeys] = useState<any>(new Set([]));
   const [batchDeleteModalOpen, setBatchDeleteModalOpen] = useState(false);
   const [batchDeleteLoading, setBatchDeleteLoading] = useState(false);
-  const draggedGroupIdRef = useRef<number | null>(null);
 
   // “自动探测线路”当前的国家/地区代码；用于决定复制命令时是否加 CN 加速镜像。
   // 在页面加载时就查一次（而不是点击复制时才查），这样点“复制”时结果已经缓存好，
@@ -525,7 +517,7 @@ export default function DeviceGroupPage() {
   };
 
   /**
-   * 把表单保存到后端：链式出口只保存设备组；其它类型先创建 / 更新设备（节点），再保存设备组。
+   * 链式出口只保存设备组；其它类型在同一个请求保存节点及设备组。
    * 编辑弹窗和高级编辑共用，返回接口结果，提示由调用方显示
    */
   const persistGroupForm = async (f: DeviceGroupForm, editing: boolean): Promise<{ code: number; msg?: string }> => {
@@ -544,30 +536,16 @@ export default function DeviceGroupPage() {
       return editing ? updateDeviceGroup(groupData) : createDeviceGroup(groupData);
     }
 
-    let nodeId = f.nodeId;
-    // 连接地址留空时默认使用服务器地址
-    const joinedEntryIp = joinEntryIps(f.entryIps) || f.serverIp.trim();
-    const nodeData = { name: f.name, ip: joinedEntryIp, serverIp: f.serverIp, portSta: f.portSta, portEnd: f.portEnd, nodeGroupIds: f.nodeGroupIds };
-    if (nodeId) {
-      // 编辑已有设备组，或补全一个已存在但尚未建立设备组的节点，都是更新同一个节点记录
-      const nodeRes = await updateNode({ id: nodeId, ...nodeData });
-      if (nodeRes.code !== 0) return { code: nodeRes.code, msg: nodeRes.msg || '更新设备失败' };
-    } else {
-      const nodeRes = await createNode(nodeData);
-      if (nodeRes.code !== 0) return { code: nodeRes.code, msg: nodeRes.msg || '创建设备失败' };
-      nodeId = nodeRes.data?.id ?? null;
-      // 兼容旧版后端：创建成功时只返回“节点创建成功”字串。
-      if (!nodeId) {
-        const listRes = await getNodeList();
-        if (listRes.code === 0) {
-          const candidates = (listRes.data || []).filter((node: NodeItem) => node.name === f.name && node.ip === joinedEntryIp && node.serverIp === f.serverIp);
-          nodeId = candidates.sort((a: NodeItem, b: NodeItem) => b.id - a.id)[0]?.id ?? null;
-        }
-      }
-      if (!nodeId) return { code: -1, msg: '设备已创建，但无法识别其 ID；请刷新后在“未配置设备”中补全配置' };
-    }
-    const groupData = { ...f, nodeId };
-    return editing ? updateDeviceGroup(groupData) : createDeviceGroup(groupData);
+    const node = {
+      name: f.name,
+      ip: joinEntryIps(f.entryIps) || f.serverIp.trim(),
+      serverIp: f.serverIp,
+      portSta: f.portSta,
+      portEnd: f.portEnd,
+      nodeGroupIds: f.nodeGroupIds,
+    };
+    const groupData = { ...f, node };
+    return editing ? updateDeviceGroupWithNode(groupData) : createDeviceGroupWithNode(groupData);
   };
 
   const handleSubmit = async () => {
@@ -577,7 +555,7 @@ export default function DeviceGroupPage() {
     try {
       const res = await persistGroupForm(form, isEdit);
       if (res.code === 0) {
-        toast.success(isEdit ? '修改成功' : '创建成功');
+        toast.success(res.msg && res.msg !== '操作成功' ? res.msg : isEdit ? '修改成功' : '创建成功');
         setModalOpen(false);
         loadData();
       } else {
@@ -659,8 +637,10 @@ export default function DeviceGroupPage() {
       } else {
         toast.error('复制失败，请手动复制');
       }
+      return success;
     } catch (error) {
       toast.error('复制失败，请手动复制');
+      return false;
     }
   };
 
@@ -689,7 +669,7 @@ export default function DeviceGroupPage() {
         setJsonError(res.msg || '保存失败');
         return;
       }
-      toast.success('保存成功');
+      toast.success(res.msg && res.msg !== '操作成功' ? res.msg : '保存成功');
       setJsonTarget(null);
       loadData(false);
     } catch (error) {
@@ -720,7 +700,7 @@ export default function DeviceGroupPage() {
         ...advancedForm
       });
       if (res.code === 0) {
-        toast.success('高级配置已保存');
+        toast.success(res.msg && res.msg !== '操作成功' ? res.msg : '高级配置已保存');
         setAdvancedModalOpen(false);
         loadData();
       } else {
@@ -829,10 +809,8 @@ export default function DeviceGroupPage() {
     </HoverDropdown>
   );
 
-  const handleGroupRowDrop = async (targetId: number) => {
-    const draggedId = draggedGroupIdRef.current;
-    draggedGroupIdRef.current = null;
-    if (draggedId === null || draggedId === targetId) return;
+  const handleGroupRowDrop = async (draggedId: number, targetId: number) => {
+    if (savingGroupOrder.current || draggedId === targetId) return;
 
     const fromIndex = groups.findIndex(g => g.id === draggedId);
     const toIndex = groups.findIndex(g => g.id === targetId);
@@ -841,13 +819,22 @@ export default function DeviceGroupPage() {
     const reordered = [...groups];
     const [moved] = reordered.splice(fromIndex, 1);
     reordered.splice(toIndex, 0, moved);
+    savingGroupOrder.current = true;
     setGroups(reordered);
 
     try {
       const res = await reorderDeviceGroups(reordered.map((g, index) => ({ id: g.id, sort: index })));
-      if (res.code !== 0) toast.error(res.msg || '排序保存失败');
+      if (res.code !== 0) {
+        setGroups(groups);
+        toast.error(res.msg || '排序保存失败');
+        await loadData(false);
+      }
     } catch (error) {
+      setGroups(groups);
       toast.error('排序保存失败');
+      await loadData(false);
+    } finally {
+      savingGroupOrder.current = false;
     }
   };
 
@@ -900,13 +887,15 @@ export default function DeviceGroupPage() {
             <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} isDisabled={selectedGroupIds.length === 0} onPress={() => setBatchDeleteModalOpen(true)}>批量删除{selectedGroupIds.length > 0 ? `（${selectedGroupIds.length}）` : ''}</Button>
             <RefreshButton onRefresh={() => loadData(false)} />
           </div>
-          <div><div className="settings-table-scroll"><Table removeWrapper aria-label="设备列表" selectionMode="multiple" selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} disabledKeys={orphanNodes.map(node => `node-${node.id}`)} classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>
+          <div><RowReorder items={groups} onMove={handleGroupRowDrop}>
+            <Table removeWrapper aria-label="设备列表" selectionMode="multiple" selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} disabledKeys={orphanNodes.map(node => `node-${node.id}`)} classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>
           <TableHeader><TableColumn className="w-16">排序</TableColumn><TableColumn>设备 ID</TableColumn><TableColumn>名称</TableColumn><TableColumn>角色</TableColumn><TableColumn>服务器</TableColumn><TableColumn>可见用户组</TableColumn><TableColumn>倍率</TableColumn><TableColumn>备注</TableColumn><TableColumn>操作</TableColumn></TableHeader>
           <TableBody emptyContent={<EmptyState />}>{[
-            ...groups.map(group => { const isChainGroup = group.direction === 'chain'; return <TableRow key={`group-${group.id}`} onDragOver={(e: React.DragEvent) => e.preventDefault()} onDrop={() => handleGroupRowDrop(group.id)}><TableCell><span draggable className="cursor-grab active:cursor-grabbing inline-flex" onDragStart={() => { draggedGroupIdRef.current = group.id; }}><DragHandleIcon /></span></TableCell><TableCell>#{group.id}</TableCell><TableCell className="font-medium">{group.name}</TableCell><TableCell>{{ inbound: '入口', outbound: '出口', monitor: '仅监控', both: '入口＋出口', chain: '链式出口' }[group.direction || 'inbound']}</TableCell><TableCell>{isChainGroup ? <span className="text-default-500">{(group.chainHops || []).length} 跳链路</span> : group.nodeName}</TableCell><TableCell>{userGroupNames(group.userGroupIds)}</TableCell><TableCell>{group.ratio}</TableCell><TableCell>{group.remark || '—'}</TableCell><TableCell><div className="flex items-center gap-2">{!isChainGroup && group.nodeId && renderDockMenu(group.nodeId, `${group.name} (#${group.id})`)}{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(group.nodeId!)} title="重置 Token"><KeyIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title="编辑"><EditIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleOpenJsonEdit(group)} title="高级编辑" aria-label="高级编辑"><EditFilled /></TipButton>{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(group.nodeId!)} title="设备设置" aria-label="设备设置"><DeviceSettingIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDelete(group)} title="删除"><DeleteIcon /></TipButton></div></TableCell></TableRow>; }),
+            ...groups.map(group => { const isChainGroup = group.direction === 'chain'; return <TableRow key={`group-${group.id}`}><TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell><TableCell>#{group.id}</TableCell><TableCell className="font-medium">{group.name}</TableCell><TableCell>{{ inbound: '入口', outbound: '出口', monitor: '仅监控', both: '入口＋出口', chain: '链式出口' }[group.direction || 'inbound']}</TableCell><TableCell>{isChainGroup ? <span className="text-default-500">{(group.chainHops || []).length} 跳链路</span> : group.nodeName}</TableCell><TableCell>{userGroupNames(group.userGroupIds)}</TableCell><TableCell>{group.ratio}</TableCell><TableCell>{group.remark || '—'}</TableCell><TableCell><div className="flex items-center gap-2">{!isChainGroup && group.nodeId && renderDockMenu(group.nodeId, `${group.name} (#${group.id})`)}{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(group.nodeId!)} title="重置 Token"><KeyIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title="编辑"><EditIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleOpenJsonEdit(group)} title="高级编辑" aria-label="高级编辑"><EditFilled /></TipButton>{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(group.nodeId!)} title="设备设置" aria-label="设备设置"><DeviceSettingIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDelete(group)} title="删除"><DeleteIcon /></TipButton></div></TableCell></TableRow>; }),
             ...orphanNodes.map(node => <TableRow key={`node-${node.id}`}><TableCell>—</TableCell><TableCell>—</TableCell><TableCell className="font-medium">{node.name}</TableCell><TableCell><span className="text-warning">未配置</span></TableCell><TableCell>{node.serverIp || node.ip || '—'}</TableCell><TableCell>—</TableCell><TableCell>—</TableCell><TableCell>此设备尚未建立设备组</TableCell><TableCell><div className="flex items-center gap-2">{renderDockMenu(node.id, `${node.name} (#${node.id})`)}<TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(node.id)} title="重置 Token"><KeyIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(node.id)} title="设备设置" aria-label="设备设置"><DeviceSettingIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDeleteNode(node)} title="删除"><DeleteIcon /></TipButton><Button size="sm" color="default" onPress={() => handleConfigureOrphan(node)}>补全配置</Button></div></TableCell></TableRow>)
           ]}</TableBody>
-        </Table></div></div></CardBody>
+        </Table>
+          </RowReorder></div></CardBody>
       </Card>
 
       <Modal isOpen={modalOpen} onOpenChange={setModalOpen} size="sm" scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "max-w-[416px]" }}>
@@ -1068,7 +1057,7 @@ export default function DeviceGroupPage() {
                       {(form.direction === 'outbound' || form.direction === 'both') && (
                         <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
                           size="sm"
-                          label={<HelpTooltip content="该出口设备组作为隧道转发出口节点时使用的传输协议；不选择时按 TLS 处理">协议</HelpTooltip>}
+                          label={<HelpTooltip content="隧道转发使用的传输协议，留空时使用 TLS。保存后会自动同步使用该出口的规则。">协议</HelpTooltip>}
                           selectedKeys={form.protocol ? [form.protocol] : []}
                           onSelectionChange={(keys) => {
                             const selectedKey = Array.from(keys)[0] as string | undefined;
@@ -1095,7 +1084,7 @@ export default function DeviceGroupPage() {
                   {typeChosen && (form.direction === 'outbound' || form.direction === 'both') && (
                     <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
                       size="sm"
-                      label="故障转移组"
+                      label={<HelpTooltip content="保存后会自动同步使用该出口的转发规则，相关节点离线时会在上线后重试。">故障转移组</HelpTooltip>}
                       disallowEmptySelection
                       selectedKeys={[(form.failoverGroupId || 0).toString()]}
                       onSelectionChange={(keys) => {
@@ -1116,7 +1105,7 @@ export default function DeviceGroupPage() {
                   {typeChosen && (form.direction === 'inbound' || form.direction === 'both') && (
                     <div className="flex items-center gap-3">
                       <span className="whitespace-nowrap text-sm font-semibold text-foreground">
-                        <HelpTooltip content="直接转发 / 入口直出策略无需出口节点，不使用隧道，而是由入口直接转发。适用于入口机器可以直接访问国际互联网的情景。禁止：转发规则必须选择出口；可选：出口可选可不选（默认）；强制：只能直接转发，不能选择出口。修改后不影响已创建的转发规则，编辑这些规则时才会按新策略校验">直接转发 / 入口直出策略</HelpTooltip>
+                        <HelpTooltip content="保存后自动同步既有规则。禁止：暂停未选出口的规则，选好出口后可恢复。可选：保留规则当前的转发路径。强制：清除原出口并改为入口直出，原本暂停的规则保持暂停。目标不符合入口限制时会暂停。入口离线时等待同步，旧出口上线后自动清理。">直接转发 / 入口直出策略</HelpTooltip>
                       </span>
                       <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
                         size="sm"
@@ -1140,7 +1129,7 @@ export default function DeviceGroupPage() {
                   {typeChosen && (form.direction === 'inbound' || form.direction === 'both') && (
                     <div className="flex items-center gap-3">
                       <span className="whitespace-nowrap text-sm font-semibold text-foreground">
-                        <HelpTooltip content="通过监听每个网卡的 IP 地址实现 UDP 源进源出。双 IP 的机器且对 UDP 有需求的，建议打开。需要节点版本 1.2.7 及以上；修改后，已有的转发规则需要重新保存或重启后才会生效">UDP 智能绑定 (源进源出)</HelpTooltip>
+                        <HelpTooltip content="监听入口节点的多个本机 IP，让 UDP 回包使用收到数据包的本机 IP。仅对设备组模式的 UDP 通配监听生效，需要节点版本 1.2.7 及以上。保存后会自动同步运行中的转发规则。">UDP 智能绑定 (源进源出)</HelpTooltip>
                       </span>
                       <Switch size="sm" aria-label="UDP 智能绑定 (源进源出)" isSelected={form.udpSourceInOut} onValueChange={(v) => setForm(prev => ({ ...prev, udpSourceInOut: v }))} />
                     </div>
@@ -1180,9 +1169,11 @@ export default function DeviceGroupPage() {
 
                   {typeChosen && form.direction === 'chain' && (chainPanelOpen || form.chainHops.length > 0 || !!errors.chainHops ? (
                     <div className="rounded-small border-1 border-foreground/80">
-                      <div className="border-b-1 border-default-200 px-3 py-2 text-sm font-semibold text-foreground">链式出口配置</div>
+                      <div className="border-b-1 border-default-200 px-3 py-2 text-sm font-semibold text-foreground">
+                        <HelpTooltip content="保存后会自动同步使用该链式出口的转发规则，相关节点离线时会在上线后重试。">链式出口配置</HelpTooltip>
+                      </div>
                       <div className="space-y-3 p-3">
-                        <p className="text-xs text-default-500">流量依次经过每一跳，最后一跳连到目标地址；修改跳数后，已在使用的转发规则重新保存才会按新配置部署。</p>
+                        <p className="text-xs text-default-500">流量依次经过每一跳，最后一跳连到目标地址。</p>
                         {errors.chainHops && <p className="text-xs text-danger">{errors.chainHops}</p>}
                         {form.chainHops.length === 0 && (
                           <p className="text-sm text-default-600">当前没有配置任何出口链，请点击“添加跳数”按钮。</p>
@@ -1289,31 +1280,20 @@ export default function DeviceGroupPage() {
               </ModalHeader>
               <ModalBody>
                 <div className="space-y-4 text-sm">
-                  <div className="space-y-2">
-                    <div className="text-default-600">请按机器的架构下载合适的包：</div>
-                    <div className="flex flex-col gap-1">
-                      <a className="text-primary underline break-all" href={offlineInfo?.downloadUrls.offlineAmd64} target="_blank" rel="noopener noreferrer">flux-panel-offline-amd64.zip（x86_64）</a>
-                      <a className="text-primary underline break-all" href={offlineInfo?.downloadUrls.offlineArm64} target="_blank" rel="noopener noreferrer">flux-panel-offline-arm64.zip（aarch64）</a>
-                    </div>
-                  </div>
+                  <OfflineDeploymentDownloads urls={offlineInfo?.downloadUrls} onCopy={copyToClipboard} />
 
-                  <div className="space-y-2 pt-1 border-t border-default-100">
-                    <div className="text-default-600 pt-3">『{offlineTitle}』的离线对接命令：</div>
-                    <div className="relative bg-default-100 dark:bg-content2 rounded-lg p-3 pr-10">
-                      <code className="block font-mono text-xs whitespace-pre-wrap break-all text-foreground">{offlineInfo?.offlineCommand}</code>
-                      <button
-                        type="button"
-                        className="absolute right-2 top-2 text-default-400 hover:text-foreground"
-                        title="复制命令"
-                        onClick={() => offlineInfo && copyToClipboard(offlineInfo.offlineCommand, '已复制离线对接命令')}
-                      >
-                        <IconCopy />
-                      </button>
-                    </div>
+                  <div className="border-t border-default-100 pt-3">
+                    <CopyableCommand
+                      label={`『${offlineTitle}』的离线对接命令`}
+                      command={offlineInfo?.offlineCommand}
+                      onCopy={command => copyToClipboard(command, '已复制离线对接命令')}
+                    />
                   </div>
 
                   <p className="text-default-500 text-xs leading-relaxed">
-                    使用方法：上传离线包到【无法在线对接的机器】并重命名为 offline.zip。然后 cd 切换到【离线包所在目录】运行以上命令。
+                    {offlineInfo?.downloadUrls.offlineScript
+                      ? '将离线包上传到目标机器，保留原文件名或改名为 offline.zip，在离线包所在目录运行以上命令。如果包内缺少脚本，请将单独下载的 offline.sh 放到离线包旁边。'
+                      : '将离线包上传到目标机器并重命名为 offline.zip，再在离线包所在目录运行以上命令。'}
                   </p>
                   <p className="text-default-400 text-xs">提示：离线安装依赖 unzip 命令，请自行安装。</p>
                 </div>
@@ -1336,7 +1316,7 @@ export default function DeviceGroupPage() {
                 <div className="dialog-form space-y-3">
                   <div>
                     <div className="text-sm font-semibold text-foreground">
-                      <HelpTooltip content="开启开关后，该设备屏蔽对应协议">屏蔽协议</HelpTooltip>
+                      <HelpTooltip content="节点在线时可修改。保存后，该设备会按设置屏蔽对应协议。">屏蔽协议</HelpTooltip>
                     </div>
                     <div className="mt-1">
                       {([
@@ -1354,7 +1334,7 @@ export default function DeviceGroupPage() {
                   </div>
 
                   <Input labelPlacement="outside-top" size="sm" autoComplete="off" variant="bordered"
-                    label={<HelpTooltip content="节点连接面板使用的 SOCKS5 或 SSH 代理，留空表示直连">代理</HelpTooltip>}
+                    label={<HelpTooltip content="节点连接面板使用的 SOCKS5 或 SSH 代理，留空表示直连。请在节点在线时修改。">代理</HelpTooltip>}
                     placeholder="socks5://用户名:密码@主机:端口 或 ssh://用户名:密码@主机:端口"
                     value={advancedForm.proxy}
                     onChange={(e) => setAdvancedForm(prev => ({ ...prev, proxy: e.target.value }))}

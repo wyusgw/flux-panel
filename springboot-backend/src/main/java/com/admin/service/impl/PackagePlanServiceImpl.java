@@ -1,5 +1,8 @@
 package com.admin.service.impl;
 
+import com.admin.common.interceptor.ReadOnlyInterceptor;
+import com.admin.common.utils.WebSocketServer;
+
 import com.admin.common.dto.PackagePlanDto;
 import com.admin.common.dto.PackagePlanUpdateDto;
 import com.admin.common.lang.R;
@@ -19,8 +22,10 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Collections;
 import java.util.Objects;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -128,22 +133,37 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
     }
 
     @Override
-    public R deletePackagePlan(Long id) {
-        PackagePlan packagePlan = this.getById(id);
-        if (packagePlan == null) {
-            return R.err(ERROR_PACKAGE_NOT_FOUND);
-        }
-
-        boolean result = this.removeById(id);
-        return result ? R.ok(SUCCESS_DELETE_MSG) : R.err("套餐删除失败");
+    public PackagePlan lockPlan(Long id) {
+        return this.getOne(new QueryWrapper<PackagePlan>().eq("id", id).last("FOR UPDATE"));
     }
 
     @Override
+    @Transactional
+    public R deletePackagePlan(Long id) {
+        if (lockPlan(id) == null) {
+            return R.err(ERROR_PACKAGE_NOT_FOUND);
+        }
+
+        return deleteUnusedPlans(Collections.singletonList(id));
+    }
+
+    @Override
+    @Transactional
     public R batchDeletePackagePlans(List<Long> ids) {
         if (ids == null || ids.isEmpty()) {
             return R.err("请选择要删除的套餐");
         }
 
+        List<Long> existing = this.list(new QueryWrapper<PackagePlan>().in("id", ids)
+                        .orderByAsc("id").last("FOR UPDATE"))
+                .stream().map(PackagePlan::getId).collect(Collectors.toList());
+        return existing.isEmpty() ? R.err(ERROR_PACKAGE_NOT_FOUND) : deleteUnusedPlans(existing);
+    }
+
+    private R deleteUnusedPlans(List<Long> ids) {
+        if (userService.count(new QueryWrapper<User>().in("package_id", ids)) > 0) {
+            return R.err("所选套餐仍有用户使用，请改为隐藏，或先为用户更换套餐");
+        }
         boolean result = this.removeByIds(ids);
         return result ? R.ok(SUCCESS_DELETE_MSG) : R.err("套餐删除失败");
     }
@@ -170,6 +190,7 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
     private static final long UNLIMITED_QUOTA = 99999L;
 
     @Override
+    @Transactional
     public R pushPackagePlanToUsers(Long id, boolean flow, boolean group, boolean rules, boolean limits) {
         PackagePlan plan = id == null ? null : this.getById(id);
         if (plan == null) {
@@ -191,8 +212,9 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
             return R.ok(0);
         }
 
+        int affected = userIds.size();
         if (flow || group || rules) {
-            UpdateWrapper<User> wrapper = new UpdateWrapper<User>().eq("package_id", plan.getId());
+            UpdateWrapper<User> wrapper = new UpdateWrapper<User>().eq("package_id", plan.getId()).in("id", userIds);
             if (flow) {
                 wrapper.set("flow", plan.getTraffic() == null || plan.getTraffic() <= 0 ? UNLIMITED_QUOTA : plan.getTraffic());
             }
@@ -203,13 +225,20 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
                 wrapper.set("num", plan.getMaxRules() == null || plan.getMaxRules() <= 0 ? UNLIMITED_QUOTA : plan.getMaxRules());
             }
             wrapper.set("updated_time", System.currentTimeMillis());
-            userService.update(null, wrapper);
+            affected = userService.getBaseMapper().update(null, wrapper);
+            if (affected == 0) {
+                return R.err("套餐推送失败，未更新任何用户");
+            }
         }
         if (limits) {
             forwardService.refreshLimitsAfterCommit(userIds);
         }
+        if (group) {
+            forwardService.queueUserGroupScopeSync(plan.getGroupId(), ReadOnlyInterceptor.demoActor());
+            WebSocketServer.broadcastProbeVisibilityAfterCommit();
+        }
         // 返回推送到的用户数，前端据此提示
-        return R.ok(userIds.size());
+        return R.ok(affected);
     }
 
     /**

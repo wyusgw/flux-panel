@@ -1,3 +1,5 @@
+import { ResetFlowDialog } from "@/components/reset-flow-dialog";
+import { formatFlow } from "@/utils/format-flow";
 import { TipButton } from "@/components/tip-button";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch, RuleSearchFilters } from "@/components/rule-search-modal";
 import { getDeviceGroupList, getForwardList } from "@/api";
@@ -5,7 +7,7 @@ import { ControlOutlined, DeleteOutlined, DisconnectOutlined, FireOutlined, Pape
 import React, { useState, useEffect, useMemo } from 'react';
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
-import { Input, Textarea } from "@heroui/input";
+import { Input } from "@heroui/input";
 import { 
   Table, 
   TableHeader, 
@@ -79,19 +81,6 @@ import { isTimeConfigured, formatExpiryTime } from "@/utils/time";
 import { computePackageExpTime } from "@/utils/package-type";
 
 
-// 工具函数
-const formatFlow = (value: number, unit: string = 'bytes'): string => {
-  if (unit === 'gb') {
-    return `${value} GB`;
-  } else {
-    if (value === 0) return '0 B';
-    if (value < 1024) return `${value} B`;
-    if (value < 1024 * 1024) return `${(value / 1024).toFixed(2)} KB`;
-    if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(2)} MB`;
-    return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-  }
-};
-
 const getExpireStatus = (expTime: number) => {
   const now = Date.now();
   if (expTime < now) {
@@ -161,6 +150,11 @@ const calculateTunnelUsedFlow = (tunnel: UserTunnel): number => {
 
 // 流量重置日期下拉里直接提供的固定「每月几号」只到这一天，其余日期通过「自定义」选择
 const PRESET_RESET_DAYS = 8;
+
+const ACCOUNT_SWITCH_CLASSES = {
+  wrapper: "h-[22px] w-11 px-0.5",
+  thumb: "size-[18px] group-data-[selected=true]:ms-[22px]",
+};
 
 // 套餐里编辑用户套餐时要用到的字段（接口返回的完整套餐里的一部分）
 interface PackagePlanInfo {
@@ -587,9 +581,9 @@ export default function UserPage() {
 
     try {
       const response = await deleteUser(userToDelete.id);
+      loadUsers();
       if (response.code === 0) {
         toast.success('删除成功');
-        loadUsers();
         onDeleteModalClose();
         setUserToDelete(null);
       } else {
@@ -603,6 +597,10 @@ export default function UserPage() {
   const handleSubmitUser = async () => {
     if (!userForm.user || (!userForm.pwd && !isEdit)) {
       toast.error('请填写完整信息');
+      return;
+    }
+    if (!Number.isSafeInteger(userForm.flow) || userForm.flow < 0) {
+      toast.error('可用流量必须是有效的非负整数');
       return;
     }
 
@@ -739,11 +737,11 @@ export default function UserPage() {
 
     try {
       const response = await removeUserTunnel({ id: tunnelToDelete.id });
+      if (currentUser) {
+        loadUserTunnels(currentUser.id);
+      }
       if (response.code === 0) {
         toast.success('删除成功');
-        if (currentUser) {
-          loadUserTunnels(currentUser.id);
-        }
         onDeleteTunnelModalClose();
         setTunnelToDelete(null);
       } else {
@@ -771,15 +769,15 @@ export default function UserPage() {
       });
       
       if (response.code === 0) {
-        toast.success('流量重置成功');
+        toast.success('账号流量已重置');
         onResetFlowModalClose();
         setUserToReset(null);
         loadUsers(); // 重新加载用户列表
       } else {
-        toast.error(response.msg || '重置失败');
+        showApiFailure('重置账号流量', response);
       }
-    } catch (error) {
-      toast.error('重置失败');
+    } catch {
+      showApiFailure('重置账号流量', null);
     } finally {
       setResetFlowLoading(false);
     }
@@ -802,17 +800,17 @@ export default function UserPage() {
       });
       
       if (response.code === 0) {
-        toast.success('隧道流量重置成功');
+        toast.success('隧道流量已重置');
         onResetTunnelFlowModalClose();
         setTunnelToReset(null);
         if (currentUser) {
           loadUserTunnels(currentUser.id); // 重新加载隧道权限列表
         }
       } else {
-        toast.error(response.msg || '重置失败');
+        showApiFailure('重置隧道流量', response);
       }
-    } catch (error) {
-      toast.error('重置失败');
+    } catch {
+      showApiFailure('重置隧道流量', null);
     } finally {
       setResetTunnelFlowLoading(false);
     }
@@ -998,7 +996,7 @@ export default function UserPage() {
             <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleEditPackage(user)} isDisabled={user.roleId === 0} title="编辑用户套餐">
               <ShoppingOutlined />
             </TipButton>
-            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleResetFlow(user)} title="重置流量">
+            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleResetFlow(user)} title="重置账号流量">
               <FireOutlined />
             </TipButton>
             <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleDelete(user)} isDisabled={user.roleId === 0 && user.demoMode !== 1} title="删除">
@@ -1008,6 +1006,102 @@ export default function UserPage() {
         );
     }
   };
+
+  const editingUser = isEdit ? users.find(user => user.id === userForm.id) : undefined;
+  const AccountSettingsContainer = isEdit ? 'details' : 'div';
+
+  const accountSettings = (
+    <AccountSettingsContainer className="space-y-4">
+      {isEdit && <summary className="cursor-pointer rounded text-sm font-semibold">账号与套餐设置</summary>}
+      <div>
+        <FieldLabel required>用户名</FieldLabel>
+        <Input
+          aria-label="用户名" autoComplete="off" variant="bordered"
+          value={userForm.user}
+          onChange={(e) => setUserForm(prev => ({ ...prev, user: e.target.value }))}
+        />
+      </div>
+      <div>
+        <FieldLabel required={!isEdit}>密码</FieldLabel>
+        <Input
+          aria-label="密码" autoComplete="off" variant="bordered" type="password"
+          value={userForm.pwd}
+          onChange={(e) => setUserForm(prev => ({ ...prev, pwd: e.target.value }))}
+          placeholder={isEdit ? '留空则不修改密码' : '请输入密码'}
+        />
+      </div>
+      <div>
+        <FieldLabel>套餐</FieldLabel>
+        <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
+          aria-label="套餐" variant="bordered" placeholder="无套餐"
+          selectedKeys={userForm.packageId ? [userForm.packageId.toString()] : []}
+          onSelectionChange={(keys) => {
+            const value = Array.from(keys)[0] as string;
+            setUserForm(prev => ({ ...prev, packageId: value ? Number(value) : null }));
+          }}
+        >
+          {assignablePlans.map(plan => (
+            <SelectItem key={plan.id.toString()} textValue={plan.name}>
+              {plan.name}
+            </SelectItem>
+          ))}
+        </Select>
+      </div>
+      <div>
+        <FieldLabel>流量重置日期</FieldLabel>
+        <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
+          aria-label="流量重置日期" variant="bordered"
+          selectedKeys={[customReset ? 'custom' : userForm.flowResetTime.toString()]}
+          onSelectionChange={(keys) => {
+            const value = Array.from(keys)[0] as string;
+            if (!value) return;
+            if (value === 'custom') {
+              // 选择「自定义」：沿用当前已选的重置日（原先是「不重置」则默认每月 1 日），重置时刻由下方输入框决定
+              setCustomReset(true);
+              setUserForm(prev => ({ ...prev, flowResetTime: prev.flowResetTime > 0 ? prev.flowResetTime : 1 }));
+            } else {
+              // 选择固定的每月几号或「不重置」：重置时刻恢复为默认 0 点
+              setCustomReset(false);
+              setUserForm(prev => ({ ...prev, flowResetTime: Number(value), flowResetClock: '00:00' }));
+            }
+          }}
+        >
+          <>
+            <SelectItem key="0" textValue="不重置">
+              不重置
+            </SelectItem>
+            <SelectItem key="custom" textValue="自定义">
+              自定义
+            </SelectItem>
+          {Array.from({ length: PRESET_RESET_DAYS }, (_, i) => i + 1).map(day => (
+            <SelectItem key={day.toString()} textValue={`每月${day}号`}>
+              每月{day}号
+            </SelectItem>
+          ))}
+          </>
+        </Select>
+      </div>
+      {customReset && (
+        <>
+          <div>
+            <FieldLabel>自定义重置日期</FieldLabel>
+            <DayOfMonthPicker
+              value={String(userForm.flowResetTime)}
+              onChange={(value) => setUserForm(prev => ({ ...prev, flowResetTime: Number(value) }))}
+            />
+          </div>
+          <div>
+            <FieldLabel>自定义重置时刻</FieldLabel>
+            <Input
+              aria-label="自定义重置时刻" variant="bordered" type="time"
+              value={userForm.flowResetClock}
+              onChange={(e) => setUserForm(prev => ({ ...prev, flowResetClock: e.target.value || '00:00' }))}
+            />
+          </div>
+        </>
+      )}
+    </AccountSettingsContainer>
+  );
 
   return (
     
@@ -1117,10 +1211,11 @@ export default function UserPage() {
       <Modal
         isOpen={isUserModalOpen}
         onClose={onUserModalClose}
-        size="md"
-      scrollBehavior="outside"
-      backdrop="opaque"
-      placement="center"
+        classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}
+        scrollBehavior="outside"
+        backdrop="opaque"
+        placement="center"
+        hideCloseButton
       >
         <ModalContent>
           <ModalHeader>
@@ -1128,22 +1223,13 @@ export default function UserPage() {
               {isEdit ? `编辑用户 ${userForm.name || userForm.user} (UID=${userForm.id})` : '新增用户'}
             </h2>
           </ModalHeader>
-          <ModalBody>
-            {/* 单列表单：标题在输入框上方，带单位的字段（GB、元）把单位贴在输入框右侧 */}
+          <ModalBody className="dialog-form user-account-form py-0">
             <div className="flex flex-col gap-4">
-              <div className="flex items-center justify-between">
-                <FieldLabel tip="开启后该账号可以进入后台，拥有和其他管理员相同的全部权限，包括查看密钥、修改配置、编辑其他管理员。开启后可以再打开演示模式，成为只读的演示管理员。开启后需要重新登录；取消后旧登录立即失效，演示模式也一起关闭。不能取消自己的管理员权限，至少要保留一名可用的管理员">管理员</FieldLabel>
-                <Switch
-                  size="sm"
-                  aria-label="管理员"
-                  isSelected={userForm.admin === true}
-                  onValueChange={(checked) => setUserForm(prev => ({ ...prev, admin: checked, demoMode: checked ? prev.demoMode : 0 }))}
-                />
-              </div>
-
+              {!isEdit && accountSettings}
               <div className="flex items-center justify-between">
                 <FieldLabel tip="封禁后该用户无法登录与使用转发功能">封禁</FieldLabel>
                 <Switch
+                  classNames={ACCOUNT_SWITCH_CLASSES}
                   size="sm"
                   aria-label="封禁"
                   isSelected={userForm.status === 0}
@@ -1151,10 +1237,22 @@ export default function UserPage() {
                 />
               </div>
 
+              <div className="flex items-center justify-between">
+                <FieldLabel tip="开启后该账号可以进入后台，拥有和其他管理员相同的全部权限，包括查看密钥、修改配置、编辑其他管理员。开启后可以再打开演示模式，成为只读的演示管理员。开启后需要重新登录；取消后旧登录立即失效，演示模式也一起关闭。不能取消自己的管理员权限，至少要保留一名可用的管理员">管理员</FieldLabel>
+                <Switch
+                  classNames={ACCOUNT_SWITCH_CLASSES}
+                  size="sm"
+                  aria-label="管理员"
+                  isSelected={userForm.admin === true}
+                  onValueChange={(checked) => setUserForm(prev => ({ ...prev, admin: checked, demoMode: checked ? prev.demoMode : 0 }))}
+                />
+              </div>
+
               {userForm.admin === true && (
                 <div className="flex items-center justify-between">
                   <FieldLabel tip="开启后该账号是演示管理员：能看到完整后台，但只读，修改时提示禁止编辑，密钥、IP、用户名等敏感信息会被隐藏，可在演示权限分配里开放部分配置。需要重新登录才生效。注意：关闭演示模式时如果管理员开关开着，该账号会成为拥有全部权限的真管理员">演示模式</FieldLabel>
                   <Switch
+                    classNames={ACCOUNT_SWITCH_CLASSES}
                     size="sm"
                     aria-label="演示模式"
                     isSelected={userForm.demoMode === 1}
@@ -1162,25 +1260,6 @@ export default function UserPage() {
                   />
                 </div>
               )}
-
-              <div>
-                <FieldLabel required>用户名</FieldLabel>
-                <Input
-                  aria-label="用户名" autoComplete="off" variant="bordered"
-                  value={userForm.user}
-                  onChange={(e) => setUserForm(prev => ({ ...prev, user: e.target.value }))}
-                />
-              </div>
-
-              <div>
-                <FieldLabel required={!isEdit}>密码</FieldLabel>
-                <Input
-                  aria-label="密码" autoComplete="off" variant="bordered" type="password"
-                  value={userForm.pwd}
-                  onChange={(e) => setUserForm(prev => ({ ...prev, pwd: e.target.value }))}
-                  placeholder={isEdit ? '留空则不修改密码' : '请输入密码'}
-                />
-              </div>
 
               <div>
                 <FieldLabel>用户组</FieldLabel>
@@ -1193,116 +1272,40 @@ export default function UserPage() {
                   }}
                 >
                   {userGroups.map(group => (
-                    <SelectItem key={group.id.toString()} textValue={group.name || `#${group.id}`}>
-                      {group.name || `#${group.id}`}
+                    <SelectItem key={group.id.toString()} textValue={group.name ? `${group.name} (#${group.id})` : `#${group.id}`}>
+                      {group.name ? `${group.name} (#${group.id})` : `#${group.id}`}
                     </SelectItem>
                   ))}
                 </Select>
               </div>
 
-              <div>
-                <FieldLabel>套餐</FieldLabel>
-                <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
-                  aria-label="套餐" variant="bordered" placeholder="无套餐"
-                  selectedKeys={userForm.packageId ? [userForm.packageId.toString()] : []}
-                  onSelectionChange={(keys) => {
-                    const value = Array.from(keys)[0] as string;
-                    setUserForm(prev => ({ ...prev, packageId: value ? Number(value) : null }));
-                  }}
-                >
-                  {assignablePlans.map(plan => (
-                    <SelectItem key={plan.id.toString()} textValue={plan.name}>
-                      {plan.name}
-                    </SelectItem>
-                  ))}
-                </Select>
-              </div>
+              {editingUser && (
+                <div>
+                  <FieldLabel>已用流量</FieldLabel>
+                  <UnitField unit="GiB">
+                    <Input
+                      aria-label="已用流量" variant="bordered" isReadOnly
+                      value={(calculateUserTotalUsedFlow(editingUser) / 1024 ** 3).toFixed(2)}
+                    />
+                  </UnitField>
+                </div>
+              )}
 
               <div>
-                <FieldLabel tip="0 为无配额，用户需要购买套餐后才能使用转发功能">流量限制</FieldLabel>
-                <UnitField unit="GB">
+                <FieldLabel tip="0 为无配额，99999 表示不限流量。其他数值按 GiB 计。">可用流量</FieldLabel>
+                <UnitField unit="GiB">
                   <Input
-                    aria-label="流量限制" autoComplete="off" variant="bordered" type="number"
+                    aria-label="可用流量" autoComplete="off" variant="bordered" type="number"
                     classNames={{ inputWrapper: "rounded-r-none" }}
                     value={userForm.flow.toString()}
                     onChange={(e) => {
-                      const value = Math.min(Math.max(Number(e.target.value) || 0, 0), 99999);
-                      setUserForm(prev => ({ ...prev, flow: value }));
+                      setUserForm(prev => ({ ...prev, flow: Number(e.target.value) }));
                     }}
                     min="0"
-                    max="99999"
+                    step="1"
                   />
                 </UnitField>
               </div>
-
-              <div>
-                <FieldLabel tip="0 为无配额，用户需要购买套餐后才能使用转发功能">转发数量</FieldLabel>
-                <Input
-                  aria-label="转发数量" autoComplete="off" variant="bordered" type="number"
-                  value={userForm.num.toString()}
-                  onChange={(e) => {
-                    const value = Math.min(Math.max(Number(e.target.value) || 0, 0), 99999);
-                    setUserForm(prev => ({ ...prev, num: value }));
-                  }}
-                  min="0"
-                  max="99999"
-                />
-              </div>
-
-              <div>
-                <FieldLabel>流量重置日期</FieldLabel>
-                <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
-                  aria-label="流量重置日期" variant="bordered"
-                  selectedKeys={[customReset ? 'custom' : userForm.flowResetTime.toString()]}
-                  onSelectionChange={(keys) => {
-                    const value = Array.from(keys)[0] as string;
-                    if (!value) return;
-                    if (value === 'custom') {
-                      // 选择「自定义」：沿用当前已选的重置日（原先是「不重置」则默认每月 1 日），重置时刻由下方输入框决定
-                      setCustomReset(true);
-                      setUserForm(prev => ({ ...prev, flowResetTime: prev.flowResetTime > 0 ? prev.flowResetTime : 1 }));
-                    } else {
-                      // 选择固定的每月几号或「不重置」：重置时刻恢复为默认 0 点
-                      setCustomReset(false);
-                      setUserForm(prev => ({ ...prev, flowResetTime: Number(value), flowResetClock: '00:00' }));
-                    }
-                  }}
-                >
-                  <>
-                    <SelectItem key="0" textValue="不重置">
-                      不重置
-                    </SelectItem>
-                    <SelectItem key="custom" textValue="自定义">
-                      自定义
-                    </SelectItem>
-                  {Array.from({ length: PRESET_RESET_DAYS }, (_, i) => i + 1).map(day => (
-                    <SelectItem key={day.toString()} textValue={`每月${day}号`}>
-                      每月{day}号
-                    </SelectItem>
-                  ))}
-                  </>
-                </Select>
-              </div>
-
-              {customReset && (
-                <>
-                  <div>
-                    <FieldLabel>自定义重置日期</FieldLabel>
-                    <DayOfMonthPicker
-                      value={String(userForm.flowResetTime)}
-                      onChange={(value) => setUserForm(prev => ({ ...prev, flowResetTime: Number(value) }))}
-                    />
-                  </div>
-                  <div>
-                    <FieldLabel>自定义重置时刻</FieldLabel>
-                    <Input
-                      aria-label="自定义重置时刻" variant="bordered" type="time"
-                      value={userForm.flowResetClock}
-                      onChange={(e) => setUserForm(prev => ({ ...prev, flowResetClock: e.target.value || '00:00' }))}
-                    />
-                  </div>
-                </>
-              )}
 
               <div>
                 <FieldLabel tip="留空表示永不过期">过期时间</FieldLabel>
@@ -1310,6 +1313,20 @@ export default function UserPage() {
                   ariaLabel="过期时间"
                   value={userForm.expTime}
                   onChange={(date) => setUserForm(prev => ({ ...prev, expTime: date }))}
+                />
+              </div>
+
+              <div>
+                <FieldLabel tip="0 为无配额，用户需要购买套餐后才能使用转发功能">最大规则数</FieldLabel>
+                <Input
+                  aria-label="最大规则数" autoComplete="off" variant="bordered" type="number"
+                  value={userForm.num.toString()}
+                  onChange={(e) => {
+                    const value = Math.min(Math.max(Number(e.target.value) || 0, 0), 99999);
+                    setUserForm(prev => ({ ...prev, num: value }));
+                  }}
+                  min="0"
+                  max="99999"
                 />
               </div>
 
@@ -1326,21 +1343,24 @@ export default function UserPage() {
               </div>
 
               <div>
-                <FieldLabel>备注</FieldLabel>
-                <Textarea
-                  aria-label="备注" autoComplete="off" variant="bordered" minRows={2} maxLength={500}
+                <FieldLabel>备注（仅管理员可见）</FieldLabel>
+                <textarea
+                  aria-label="备注" autoComplete="off" rows={2} maxLength={500}
+                  className="block min-h-[54px] w-full resize-y overflow-auto rounded-md border border-default-300 bg-content1 px-3 py-1.5 text-sm text-foreground focus:border-primary dark:bg-[#141414]"
                   value={userForm.remark ?? ''}
                   onChange={(e) => setUserForm(prev => ({ ...prev, remark: e.target.value }))}
                 />
               </div>
+
+              {isEdit && accountSettings}
             </div>
           </ModalBody>
           <ModalFooter>
-            <Button size="sm" variant="bordered" onPress={onUserModalClose}>
+            <Button size="sm" variant="bordered" className="dialog-btn" onPress={onUserModalClose}>
               取消
             </Button>
             <Button size="sm"
-              color="primary"
+              color="primary" className="dialog-btn"
               onPress={handleSubmitUser}
               isLoading={userFormLoading}
             >
@@ -1355,114 +1375,86 @@ export default function UserPage() {
         isOpen={isTunnelModalOpen}
         onClose={onTunnelModalClose}
         size="2xl"
-      scrollBehavior="outside"
-      backdrop="opaque"
-      placement="center"
+        scrollBehavior="inside"
+        backdrop="opaque"
+        placement="center"
         isDismissable={false}
-        classNames={{
-          base: "max-w-[95vw] sm:max-w-4xl"
-        }}
+        hideCloseButton
       >
         <ModalContent>
-          <ModalHeader>
-            <h2 className="text-base font-semibold">用户 {currentUser?.user} 的隧道权限管理</h2>
+          <ModalHeader className="break-all">
+            隧道权限管理{currentUser && ` ${currentUser.user} (UID=${currentUser.id})`}
           </ModalHeader>
-          <ModalBody>
-            <div className="space-y-6">
-              {/* 分配新权限部分：流量/转发数量/到期时间等额度统一由账号自身的套餐控制，
-                  这里只代表"该用户可以使用这条隧道" */}
-              <div>
-                <h3 className="text-lg font-semibold mb-4">分配新权限</h3>
-                <div className="flex flex-row gap-3 items-end">
-                  <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
-                    size="sm"
-                    label="选择隧道"
-                    className="flex-1"
-                    selectedKeys={tunnelForm.tunnelId ? [tunnelForm.tunnelId.toString()] : []}
-                    onSelectionChange={(keys) => {
-                      const value = Array.from(keys)[0] as string;
-                      setTunnelForm({ tunnelId: Number(value) || null });
-                    }}
-                  >
-                    {availableTunnels.map(tunnel => (
-                      <SelectItem key={tunnel.id.toString()} textValue={tunnel.name}>
-                        {tunnel.name}
-                      </SelectItem>
-                    ))}
-                  </Select>
+          <ModalBody className="min-w-0 gap-4 py-0">
+            <div className="dialog-form flex items-end gap-2">
+              <Select
+                labelPlacement="outside-top"
+                label="分配新权限"
+                placeholder="选择隧道"
+                size="sm"
+                variant="bordered"
+                className="min-w-0 flex-1"
+                listboxProps={{ emptyContent: <EmptyState compact text="暂无可分配隧道" /> }}
+                selectedKeys={tunnelForm.tunnelId ? [tunnelForm.tunnelId.toString()] : []}
+                onSelectionChange={(keys) => {
+                  const value = Array.from(keys)[0] as string;
+                  setTunnelForm({ tunnelId: Number(value) || null });
+                }}
+              >
+                {availableTunnels.map(tunnel => (
+                  <SelectItem key={tunnel.id.toString()} textValue={tunnel.name}>
+                    {tunnel.name}
+                  </SelectItem>
+                ))}
+              </Select>
+              <Button
+                size="sm"
+                color="primary"
+                className="shrink-0"
+                onPress={handleAssignTunnel}
+                isDisabled={!tunnelForm.tunnelId || tunnelListLoading}
+                isLoading={assignLoading}
+              >
+                分配权限
+              </Button>
+            </div>
 
-                  <Button
-                    color="default"
-                    onPress={handleAssignTunnel}
-                    isLoading={assignLoading}
-                  >
-                    分配权限
-                  </Button>
-                </div>
-              </div>
-
-              {/* 已有权限部分 */}
-              <div>
-                <h3 className="text-lg font-semibold mb-4">已有权限</h3>
-                <Table
-                  aria-label="用户隧道权限列表"
-                  classNames={{
-                    wrapper: "shadow-none",
-                    th: "bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-medium max-md:whitespace-nowrap",
-                    td: "max-md:whitespace-nowrap"
-                  }}
-                >
+            <div className="min-w-0 space-y-2">
+              <h3 className="text-sm font-semibold text-foreground">已有权限</h3>
+              <div className="overflow-x-auto">
+                <Table removeWrapper aria-label="用户隧道权限列表" classNames={HEADER_TABLE_CLASS_NAMES}>
                   <TableHeader>
-                    <TableColumn>隧道名称</TableColumn>
-                    <TableColumn>已用流量</TableColumn>
-                    <TableColumn>状态</TableColumn>
-                    <TableColumn>操作</TableColumn>
+                    <TableColumn className={HEADER_COLUMN_CLASS}>隧道名称</TableColumn>
+                    <TableColumn className={HEADER_COLUMN_CLASS}>已用流量</TableColumn>
+                    <TableColumn className={HEADER_COLUMN_CLASS}>状态</TableColumn>
+                    <TableColumn className={HEADER_COLUMN_CLASS}>操作</TableColumn>
                   </TableHeader>
                   <TableBody
                     items={userTunnels}
                     isLoading={tunnelListLoading}
-                    loadingContent={<Spinner />}
-                    emptyContent={<EmptyState className="py-8" />}
+                    loadingContent={<Spinner size="sm" label="正在加载..." />}
+                    emptyContent={<EmptyState text="暂无隧道权限" />}
                   >
                     {(userTunnel) => (
                       <TableRow key={userTunnel.id}>
-                        <TableCell>{userTunnel.tunnelName}</TableCell>
-                        <TableCell>{formatFlow(calculateTunnelUsedFlow(userTunnel))}</TableCell>
-                        <TableCell>
-                          <span className={`inline-flex items-center gap-1.5 ${userTunnel.status === 1 ? STATUS_TEXT_CLASS.success : STATUS_TEXT_CLASS.danger}`}>
-                            <span className={`inline-block w-1.5 h-1.5 rounded-full ${userTunnel.status === 1 ? STATUS_DOT_CLASS.success : STATUS_DOT_CLASS.danger}`} />
-                            {userTunnel.status === 1 ? '正常' : '禁用'}
-                          </span>
+                        <TableCell><span className="block max-w-48 truncate" title={userTunnel.tunnelName}>{userTunnel.tunnelName}</span></TableCell>
+                        <TableCell className="whitespace-nowrap tabular-nums">{formatFlow(calculateTunnelUsedFlow(userTunnel))}</TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          {userTunnel.status !== 1 ? <span className={STATUS_TEXT_CLASS.danger}>禁用</span>
+                            : userTunnel.unsynced ? <span className="text-default-500">未同步</span>
+                            : <span className={STATUS_TEXT_CLASS.success}>正常</span>}
                         </TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-2">
-                            <Button
-                              size="sm"
-                              variant="flat"
-                              color="default"
-                              onClick={() => handleToggleTunnelStatus(userTunnel)}
-                            >
+                          <div className="flex items-center gap-1.5 [&>button]:!border-1 [&>button]:!border-default-300">
+                            <Button size="sm" variant="bordered" onPress={() => handleToggleTunnelStatus(userTunnel)}>
                               {userTunnel.status === 1 ? '禁用' : '启用'}
                             </Button>
-                            <TipButton
-                              size="sm"
-                              variant="flat"
-                              color="default"
-                              isIconOnly
-                              onClick={() => handleResetTunnelFlow(userTunnel)}
-                              title="重置流量"
-                            >
+                            <TipButton isIconOnly size="sm" variant="bordered" title="重置隧道流量" onPress={() => handleResetTunnelFlow(userTunnel)}>
                               <FireOutlined />
                             </TipButton>
-                            <Button
-                              size="sm"
-                              variant="flat"
-                              color="danger"
-                              isIconOnly
-                              onClick={() => handleRemoveTunnel(userTunnel)}
-                            >
+                            <TipButton isIconOnly size="sm" variant="bordered" color="danger" title="删除隧道权限" onPress={() => handleRemoveTunnel(userTunnel)}>
                               <DeleteIcon />
-                            </Button>
+                            </TipButton>
                           </div>
                         </TableCell>
                       </TableRow>
@@ -1473,9 +1465,7 @@ export default function UserPage() {
             </div>
           </ModalBody>
           <ModalFooter>
-            <Button size="sm" variant="bordered" onPress={onTunnelModalClose}>
-              关闭
-            </Button>
+            <Button size="sm" variant="bordered" className="dialog-btn" onPress={onTunnelModalClose}>关闭</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>
@@ -1511,12 +1501,10 @@ export default function UserPage() {
         </ModalContent>
       </Modal>
 
-      <Modal isOpen={isMenuPermissionOpen} onClose={onMenuPermissionClose} size="md" backdrop="opaque" placement="center">
+      <Modal isOpen={isMenuPermissionOpen} onClose={onMenuPermissionClose} size="sm" classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }} scrollBehavior="outside" hideCloseButton backdrop="opaque" placement="center">
         <ModalContent>
-          <ModalHeader>
-            <h2 className="text-base font-semibold">权限分配 {menuPermissionUser?.user}</h2>
-          </ModalHeader>
-          <ModalBody>
+          <ModalHeader className="break-all">权限分配{menuPermissionUser && ` ${menuPermissionUser.user} (UID=${menuPermissionUser.id})`}</ModalHeader>
+          <ModalBody className="dialog-form py-0">
             <div>
               <FieldLabel tip="取消勾选后，该账号看不到对应页面，也不能调用相关接口；主页和个人中心所有账号都能用。受限管理员不能操作管理员账号，也不能分配权限。修改立即生效，页面刷新后菜单更新">可使用的页面</FieldLabel>
               <div className="grid grid-cols-2 gap-2 pt-1">
@@ -1534,22 +1522,20 @@ export default function UserPage() {
             </div>
           </ModalBody>
           <ModalFooter>
-            <Button size="sm" variant="light" onPress={onMenuPermissionClose}>取消</Button>
-            <Button size="sm" color="primary" isLoading={menuPermissionSaving} onPress={handleSaveMenuPermission}>保存</Button>
+            <Button size="sm" variant="bordered" className="dialog-btn" onPress={onMenuPermissionClose}>取消</Button>
+            <Button size="sm" color="primary" className="dialog-btn" isLoading={menuPermissionSaving} onPress={handleSaveMenuPermission}>保存</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>
 
-      <Modal isOpen={isPermissionOpen} onClose={onPermissionClose} size="md" backdrop="opaque" placement="center">
+      <Modal isOpen={isPermissionOpen} onClose={onPermissionClose} size="sm" classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }} scrollBehavior="outside" hideCloseButton backdrop="opaque" placement="center">
         <ModalContent>
-          <ModalHeader>
-            <h2 className="text-base font-semibold">演示权限分配 {permissionUser?.user}</h2>
-          </ModalHeader>
-          <ModalBody>
-            <div className="flex flex-col gap-4">
+          <ModalHeader className="break-all">演示权限分配{permissionUser && ` ${permissionUser.user} (UID=${permissionUser.id})`}</ModalHeader>
+          <ModalBody className="dialog-form py-0">
+            <div className="flex flex-col gap-3">
               <div>
                 <FieldLabel tip="勾选后该演示账号可以修改对应区域。默认都不勾选，对应功能未开启的区域不显示。无论勾选哪些：密钥和影响注册、登录的设置不能改，不能提权、不能碰管理员账号、不能改密码和余额，打码内容不会写回">可编辑区域</FieldLabel>
-                <div className="flex flex-wrap gap-4 pt-1">
+                <div className="grid grid-cols-2 gap-2 pt-1">
                   {permissionOptions.map(option => (
                     <Checkbox
                       key={option.code}
@@ -1599,8 +1585,8 @@ export default function UserPage() {
             </div>
           </ModalBody>
           <ModalFooter>
-            <Button size="sm" variant="light" onPress={onPermissionClose}>取消</Button>
-            <Button size="sm" color="primary" isLoading={permissionBusy} onPress={handleSavePermission}>保存</Button>
+            <Button size="sm" variant="bordered" className="dialog-btn" onPress={onPermissionClose}>取消</Button>
+            <Button size="sm" color="primary" className="dialog-btn" isLoading={permissionBusy} onPress={handleSavePermission}>保存</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>
@@ -1628,7 +1614,9 @@ export default function UserPage() {
                 <Checkbox size="sm" isSelected={applyFlow} onValueChange={setApplyFlow}>更新流量</Checkbox>
                 <Checkbox size="sm" isSelected={applyGroup} onValueChange={setApplyGroup}>更新用户组</Checkbox>
                 <Checkbox size="sm" isSelected={applyRules} onValueChange={setApplyRules}>更新最大规则数</Checkbox>
-                <Checkbox size="sm" isSelected={applyLimits} onValueChange={setApplyLimits}>更新限速</Checkbox>
+                {packageSelection && (packageSelection === String(packageTarget?.packageId)
+                  ? <Checkbox size="sm" isSelected={applyLimits} onValueChange={setApplyLimits}>重新下发当前套餐限速</Checkbox>
+                  : <p className="text-xs text-default-500">更换套餐后会自动下发新套餐的限速。</p>)}
                 <Checkbox size="sm" isSelected={applyExpire} onValueChange={setApplyExpire}>更新到期时间</Checkbox>
               </div>
             </div>
@@ -1659,39 +1647,26 @@ export default function UserPage() {
         onConfirm={handleConfirmRemoveTunnel}
       />
 
-      {/* 重置流量确认对话框 */}
-      <ConfirmDialog
+      <ResetFlowDialog
+        title="重置账号流量"
+        usage={userToReset}
         isOpen={isResetFlowModalOpen}
-        onOpenChange={(open) => !open && onResetFlowModalClose()}
-        title="确认重置流量"
-        confirmText="确定"
-        confirmColor="warning"
+        onClose={onResetFlowModalClose}
         onConfirm={handleConfirmResetFlow}
         loading={resetFlowLoading}
-        message={
-          <>
-            <p>你确定要重置用户 {userToReset?.user} 的流量吗？重置后上下行流量将归零，只重置账号流量，不重置隧道权限流量，此操作不可撤销。</p>
-            <p>当前已用：上行 {userToReset ? formatFlow(userToReset.inFlow || 0) : '-'}，下行 {userToReset ? formatFlow(userToReset.outFlow || 0) : '-'}，总计 {userToReset ? formatFlow(calculateUserTotalUsedFlow(userToReset)) : '-'}。</p>
-          </>
-        }
-      />
-
-      {/* 重置隧道流量确认对话框 */}
-      <ConfirmDialog
+      >
+        仅重置用户 <strong>{userToReset?.user}</strong> 的账号已用流量。
+      </ResetFlowDialog>
+      <ResetFlowDialog
+        title="重置隧道流量"
+        usage={tunnelToReset}
         isOpen={isResetTunnelFlowModalOpen}
-        onOpenChange={(open) => !open && onResetTunnelFlowModalClose()}
-        title="确认重置隧道流量"
-        confirmText="确定"
-        confirmColor="warning"
+        onClose={onResetTunnelFlowModalClose}
         onConfirm={handleConfirmResetTunnelFlow}
         loading={resetTunnelFlowLoading}
-        message={
-          <>
-            <p>你确定要重置用户 {currentUser?.user} 对隧道 {tunnelToReset?.tunnelName} 的流量吗？重置后上下行流量将归零，只重置隧道权限流量，不重置账号流量，此操作不可撤销。</p>
-            <p>当前已用：上行 {tunnelToReset ? formatFlow(tunnelToReset.inFlow || 0) : '-'}，下行 {tunnelToReset ? formatFlow(tunnelToReset.outFlow || 0) : '-'}，总计 {tunnelToReset ? formatFlow(calculateTunnelUsedFlow(tunnelToReset)) : '-'}。</p>
-          </>
-        }
-      />
+      >
+        仅重置用户 <strong>{currentUser?.user}</strong> 在隧道 <strong>{tunnelToReset?.tunnelName}</strong> 的已用流量。
+      </ResetFlowDialog>
       </div>
     
   );

@@ -16,6 +16,16 @@
             ut.exp_time as expTime,
             ut.speed_id as speedId,
             ut.status as status,
+            (COALESCE(entry_node.status, 0) != 1
+                OR (t.type = 2 AND COALESCE(exit_node.status, 0) != 1)
+                OR EXISTS (
+                    SELECT 1
+                    FROM `forward` f
+                    JOIN task_queue q ON q.task_type = 'FORWARD_SYNC'
+                        AND q.dedup_key IN (CONCAT('', f.id), CONCAT('deployment:', f.id)) AND q.status = 'PENDING'
+                    WHERE f.user_id = ut.user_id AND f.tunnel_id = ut.tunnel_id
+                )
+            ) AS unsynced,
             t.name as tunnelName,
             t.flow as tunnelFlow,
             t.in_ip as inIp,
@@ -26,6 +36,8 @@
             sl.speed
         FROM user_tunnel ut
         LEFT JOIN tunnel t ON ut.tunnel_id = t.id
+        LEFT JOIN node entry_node ON entry_node.id = t.in_node_id
+        LEFT JOIN node exit_node ON exit_node.id = t.out_node_id
         LEFT JOIN speed_limit sl ON ut.speed_id = sl.id
         WHERE ut.user_id = #{userId}
         ORDER BY ut.id

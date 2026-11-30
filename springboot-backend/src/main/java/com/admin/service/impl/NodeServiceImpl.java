@@ -4,8 +4,12 @@ import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.StrUtil;
 import com.admin.common.dto.GostDto;
 import com.admin.common.dto.NodeDto;
+import com.admin.common.dto.NodeSettingsSnapshot;
 import com.admin.common.dto.NodeUpdateDto;
+import com.admin.common.interceptor.ReadOnlyInterceptor;
 import com.admin.common.lang.R;
+import com.admin.common.utils.ChainExit;
+import com.admin.common.utils.ExitFailover;
 import com.admin.common.utils.JwtUtil;
 import com.admin.common.utils.NodeGroupScope;
 import com.admin.common.utils.OfflineRetainPolicy;
@@ -25,21 +29,30 @@ import com.admin.mapper.NodeGroupRelationMapper;
 import com.admin.mapper.NodeMapper;
 import com.admin.mapper.TunnelMapper;
 import com.admin.mapper.UserMapper;
+import com.admin.service.ForwardService;
 import com.admin.service.NodeService;
 import com.admin.service.TunnelService;
+import com.admin.service.TrafficSpoolAliases;
 import com.admin.service.ViteConfigService;
+import com.admin.service.impl.task.NodeSettingsSyncTaskHandler;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.beans.BeanUtils;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -100,6 +113,13 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     private TunnelMapper tunnelMapper;
 
     @Resource
+    private TrafficSpoolAliases trafficSpoolAliases;
+
+    @Resource
+    @Lazy
+    private NodeSettingsSyncTaskHandler nodeSettingsSyncTaskHandler;
+
+    @Resource
     private DeviceGroupMapper deviceGroupMapper;
 
     @Resource
@@ -110,6 +130,10 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
 
     @Resource
     private OfflineRetainPolicy offlineRetainPolicy;
+
+    @Resource
+    @Lazy
+    private WebSocketServer webSocketServer;
 
     @Resource
     private com.admin.common.utils.NodeRegionLookup nodeRegionLookup;
@@ -126,6 +150,10 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     @Resource
     @Lazy
     private TunnelService tunnelService;
+
+    @Resource
+    @Lazy
+    private ForwardService forwardService;
 
     @Resource
     ViteConfigService viteConfigService;
@@ -167,7 +195,8 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
 
         QueryWrapper<DeviceGroup> groupQuery = new QueryWrapper<DeviceGroup>()
-                .eq("hide_in_probe", 0);
+                .eq("hide_in_probe", 0)
+                .notInSql("node_id", "SELECT node_id FROM device_group WHERE hide_in_probe = 2 AND node_id IS NOT NULL");
         Long userGroupId = user.getGroupId();
         groupQuery.and(w -> {
             w.and(w2 -> w2.isNull("owner_user_id"));
@@ -224,6 +253,11 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
         attachNodeGroupIds(nodeList);
         hideNodeSecrets(nodeList);
+        for (Node node : nodeList) {
+            if (Integer.valueOf(1).equals(node.getStatus()) && !WebSocketServer.hasReportedOnlineNode(node.getId())) {
+                node.setStatus(0);
+            }
+        }
         attachRetainedInfo(nodeList);
         return R.ok(nodeList);
     }
@@ -270,9 +304,10 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
      * @return 更新结果响应
      */
     @Override
+    @Transactional
     public R updateNode(NodeUpdateDto nodeUpdateDto) {
         // 1. 验证节点是否存在
-        Node node = this.getById(nodeUpdateDto.getId());
+        Node node = this.getOne(new QueryWrapper<Node>().eq("id", nodeUpdateDto.getId()).last("FOR UPDATE"));
         if (node == null) {
             return R.err(ERROR_NODE_NOT_FOUND);
         }
@@ -297,17 +332,12 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         boolean tlsChanged = newTls != null && !newTls.equals(node.getTls());
         boolean socksChanged = newSocks != null && !newSocks.equals(node.getSocks());
         Integer newSs = nodeUpdateDto.getSs();
-        boolean ssChanged = newSs != null && !newSs.equals(node.getSs());
-
-        // 旧版节点不认识 ss，会直接返回成功但实际没有屏蔽；节点离线时也无法确认版本，所以开启前必须确认
-        if (ssChanged && newSs == 1) {
-            if (!online) {
-                return R.err("节点离线，无法开启屏蔽 Shadowsocks");
-            }
-            if (!supportsSsBlock(node.getVersion())) {
-                return R.err("节点版本过低，请先更新节点后再开启屏蔽 Shadowsocks");
+        for (Integer value : new Integer[]{newHttp, newTls, newSocks, newSs}) {
+            if (value != null && value != 0 && value != 1) {
+                return R.err("协议屏蔽设置只能为 0 或 1");
             }
         }
+        boolean ssChanged = newSs != null && !newSs.equals(node.getSs());
 
         // 代理：null 表示不修改；空字符串表示改为直连
         String newProxy = null;
@@ -319,62 +349,93 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
             }
         }
         boolean proxyChanged = newProxy != null && !newProxy.equals(StrUtil.nullToEmpty(node.getProxy()));
-        if (proxyChanged && online) {
-            if (!supportsProxy(node.getVersion())) {
-                return R.err("节点版本过低，请先更新节点后再设置代理");
-            }
-            // 节点会先通过新代理试连面板，连不上不会保存，也不会断开现有连接
-            JSONObject proxyReq = new JSONObject();
-            proxyReq.put("proxy", newProxy);
-            GostDto proxyResult = WebSocketServer.send_msg(node.getId(), proxyReq, "SetProxy");
-            if (!Objects.equals(proxyResult.getMsg(), "OK")) {
-                return R.err(proxyResult.getMsg());
-            }
+        boolean protocolChanged = httpChanged || tlsChanged || socksChanged || ssChanged;
+        if (!online && (protocolChanged || proxyChanged)) {
+            return R.err("节点离线，请在节点上线后修改协议屏蔽或代理");
+        }
+        if (ssChanged && newSs == 1 && !supportsSsBlock(node.getVersion())) {
+            return R.err("节点版本过低，请先更新节点后再开启屏蔽 Shadowsocks");
+        }
+        if (proxyChanged && !supportsProxy(node.getVersion())) {
+            return R.err("节点版本过低，请先更新节点后再设置代理");
+        }
+        if (proxyChanged && protocolChanged && !versionAtLeast(node.getVersion(), 1, 2, 8)) {
+            return R.err("同时修改代理和协议屏蔽需要节点 1.2.8 或以上版本");
         }
 
-        if (online && (httpChanged || tlsChanged || socksChanged || ssChanged)) {
-            JSONObject req = new JSONObject();
-            req.put("http", newHttp);
-            req.put("tls", newTls);
-            req.put("socks", newSocks);
-            // 节点按全量设置，没传时沿用现有值，否则会被关掉
-            req.put("ss", newSs != null ? newSs : node.getSs());
-
-            GostDto gostResult = WebSocketServer.send_msg(node.getId(), req, "SetProtocol");
-            if (!Objects.equals(gostResult.getMsg(), "OK")){
-                return R.err(gostResult.getMsg());
-            }
-        }
-
-
-        // 2. 构建更新对象并执行更新
         Node updateNode = buildUpdateNode(nodeUpdateDto);
-        boolean result = this.updateById(updateNode);
-
-        // 节点归属的节点组：不传（null）表示不修改现有归属
-        if (result && nodeUpdateDto.getNodeGroupIds() != null) {
-            syncNodeGroupRelations(updateNode.getId(), nodeUpdateDto.getNodeGroupIds());
+        boolean queueSettings = (protocolChanged || proxyChanged) && supportsSettingsRevision(node.getVersion());
+        if (queueSettings) {
+            updateNode.setSettingsRevision(Math.max(System.currentTimeMillis(),
+                    node.getSettingsRevision() == null ? 1L : node.getSettingsRevision() + 1));
+        }
+        if (!this.updateById(updateNode)) {
+            return R.err(ERROR_UPDATE_MSG);
         }
 
-        // 更新隧道入口ip
-        List<Tunnel> inNodeId = tunnelService.list(new QueryWrapper<Tunnel>().eq("in_node_id", updateNode.getId()));
-        if (!inNodeId.isEmpty()) {
-            for (Tunnel tunnel : inNodeId) {
-                tunnel.setInIp(updateNode.getIp());
+        Long nodeId = node.getId();
+        if (nodeUpdateDto.getNodeGroupIds() != null) {
+            Set<Long> previousGroups = nodeGroupRelationMapper.selectList(new QueryWrapper<NodeGroupRelation>()
+                            .select("node_group_id").eq("node_id", nodeId))
+                    .stream().map(NodeGroupRelation::getNodeGroupId).collect(Collectors.toSet());
+            Set<Long> nextGroups = new LinkedHashSet<>(nodeUpdateDto.getNodeGroupIds());
+            if (!previousGroups.equals(nextGroups)) {
+                syncNodeGroupRelations(nodeId, nodeUpdateDto.getNodeGroupIds());
+                forwardService.queueNodeScopeSync(nodeId, ReadOnlyInterceptor.demoActor());
+                WebSocketServer.broadcastProbeVisibilityAfterCommit();
             }
-            tunnelService.updateBatchById(inNodeId);
+        }
+        if (updateNode.getIp() != null && !Objects.equals(node.getIp(), updateNode.getIp())) {
+            updateTunnelAddress(nodeId, "in_node_id", "in_ip", updateNode.getIp());
+        }
+        if (updateNode.getServerIp() != null && !Objects.equals(node.getServerIp(), updateNode.getServerIp())) {
+            List<Long> tunnelIds = updateTunnelAddress(nodeId, "out_node_id", "out_ip", updateNode.getServerIp());
+            forwardService.syncForNodeAddressChange(nodeId, tunnelIds);
         }
 
-        // 更新服务器出口ip
-        List<Tunnel> outNodeId = tunnelService.list(new QueryWrapper<Tunnel>().eq("out_node_id", updateNode.getId()));
-        if (!outNodeId.isEmpty()) {
-            for (Tunnel tunnel : outNodeId) {
-                tunnel.setOutIp(updateNode.getServerIp());
+        if (queueSettings) {
+            // Save the desired revision and its retry task together before sending anything to the node.
+            nodeSettingsSyncTaskHandler.queueUpdatedSettings(nodeId);
+            R response = R.ok();
+            response.setMsg("高级配置已保存，等待节点确认同步");
+            return response;
+        }
+
+        if (protocolChanged || proxyChanged) {
+            JSONObject request = new JSONObject();
+            if (proxyChanged) {
+                request.put("proxy", newProxy);
             }
-            tunnelService.updateBatchById(outNodeId);
+            if (protocolChanged) {
+                request.put("http", newHttp != null ? newHttp : node.getHttp());
+                request.put("tls", newTls != null ? newTls : node.getTls());
+                request.put("socks", newSocks != null ? newSocks : node.getSocks());
+                request.put("ss", newSs != null ? newSs : node.getSs());
+            }
+            String command = proxyChanged && protocolChanged ? "SetNodeSettings"
+                    : proxyChanged ? "SetProxy" : "SetProtocol";
+            GostDto result = WebSocketServer.send_msg(nodeId, request, command, proxyChanged ? 15 : 10);
+            if (!"OK".equals(result.getMsg())) {
+                TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+                return R.err(result.getMsg());
+            }
         }
 
-        return result ? R.ok(SUCCESS_UPDATE_MSG) : R.err(ERROR_UPDATE_MSG);
+        return R.ok(SUCCESS_UPDATE_MSG);
+    }
+
+    private List<Long> updateTunnelAddress(Long nodeId, String nodeColumn, String ipColumn, String ip) {
+        List<Long> tunnelIds = tunnelService.list(new QueryWrapper<Tunnel>().select("id").eq(nodeColumn, nodeId))
+                .stream().map(Tunnel::getId).collect(Collectors.toList());
+        if (!tunnelIds.isEmpty()) {
+            boolean updated = tunnelService.update(null, new UpdateWrapper<Tunnel>().in("id", tunnelIds)
+                    .eq(nodeColumn, nodeId).set(ipColumn, ip));
+            if (!updated && tunnelService.count(new QueryWrapper<Tunnel>().in("id", tunnelIds)
+                    .eq(nodeColumn, nodeId).eq(ipColumn, ip)) != tunnelIds.size()) {
+                throw new IllegalStateException("隧道地址更新失败");
+            }
+        }
+        return tunnelIds;
     }
 
     /**
@@ -620,8 +681,19 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
             return inNodeCheckResult;
         }
 
-        // 检查出口节点使用情况
-        return checkOutNodeUsage(nodeId);
+        R outNodeCheckResult = checkOutNodeUsage(nodeId);
+        if (outNodeCheckResult.getCode() != 0) {
+            return outNodeCheckResult;
+        }
+
+        // Keep the old relay reachable until queued route changes have released its listeners.
+        List<Forward> deployedRoutes = forwardMapper.selectList(new QueryWrapper<Forward>()
+                .select("backup_out_node_ids", "chain_hops").isNull("tunnel_id")
+                .and(route -> route.isNotNull("backup_out_node_ids").or().isNotNull("chain_hops")));
+        boolean isDeployedRelay = deployedRoutes.stream().anyMatch(rule ->
+                ExitFailover.parse(rule.getBackupOutNodeIds()).contains(nodeId)
+                        || ChainExit.nodeIds(ChainExit.parse(rule.getChainHops())).contains(nodeId));
+        return isDeployedRelay ? R.err("节点仍被已部署的备用出口或链式转发使用，请等待路径同步完成") : R.ok();
     }
 
     /**
@@ -689,17 +761,35 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
      * @return 包含新安装命令的响应对象
      */
     @Override
+    @Transactional
     public R resetSecret(Long id) {
         Node node = this.getById(id);
         if (node == null) {
             return R.err(ERROR_NODE_NOT_FOUND);
         }
 
+        String previousSecret = node.getSecret();
         node.setSecret(IdUtil.simpleUUID());
-        node.setUpdatedTime(System.currentTimeMillis());
-        this.updateById(node);
+        R installCommand = buildInstallCommand(node, previousSecret);
+        if (installCommand.getCode() != 0) {
+            return installCommand;
+        }
+        boolean saved = this.update(null, new UpdateWrapper<Node>().eq("id", id).eq("secret", previousSecret)
+                .set("secret", node.getSecret()).set("updated_time", System.currentTimeMillis()));
+        if (!saved) {
+            return R.err("节点 Token 重置失败，请重试");
+        }
 
-        return buildInstallCommand(node);
+        JSONObject connection = (JSONObject) installCommand.getData();
+        trafficSpoolAliases.remember(id, connection.getString("addr"), previousSecret);
+        trafficSpoolAliases.rememberPreviousToken(id, previousSecret);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                webSocketServer.revokeNodeSession(id, previousSecret);
+            }
+        });
+        return installCommand;
     }
 
     /** 这两个值会被拼进管理员复制执行的 shell 命令，格式不对就当作没有 */
@@ -714,6 +804,10 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
      * @return 格式化的安装命令
      */
     private R buildInstallCommand(Node node) {
+        return buildInstallCommand(node, null);
+    }
+
+    private R buildInstallCommand(Node node, String previousSecret) {
         // 面板后端地址：站点设置里手动填写了就用填写的（面板套了 CDN 或节点需要走其他地址时用）；
         // 没填则自动识别为管理员当前访问面板的地址
         ViteConfig viteConfig = viteConfigService.getOne(new QueryWrapper<ViteConfig>().eq("name", "ip"));
@@ -725,11 +819,11 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         // 处理服务器地址，如果是IPv6需要添加方括号
         String processedServerAddr = processServerAddress(serverAddr);
 
-        // 发布时写入了版本和校验值就固定到这个版本并校验脚本；开发环境没有这些值时沿用 latest，不校验
+        // 发布包与脚本使用同一版本；没有发布版本的开发环境沿用 latest。
         boolean verified = isValidInstallPin(releaseTag, installScriptSha256);
-        String scriptUrl = verified
-                ? "https://github.com/wyusgw/flux-panel/releases/download/" + releaseTag + "/install.sh"
-                : "https://github.com/wyusgw/flux-panel/releases/latest/download/install.sh";
+        String releaseBase = "https://github.com/wyusgw/flux-panel/releases/"
+                + (verified ? "download/" + releaseTag : "latest/download");
+        String scriptUrl = releaseBase + "/install.sh";
         // 自动探测路线：依次尝试多个加速镜像下载安装脚本，全部失败则回退到 GitHub 原始地址，
         // 适合大陆网络访问 GitHub 受限的服务器
         String[] mirrorPrefixes = {
@@ -739,9 +833,18 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         };
         // 脚本可能来自第三方加速镜像，面板命令是唯一可信的起点：校验不通过就不会执行脚本
         String verifyScript = verified ? "echo \"" + installScriptSha256 + "  ./install.sh\" | sha256sum -c - && " : "";
-        String chmodAndRun = verifyScript + "chmod +x ./install.sh && ./install.sh"
+        NodeSettingsSnapshot settings = NodeSettingsSnapshot.from(node);
+        String installSettings = "GOST_INSTALL_SETTINGS=" + settings.revision() + "," + settings.http()
+                + "," + settings.tls() + "," + settings.socks() + "," + settings.ss();
+        String chmodAndRun = verifyScript + "chmod +x ./install.sh && " + installSettings + " ./install.sh"
                 + " -a " + processedServerAddr   // 服务器地址
                 + " -s " + node.getSecret();     // 节点密钥
+        Set<String> previousTokens = new LinkedHashSet<>(trafficSpoolAliases.previousTokens(node.getId()));
+        if (previousSecret != null) {
+            previousTokens.add(TrafficSpoolAliases.fingerprint(previousSecret));
+        }
+        String rotation = previousTokens.isEmpty() ? "" : " -r " + String.join(",", previousTokens);
+        chmodAndRun += rotation;
         boolean hasProxy = StrUtil.isNotBlank(node.getProxy()) && validateProxy(node.getProxy().trim()) == null;
         if (hasProxy) {
             chmodAndRun += " -p \"" + node.getProxy().trim() + "\"";   // 节点连接面板的 SOCKS5 代理
@@ -762,19 +865,41 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         result.put("addr", processedServerAddr);
         result.put("secret", node.getSecret());
 
-        // 离线部署：提供打包好 gost 二进制 + offline.sh 的离线包下载链接（按架构区分），
-        // 下载解压后运行 offline.sh 即可一键完成本地安装+对接，无需再手动下载二进制、手写配置文件
         JSONObject downloadUrls = new JSONObject();
-        downloadUrls.put("offlineAmd64", "https://github.com/wyusgw/flux-panel/releases/latest/download/flux-panel-offline-amd64.zip");
-        downloadUrls.put("offlineArm64", "https://github.com/wyusgw/flux-panel/releases/latest/download/flux-panel-offline-arm64.zip");
+        downloadUrls.put("offlineAmd64", releaseBase + "/flux-panel-offline-amd64.zip");
+        downloadUrls.put("offlineArm64", releaseBase + "/flux-panel-offline-arm64.zip");
+        downloadUrls.put("offlineScript", releaseBase + "/offline.sh");
         result.put("downloadUrls", downloadUrls);
 
-        String offlineDir = "/tmp/flux-panel-offline";
-        result.put("offlineCommand", "unzip -o offline.zip -d " + offlineDir
-                + " && bash " + offlineDir + "/offline.sh -a \"" + processedServerAddr + "\" -s \"" + node.getSecret() + "\""
-                + (hasProxy ? " -p \"" + node.getProxy().trim() + "\"" : ""));
+        String offlineArgs = " -a \"" + processedServerAddr + "\" -s \"" + node.getSecret() + "\""
+                + rotation + (hasProxy ? " -p \"" + node.getProxy().trim() + "\"" : "");
+        result.put("offlineCommand", buildOfflineCommand(installSettings, offlineArgs));
 
         return R.ok(result);
+    }
+
+    private static String buildOfflineCommand(String installSettings, String arguments) {
+        return """
+                (
+                  bundle=offline.zip
+                  if [ ! -f "$bundle" ]; then
+                    case "$(uname -m)" in
+                      x86_64|amd64) bundle=flux-panel-offline-amd64.zip ;;
+                      aarch64|arm64) bundle=flux-panel-offline-arm64.zip ;;
+                      *) echo "当前机器架构没有对应的离线包" >&2; exit 1 ;;
+                    esac
+                  fi
+                  [ -f "$bundle" ] || { echo "未找到离线包：$bundle" >&2; exit 1; }
+                  workdir=$(mktemp -d "${TMPDIR:-/tmp}/flux-panel-offline.XXXXXX") || exit 1
+                  trap 'rm -rf -- "$workdir"' EXIT
+                  unzip -q "$bundle" -d "$workdir" || exit 1
+                  if [ ! -f "$workdir/offline.sh" ]; then
+                    [ -f ./offline.sh ] || { echo "离线包缺少 offline.sh，请单独下载并放到离线包旁边" >&2; exit 1; }
+                    cp ./offline.sh "$workdir/offline.sh" || exit 1
+                  fi
+                  %s bash "$workdir/offline.sh"%s
+                )
+                """.formatted(installSettings, arguments).stripTrailing();
     }
 
     /** 面板地址只允许主机名、IP（含 IPv6 方括号）、冒号和端口，其余字符一律拒绝，避免拼进安装命令后被当成 shell 语法 */
@@ -901,8 +1026,24 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         return versionAtLeast(version, 1, 2, 6);
     }
 
+    public static boolean supportsSettingsRevision(String version) {
+        return versionAtLeast(version, 1, 2, 9);
+    }
+
+    static boolean supportsUdpSourceInOut(String version) {
+        return versionAtLeast(version, 1, 2, 7);
+    }
+
+    static boolean supportsRequiredProxyHeader(String version) {
+        return versionAtLeast(version, 1, 2, 9);
+    }
+
+    static boolean supportsUdpProxyProtocol(String version) {
+        return versionAtLeast(version, 1, 2, 9);
+    }
+
     /** 代理地址会拼进管理员复制执行的 shell 命令，只允许 socks5 和 ssh 且字符严格受限；返回错误信息，合法（含空）返回 null */
-    static String validateProxy(String proxy) {
+    public static String validateProxy(String proxy) {
         if (proxy == null || proxy.isEmpty()) {
             return null;
         }

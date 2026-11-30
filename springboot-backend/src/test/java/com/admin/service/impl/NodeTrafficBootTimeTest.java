@@ -1,8 +1,11 @@
 package com.admin.service.impl;
 
+import com.admin.entity.NodeTrafficCycle;
 import com.admin.service.ViteConfigService;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.LocalTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -70,6 +73,63 @@ class NodeTrafficBootTimeTest {
         service.record(1L, 100, 100);
         // 不知道是否重启：读数变小当作重启，本次读数整体计入
         assertEquals(200, service.usedBytes(1L));
+    }
+
+    @Test
+    void adoptsEarlierCycleStartAndKeepsRawCounters() {
+        NodeTrafficCycleServiceImpl service = cycles();
+        long cycleStart = NodeTrafficCycleServiceImpl.currentCycleStart(System.currentTimeMillis(), 1, LocalTime.MIDNIGHT);
+        NodeTrafficCycle saved = new NodeTrafficCycle();
+        saved.setCycleStart(cycleStart + 60_000L);
+        saved.setUpBytes(500L);
+        saved.setDownBytes(600L);
+        saved.setLastRawUp(1000L);
+        saved.setLastRawDown(2000L);
+        doReturn(saved).when(service).getOne(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+
+        assertEquals(0L, service.usedBytes(1L));
+        assertEquals(cycleStart, service.record(1L, 1010L, 2020L).getCycleStart());
+        assertEquals(30L, service.usedBytes(1L));
+    }
+
+    @Test
+    void reconnectingAfterTheCycleBoundaryStartsFromAFreshCounterBaseline() {
+        NodeTrafficCycleServiceImpl service = cycles();
+        long start = NodeTrafficCycleServiceImpl.currentCycleStart(System.currentTimeMillis(), 1, LocalTime.MIDNIGHT);
+        NodeTrafficCycle previous = previousCycle(start);
+        doReturn(previous).when(service).getOne(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        long rawUp = previous.getLastRawUp() + (64L << 30);
+        long rawDown = previous.getLastRawDown();
+
+        NodeTrafficCycle first = service.record(1L, rawUp, rawDown, previous.getLastBootTime());
+        assertEquals(start, first.getCycleStart());
+        assertEquals(0L, service.usedBytes(1L));
+
+        service.record(1L, rawUp + 15L, rawDown + 30L, previous.getLastBootTime());
+        assertEquals(45L, service.usedBytes(1L));
+    }
+
+    @Test
+    void aRebootAfterTheBoundaryProvidesAKnownCounterBaseline() {
+        NodeTrafficCycleServiceImpl service = cycles();
+        long start = NodeTrafficCycleServiceImpl.currentCycleStart(System.currentTimeMillis(), 1, LocalTime.MIDNIGHT);
+        doReturn(previousCycle(start)).when(service).getOne(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+
+        NodeTrafficCycle first = service.record(1L, 500L, 600L, start / 1000);
+        assertEquals(start, first.getCycleStart());
+        assertEquals(1100L, service.usedBytes(1L));
+    }
+
+    private static NodeTrafficCycle previousCycle(long currentStart) {
+        var previous = new NodeTrafficCycle();
+        previous.setCycleStart(NodeTrafficCycleServiceImpl.currentCycleStart(currentStart - 1, 1, LocalTime.MIDNIGHT));
+        previous.setUpBytes(500L);
+        previous.setDownBytes(600L);
+        previous.setLastRawUp(1000L);
+        previous.setLastRawDown(2000L);
+        previous.setLastBootTime(currentStart / 1000 - 3600);
+        previous.setUpdatedTime(currentStart - 1_000L);
+        return previous;
     }
 
     @Test

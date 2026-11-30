@@ -72,21 +72,21 @@ public class CheckGostConfigAsync {
                         String userTunnelId = serviceIds[2];
                         String type = serviceIds[3];
 
-                        if (Objects.equals(type, "tcp")) { // 只处理TCP，避免重复处理
+                        if (Objects.equals(type, "tcp") || Objects.equals(type, "udp")) {
                             Forward forward = forwardService.getById(forwardId);
                             if (forward == null) {
                                 log.info("删除孤立的服务: {} (节点: {})", service.getName(), node.getId());
-                                GostDto gostDto = GostUtil.DeleteService(node.getId(), forwardId + "_" + userId + "_" + userTunnelId);
+                                GostDto gostDto = GostUtil.DeleteNamedService(node.getId(), service.getName());
                                 System.out.println(gostDto);
                             }
                         }
 
 
                         if (Objects.equals(type, "tls")) {
-                            Forward forward = forwardService.getById(forwardId);
-                            if (forward == null) {
-                                log.info("删除孤立的服务: {} (节点: {})", service.getName(), node.getId());
-                                GostUtil.DeleteRemoteService(node.getId(), forwardId+"_"+userId+"_"+userTunnelId);
+                            var result = forwardService.cleanReportedRelay(node.getId(), Long.valueOf(forwardId),
+                                    forwardId + "_" + userId + "_" + userTunnelId);
+                            if (result.getCode() != 0) {
+                                log.warn("检查节点 {} 的中继 {} 失败: {}", node.getId(), service.getName(), result.getMsg());
                             }
                         }
 
@@ -156,10 +156,21 @@ public class CheckGostConfigAsync {
 
         for (ConfigItem limiter : gostConfig.getLimiters()) {
             safeExecute(() -> {
-                SpeedLimit speedLimit = speedLimitService.getById(limiter.getName());
-                if (speedLimit == null) {
-                    log.info("删除孤立的限流器: {} (节点: {})", limiter.getName(), node.getId());
-                    GostUtil.DeleteLimiters(node.getId(), Long.parseLong(limiter.getName()));
+                String name = limiter.getName();
+                if (name == null) {
+                    return;
+                }
+                boolean orphaned;
+                if (name.matches("fwd_[1-9][0-9]{0,18}")) {
+                    orphaned = forwardService.getById(Long.parseLong(name.substring(4))) == null;
+                } else if (name.matches("[1-9][0-9]{0,18}")) {
+                    orphaned = speedLimitService.getById(Long.parseLong(name)) == null;
+                } else {
+                    return;
+                }
+                if (orphaned) {
+                    log.info("删除孤立的限流器: {} (节点: {})", name, node.getId());
+                    GostUtil.DeleteLimiters(node.getId(), name);
                 }
             }, "清理限流器 " + limiter.getName());
         }

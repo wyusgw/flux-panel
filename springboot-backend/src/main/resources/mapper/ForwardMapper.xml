@@ -2,6 +2,31 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.admin.mapper.ForwardMapper">
 
+    <sql id="pendingSync">
+        EXISTS (
+            SELECT 1 FROM task_queue q
+            WHERE q.task_type = 'FORWARD_SYNC'
+              AND q.status = 'PENDING'
+              AND (q.dedup_key IN (CONCAT('', f.id), CONCAT('deployment:', f.id), CONCAT('legacy-device:', f.id))
+                OR (f.tunnel_id IS NULL AND q.dedup_key = CONCAT('ingress-policy:', f.in_device_group_id)
+                  AND EXISTS (
+                    SELECT 1 FROM device_group g WHERE g.id = f.in_device_group_id AND (
+                      (g.direct_forward_mode = 2 AND f.out_device_group_id IS NOT NULL)
+                      OR (g.direct_forward_mode = 0 AND f.out_device_group_id IS NULL AND f.status &lt;&gt; 0)
+                    )
+                  )
+                )
+                OR (f.tunnel_id IS NULL AND q.dedup_key LIKE 'device-group:%'
+                  AND CASE WHEN JSON_VALID(q.payload) THEN (
+                    (f.status = 1 AND JSON_UNQUOTE(JSON_EXTRACT(q.payload, '$.refreshEntry')) = 'true'
+                      AND JSON_UNQUOTE(JSON_EXTRACT(q.payload, '$.deviceConfigGroupId')) = CONCAT('', f.in_device_group_id))
+                    OR JSON_CONTAINS(q.payload, CONCAT('', f.out_device_group_id), '$.exitGroupIds')
+                  ) ELSE FALSE END
+                )
+              )
+        ) AS syncPending
+    </sql>
+
     <!-- 查询所有转发信息（包含隧道信息） -->
     <select id="selectAllForwardsWithTunnel" resultType="com.admin.common.dto.ForwardWithTunnelDto">
         SELECT
@@ -13,6 +38,7 @@
             f.out_port AS outPort,
             f.remote_addr AS remoteAddr,
             f.status,
+            <include refid="pendingSync"/>,
             f.created_time AS createdTime,
             f.updated_time AS updatedTime,
             f.user_name AS userName,
@@ -54,6 +80,7 @@
             f.out_port AS outPort,
             f.remote_addr AS remoteAddr,
             f.status,
+            <include refid="pendingSync"/>,
             f.created_time AS createdTime,
             f.updated_time AS updatedTime,
             f.user_name AS userName,

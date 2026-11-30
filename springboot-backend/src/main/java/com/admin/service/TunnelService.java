@@ -57,6 +57,8 @@ public interface TunnelService extends IService<Tunnel> {
      */
     R diagnoseTunnel(Long tunnelId);
 
+    R diagnoseTunnel(Long tunnelId, Integer probeIndex);
+
     /** 诊断详情：只对某一段重新测试，按「诊断详情连接次数」执行 */
     R diagnoseTunnelDetail(Long tunnelId, String leg, String targetIp, Integer targetPort);
 }

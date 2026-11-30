@@ -1,5 +1,10 @@
+import { ResetFlowDialog } from "@/components/reset-flow-dialog";
+import { OfflineDeploymentDownloads, type OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
+import { CopyableCommand } from "@/components/copyable-command";
+import { formatFlow } from "@/utils/format-flow";
+import { showApiFailure } from "@/components/error-dialog";
 import { TipButton } from "@/components/tip-button";
-import { ApiOutlined, CopyOutlined, FireOutlined, KeyOutlined, SettingOutlined } from "@/components/ant-icons";
+import { ApiOutlined, FireOutlined, KeyOutlined, SettingOutlined } from "@/components/ant-icons";
 import { GroupManageDrawer } from "@/components/group-manage-drawer";
 import { useState, useEffect } from "react";
 import type { Selection } from "@react-types/shared";
@@ -51,18 +56,6 @@ interface MyDeviceGroup {
   usedFlow?: number;
 }
 
-/** 流量以字节计，按 1024 进位显示，和转发规则页一样最大到 GB */
-const formatFlow = (bytes?: number) => {
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let value = bytes || 0;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${unit === 0 ? value : value.toFixed(2)} ${units[unit]}`;
-};
-
 interface SingleTunnelGroupOption {
   id: number;
   name: string;
@@ -85,7 +78,7 @@ interface InstallInfo {
   commandAuto: string;
   commandOverseas: string;
   offlineCommand: string;
-  downloadUrls: { offlineAmd64: string; offlineArm64: string };
+  downloadUrls: OfflineDownloadUrls;
 }
 
 const DEFAULT_FORM: GroupForm = {
@@ -115,10 +108,6 @@ const KeyIcon = ({ className }: { className?: string }) => (
   <KeyOutlined className={className} />
 );
 
-const IconCopy = () => (
-  <CopyOutlined />
-);
-
 export default function SingleTunnelPage() {
   const [loading, setLoading] = useState(true);
   const [groups, setGroups] = useState<MyDeviceGroup[]>([]);
@@ -146,15 +135,16 @@ export default function SingleTunnelPage() {
     try {
       const res = await clearMyDeviceGroupFlow(selectedDevices.map(device => device.id));
       if (res.code === 0) {
-        toast.success('流量已清空');
+        toast.success('设备流量已重置');
         setClearFlowOpen(false);
         setSelectedKeys(new Set([]));
         loadData();
       } else {
-        toast.error(res.msg || '清空失败');
+        showApiFailure('重置设备流量', res);
+        loadData();
       }
-    } catch (error) {
-      toast.error('清空失败');
+    } catch {
+      showApiFailure('重置设备流量', null);
     } finally {
       setClearFlowLoading(false);
     }
@@ -278,8 +268,10 @@ export default function SingleTunnelPage() {
       } else {
         toast.error('复制失败，请手动复制');
       }
+      return success;
     } catch (error) {
       toast.error('复制失败，请手动复制');
+      return false;
     }
   };
 
@@ -492,7 +484,7 @@ export default function SingleTunnelPage() {
           </div>
           <div className="flex flex-wrap items-center gap-3.5">
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加设备</Button>
-            <Button size="sm" variant="bordered" startContent={<FireOutlined />} isDisabled={selectedDevices.length === 0} onPress={() => setClearFlowOpen(true)}>清空流量</Button>
+            <Button size="sm" variant="bordered" startContent={<FireOutlined />} isDisabled={selectedDevices.length === 0} onPress={() => setClearFlowOpen(true)}>重置流量</Button>
             <RefreshButton onRefresh={() => loadData(false)} />
           </div>
           <div>
@@ -686,31 +678,20 @@ export default function SingleTunnelPage() {
               </ModalHeader>
               <ModalBody>
                 <div className="space-y-4 text-sm">
-                  <div className="space-y-2">
-                    <div className="text-default-600">请按机器的架构下载合适的包：</div>
-                    <div className="flex flex-col gap-1">
-                      <a className="text-primary underline break-all" href={offlineInfo?.downloadUrls.offlineAmd64} target="_blank" rel="noopener noreferrer">flux-panel-offline-amd64.zip（x86_64）</a>
-                      <a className="text-primary underline break-all" href={offlineInfo?.downloadUrls.offlineArm64} target="_blank" rel="noopener noreferrer">flux-panel-offline-arm64.zip（aarch64）</a>
-                    </div>
-                  </div>
+                  <OfflineDeploymentDownloads urls={offlineInfo?.downloadUrls} onCopy={copyToClipboard} />
 
-                  <div className="space-y-2 pt-1 border-t border-default-100">
-                    <div className="text-default-600 pt-3">『{offlineTitle}』的离线对接命令：</div>
-                    <div className="relative bg-default-100 dark:bg-content2 rounded-lg p-3 pr-10">
-                      <code className="block font-mono text-xs whitespace-pre-wrap break-all text-foreground">{offlineInfo?.offlineCommand}</code>
-                      <button
-                        type="button"
-                        className="absolute right-2 top-2 text-default-400 hover:text-foreground"
-                        title="复制命令"
-                        onClick={() => offlineInfo && copyToClipboard(offlineInfo.offlineCommand, '已复制离线对接命令')}
-                      >
-                        <IconCopy />
-                      </button>
-                    </div>
+                  <div className="border-t border-default-100 pt-3">
+                    <CopyableCommand
+                      label={`『${offlineTitle}』的离线对接命令`}
+                      command={offlineInfo?.offlineCommand}
+                      onCopy={command => copyToClipboard(command, '已复制离线对接命令')}
+                    />
                   </div>
 
                   <p className="text-default-500 text-xs leading-relaxed">
-                    使用方法：上传离线包到【无法在线对接的机器】并重命名为 offline.zip。然后 cd 切换到【离线包所在目录】运行以上命令。
+                    {offlineInfo?.downloadUrls.offlineScript
+                      ? '将离线包上传到目标机器，保留原文件名或改名为 offline.zip，在离线包所在目录运行以上命令。如果包内缺少脚本，请将单独下载的 offline.sh 放到离线包旁边。'
+                      : '将离线包上传到目标机器并重命名为 offline.zip，再在离线包所在目录运行以上命令。'}
                   </p>
                   <p className="text-default-400 text-xs">提示：离线安装依赖 unzip 命令，请自行安装。</p>
                 </div>
@@ -744,16 +725,16 @@ export default function SingleTunnelPage() {
         loading={resetLoading}
       />
 
-      <ConfirmDialog
+      <ResetFlowDialog
         isOpen={clearFlowOpen}
-        onOpenChange={setClearFlowOpen}
-        title="清空流量"
-        message={<>确定要清空选中的 {selectedDevices.length} 台设备的已用流量吗？清空后无法恢复。这里只是设备的流量统计，不影响账号的流量额度。</>}
-        confirmText="确定"
-        confirmColor="danger"
+        onClose={() => setClearFlowOpen(false)}
+        title="重置设备流量"
+        usage={selectedDevices.reduce((total, device) => total + (device.usedFlow ?? 0), 0)}
         onConfirm={confirmClearFlow}
         loading={clearFlowLoading}
-      />
+      >
+        仅重置选中的 <strong>{selectedDevices.length} 台设备</strong> 的已用流量，账号流量额度不变。
+      </ResetFlowDialog>
 
       <GroupManageDrawer
         isOpen={groupManageModalOpen}

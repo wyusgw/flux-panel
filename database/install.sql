@@ -41,6 +41,7 @@ CREATE TABLE `forward` (
   `interface_name` varchar(200) DEFAULT NULL,
   `in_flow` bigint(20) NOT NULL DEFAULT '0',
   `out_flow` bigint(20) NOT NULL DEFAULT '0',
+  `last_flow_reset_at` bigint(20) NOT NULL DEFAULT 0,
   `created_time` bigint(20) NOT NULL,
   `updated_time` bigint(20) NOT NULL,
   `status` int(10) NOT NULL,
@@ -54,6 +55,8 @@ CREATE TABLE `forward` (
   `out_device_group_id` bigint(20) DEFAULT NULL,
   `backup_out_node_ids` varchar(100) DEFAULT NULL COMMENT '故障转移：实际部署的备用出口节点ID，英文逗号分隔，按优先级',
   `chain_hops` varchar(1000) DEFAULT NULL COMMENT '链式出口：实际部署的路径（JSON，每一跳的节点、设备组、端口、协议）',
+  `exit_protocol` varchar(20) DEFAULT NULL COMMENT '普通出口实际部署的传输协议',
+  `device_config_synced` tinyint(1) NOT NULL DEFAULT 1 COMMENT '设备组规则已按当前配置格式同步',
   `speed_limit` int(11) NOT NULL DEFAULT '0'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -220,6 +223,7 @@ CREATE TABLE `node` (
   `socks` int(10) NOT NULL DEFAULT '0',
   `ss` int(10) NOT NULL DEFAULT '0',
   `proxy` varchar(500) DEFAULT NULL,
+  `settings_revision` bigint(20) NOT NULL DEFAULT 0,
   `last_info` text DEFAULT NULL COMMENT '离线前最后一次上报的状态（JSON）',
   `offline_time` bigint(20) DEFAULT NULL COMMENT '最近一次被标记为离线的时间（毫秒）',
   `created_time` bigint(20) NOT NULL,
@@ -325,6 +329,7 @@ CREATE TABLE `user` (
   `id` int(10) NOT NULL,
   `user` varchar(100) NOT NULL,
   `pwd` varchar(100) NOT NULL,
+  `session_version` varchar(36) DEFAULT NULL,
   `role_id` int(10) NOT NULL,
   `exp_time` bigint(20) DEFAULT NULL,
   `flow` bigint(20) NOT NULL,
@@ -352,6 +357,7 @@ CREATE TABLE `user` (
   `telegram_last_expiry_reminder_date` varchar(10) DEFAULT NULL,
   `telegram_last_flow_reminder_date` varchar(10) DEFAULT NULL,
   `flow_reset_clock` varchar(5) NOT NULL DEFAULT '00:00',
+  `last_flow_reset_at` bigint(20) NOT NULL DEFAULT 0,
   `demo_mode` tinyint(4) NOT NULL DEFAULT '0',
   `demo_areas` varchar(255) DEFAULT NULL,
   `demo_restore_time` varchar(5) DEFAULT NULL,
@@ -440,6 +446,7 @@ CREATE TABLE `orders` (
   `package_id` bigint(20) DEFAULT NULL,
   `redeem_code` varchar(100) DEFAULT NULL,
   `channel_id` varchar(64) DEFAULT NULL,
+  `payment_verification` text DEFAULT NULL,
   `trade_no` varchar(64) DEFAULT NULL,
   `info` varchar(500) DEFAULT NULL,
   `amount` decimal(10,2) NOT NULL DEFAULT '0.00',
@@ -571,6 +578,7 @@ CREATE TABLE `user_tunnel` (
   `in_flow` bigint(20) NOT NULL DEFAULT '0',
   `out_flow` bigint(20) NOT NULL DEFAULT '0',
   `flow_reset_time` bigint(20) DEFAULT NULL,
+  `last_flow_reset_at` bigint(20) NOT NULL DEFAULT 0,
   `exp_time` bigint(20) DEFAULT NULL,
   `status` int(10) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -981,3 +989,72 @@ COMMIT;
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
 /*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
+
+
+CREATE TABLE IF NOT EXISTS `flow_report_cursor` (
+    `node_id` bigint(20) NOT NULL,
+    `stream_id` char(20) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `last_sequence` bigint(20) NOT NULL,
+    PRIMARY KEY (`node_id`, `stream_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `hourly_billed_flow` (
+    `user_id` int(10) NOT NULL,
+    `bucket_start` bigint(20) NOT NULL,
+    `time` varchar(5) NOT NULL,
+    `flow` bigint(20) NOT NULL,
+    `total_flow` bigint(20) NOT NULL,
+    PRIMARY KEY (`user_id`, `bucket_start`),
+    KEY `idx_hourly_flow_bucket` (`bucket_start`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `flow_billing_history` (
+    `source_type` varchar(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `source_id` bigint(20) NOT NULL,
+    `effective_at` bigint(20) NOT NULL,
+    `single_direction` tinyint(1) NOT NULL,
+    `multiplier` decimal(16,6) NOT NULL,
+    PRIMARY KEY (`source_type`, `source_id`, `effective_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `forward_flow_route` (
+    `forward_id` bigint(20) NOT NULL,
+    `effective_at` bigint(20) NOT NULL,
+    `tunnel_id` int NULL,
+    `in_device_group_id` bigint(20) NULL,
+    `entry_node_id` bigint(20) NULL,
+    `single_direction` tinyint(1) NOT NULL,
+    `multiplier` decimal(16,6) NOT NULL,
+    PRIMARY KEY (`forward_id`, `effective_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `device_group_flow_entry` (
+    `device_group_id` bigint(20) NOT NULL,
+    `effective_at` bigint(20) NOT NULL,
+    `entry_node_id` bigint(20) NULL,
+    PRIMARY KEY (`device_group_id`, `effective_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `deleted_forward_flow` (
+    `forward_id` bigint(20) NOT NULL,
+    `user_id` int(10) NOT NULL,
+    `tunnel_id` int NULL,
+    `in_device_group_id` bigint(20) NULL,
+    `entry_node_id` bigint(20) NULL,
+    `single_direction` tinyint(1) NOT NULL,
+    `multiplier` decimal(16,6) NOT NULL,
+    `deleted_at` bigint(20) NOT NULL,
+    PRIMARY KEY (`forward_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `node_traffic_spool_alias` (
+    `node_id` bigint(20) NOT NULL,
+    `spool_id` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    PRIMARY KEY (`node_id`, `spool_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `node_traffic_spool_token` (
+    `node_id` bigint(20) NOT NULL,
+    `token_fingerprint` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    PRIMARY KEY (`node_id`, `token_fingerprint`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

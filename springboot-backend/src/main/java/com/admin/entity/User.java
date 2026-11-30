@@ -21,6 +21,25 @@ import java.math.BigDecimal;
 public class User extends BaseEntity {
 
     private static final long serialVersionUID = 1L;
+    public static final long UNLIMITED_TRAFFIC_GB = 99999L;
+    public static final long BYTES_PER_GB = 1024L * 1024 * 1024;
+
+    public boolean hasExhaustedRenewableTraffic() {
+        return flow != null && flow > 0 && hasExhaustedTraffic();
+    }
+
+    public boolean hasExhaustedTraffic() {
+        return quotaExhausted(flow, inFlow, outFlow);
+    }
+
+    public static boolean quotaExhausted(Long quotaGiB, Long inFlow, Long outFlow) {
+        if (quotaGiB == null || quotaGiB <= 0) return true;
+        if (quotaGiB == UNLIMITED_TRAFFIC_GB) return false;
+        long inbound = inFlow == null ? 0L : Math.max(0L, inFlow);
+        long outbound = outFlow == null ? 0L : Math.max(0L, outFlow);
+        return inbound / BYTES_PER_GB + outbound / BYTES_PER_GB
+                + (inbound % BYTES_PER_GB + outbound % BYTES_PER_GB) / BYTES_PER_GB >= quotaGiB;
+    }
 
     /**
      * 主键ID
@@ -79,6 +98,9 @@ public class User extends BaseEntity {
 
     private String pwd;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String sessionVersion;
+
     private Integer roleId;
 
     private Long expTime;
@@ -92,6 +114,8 @@ public class User extends BaseEntity {
     private Integer num;
 
     private Long flowResetTime;
+
+    private Long lastFlowResetAt;
 
     /**
      * 流量重置时刻（HH:mm，默认 00:00），与 flowResetTime（每月第几日）配合使用

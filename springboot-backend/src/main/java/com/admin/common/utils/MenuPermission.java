@@ -85,7 +85,8 @@ public final class MenuPermission {
         gate(new String[]{"adminDashboard", "deviceGroup", "lookingGlass", "nodeProbe", "tunnel"}, "node/list");
         gate(new String[]{"nodeProbe"}, "node/regions");
         gate(new String[]{"deviceGroup"}, "node/config", "node/create", "node/delete", "node/install", "node/resetSecret", "node/update",
-                "deviceGroup/batchDelete", "deviceGroup/create", "deviceGroup/delete", "deviceGroup/reorder", "deviceGroup/update");
+                "deviceGroup/batchDelete", "deviceGroup/create", "deviceGroup/delete", "deviceGroup/reorder", "deviceGroup/update",
+                "deviceGroup/createWithNode", "deviceGroup/updateWithNode");
         gate(new String[]{"pushNotification"}, "deviceGroup/offlineConfig", "telegramLog/list", "user/telegram/test");
         gate(new String[]{"config", "pushNotification"}, "config/update");
         gate(new String[]{"nodeProbe"}, "nodeGroup/names", "userGroup/names");
@@ -98,7 +99,7 @@ public final class MenuPermission {
                 "userDeviceGroup/create", "userDeviceGroup/delete", "userDeviceGroup/install", "userDeviceGroup/list",
                 "userDeviceGroup/resetSecret", "userDeviceGroup/update", "userDeviceGroup/clearFlow");
         gate(new String[]{"lookingGlass"}, "lookingGlass/run");
-        gate(new String[]{"adminDashboard"}, "dashboard/flowStats", "dashboard/nodeOnlineTrend");
+        gate(new String[]{"adminDashboard"}, "dashboard/flowStats", "dashboard/rechargeStats", "dashboard/nodeOnlineTrend");
         gate(new String[]{"adminDashboard", "orderManagement"}, "order/admin/list");
         gate(new String[]{"orderManagement"}, "order/batchDelete", "order/manualCreate", "order/updateStatus");
         gate(new String[]{"orders"}, "order/list");

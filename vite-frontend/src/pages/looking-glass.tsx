@@ -26,6 +26,8 @@ interface PingAttempt {
 }
 
 interface PingResultData {
+  ip?: string;
+  port?: number;
   success: boolean;
   averageTime?: number;
   packetLoss?: number;
@@ -144,13 +146,13 @@ export default function LookingGlassPage() {
   };
 
   const renderPingResult = (data: PingResultData, targetText: string) => {
-    const { host, port } = splitTarget(targetText);
+    const fallback = splitTarget(targetText);
     return renderDiagnosisLines({
       success: data.success,
       description: '',
       nodeName: '',
-      targetIp: host,
-      targetPort: port,
+      targetIp: data.ip ?? fallback.host,
+      targetPort: data.port ?? fallback.port,
       attempts: data.attempts,
       message: data.errorMessage || (data.success ? 'TCP 连接成功' : '连接失败'),
     });

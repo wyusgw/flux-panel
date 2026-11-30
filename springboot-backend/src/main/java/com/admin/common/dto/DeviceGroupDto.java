@@ -20,6 +20,9 @@ public class DeviceGroupDto {
      */
     private Long nodeId;
 
+    @Valid
+    private NodeDto node;
+
     private String direction;
 
     /**

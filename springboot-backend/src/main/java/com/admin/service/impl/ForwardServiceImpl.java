@@ -11,6 +11,7 @@ import com.admin.common.utils.ChainExit;
 import com.admin.common.utils.ExitFailover;
 import com.admin.common.utils.GostUtil;
 import com.admin.common.utils.JwtUtil;
+import com.admin.common.utils.NodeGroupScope;
 import com.admin.common.utils.TcpPingDiagnosisUtil;
 import com.admin.common.utils.TunnelResolver;
 import com.admin.common.utils.WebSocketServer;
@@ -20,6 +21,7 @@ import com.admin.service.*;
 import com.admin.common.utils.ForwardTargetPolicy;
 import com.admin.entity.ViteConfig;
 import com.admin.service.ViteConfigService;
+import com.admin.service.impl.task.ForwardSyncTaskHandler;
 import java.net.InetAddress;
 import java.util.Arrays;
 import java.util.Collections;
@@ -36,14 +38,18 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import javax.annotation.Resource;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -71,7 +77,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     private static final int FORWARD_STATUS_ERROR = -1;
     private static final int TUNNEL_STATUS_ACTIVE = 1;
 
-    private static final long BYTES_TO_GB = 1024L * 1024L * 1024L;
     /** 无套餐、流量用完、账号到期导致不能创建或修改规则时返回的状态码 */
     private static final int RULE_SERVICE_BLOCKED_CODE = 403;
     private static final String TUNNEL_GRANT_EXPIRED = "隧道权限已到期";
@@ -95,6 +100,10 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
     @Resource
     @Lazy
+    private DemoChangeService demoChangeService;
+
+    @Resource
+    @Lazy
     private PackagePlanService packagePlanService;
 
     @Resource
@@ -107,7 +116,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
     @Resource
     @Lazy
-    private com.admin.common.utils.NodeGroupScope nodeGroupScope;
+    private NodeGroupScope nodeGroupScope;
 
     @Resource
     @Lazy
@@ -121,15 +130,28 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     @Lazy
     private ForwardGroupService forwardGroupService;
 
+    @Resource
+    private TransactionTemplate transactionTemplate;
+
+    @Resource
+    private FlowBillingHistory flowBillingHistory;
+
     /**
      * 端口分配 -> 落库 这段临界区的互斥锁：避免并发创建/更新转发规则时，
      * 两个请求都在对方尚未提交端口占用记录前查到"端口空闲"，进而对同一物理端口
      * 各自向节点下发监听，导致 gost 侧出现 "address already in use"。
      */
     private final Object portAllocationLock = new Object();
+    private final Map<Long, Long> initialDeploymentEntries = new ConcurrentHashMap<>();
 
     @Override
     public R createForward(ForwardDto forwardDto) {
+        synchronized (portAllocationLock) {
+            return createForwardConfig(forwardDto);
+        }
+    }
+
+    private R createForwardConfig(ForwardDto forwardDto) {
         // 1. 获取当前用户信息
         UserInfo currentUser = getCurrentUserInfo();
 
@@ -150,7 +172,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         User ruleOwner = userService.getById(effectiveUser.getUserId());
         String blockReason = effectiveUser.getRoleId() == ADMIN_ROLE_ID
                 ? adminBlockReason(ruleOwner, System.currentTimeMillis())
-                : ruleServiceBlockReason(ruleOwner, System.currentTimeMillis());
+                : currentRuleServiceBlockReason(ruleOwner);
         if (blockReason != null) {
             return R.err(RULE_SERVICE_BLOCKED_CODE, blockReason);
         }
@@ -171,6 +193,9 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         if (tunnel.getStatus() != TUNNEL_STATUS_ACTIVE) {
             return R.err("隧道已禁用，无法创建转发");
         }
+        if (nodeScopeBlocked(ruleOwner, forwardDto.getInDeviceGroupId(), tunnel)) {
+            return R.err(RULE_SERVICE_BLOCKED_CODE, "设备组不在规则所属用户的可用节点组范围内");
+        }
         String groupError = forwardGroupError(currentUser, forwardDto.getGroupId(), null);
         if (groupError != null) {
             return R.err(RULE_SERVICE_BLOCKED_CODE, groupError);
@@ -182,57 +207,53 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
         // 3. 权限和限制检查（按规则归属者 effectiveUser 校验，管理员创建自己的规则时两者相同）
         UserTunnel userTunnel = tunnelResolver.resolveUserTunnel(effectiveUser.getUserId(), forwardDto.getTunnelId(), forwardDto.getInDeviceGroupId());
+        if (userTunnel != null && !Objects.equals(userTunnel.getStatus(), 1)) {
+            return R.err("隧道权限已禁用");
+        }
         if (effectiveUser.getRoleId() != ADMIN_ROLE_ID && isTunnelGrantExpired(userTunnel, System.currentTimeMillis())) {
             return R.err(RULE_SERVICE_BLOCKED_CODE, TUNNEL_GRANT_EXPIRED);
+        }
+        if (forwardDto.getTunnelId() != null && hasExhaustedGrantQuota(userTunnel)) {
+            return R.err(RULE_SERVICE_BLOCKED_CODE, "隧道权限流量已用完");
         }
         UserPermissionResult permissionResult = checkUserPermissions(effectiveUser, tunnel, userTunnel, null);
         if (permissionResult.isHasError()) {
             return R.err(permissionResult.getErrorMessage());
         }
 
-        // 4~5. 分配端口并落库：加锁保证"查端口是否空闲"与"落库占用该端口"是原子的，
-        // 否则并发的两个创建/更新请求可能都读到端口空闲，各自往同一物理端口下发监听
-        Forward forward;
-        synchronized (portAllocationLock) {
-            // 4. 分配端口
-            PortAllocation portAllocation = allocatePorts(tunnel, forwardDto.getInPort());
-            if (portAllocation.isHasError()) {
-                return R.err(portAllocation.getErrorMessage());
-            }
-
-            // 5. 创建并保存Forward对象（归属 effectiveUser，即目标用户）
-            forward = createForwardEntity(forwardDto, effectiveUser, portAllocation);
-            forward.setBackupOutNodeIds(ExitFailover.join(tunnel.getBackupOutNodeIds()));
-            // 链式出口：记录实际部署的路径（各跳的节点、端口、协议），之后暂停、恢复、删除、重新推送都按它
-            forward.setChainHops(ChainExit.serialize(tunnel.getChainHops()));
-            if (!this.save(forward)) {
-                return R.err("端口转发创建失败");
-            }
+        PortAllocation portAllocation = allocatePorts(tunnel, forwardDto.getInPort());
+        if (portAllocation.isHasError()) {
+            return R.err(portAllocation.getErrorMessage());
         }
 
-        // 6. 获取所需的节点信息
-        NodeInfo nodeInfo = getRequiredNodes(tunnel);
+        Forward forward = createForwardEntity(forwardDto, effectiveUser, portAllocation);
+        recordDeployedRoute(forward, tunnel);
+        NodeInfo nodeInfo = getRequiredNodes(tunnel, forward);
         if (nodeInfo.isHasError()) {
-            this.removeById(forward.getId());
             return R.err(nodeInfo.getErrorMessage());
         }
 
-        // 7. 调用Gost服务创建转发
-        R gostResult = createGostServices(forward, tunnel, permissionResult.getLimiter(), nodeInfo, permissionResult.getUserTunnel());
-
-        if (gostResult.getCode() != 0) {
-            if (isNodeOfflineFailure(gostResult)) {
-                // 节点当前离线：规则本身正常保存，只是暂时无法把配置推送到节点，不应因此阻止创建。
-                // 登记进同步重试队列，节点重新上线后会自动补推，无需再手动编辑保存。
-                log.warn("转发 {} 创建成功，但目标节点当前离线，配置暂未同步：{}", forward.getId(), gostResult.getMsg());
-                enqueueForwardSyncTask(forward, tunnel, gostResult.getMsg());
-                return okWithMsg("转发规则已创建，但目标节点当前离线，已加入同步重试队列，节点上线后会自动补推配置");
+        return writeForwardTransaction(forward, "端口转发创建失败", () -> {
+            if (!this.save(forward)) {
+                return R.err("端口转发创建失败");
             }
-            this.removeById(forward.getId());
-            return gostResult;
-        }
-
-        return R.ok();
+            Long forwardId = forward.getId();
+            Long entryNodeId = tunnel.getInNodeId();
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    initialDeploymentEntries.remove(forwardId, entryNodeId);
+                }
+            });
+            initialDeploymentEntries.put(forwardId, entryNodeId);
+            R pushed = createGostServices(forward, tunnel, permissionResult.getLimiter(), nodeInfo, permissionResult.getUserTunnel());
+            if (pushed.getCode() == 0 || !isNodeOfflineFailure(pushed)) {
+                return pushed;
+            }
+            return enqueueForwardSyncTask(forward, tunnel, pushed.getMsg()) != null
+                    ? okWithMsg("转发规则已创建，但目标节点当前离线，已加入同步重试队列，节点上线后会自动补推配置")
+                    : R.err("补送任务保存失败，转发规则未创建");
+        });
     }
 
     /**
@@ -254,32 +275,43 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         return result;
     }
 
-    /**
-     * 登记一条「转发同步」任务队列项：节点离线导致的 gost 配置推送失败时调用，
-     * dedupKey 用转发ID，节点重新上线或定时兜底扫描时会自动重试推送
-     */
-    private void enqueueForwardSyncTask(Forward forward, Tunnel tunnel, String error) {
-        List<Long> nodeIds = new ArrayList<>();
+    private static Set<Long> forwardingNodeIds(Tunnel tunnel) {
+        Set<Long> nodeIds = new LinkedHashSet<>();
         if (tunnel.getInNodeId() != null) {
             nodeIds.add(tunnel.getInNodeId());
         }
         if (tunnel.getType() == TUNNEL_TYPE_TUNNEL_FORWARD && tunnel.getOutNodeId() != null) {
-            for (Long outNodeId : ExitFailover.allOutNodeIds(tunnel)) {
-                if (!nodeIds.contains(outNodeId)) {
-                    nodeIds.add(outNodeId);
-                }
-            }
+            nodeIds.addAll(ExitFailover.allOutNodeIds(tunnel));
         }
         // 链式出口：每一跳的节点都要就绪
-        for (Long hopNodeId : ChainExit.nodeIds(tunnel.getChainHops())) {
-            if (!nodeIds.contains(hopNodeId)) {
-                nodeIds.add(hopNodeId);
-            }
-        }
+        nodeIds.addAll(ChainExit.nodeIds(tunnel.getChainHops()));
+        return nodeIds;
+    }
+
+    /**
+     * 登记一条「转发同步」任务队列项：节点离线导致的 gost 配置推送失败时调用，
+     * dedupKey 用转发ID，节点重新上线或定时兜底扫描时会自动重试推送
+     */
+    private Long enqueueForwardSyncTask(Forward forward, Tunnel tunnel, String error) {
+        return enqueueForwardSyncTask(forward, tunnel, error, null);
+    }
+
+    private Long enqueueForwardSyncTask(Forward forward, Tunnel tunnel, String error, String reportedServiceName) {
+        Set<Long> nodeIds = tunnel == null ? Collections.emptySet() : forwardingNodeIds(tunnel);
+        return enqueueForwardSyncTask(forward, nodeIds, error, reportedServiceName);
+    }
+
+    private Long enqueueForwardSyncTask(Forward forward, Set<Long> nodeIds, String error, String reportedServiceName) {
         JSONObject payload = new JSONObject();
         payload.put("forwardId", forward.getId());
         payload.put("summary", "转发规则「" + forward.getName() + "」");
-        taskQueueService.enqueue("FORWARD_SYNC", String.valueOf(forward.getId()), payload.toJSONString(), nodeIds, error);
+        if (reportedServiceName != null) {
+            payload.put("reportedServiceName", reportedServiceName);
+        }
+        String key = String.valueOf(forward.getId());
+        // 新的目标状态用新的队列项，避免正在结束的旧任务把它标成成功。
+        taskQueueService.removeByTypeAndKey("FORWARD_SYNC", key);
+        return taskQueueService.enqueue("FORWARD_SYNC", key, payload.toJSONString(), new ArrayList<>(nodeIds), error);
     }
 
     @Override
@@ -298,28 +330,600 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
     @Override
     public R updateForward(ForwardUpdateDto forwardUpdateDto) {
-        return updateForward(forwardUpdateDto, false);
+        synchronized (portAllocationLock) {
+            return updateForwardConfig(forwardUpdateDto);
+        }
     }
 
     @Override
-    public R syncForwardForTunnel(ForwardUpdateDto forwardUpdateDto) {
-        return updateForward(forwardUpdateDto, true);
+    public R syncForwardForTunnel(Long forwardId, Integer tunnelId, boolean configurationChanged) {
+        return syncForwardOrQueue(forwardId, tunnelId, true, configurationChanged);
     }
 
-    /**
-     * @param tunnelSync 隧道配置变化时系统重新同步规则，不是用户在编辑：
-     *                   管理员流量用完也要同步，否则节点上的配置和隧道对不上
-     */
-    private R updateForward(ForwardUpdateDto forwardUpdateDto, boolean tunnelSync) {
+    @Override
+    public void queueTunnelForwardSync(Forward forward, Tunnel tunnel) {
+        TaskQueue pending = taskQueueService.getOne(new QueryWrapper<TaskQueue>()
+                .eq("task_type", "FORWARD_SYNC").eq("dedup_key", String.valueOf(forward.getId())).eq("status", "PENDING"));
+        String reportedServiceName = pending == null || pending.getPayload() == null ? null
+                : JSONObject.parseObject(pending.getPayload()).getString("reportedServiceName");
+        Long taskId = enqueueForwardSyncTask(forward, tunnel, null, reportedServiceName);
+        if (taskId == null) {
+            throw new IllegalStateException("无法登记转发 " + forward.getId() + " 的同步任务");
+        }
+        taskQueueService.dispatch(taskId);
+    }
+
+    @Override
+    public boolean queueIngressPolicySync(Long groupId, Long entryNodeId, int directMode, boolean policyChanged, Long demoUserId) {
+        String key = "ingress-policy:" + groupId;
+        if (directMode == 1) {
+            taskQueueService.removeByTypeAndKey("FORWARD_SYNC", key);
+            return false;
+        }
+        Set<Long> nodeIds = new LinkedHashSet<>();
+        if (entryNodeId != null) {
+            nodeIds.add(entryNodeId);
+        }
+        List<Forward> affected = this.list(ingressPolicyRules(groupId, directMode));
+        if (affected.isEmpty() && !policyChanged) {
+            return false;
+        }
+        for (Forward rule : affected) {
+            Tunnel deployed = resolveTunnelForStatus(rule);
+            if (deployed != null) {
+                nodeIds.addAll(forwardingNodeIds(deployed));
+            }
+        }
+
+        JSONObject payload = new JSONObject();
+        payload.put("ingressPolicyGroupId", groupId);
+        payload.put("directMode", directMode);
+        payload.put("demoUserId", demoUserId);
+        payload.put("summary", "同步入口设备组「" + groupId + "」的直接转发策略");
+        // A worker may still be finishing the previous revision. Dispatch the new save with its own task ID.
+        taskQueueService.removeByTypeAndKey("FORWARD_SYNC", key);
+        Long taskId = taskQueueService.enqueue("FORWARD_SYNC", key, payload.toJSONString(), new ArrayList<>(nodeIds), null);
+        if (taskId == null) {
+            throw new IllegalStateException("无法登记入口设备组的转发策略同步任务");
+        }
+        taskQueueService.dispatch(taskId);
+        return true;
+    }
+
+    private QueryWrapper<Forward> ingressPolicyRules(Long groupId, int directMode) {
+        return new QueryWrapper<Forward>().isNull("tunnel_id").eq("in_device_group_id", groupId)
+                .isNull(directMode == 0, "out_device_group_id")
+                .ne(directMode == 0, "status", FORWARD_STATUS_PAUSED)
+                .isNotNull(directMode == 2, "out_device_group_id");
+    }
+
+    @Override
+    public R retryIngressPolicySync(Long groupId, int directMode, Long demoUserId) {
+        if (directMode != 0 && directMode != 2) {
+            return R.ok();
+        }
+        IngressPolicy policy = new IngressPolicy(directMode, demoUserId);
+        return demoUserId == null ? syncIngressPolicy(groupId, policy)
+                : demoChangeService.withChangeLock(() -> syncIngressPolicy(groupId, policy));
+    }
+
+    @Override
+    public void queueDeviceGroupSync(Long groupId, boolean refreshEntry, Set<Long> exitGroups, Long demoUserId) {
+        String key = groupSyncKey("device-group:", groupId, demoUserId);
+        TaskQueue pending = taskQueueService.getOne(new QueryWrapper<TaskQueue>()
+                .eq("task_type", "FORWARD_SYNC").eq("dedup_key", key).eq("status", "PENDING"));
+        Set<Long> routes = new LinkedHashSet<>(exitGroups);
+        if (pending != null) {
+            JSONObject previous = JSONObject.parseObject(pending.getPayload());
+            refreshEntry |= previous.getBooleanValue("refreshEntry");
+            routes.addAll(previous.getJSONArray("exitGroupIds").toJavaList(Long.class));
+        }
+        List<Forward> rules = this.list(deviceGroupRules(groupId, refreshEntry, routes));
+        Set<Long> nodeIds = new LinkedHashSet<>();
+        DeviceGroup changedGroup = deviceGroupService.getById(groupId);
+        if (changedGroup != null && changedGroup.getNodeId() != null) {
+            nodeIds.add(changedGroup.getNodeId());
+        }
+        for (Forward rule : rules) {
+            Tunnel deployed = resolveTunnelForStatus(rule);
+            if (deployed != null) {
+                nodeIds.addAll(forwardingNodeIds(deployed));
+            }
+            if (routes.contains(rule.getOutDeviceGroupId())) {
+                Tunnel desired = tunnelResolver.resolveTunnel(null, rule.getInDeviceGroupId(), rule.getOutDeviceGroupId());
+                if (desired != null) {
+                    nodeIds.addAll(forwardingNodeIds(desired));
+                }
+            }
+        }
+        JSONObject payload = new JSONObject();
+        payload.put("deviceConfigGroupId", groupId);
+        payload.put("refreshEntry", refreshEntry);
+        payload.put("exitGroupIds", routes);
+        payload.put("demoUserId", demoUserId);
+        payload.put("summary", "同步设备组「" + groupId + "」的转发配置");
+        dispatchGroupSync(key, payload, new ArrayList<>(nodeIds));
+    }
+
+    private QueryWrapper<Forward> deviceGroupRules(Long groupId, boolean refreshEntry, Collection<Long> exitGroups) {
+        return new QueryWrapper<Forward>().isNull("tunnel_id").and(groups -> {
+            groups.eq(refreshEntry, "in_device_group_id", groupId);
+            if (!exitGroups.isEmpty()) {
+                groups.or(refreshEntry).in("out_device_group_id", exitGroups);
+            }
+        });
+    }
+
+    @Override
+    public R retryDeviceGroupSync(Long groupId, boolean refreshEntry, List<Long> exitGroups, Long demoUserId) {
+        if (!refreshEntry && exitGroups.isEmpty()) {
+            return R.ok();
+        }
+        Set<Long> routes = new HashSet<>(exitGroups);
+        Supplier<R> sync = () -> syncGroupRules(deviceGroupRules(groupId, refreshEntry, routes), rule -> {
+            if (rule.getTunnelId() != null) {
+                return R.ok();
+            }
+            boolean refreshListener = refreshEntry && Objects.equals(rule.getInDeviceGroupId(), groupId);
+            return applyDeviceGroupSettings(rule, refreshListener, routes.contains(rule.getOutDeviceGroupId()), demoUserId);
+        });
+        return demoUserId == null ? sync.get() : demoChangeService.withChangeLock(sync);
+    }
+
+    @Override
+    public synchronized void queueLegacyDeviceSync() {
+        List<Forward> rules = this.list(new QueryWrapper<Forward>()
+                .select("id", "name", "in_device_group_id", "out_device_group_id", "chain_hops", "backup_out_node_ids", "exit_protocol")
+                .isNull("tunnel_id").isNotNull("in_device_group_id")
+                .eq("device_config_synced", false).apply("NOT EXISTS (SELECT 1 FROM task_queue q WHERE q.task_type = 'FORWARD_SYNC'"
+                        + " AND q.dedup_key = CONCAT('legacy-device:', `forward`.id))").orderByAsc("id").last("LIMIT 200"));
+        for (Forward rule : rules) {
+            Tunnel deployed = resolveTunnelForStatus(rule);
+            Tunnel desired = tunnelResolver.resolveTunnel(null, rule.getInDeviceGroupId(), rule.getOutDeviceGroupId());
+            Set<Long> nodeIds = new LinkedHashSet<>();
+            if (deployed != null) {
+                nodeIds.addAll(forwardingNodeIds(deployed));
+            }
+            if (desired != null) {
+                nodeIds.addAll(forwardingNodeIds(desired));
+            }
+            JSONObject payload = new JSONObject();
+            payload.put("forwardId", rule.getId());
+            payload.put("syncLegacyDevice", true);
+            payload.put("summary", "升级后同步设备组转发规则「" + rule.getName() + "」");
+            String key = ForwardSyncTaskHandler.LEGACY_DEVICE_PREFIX + rule.getId();
+            Long taskId = taskQueueService.enqueue("FORWARD_SYNC", key, payload.toJSONString(), new ArrayList<>(nodeIds), null);
+            if (taskId == null) {
+                throw new IllegalStateException("无法登记旧版规则 " + rule.getId() + " 的同步任务");
+            }
+            taskQueueService.dispatch(taskId);
+        }
+    }
+
+    @Override
+    public R retryLegacyDeviceSync(Long forwardId) {
+        synchronized (portAllocationLock) {
+            Forward rule = this.getById(forwardId);
+            if (rule == null || rule.getTunnelId() != null || Boolean.TRUE.equals(rule.getDeviceConfigSynced())) {
+                return R.ok();
+            }
+            TaskQueue recovery = findPendingDeploymentRecovery(forwardId);
+            if (recovery != null) {
+                taskQueueService.dispatch(recovery.getId());
+                return R.err("等待旧路径恢复后同步设备组设置");
+            }
+            DeviceGroup entry = rule.getInDeviceGroupId() == null ? null : deviceGroupService.getById(rule.getInDeviceGroupId());
+            if (entry != null && directForwardError(entry, rule.getOutDeviceGroupId() != null) != null) {
+                R result = applyIngressPolicy(rule, new IngressPolicy(entry.getDirectForwardMode(), null));
+                return result.getCode() == 0 ? markDeviceConfigSynced(forwardId, null) : result;
+            }
+            Tunnel desired = tunnelResolver.resolveTunnel(null, rule.getInDeviceGroupId(), rule.getOutDeviceGroupId());
+            if (desired == null || !Integer.valueOf(TUNNEL_STATUS_ACTIVE).equals(desired.getStatus())) {
+                return R.err("设备组转发路径不可用");
+            }
+            boolean topologyChanged = isBackupSetChanged(rule, desired) || isChainPathChanged(rule, desired);
+            if (topologyChanged || isExitProtocolChanged(rule, desired)) {
+                R result = applyDeviceGroupSettings(rule, true, true, null);
+                if (result.getCode() != 0) {
+                    return result;
+                }
+                Forward current = this.getById(forwardId);
+                return current == null || Boolean.TRUE.equals(current.getDeviceConfigSynced())
+                        ? R.ok() : R.err("设备组配置已变更，等待同步最新路径");
+            }
+            keepDeployedChainPorts(desired, rule);
+            R result = syncForwardConfig(rule, desired, null, false);
+            return result.getCode() == 0 ? markDeviceConfigSynced(forwardId, isOrdinaryDeviceRoute(rule, desired) ? desired.getProtocol() : null)
+                    : result;
+        }
+    }
+
+    private R markDeviceConfigSynced(Long forwardId, String exitProtocol) {
+        boolean saved = this.update(null, new UpdateWrapper<Forward>().eq("id", forwardId).set("device_config_synced", true)
+                .set(exitProtocol != null, "exit_protocol", exitProtocol));
+        return saved ? R.ok() : R.err("记录设备组配置同步结果失败");
+    }
+
+    private R applyDeviceGroupSettings(Forward rule, boolean refreshEntry, boolean refreshExit, Long demoUserId) {
+        if ((!refreshEntry && !refreshExit) || currentIngressPolicyError(rule) != null) {
+            return R.ok();
+        }
+        TaskQueue recovery = findPendingDeploymentRecovery(rule.getId());
+        if (recovery != null) {
+            taskQueueService.dispatch(recovery.getId());
+            return R.err("转发路径仍在恢复，设备组配置将重试同步");
+        }
+        Tunnel deployed = resolveTunnelForStatus(rule);
+        User owner = userService.getById(rule.getUserId());
+        boolean scopeBlocked = nodeScopeBlocked(owner, rule.getInDeviceGroupId(), deployed);
+        if (refreshExit) {
+            Tunnel desired = tunnelResolver.resolveTunnel(null, rule.getInDeviceGroupId(), rule.getOutDeviceGroupId());
+            if (desired == null || !Integer.valueOf(TUNNEL_STATUS_ACTIVE).equals(desired.getStatus())) {
+                if (scopeBlocked) {
+                    R paused = pauseForNodeScope(rule, demoUserId);
+                    if (paused.getCode() != 0) {
+                        return paused;
+                    }
+                }
+                return R.err("设备组转发路径不可用");
+            }
+            scopeBlocked |= nodeScopeBlocked(owner, rule.getInDeviceGroupId(), desired);
+            boolean topologyChanged = isBackupSetChanged(rule, desired) || isChainPathChanged(rule, desired);
+            if (topologyChanged || isExitProtocolChanged(rule, desired)) {
+                if (scopeBlocked && !Objects.equals(rule.getStatus(), FORWARD_STATUS_PAUSED)) {
+                    R paused = pauseForNodeScope(rule, demoUserId);
+                    if (paused.getCode() != 0) {
+                        return paused;
+                    }
+                    rule.setStatus(FORWARD_STATUS_PAUSED);
+                }
+                if (owner != null && (deployed == null || !Objects.equals(targetDialNodeId(deployed), targetDialNodeId(desired)))) {
+                    String blocked = forwardTargetBlockReason(new UserInfo(rule.getUserId(), owner.getRoleId(), owner.getUser()),
+                            rule.getRemoteAddr(), desired);
+                    if (blocked != null) {
+                        return R.err(blocked);
+                    }
+                }
+                return applyDeviceGroupRoute(rule, desired, topologyChanged, demoUserId);
+            }
+        }
+        if (scopeBlocked) {
+            return pauseForNodeScope(rule, demoUserId);
+        }
+        if (!refreshEntry || !Objects.equals(rule.getStatus(), FORWARD_STATUS_ACTIVE) || deployed == null) {
+            return R.ok();
+        }
+        UserTunnel grant = tunnelResolver.resolveUserTunnel(rule.getUserId(), rule);
+        if (isForwardBlocked(rule, grant)) {
+            return R.ok();
+        }
+        Node entry = deployed.getInNodeId() == null ? null : nodeService.getNodeById(deployed.getInNodeId());
+        if (entry == null) {
+            return R.err("入口节点不存在");
+        }
+        String name = buildServiceName(rule.getId(), rule.getUserId(), grant);
+        String interfaceName = Objects.equals(deployed.getType(), TUNNEL_TYPE_PORT_FORWARD) ? rule.getInterfaceName() : null;
+        return updateMainService(entry, name, rule, null, deployed.getType(), deployed, rule.getStrategy(), interfaceName);
+    }
+
+    private R applyDeviceGroupRoute(Forward rule, Tunnel desired, boolean topologyChanged, Long demoUserId) {
+        Forward attempted = new Forward();
+        BeanUtils.copyProperties(rule, attempted, "inFlow", "outFlow", "lastFlowResetAt", "inx");
+        if (topologyChanged) {
+            PortAllocation ports = allocatePorts(desired, rule.getInPort(), rule.getId());
+            if (ports.isHasError()) {
+                return R.err(ports.getErrorMessage());
+            }
+            attempted.setOutPort(ports.getOutPort());
+        }
+        recordDeployedRoute(attempted, desired);
+        NodeInfo nodes = getRequiredNodes(desired, attempted);
+        if (nodes.isHasError()) {
+            return R.err(nodes.getErrorMessage());
+        }
+        UserTunnel grant = tunnelResolver.resolveUserTunnel(rule.getUserId(), rule);
+        boolean keepStopped = Objects.equals(rule.getStatus(), FORWARD_STATUS_PAUSED) || isForwardBlocked(rule, grant);
+        String serviceName = buildServiceName(rule.getId(), rule.getUserId(), grant);
+        return switchForwardDeployment(rule, attempted, desired, null, nodes, grant, serviceName, null, keepStopped, demoUserId);
+    }
+
+    @Override
+    public void queueUserGroupScopeSync(Long groupId, Long demoUserId) {
+        JSONObject payload = new JSONObject();
+        payload.put("userScopeGroupId", groupId);
+        payload.put("demoUserId", demoUserId);
+        payload.put("summary", "应用用户组「" + groupId + "」的可用节点组限制");
+        dispatchGroupSync(groupSyncKey("user-scope:", groupId, demoUserId), payload, List.of());
+    }
+
+    @Override
+    public R retryUserGroupScopeSync(Long groupId, Long demoUserId) {
+        return retryScopeSync(groupId, null, null, demoUserId);
+    }
+
+    @Override
+    public void queueUserScopeSync(Long userId, Long demoUserId) {
+        JSONObject payload = new JSONObject();
+        payload.put("scopeUserId", userId);
+        payload.put("demoUserId", demoUserId);
+        payload.put("summary", "应用用户「" + userId + "」的可用节点组限制");
+        dispatchGroupSync(groupSyncKey("account-scope:", userId, demoUserId), payload, List.of());
+    }
+
+    @Override
+    public void queueNodeScopeSync(Long nodeId, Long demoUserId) {
+        JSONObject payload = new JSONObject();
+        payload.put("scopeNodeId", nodeId);
+        payload.put("demoUserId", demoUserId);
+        payload.put("summary", "检查设备「" + nodeId + "」关联规则的节点组权限");
+        dispatchGroupSync(groupSyncKey("node-scope:", nodeId, demoUserId), payload, List.of(nodeId));
+    }
+
+    @Override
+    public R retryScopeSync(Long groupId, Long userId, Long nodeId, Long demoUserId) {
+        QueryWrapper<Forward> query = new QueryWrapper<Forward>().isNull("tunnel_id").ne("status", FORWARD_STATUS_PAUSED)
+                .eq(userId != null, "user_id", userId);
+        if (groupId != null) {
+            query.inSql("user_id", "SELECT id FROM `user` WHERE group_id = " + groupId);
+        }
+        Supplier<R> sync = () -> syncGroupRules(query, rule -> {
+            if (rule.getTunnelId() != null || Objects.equals(rule.getStatus(), FORWARD_STATUS_PAUSED)) {
+                return R.ok();
+            }
+            if (userId != null && !Objects.equals(rule.getUserId().longValue(), userId)) {
+                return R.ok();
+            }
+            Tunnel deployed = resolveTunnelForStatus(rule);
+            if (nodeId != null && (deployed == null || !forwardingNodeIds(deployed).contains(nodeId))) {
+                return R.ok();
+            }
+            return transactionTemplate.execute(status -> {
+                User owner = userService.getOne(new QueryWrapper<User>().eq("id", rule.getUserId()).last("FOR UPDATE"));
+                if (owner == null || Objects.equals(owner.getRoleId(), ADMIN_ROLE_ID)
+                        || (groupId != null && !Objects.equals(owner.getGroupId(), groupId))) {
+                    return R.ok();
+                }
+                Set<Long> allowed = nodeGroupScope.lockAllowedNodeGroups(owner);
+                if (allowed == null || !nodeScopeBlocked(owner, rule.getInDeviceGroupId(), deployed, allowed)) {
+                    return R.ok();
+                }
+                R result = pauseForNodeScope(rule, demoUserId);
+                if (result.getCode() != 0) {
+                    status.setRollbackOnly();
+                }
+                return result;
+            });
+        });
+        return demoUserId == null ? sync.get() : demoChangeService.withChangeLock(sync);
+    }
+
+    private R pauseForNodeScope(Forward rule, Long demoUserId) {
+        if (Objects.equals(rule.getStatus(), FORWARD_STATUS_PAUSED)) {
+            return R.ok();
+        }
+        return writeGroupForwardChange(rule, demoUserId, () -> pauseForwardForPolicy(rule, null));
+    }
+
+    private R writeGroupForwardChange(Forward rule, Long demoUserId, Supplier<R> write) {
+        return demoUserId == null ? write.get() : writeForwardTransaction(rule, "保存演示规则变更失败",
+                () -> demoChangeService.recordForwardChange(demoUserId, rule.getId(), write));
+    }
+
+    private R syncGroupRules(QueryWrapper<Forward> query, Function<Forward, R> apply) {
+        String error = null;
+        List<Forward> entries;
+        synchronized (portAllocationLock) {
+            // A rule may have been installing with the previous settings while the group save committed.
+            entries = this.list(query.select("id"));
+        }
+        for (Forward entry : entries) {
+            synchronized (portAllocationLock) {
+                Forward rule = this.getById(entry.getId());
+                if (rule == null) {
+                    continue;
+                }
+                try {
+                    R result = apply.apply(rule);
+                    if (result.getCode() != 0) {
+                        error = "转发 " + rule.getId() + "：" + result.getMsg();
+                    }
+                } catch (RuntimeException e) {
+                    error = "转发 " + rule.getId() + " 的配置同步失败";
+                    log.warn(error, e);
+                }
+            }
+        }
+        return error == null ? R.ok() : R.err(error);
+    }
+
+    private static String groupSyncKey(String prefix, Long groupId, Long demoUserId) {
+        return prefix + groupId + (demoUserId == null ? "" : ":demo:" + demoUserId);
+    }
+
+    private void dispatchGroupSync(String key, JSONObject payload, List<Long> nodeIds) {
+        taskQueueService.removeByTypeAndKey("FORWARD_SYNC", key);
+        Long taskId = taskQueueService.enqueue("FORWARD_SYNC", key, payload.toJSONString(), nodeIds, null);
+        if (taskId == null) {
+            throw new IllegalStateException("无法登记转发同步任务 " + key);
+        }
+        taskQueueService.dispatch(taskId);
+    }
+
+    private record IngressPolicy(int mode, Long demoUserId) {}
+
+    private R syncIngressPolicy(Long groupId, IngressPolicy policy) {
+        int directMode = policy.mode();
+        List<Forward> affected;
+        synchronized (portAllocationLock) {
+            if (!isCurrentIngressPolicy(groupId, directMode)) {
+                return R.ok();
+            }
+            affected = this.list(ingressPolicyRules(groupId, directMode).select("id"));
+        }
+        String error = null;
+        for (Forward entry : affected) {
+            synchronized (portAllocationLock) {
+                if (!isCurrentIngressPolicy(groupId, directMode)) {
+                    return R.ok();
+                }
+                Forward rule = this.getOne(ingressPolicyRules(groupId, directMode).eq("id", entry.getId()));
+                if (rule == null) {
+                    continue;
+                }
+                try {
+                    R applied = applyIngressPolicy(rule, policy);
+                    if (applied.getCode() != 0) {
+                        error = Objects.toString(applied.getMsg(), "应用入口策略失败");
+                        log.warn("转发 {} 的入口策略同步失败: {}", rule.getId(), error);
+                    }
+                } catch (RuntimeException e) {
+                    error = "转发 " + rule.getId() + " 的入口策略同步失败";
+                    log.warn(error, e);
+                }
+            }
+        }
+        return error == null ? R.ok() : R.err(error);
+    }
+
+    private boolean isCurrentIngressPolicy(Long groupId, int directMode) {
+        DeviceGroup group = deviceGroupService.getById(groupId);
+        return group != null && Objects.equals(group.getDirectForwardMode(), directMode);
+    }
+
+    private R applyIngressPolicy(Forward rule, IngressPolicy policy) {
+        if (policy.mode() == 0) {
+            return pauseForIngressPolicy(rule, policy);
+        }
+        TaskQueue recovery = findPendingDeploymentRecovery(rule.getId());
+        if (recovery != null) {
+            taskQueueService.dispatch(recovery.getId());
+            return R.err("转发路径仍在恢复，入口策略将重试同步");
+        }
+        Tunnel direct = tunnelResolver.resolveTunnel(null, rule.getInDeviceGroupId(), null);
+        if (direct == null || !Integer.valueOf(TUNNEL_STATUS_ACTIVE).equals(direct.getStatus())) {
+            return R.err("入口设备组不可用");
+        }
+        User owner = userService.getById(rule.getUserId());
+        if (owner == null || forwardTargetBlockReason(
+                new UserInfo(rule.getUserId(), owner.getRoleId(), owner.getUser()), rule.getRemoteAddr(), direct) != null) {
+            // 目标可能只允许从原来的出口访问，先暂停并保留配置供用户修正。
+            return pauseForIngressPolicy(rule, policy);
+        }
+        NodeInfo nodes = getRequiredNodes(direct, rule);
+        if (nodes.isHasError()) {
+            return R.err(nodes.getErrorMessage());
+        }
+        Forward attempted = new Forward();
+        BeanUtils.copyProperties(rule, attempted, "inFlow", "outFlow", "lastFlowResetAt", "inx");
+        attempted.setOutDeviceGroupId(null);
+        attempted.setOutPort(null);
+        recordDeployedRoute(attempted, direct);
+        UserTunnel grant = tunnelResolver.resolveUserTunnel(rule.getUserId(), rule);
+        boolean keepStopped = !Objects.equals(rule.getStatus(), FORWARD_STATUS_ACTIVE) || isForwardBlocked(rule, grant)
+                || nodeScopeBlocked(owner, rule.getInDeviceGroupId(), direct);
+        return switchForwardDeployment(rule, attempted, direct, null, nodes, grant,
+                buildServiceName(rule.getId(), rule.getUserId(), grant), policy, keepStopped, null);
+    }
+
+    private R pauseForIngressPolicy(Forward rule, IngressPolicy policy) {
+        return writeForwardTransaction(rule, "保存入口策略暂停状态失败", () -> {
+            if (!lockActiveIngressPolicy(rule, policy)) {
+                return R.ok();
+            }
+            return writeIngressPolicyChange(rule, policy, () -> pauseForwardForPolicy(rule, null));
+        });
+    }
+
+    private boolean lockActiveIngressPolicy(Forward rule, IngressPolicy policy) {
+        DeviceGroup group = deviceGroupService.getOne(new QueryWrapper<DeviceGroup>()
+                .select("id", "direct_forward_mode").eq("id", rule.getInDeviceGroupId()).last("FOR UPDATE"));
+        return group != null && Objects.equals(group.getDirectForwardMode(), policy.mode());
+    }
+
+    private R writeIngressPolicyChange(Forward rule, IngressPolicy policy, Supplier<R> write) {
+        return policy.demoUserId() == null ? write.get()
+                : demoChangeService.recordForwardChange(policy.demoUserId(), rule.getId(), write);
+    }
+
+    @Override
+    public R syncRestoredForward(Long forwardId) {
+        return syncForwardOrQueue(forwardId, null, false, true);
+    }
+
+    private R syncForwardOrQueue(Long forwardId, Integer tunnelId, boolean checkTunnel, boolean configurationChanged) {
+        synchronized (portAllocationLock) {
+            Forward forward = this.getById(forwardId);
+            if (forward == null || (checkTunnel && !Objects.equals(forward.getTunnelId(), tunnelId))) {
+                return R.ok();
+            }
+            String key = String.valueOf(forwardId);
+            TaskQueue pending = taskQueueService.getOne(new QueryWrapper<TaskQueue>()
+                    .eq("task_type", "FORWARD_SYNC").eq("dedup_key", key).eq("status", "PENDING"));
+            if (!configurationChanged && pending == null) {
+                return R.ok();
+            }
+            String reportedServiceName = pending == null || pending.getPayload() == null ? null
+                    : JSONObject.parseObject(pending.getPayload()).getString("reportedServiceName");
+            Tunnel tunnel = resolveTunnelForStatus(forward);
+            R result;
+            try {
+                result = syncForwardConfig(forward, tunnel, reportedServiceName);
+            } catch (RuntimeException e) {
+                log.warn("同步转发 {} 失败", forwardId, e);
+                result = R.err("下发转发配置失败：" + e.getMessage());
+            }
+            if (result.getCode() == 0) {
+                taskQueueService.removeByTypeAndKey("FORWARD_SYNC", key);
+                return result;
+            }
+            String reason = result.getMsg();
+            R queued = writeForwardTransaction(forward, "同步补送任务保存失败", () ->
+                    enqueueForwardSyncTask(forward, tunnel, reason, reportedServiceName) != null
+                            ? R.ok() : R.err("同步补送任务保存失败"));
+            return queued.getCode() == 0 ? result : R.err(reason + "，" + queued.getMsg());
+        }
+    }
+
+    @Override
+    public void syncForNodeAddressChange(Long nodeId, List<Long> tunnelIds) {
+        List<Forward> candidates = this.list(new QueryWrapper<Forward>()
+                .eq("status", FORWARD_STATUS_ACTIVE)
+                .and(query -> query.isNotNull("out_device_group_id")
+                        .or(!tunnelIds.isEmpty()).in(!tunnelIds.isEmpty(), "tunnel_id", tunnelIds)));
+        Set<Long> groupIds = deviceGroupService.list(new QueryWrapper<DeviceGroup>().select("id").eq("node_id", nodeId))
+                .stream().map(DeviceGroup::getId).collect(Collectors.toSet());
+
+        for (Forward forward : candidates) {
+            boolean affected;
+            if (forward.getTunnelId() != null) {
+                affected = tunnelIds.contains(forward.getTunnelId().longValue());
+            } else {
+                List<ChainExitHop> hops = ChainExit.parse(forward.getChainHops());
+                affected = hops.isEmpty()
+                        ? groupIds.contains(forward.getOutDeviceGroupId())
+                                || ExitFailover.parse(forward.getBackupOutNodeIds()).contains(nodeId)
+                        : ChainExit.nodeIds(hops).contains(nodeId);
+            }
+            if (affected) {
+                Tunnel tunnel = resolveTunnelForStatus(forward);
+                Long taskId = enqueueForwardSyncTask(forward, tunnel, null, null);
+                if (taskId == null) {
+                    throw new IllegalStateException("无法登记转发 " + forward.getId() + " 的节点地址同步任务");
+                }
+                taskQueueService.dispatch(taskId);
+            }
+        }
+    }
+
+    private R updateForwardConfig(ForwardUpdateDto forwardUpdateDto) {
         // 1. 获取当前用户信息
         UserInfo currentUser = getCurrentUserInfo();
         if (currentUser.getRoleId() != ADMIN_ROLE_ID) {
             User user = userService.getById(currentUser.getUserId());
             if (user == null) return R.err("用户不存在");
             if (user.getStatus() == 0) return R.err("用户已到期或被禁用");
-            // 更新成功后规则会被设为运行中并重新下发，不拦截的话流量用完被暂停的规则改一下就恢复了。
-            // 只拦普通用户本人：隧道变更时 TunnelServiceImpl 会以管理员身份批量同步规则，不能被个别用户卡住
-            String blockReason = ruleServiceBlockReason(user, System.currentTimeMillis());
+            // 更新会下发配置，先确认当前账号可以使用转发服务。
+            String blockReason = currentRuleServiceBlockReason(user);
             if (blockReason != null) {
                 return R.err(RULE_SERVICE_BLOCKED_CODE, blockReason);
             }
@@ -338,13 +942,21 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return R.err("转发不存在");
         }
 
-        // 管理员编辑自己的规则受到期和流量限制；编辑别人的规则按原来的做法不拦
-        if (!tunnelSync && currentUser.getRoleId() == ADMIN_ROLE_ID
+        TaskQueue deploymentRecovery = findPendingDeploymentRecovery(existForward.getId());
+        if (deploymentRecovery != null) {
+            taskQueueService.dispatch(deploymentRecovery.getId());
+            return R.err("转发路径仍在恢复，请稍后再编辑");
+        }
+
+        // 管理员编辑自己的规则检查额度，编辑其他账号的规则时检查所属账号能否运行。
+        if (currentUser.getRoleId() == ADMIN_ROLE_ID
                 && Objects.equals(currentUser.getUserId(), existForward.getUserId())) {
             String adminBlockReason = adminBlockReason(userService.getById(currentUser.getUserId()), System.currentTimeMillis());
             if (adminBlockReason != null) {
                 return R.err(RULE_SERVICE_BLOCKED_CODE, adminBlockReason);
             }
+        } else if (currentUser.getRoleId() == ADMIN_ROLE_ID && isOwnerInactive(existForward)) {
+            return R.err(RULE_SERVICE_BLOCKED_CODE, "规则所属用户已停用、到期或没有套餐");
         }
 
         // 3. 检查隧道是否存在和可用
@@ -354,6 +966,9 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
         if (tunnel.getStatus() != TUNNEL_STATUS_ACTIVE) {
             return R.err("隧道已禁用，无法更新转发");
+        }
+        if (nodeScopeBlocked(userService.getById(existForward.getUserId()), forwardUpdateDto.getInDeviceGroupId(), tunnel)) {
+            return R.err(RULE_SERVICE_BLOCKED_CODE, "设备组不在规则所属用户的可用节点组范围内");
         }
         String groupError = forwardGroupError(currentUser, forwardUpdateDto.getGroupId(), existForward.getGroupId());
         if (groupError != null) {
@@ -380,6 +995,13 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
         if (currentUser.getRoleId() != ADMIN_ROLE_ID && isTunnelGrantExpired(userTunnel, System.currentTimeMillis())) {
             return R.err(RULE_SERVICE_BLOCKED_CODE, TUNNEL_GRANT_EXPIRED);
+        }
+        if (userTunnel != null && !Objects.equals(userTunnel.getStatus(), 1)) {
+            return R.err(RULE_SERVICE_BLOCKED_CODE, "隧道权限已禁用");
+        }
+        boolean wasPaused = Objects.equals(existForward.getStatus(), FORWARD_STATUS_PAUSED);
+        if (!wasPaused && forwardUpdateDto.getTunnelId() != null && hasExhaustedGrantQuota(userTunnel)) {
+            return R.err(RULE_SERVICE_BLOCKED_CODE, "隧道权限流量已用完");
         }
 
         // 5. 检查权限和限制
@@ -427,79 +1049,137 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return R.err("你没有该隧道权限");
         }
 
-        // 6~9. 更新Forward对象、下发Gost配置、落库：与创建共用同一把锁，避免并发的创建/更新
-        // 请求都读到目标端口空闲、各自往同一物理端口下发监听（见 portAllocationLock 上的说明）
-        synchronized (portAllocationLock) {
-            // 6. 更新Forward对象
-            Forward updatedForward = updateForwardEntity(forwardUpdateDto, existForward, tunnel, backupsChanged);
+        // 6. 更新Forward对象
+        Forward updatedForward = updateForwardEntity(forwardUpdateDto, existForward, tunnel, backupsChanged);
 
-            // 7. 获取所需的节点信息
-            NodeInfo nodeInfo = getRequiredNodes(tunnel);
-            if (nodeInfo.isHasError()) {
-                return R.err(nodeInfo.getErrorMessage());
-            }
-
-            // 8. 调用Gost服务更新转发
-            R gostResult;
-            if (tunnelChanged || backupsChanged) {
-                // 隧道变化时：先删除原配置，再创建新配置
-                gostResult = updateGostServicesWithTunnelChange(existForward, updatedForward, tunnel, permissionResult != null ? permissionResult.getLimiter() : null, nodeInfo, userTunnel);
-            } else {
-                // 隧道未变化时：直接更新配置
-                gostResult = updateGostServices(updatedForward, tunnel, permissionResult != null ? permissionResult.getLimiter() : null, nodeInfo, userTunnel);
-            }
-
-            String serviceName = buildServiceName(updatedForward.getId(), updatedForward.getUserId(), userTunnel);
-            return saveUpdatedForward(updatedForward, existForward, tunnel, tunnelChanged, serviceName, gostResult);
+        // 7. 获取所需的节点信息
+        NodeInfo nodeInfo = getRequiredNodes(tunnel, updatedForward);
+        if (nodeInfo.isHasError()) {
+            return R.err(nodeInfo.getErrorMessage());
         }
+
+        // 8. 调用Gost服务更新转发
+        R gostResult;
+        boolean topologyChanged = tunnelChanged || backupsChanged || isExitProtocolChanged(existForward, tunnel);
+        if (wasPaused && !topologyChanged) {
+            R recovery = registerPausedEditRecovery(existForward, forwardingNodeIds(tunnel));
+            if (recovery.getCode() != 0) {
+                return recovery;
+            }
+        }
+        String serviceName = buildServiceName(updatedForward.getId(), updatedForward.getUserId(), userTunnel);
+        if (topologyChanged) {
+            return switchForwardDeployment(existForward, updatedForward, tunnel,
+                    permissionResult != null ? permissionResult.getLimiter() : null, nodeInfo, userTunnel, serviceName);
+        }
+        gostResult = updateGostServices(updatedForward, tunnel, permissionResult != null ? permissionResult.getLimiter() : null,
+                nodeInfo, userTunnel, false);
+        return saveUpdatedForward(updatedForward, existForward, tunnel, false, serviceName, gostResult);
+    }
+
+    // 节点更新可能重新启动监听，先保存暂停补偿任务，才能安全地下发已暂停规则的编辑。
+    R registerPausedEditRecovery(Forward forward, Set<Long> nodeIds) {
+        return writeForwardTransaction(forward, "暂停补送任务保存失败，未下发修改", () -> {
+            TaskQueue pending = taskQueueService.getOne(new QueryWrapper<TaskQueue>()
+                    .eq("task_type", "FORWARD_SYNC").eq("dedup_key", String.valueOf(forward.getId())).eq("status", "PENDING"));
+            String reportedServiceName = pending == null || pending.getPayload() == null ? null
+                    : JSONObject.parseObject(pending.getPayload()).getString("reportedServiceName");
+            return enqueueForwardSyncTask(forward, nodeIds, null, reportedServiceName) != null
+                    ? R.ok() : R.err("暂停补送任务保存失败，未下发修改");
+        });
     }
 
     /**
      * 配置推送后保存规则。编辑不改变运行状态：已暂停的规则保存后仍然暂停，否则修改规则或隧道会让
      * 流量用完、账号到期和用户自己暂停的规则恢复运行；其余规则保存后为运行中。
      */
-    R saveUpdatedForward(Forward updatedForward, Forward existForward, Tunnel tunnel, boolean tunnelChanged, String serviceName, R gostResult) {
+    R saveUpdatedForward(Forward updatedForward, Forward existForward, Tunnel tunnel, boolean topologyChanged, String serviceName, R gostResult) {
         boolean wasPaused = Objects.equals(existForward.getStatus(), FORWARD_STATUS_PAUSED);
         int statusAfterSave = wasPaused ? FORWARD_STATUS_PAUSED : FORWARD_STATUS_ACTIVE;
 
         if (gostResult.getCode() != 0) {
-            if (isNodeOfflineFailure(gostResult)) {
-                // 节点当前离线：更新内容正常保存，只是暂时无法把配置推送到节点，不应因此阻止保存。
-                // 隧道未发生变化的情况下才登记重试队列（隧道变更+离线的场景更复杂，暂不自动重试，走原有手动兜底）。
-                log.warn("转发 {} 更新成功，但目标节点当前离线，配置暂未同步：{}", updatedForward.getId(), gostResult.getMsg());
-                updatedForward.setStatus(statusAfterSave);
-                boolean savedOffline = this.updateById(updatedForward);
-                if (savedOffline && !tunnelChanged) {
-                    enqueueForwardSyncTask(updatedForward, tunnel, gostResult.getMsg());
-                }
-                return savedOffline
-                        ? okWithMsg("端口转发已更新，但目标节点当前离线，已加入同步重试队列，节点上线后会自动补推配置")
-                        : R.err("端口转发更新失败");
+            if (topologyChanged) {
+                return gostResult;
             }
-            return wasPaused ? keepPausedAfterPush(updatedForward, tunnel, serviceName, gostResult) : gostResult;
+            if (isNodeOfflineFailure(gostResult)) {
+                updatedForward.setStatus(statusAfterSave);
+                if (wasPaused) {
+                    return persistForwardEdit(updatedForward, existForward, tunnel)
+                            ? okWithMsg("端口转发已更新，节点当前离线，等待同步暂停状态；恢复时会下发最新配置")
+                            : R.err("端口转发更新失败，暂停补送任务已保存");
+                }
+                return writeForwardTransaction(updatedForward, "端口转发更新失败", () -> {
+                    if (!persistForwardEdit(updatedForward, existForward, tunnel)) {
+                        return R.err("端口转发更新失败");
+                    }
+                    return enqueueForwardSyncTask(updatedForward, tunnel, gostResult.getMsg()) != null
+                            ? okWithMsg("端口转发已更新，但目标节点当前离线，已加入同步重试队列，节点上线后会自动补推配置")
+                            : R.err("补送任务保存失败，转发规则未更新");
+                });
+            }
+            updatedForward.setStatus(wasPaused ? FORWARD_STATUS_PAUSED : FORWARD_STATUS_ERROR);
+            if (!wasPaused) {
+                updateForwardStatus(updatedForward.getId(), FORWARD_STATUS_ERROR);
+            }
+            return gostResult;
         }
 
         updatedForward.setStatus(statusAfterSave);
         if (wasPaused) {
-            R pauseResult = keepPausedAfterPush(updatedForward, tunnel, serviceName, gostResult);
+            R pauseResult = pauseOnNodes(tunnel, serviceName);
             if (pauseResult.getCode() != 0) {
                 // 配置已经推送成功，修改要保存；服务可能已经启动，交给队列重新推送并暂停
                 log.warn("转发 {} 更新后重新暂停失败：{}", updatedForward.getId(), pauseResult.getMsg());
-                boolean savedPaused = this.updateById(updatedForward);
-                if (savedPaused) {
-                    enqueueForwardSyncTask(updatedForward, tunnel, pauseResult.getMsg());
+                if (!persistForwardEdit(updatedForward, existForward, tunnel)) {
+                    return R.err("端口转发更新失败，暂停补送任务已保存");
                 }
-                return savedPaused
-                        ? okWithMsg("端口转发已更新，但暂停服务未成功（节点可能离线），已加入同步重试队列")
-                        : R.err("端口转发更新失败");
+                R pending = R.ok(Map.of("syncPending", true));
+                pending.setMsg("端口转发已更新，但暂停服务未成功（节点可能离线），已加入同步重试队列");
+                return pending;
             }
         }
-        boolean result = this.updateById(updatedForward);
+        boolean result = persistForwardEdit(updatedForward, existForward, tunnel);
+        if (result) {
+            taskQueueService.removeByTypeAndKey("FORWARD_SYNC", String.valueOf(updatedForward.getId()));
+        }
         return result ? R.ok("端口转发更新成功") : R.err("端口转发更新失败");
+    }
+
+    private boolean persistForwardEdit(Forward updatedForward, Forward existForward, Tunnel tunnel) {
+        if (Objects.equals(existForward.getTunnelId(), updatedForward.getTunnelId())
+                && Objects.equals(existForward.getInDeviceGroupId(), updatedForward.getInDeviceGroupId())) {
+            return updateForwardRecord(updatedForward, existForward);
+        }
+        return writeForwardTransaction(updatedForward, "保存转发流量入口历史失败", () -> {
+            FlowBillingHistory.Route previous = flowBillingHistory.configuredRoute(existForward.getTunnelId(), existForward.getInDeviceGroupId());
+            FlowBillingHistory.Route next = FlowBillingHistory.Route.of(updatedForward, tunnel);
+            if (!updateForwardRecord(updatedForward, existForward)) {
+                return R.err("端口转发更新失败");
+            }
+            long effectiveAt = updatedForward.getUpdatedTime() == null ? System.currentTimeMillis() : updatedForward.getUpdatedTime();
+            flowBillingHistory.recordRouteChange(updatedForward.getId(), previous, next, effectiveAt);
+            return R.ok();
+        }).getCode() == 0;
+    }
+
+    private boolean updateForwardRecord(Forward updatedForward, Forward existForward) {
+        boolean clearGroup = updatedForward.getGroupId() == null && existForward.getGroupId() != null;
+        boolean clearOutPort = updatedForward.getOutPort() == null && existForward.getOutPort() != null;
+        if (clearGroup || clearOutPort) {
+            return this.update(updatedForward, new UpdateWrapper<Forward>()
+                    .eq("id", updatedForward.getId()).set(clearGroup, "group_id", null).set(clearOutPort, "out_port", null));
+        }
+        return this.updateById(updatedForward);
     }
 
     @Override
     public R deleteForward(Long id) {
+        synchronized (portAllocationLock) {
+            return deleteForwardLocked(id);
+        }
+    }
+
+    private R deleteForwardLocked(Long id) {
         // 1. 获取当前用户信息
         UserInfo currentUser = getCurrentUserInfo();
 
@@ -540,7 +1220,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
 
         // 7. 删除转发记录
-        boolean result = this.removeById(id);
+        boolean result = archiveAndDeleteForward(forward, tunnel);
         if (result) {
             taskQueueService.removeByTypeAndKey("FORWARD_SYNC", String.valueOf(id));
             return R.ok("端口转发删除成功");
@@ -550,17 +1230,60 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     @Override
+    public R deleteForwardsForGrant(UserTunnel grant) {
+        return deleteDeployedForwards(new QueryWrapper<Forward>()
+                .eq("user_id", grant.getUserId()).eq("tunnel_id", grant.getTunnelId()), grant);
+    }
+
+    @Override
+    public R deleteForwardsForUser(Long userId) {
+        return deleteDeployedForwards(new QueryWrapper<Forward>().eq("user_id", userId), null);
+    }
+
+    private R deleteDeployedForwards(QueryWrapper<Forward> query, UserTunnel grantOverride) {
+        synchronized (portAllocationLock) {
+            String error = null;
+            for (Forward forward : this.list(query)) {
+                Tunnel tunnel = tunnelResolver.resolveTunnel(forward);
+                UserTunnel grant = grantOverride != null ? grantOverride : tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
+                R result = tunnel == null ? R.err("隧道不存在") : deleteDeployedServices(forward, tunnel, grant);
+                if (result.getCode() != 0) {
+                    // 保留暂停的规则，等待节点重新连接或管理员重试删除。
+                    applyForwardPause(forward, tunnel, grant, null);
+                    error = result.getMsg();
+                } else if (!archiveAndDeleteForward(forward, tunnel)) {
+                    applyForwardPause(forward, tunnel, grant, null);
+                    error = "转发记录删除失败";
+                } else {
+                    taskQueueService.removeByTypeAndKey("FORWARD_SYNC", String.valueOf(forward.getId()));
+                }
+            }
+            return error == null ? R.ok() : R.err(error);
+        }
+    }
+
+    @Override
     public R pauseForward(Long id) {
-        return changeForwardStatus(id, FORWARD_STATUS_PAUSED, "暂停", "PauseService");
+        synchronized (portAllocationLock) {
+            return changeForwardStatus(id, false);
+        }
     }
 
     @Override
     public R resumeForward(Long id) {
-        return changeForwardStatus(id, FORWARD_STATUS_ACTIVE, "恢复", "ResumeService");
+        synchronized (portAllocationLock) {
+            return changeForwardStatus(id, true);
+        }
     }
 
     @Override
     public R forceDeleteForward(Long id) {
+        synchronized (portAllocationLock) {
+            return forceDeleteForwardLocked(id);
+        }
+    }
+
+    private R forceDeleteForwardLocked(Long id) {
         // 1. 获取当前用户信息
         UserInfo currentUser = getCurrentUserInfo();
 
@@ -571,7 +1294,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
 
         // 3. 直接删除转发记录，跳过GOST服务删除
-        boolean result = this.removeById(id);
+        boolean result = archiveAndDeleteForward(forward, tunnelResolver.resolveTunnel(forward));
         if (result) {
             taskQueueService.removeByTypeAndKey("FORWARD_SYNC", String.valueOf(id));
             return R.ok("端口转发强制删除成功");
@@ -580,177 +1303,286 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
     }
 
+    private boolean archiveAndDeleteForward(Forward forward, Tunnel tunnel) {
+        return writeForwardTransaction(forward, "保存已删除规则的流量归属失败", () -> {
+            if (!this.removeById(forward.getId())) {
+                return R.err("转发记录删除失败");
+            }
+            FlowBillingHistory.Route route = FlowBillingHistory.Route.of(forward, tunnel);
+            flowBillingHistory.archiveForward(forward, route, System.currentTimeMillis());
+            return R.ok();
+        }).getCode() == 0;
+    }
+
     @Override
+    @Transactional
     public R clearForwardFlow(List<Long> ids) {
         if (ids == null || ids.isEmpty()) {
             return R.err("请选择要清空流量的规则");
         }
         UserInfo currentUser = getCurrentUserInfo();
         Set<Long> unique = new LinkedHashSet<>(ids);
-        for (Long id : unique) {
-            if (validateForwardExists(id, currentUser) == null) {
-                return R.err("转发规则不存在或无权限操作");
-            }
+        List<Forward> selected = this.list(new QueryWrapper<Forward>()
+                .select("id").in("id", unique)
+                .eq(currentUser.getRoleId() != ADMIN_ROLE_ID, "user_id", currentUser.getUserId())
+                .orderByAsc("id").last("FOR UPDATE"));
+        if (selected.size() != unique.size()) {
+            return R.err("转发规则不存在或无权限操作");
         }
-        // 直接把计数归零：节点上报流量是在数据库里累加（in_flow = in_flow + x），清空和上报不会互相覆盖
-        this.update(null, new UpdateWrapper<Forward>().in("id", unique)
+        int updated = baseMapper.update(null, new UpdateWrapper<Forward>().in("id", unique)
                 .set("in_flow", 0L)
-                .set("out_flow", 0L));
+                .set("out_flow", 0L)
+                .set("last_flow_reset_at", System.currentTimeMillis()));
+        if (updated != unique.size()) {
+            throw new IllegalStateException("规则流量重置失败");
+        }
         return R.ok();
     }
 
-    /**
-     * 改变转发状态（暂停/恢复）
-     */
-    private R changeForwardStatus(Long id, int targetStatus, String operation, String gostMethod) {
-        // 1. 获取当前用户信息
+    private R changeForwardStatus(Long id, boolean resume) {
         UserInfo currentUser = getCurrentUserInfo();
-
-        if (currentUser.getRoleId() != ADMIN_ROLE_ID) {
+        boolean admin = currentUser.getRoleId() == ADMIN_ROLE_ID;
+        if (!admin) {
             User user = userService.getById(currentUser.getUserId());
             if (user == null) return R.err("用户不存在");
-            if (user.getStatus() == 0) return R.err("用户已到期或被禁用");
+            if (Objects.equals(user.getStatus(), 0)) return R.err("用户已到期或被禁用");
         }
 
-
-        // 2. 检查转发是否存在
         Forward forward = validateForwardExists(id, currentUser);
         if (forward == null) {
             return R.err("转发不存在");
         }
-
-        // 3. 获取隧道信息；设备组还在但没有设备（无设备）时拼不出隧道，用不带节点的占位隧道继续，
-        //    后面取节点时失败会记录目标状态并登记同步任务（见 saveStatusPendingSync）
-        Tunnel tunnel = tunnelResolver.resolveTunnel(forward);
-        if (tunnel == null) {
-            tunnel = unassignedDeviceTunnel(forward);
-        }
+        Tunnel tunnel = resolveTunnelForStatus(forward);
         if (tunnel == null) {
             return R.err("隧道不存在");
         }
 
-        // 4. 恢复服务时需要额外检查
-        UserTunnel userTunnel = null;
-        if (targetStatus == FORWARD_STATUS_ACTIVE) {
-            if (tunnel.getStatus() != TUNNEL_STATUS_ACTIVE) {
-                return R.err("隧道已禁用，无法恢复服务");
-            }
-
-            // 管理员恢复自己的规则看到期和流量，不要求套餐
-            if (currentUser.getRoleId() == ADMIN_ROLE_ID && Objects.equals(currentUser.getUserId(), forward.getUserId())) {
-                String adminBlockReason = adminBlockReason(userService.getById(currentUser.getUserId()), System.currentTimeMillis());
-                if (adminBlockReason != null) {
-                    return R.err(RULE_SERVICE_BLOCKED_CODE, adminBlockReason);
-                }
-            }
-
-            // 普通用户需要检查流量和账户状态
-            if (currentUser.getRoleId() != ADMIN_ROLE_ID) {
-                R flowCheckResult = checkUserFlowLimits(currentUser.getUserId(), forward);
-                if (flowCheckResult.getCode() != 0) {
-                    return flowCheckResult;
-                }
-
-                userTunnel = tunnelResolver.resolveUserTunnel(currentUser.getUserId(), forward);
-                if (userTunnel == null) {
-                    return R.err("你没有该隧道权限");
-                }
-
-                if (userTunnel.getStatus() != 1) {
-                    return R.err("隧道被禁用");
-                }
-            }
+        UserTunnel userTunnel = tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
+        if (!admin && userTunnel == null) {
+            return R.err("你没有该隧道权限");
+        }
+        if (!resume) {
+            return applyForwardPause(forward, tunnel, userTunnel, null);
         }
 
-        // 5. 权限检查（仅普通用户需要）
-        if (currentUser.getRoleId() != ADMIN_ROLE_ID && userTunnel == null) {
-            userTunnel = tunnelResolver.resolveUserTunnel(currentUser.getUserId(), forward);
-            if (userTunnel == null) {
-                return R.err("你没有该隧道权限");
+        String ingressError = currentIngressPolicyError(forward);
+        if (ingressError != null) {
+            return R.err(ingressError);
+        }
+
+        if (!Integer.valueOf(TUNNEL_STATUS_ACTIVE).equals(tunnel.getStatus())) {
+            return R.err(forward.getTunnelId() == null ? "设备组类型不允许转发，无法恢复服务" : "隧道已禁用，无法恢复服务");
+        }
+        if (userTunnel != null && !Objects.equals(userTunnel.getStatus(), 1)) {
+            return R.err("隧道权限已禁用");
+        }
+        if (isLegacyGrantMissing(forward, userTunnel)) {
+            return R.err("规则所属用户没有隧道权限");
+        }
+        if (isTunnelGrantExpired(userTunnel, System.currentTimeMillis())) {
+            return R.err(RULE_SERVICE_BLOCKED_CODE, TUNNEL_GRANT_EXPIRED);
+        }
+        if (forward.getTunnelId() != null && hasExhaustedGrantQuota(userTunnel)) {
+            return R.err(RULE_SERVICE_BLOCKED_CODE, "隧道权限流量已用完");
+        }
+        User owner = userService.getById(forward.getUserId());
+        if (nodeScopeBlocked(owner, forward.getInDeviceGroupId(), tunnel)) {
+            return R.err(RULE_SERVICE_BLOCKED_CODE, "设备组不在规则所属用户的可用节点组范围内");
+        }
+        if (admin && Objects.equals(currentUser.getUserId(), forward.getUserId())) {
+            String reason = adminBlockReason(owner, System.currentTimeMillis());
+            if (reason != null) {
+                return R.err(RULE_SERVICE_BLOCKED_CODE, reason);
             }
+        } else if (!admin) {
+            String reason = currentRuleServiceBlockReason(owner);
+            if (reason != null) {
+                return R.err(RULE_SERVICE_BLOCKED_CODE, reason);
+            }
+        } else if (isOwnerInactive(owner)) {
+            return R.err(RULE_SERVICE_BLOCKED_CODE, "规则所属用户已停用、到期或没有套餐");
+        } else if (owner != null && owner.hasExhaustedTraffic()) {
+            return R.err(RULE_SERVICE_BLOCKED_CODE, "规则所属用户流量已用完");
         }
 
-        // 6. 确保获取UserTunnel用于构建服务名称（包括管理员用户）
-        if (userTunnel == null) {
-            // 通过forward记录获取原始的用户ID来查找UserTunnel
-            userTunnel = tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
-        }
-
-        boolean pausing = "PauseService".equals(gostMethod);
-
-        // 7. 获取所需的节点信息
+        // 按当前配置恢复，避免节点直接启动暂停前的旧套餐限速。
         NodeInfo nodeInfo = getRequiredNodes(tunnel);
-        if (nodeInfo.isHasError()) {
-            // 入口 / 出口没有设备时也要能暂停、恢复：先记录目标状态，等设备就绪后由同步队列推送配置（已暂停的推送后再暂停）
-            return saveStatusPendingSync(forward, tunnel, targetStatus, nodeInfo.getErrorMessage());
-        }
-
-        // 8. 调用Gost服务
-        String serviceName = buildServiceName(forward.getId(), forward.getUserId(), userTunnel);
-        GostDto gostResult;
-
-        if (pausing) {
-            gostResult = GostUtil.PauseService(nodeInfo.getInNode().getId(), serviceName);
-            if (!isGostOperationSuccess(gostResult)) {
-                // 节点离线或服务还没同步到节点（未同步的规则）：同样先记为已暂停，交给同步队列补推
-                return saveStatusPendingSync(forward, tunnel, targetStatus, gostResult.getMsg());
-            }
-
-            // 隧道转发需要同时暂停远端服务
-            if (tunnel.getType() == TUNNEL_TYPE_TUNNEL_FORWARD && nodeInfo.getOutNode() != null) {
-                // 主出口和备用出口上的远端服务一起暂停
-                for (Long outNodeId : ExitFailover.allOutNodeIds(tunnel)) {
-                    GostDto remoteResult = GostUtil.PauseRemoteService(outNodeId, serviceName);
-                    if (!isGostOperationSuccess(remoteResult)) {
-                        return saveStatusPendingSync(forward, tunnel, targetStatus, remoteResult.getMsg());
-                    }
-                }
-                // 链式出口第 2 跳起的中继服务（第 1 跳就是上面的出口）
-                for (Map.Entry<Long, String> hop : chainHopServicesAfterFirst(tunnel, serviceName)) {
-                    GostDto hopResult = GostUtil.PauseRemoteService(hop.getKey(), hop.getValue());
-                    if (!isGostOperationSuccess(hopResult)) {
-                        return saveStatusPendingSync(forward, tunnel, targetStatus, hopResult.getMsg());
-                    }
-                }
-            }
-        } else {
-            gostResult = GostUtil.ResumeService(nodeInfo.getInNode().getId(), serviceName);
-            if (!isGostOperationSuccess(gostResult)) {
-                // 节点离线或服务还没同步到节点（未同步的规则）：先记为运行中，交给同步队列推送配置（推送即启动服务）
-                return saveStatusPendingSync(forward, tunnel, targetStatus, gostResult.getMsg());
-            }
-
-            // 隧道转发需要同时恢复远端服务
-            if (tunnel.getType() == TUNNEL_TYPE_TUNNEL_FORWARD && nodeInfo.getOutNode() != null) {
-                for (Long outNodeId : ExitFailover.allOutNodeIds(tunnel)) {
-                    GostDto remoteResult = GostUtil.ResumeRemoteService(outNodeId, serviceName);
-                    if (!isGostOperationSuccess(remoteResult)) {
-                        return saveStatusPendingSync(forward, tunnel, targetStatus, remoteResult.getMsg());
-                    }
-                }
-                for (Map.Entry<Long, String> hop : chainHopServicesAfterFirst(tunnel, serviceName)) {
-                    GostDto hopResult = GostUtil.ResumeRemoteService(hop.getKey(), hop.getValue());
-                    if (!isGostOperationSuccess(hopResult)) {
-                        return saveStatusPendingSync(forward, tunnel, targetStatus, hopResult.getMsg());
-                    }
-                }
+        if (!nodeInfo.isHasError()) {
+            String settingsError = entrySettingsError(nodeInfo.getInNode(), tunnel, forward);
+            if (settingsError != null) {
+                return R.err(settingsError);
             }
         }
-
-        if (!isGostOperationSuccess(gostResult)) {
-            return R.err(operation + "服务失败：" + gostResult.getMsg());
+        R result = nodeInfo.isHasError()
+                ? R.err(nodeInfo.getErrorMessage())
+                : updateGostServices(forward, tunnel, null, nodeInfo, userTunnel, false);
+        if (result.getCode() != 0) {
+            return saveStatusPendingSync(forward, tunnel, FORWARD_STATUS_ACTIVE, result.getMsg());
         }
+        return saveSyncedStatus(forward, FORWARD_STATUS_ACTIVE);
+    }
 
-        // 9. 更新转发状态
-        forward.setStatus(targetStatus);
-        forward.setUpdatedTime(System.currentTimeMillis());
-        boolean result = this.updateById(forward);
+    @Override
+    public R pauseForwardForPolicy(Long id, String reportedServiceName) {
+        synchronized (portAllocationLock) {
+            Forward forward = this.getById(id);
+            if (forward == null) {
+                return R.ok();
+            }
+            return pauseForwardForPolicy(forward, reportedServiceName);
+        }
+    }
 
-        return result ? R.ok("服务已" + operation) : R.err("更新状态失败");
+    private R pauseForwardForPolicy(Forward forward, String reportedServiceName) {
+        Tunnel tunnel = resolveTunnelForStatus(forward);
+        UserTunnel userTunnel = tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
+        return applyForwardPause(forward, tunnel, userTunnel, reportedServiceName);
+    }
+
+    @Override
+    public R pauseForwardForExhaustedQuota(Long id, Integer userId, Integer grantId, String reportedServiceName) {
+        synchronized (portAllocationLock) {
+            return transactionTemplate.execute(status -> {
+                Forward forward = this.getById(id);
+                if (forward == null || !Objects.equals(forward.getUserId(), userId)
+                        || !hasExhaustedLockedQuota(forward, grantId)) {
+                    return R.ok();
+                }
+                return pauseForwardForPolicy(forward, reportedServiceName);
+            });
+        }
+    }
+
+    private boolean hasExhaustedLockedQuota(Forward forward, Integer grantId) {
+        if (grantId == null) {
+            User owner = userService.getOne(new QueryWrapper<User>().eq("id", forward.getUserId()).last("FOR UPDATE"));
+            return owner != null && owner.hasExhaustedTraffic();
+        }
+        UserTunnel grant = userTunnelService.getOne(new QueryWrapper<UserTunnel>().eq("id", grantId)
+                .eq("user_id", forward.getUserId()).eq("tunnel_id", forward.getTunnelId()).last("FOR UPDATE"));
+        return hasExhaustedGrantQuota(grant);
+    }
+
+    @Override
+    public void pauseExpiredForwards(Long id, Long expectedExpiry, boolean tunnelGrant) {
+        synchronized (portAllocationLock) {
+            transactionTemplate.executeWithoutResult(status -> {
+                long now = System.currentTimeMillis();
+                if (expectedExpiry == null || expectedExpiry > now) {
+                    return;
+                }
+                if (tunnelGrant) {
+                    UserTunnel grant = userTunnelService.getOne(new QueryWrapper<UserTunnel>()
+                            .eq("id", id).eq("status", 1).eq("exp_time", expectedExpiry).last("FOR UPDATE"));
+                    if (grant != null && pauseExpiredRules(new QueryWrapper<Forward>()
+                            .eq("user_id", grant.getUserId()).eq("tunnel_id", grant.getTunnelId()))) {
+                        userTunnelService.update(null, new UpdateWrapper<UserTunnel>().eq("id", id).set("status", 0));
+                    }
+                } else {
+                    User user = userService.getOne(new QueryWrapper<User>().eq("id", id).ne("role_id", ADMIN_ROLE_ID)
+                            .eq("status", 1).eq("exp_time", expectedExpiry).last("FOR UPDATE"));
+                    if (user != null && pauseExpiredRules(new QueryWrapper<Forward>().eq("user_id", id))) {
+                        userService.update(null, new UpdateWrapper<User>().eq("id", id).set("status", 0)
+                                .set("disable_reason", User.DISABLE_REASON_EXPIRED));
+                    }
+                }
+            });
+        }
+    }
+
+    private boolean pauseExpiredRules(QueryWrapper<Forward> query) {
+        boolean saved = true;
+        for (Forward forward : this.list(query)) {
+            R result = pauseForwardForPolicy(forward.getId(), null);
+            if (result.getCode() != 0) {
+                saved = false;
+                log.warn("到期规则 {} 暂停失败: {}", forward.getId(), result.getMsg());
+            }
+        }
+        return saved;
+    }
+
+    private Tunnel resolveTunnelForStatus(Forward forward) {
+        Tunnel tunnel = tunnelResolver.resolveTunnel(forward);
+        return tunnel == null ? unassignedDeviceTunnel(forward) : tunnel;
+    }
+
+    private boolean isOwnerInactive(Forward forward) {
+        return isOwnerInactive(userService.getById(forward.getUserId()));
+    }
+
+    private boolean isOwnerInactive(User owner) {
+        return owner != null && (Objects.equals(owner.getStatus(), 0)
+                || (!Objects.equals(owner.getRoleId(), ADMIN_ROLE_ID)
+                    && (owner.getPackageId() == null || packagePlanService.getById(owner.getPackageId()) == null
+                        || (owner.getExpTime() != null && owner.getExpTime() <= System.currentTimeMillis()))));
+    }
+
+    private boolean isGrantInactive(Forward forward, UserTunnel grant) {
+        return isLegacyGrantMissing(forward, grant)
+                || (grant != null && (!Objects.equals(grant.getStatus(), 1)
+                    || (forward.getTunnelId() != null && isTunnelGrantExpired(grant, System.currentTimeMillis()))));
+    }
+
+    private boolean isForwardBlocked(Forward forward, UserTunnel grant) {
+        User owner = userService.getById(forward.getUserId());
+        return isGrantInactive(forward, grant) || isOwnerInactive(owner)
+                || (owner != null && owner.hasExhaustedTraffic())
+                || (forward.getTunnelId() != null && hasExhaustedGrantQuota(grant));
+    }
+
+    private static boolean hasExhaustedGrantQuota(UserTunnel grant) {
+        return grant != null && grant.getFlow() != null
+                && User.quotaExhausted(grant.getFlow(), grant.getInFlow(), grant.getOutFlow());
+    }
+
+    private boolean isLegacyGrantMissing(Forward forward, UserTunnel grant) {
+        if (grant != null || forward.getTunnelId() == null) {
+            return false;
+        }
+        User owner = userService.getById(forward.getUserId());
+        return owner != null && !Objects.equals(owner.getRoleId(), ADMIN_ROLE_ID);
+    }
+
+    private R applyForwardPause(Forward forward, Tunnel tunnel, UserTunnel userTunnel, String reportedServiceName) {
+        R result = pauseDeployedServices(forward, tunnel, userTunnel, reportedServiceName);
+        if (result.getCode() != 0) {
+            return saveStatusPendingSync(forward, tunnel, FORWARD_STATUS_PAUSED, result.getMsg(), reportedServiceName);
+        }
+        return saveSyncedStatus(forward, FORWARD_STATUS_PAUSED);
+    }
+
+    private R pauseDeployedServices(Forward forward, Tunnel tunnel, UserTunnel userTunnel, String reportedServiceName) {
+        if (tunnel == null) {
+            return R.err("隧道不存在");
+        }
+        String name = buildServiceName(forward.getId(), forward.getUserId(), userTunnel);
+        R result = pauseOnNodes(tunnel, name);
+        if (reportedServiceName != null && !reportedServiceName.equals(name)
+                && reportedServiceName.startsWith(forward.getId() + "_" + forward.getUserId() + "_")) {
+            R reportedResult = pauseOnNodes(tunnel, reportedServiceName);
+            if (reportedResult.getCode() != 0) {
+                return reportedResult;
+            }
+        }
+        return result;
+    }
+
+    private R saveSyncedStatus(Forward forward, int targetStatus) {
+        if (!updateForwardStatus(forward.getId(), targetStatus)) {
+            return R.err("更新状态失败");
+        }
+        taskQueueService.removeByTypeAndKey("FORWARD_SYNC", String.valueOf(forward.getId()));
+        return R.ok(targetStatus == FORWARD_STATUS_PAUSED ? "服务已暂停" : "服务已恢复");
     }
 
     @Override
     public R diagnoseForward(Long id) {
+        return diagnoseForward(id, null);
+    }
+
+    @Override
+    public R diagnoseForward(Long id, Integer probeIndex) {
         // 1. 获取当前用户信息
         UserInfo currentUser = getCurrentUserInfo();
 
@@ -785,13 +1617,13 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         } catch (IllegalArgumentException e) {
             return R.err(e.getMessage());
         }
-        List<TcpPingDiagnosisResult> results = new ArrayList<>();
-        for (TcpPingDiagnosisUtil.Probe probe : probes) {
-            results.add(TcpPingDiagnosisUtil.run(probe));
+        if (probeIndex != null && (probeIndex < 0 || (probeIndex >= probes.size()
+                && !(probeIndex == 0 && probes.isEmpty())))) {
+            return R.err("诊断段已变更，请重新诊断");
         }
-
-        // 7. 构建诊断报告
-        // 面板反馈按连接尝试统计：入口端反馈与出口端反馈的连接明细合计
+        List<TcpPingDiagnosisResult> results = (probeIndex == null || probes.isEmpty())
+                ? probes.stream().map(TcpPingDiagnosisUtil::run).toList()
+                : List.of(TcpPingDiagnosisUtil.run(probes.get(probeIndex)));
         Map<String, Object> dispatchStats = TcpPingDiagnosisUtil.buildDispatchStats(results);
 
         Map<String, Object> diagnosisReport = new HashMap<>();
@@ -799,6 +1631,8 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         diagnosisReport.put("forwardName", forward.getName());
         diagnosisReport.put("tunnelType", tunnel.getType() == TUNNEL_TYPE_PORT_FORWARD ? "端口转发" : "隧道转发");
         diagnosisReport.put("results", results);
+        diagnosisReport.put("probeCount", probes.size());
+        diagnosisReport.put("probePlanVersion", TcpPingDiagnosisUtil.planVersion(probes));
         diagnosisReport.put("dispatchStats", dispatchStats);
         diagnosisReport.put("timestamp", System.currentTimeMillis());
 
@@ -810,7 +1644,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 与首次诊断的次数分开。目标必须是该转发规则本来要诊断的那几个（段类型 + 地址 + 端口），防止借此让节点测任意地址
      */
     @Override
-    public R diagnoseForwardDetail(Long id, String leg, String targetIp, Integer targetPort) {
+    public R diagnoseForwardDetail(Long id, String leg, String targetIp, Integer targetPort, Long nodeId) {
         UserInfo currentUser = getCurrentUserInfo();
         Forward forward = validateForwardExists(id, currentUser);
         if (forward == null) {
@@ -833,9 +1667,9 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         } catch (IllegalArgumentException e) {
             return R.err(e.getMessage());
         }
-        TcpPingDiagnosisUtil.Probe probe = TcpPingDiagnosisUtil.findProbe(probes, leg, targetIp, targetPort);
+        TcpPingDiagnosisUtil.Probe probe = TcpPingDiagnosisUtil.findProbe(probes, leg, targetIp, targetPort, nodeId);
         if (probe == null) {
-            return R.err("诊断目标不属于该转发规则");
+            return R.err("诊断段无法确认，请重新诊断");
         }
         return R.ok(TcpPingDiagnosisUtil.run(probe, TcpPingDiagnosisUtil.getDetailPingCount()));
     }
@@ -928,57 +1762,44 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     @Override
+    @Transactional
     public R updateForwardOrder(Map<String, Object> params) {
-        try {
-            // 1. 获取当前用户信息
-            UserInfo currentUser = getCurrentUserInfo();
-
-            // 2. 验证参数
-            if (!params.containsKey("forwards")) {
-                return R.err("缺少forwards参数");
-            }
-
-            @SuppressWarnings("unchecked")
-            List<Map<String, Object>> forwardsList = (List<Map<String, Object>>) params.get("forwards");
-            if (forwardsList == null || forwardsList.isEmpty()) {
-                return R.err("forwards参数不能为空");
-            }
-
-            // 3. 验证用户权限（只能更新自己的转发）
-            if (currentUser.getRoleId() != ADMIN_ROLE_ID) {
-                // 普通用户只能更新自己的转发
-                List<Long> forwardIds = forwardsList.stream()
-                        .map(item -> Long.valueOf(item.get("id").toString()))
-                        .distinct()
-                        .collect(Collectors.toList());
-
-                // 检查所有转发是否属于当前用户
-                QueryWrapper<Forward> queryWrapper = new QueryWrapper<>();
-                queryWrapper.in("id", forwardIds);
-                queryWrapper.eq("user_id", currentUser.getUserId());
-
-                long count = this.count(queryWrapper);
-                if (count != forwardIds.size()) {
-                    return R.err("只能更新自己的转发排序");
-                }
-            }
-
-            // 4. 逐条只更新排序值：不能用只带 id / inx 的实体做 updateById，
-            //    入口 / 出口设备组、备用出口、链式出口路径这些字段是 IGNORED 更新策略，会被一起写成空
-            Map<Long, Integer> orders = new LinkedHashMap<>();
-            for (Map<String, Object> forwardData : forwardsList) {
-                orders.put(Long.valueOf(forwardData.get("id").toString()), Integer.valueOf(forwardData.get("inx").toString()));
-            }
-            for (Map.Entry<Long, Integer> order : orders.entrySet()) {
-                this.update(null, new UpdateWrapper<Forward>().eq("id", order.getKey()).set("inx", order.getValue()));
-            }
-            log.info("用户 {} 更新了 {} 个转发的排序", currentUser.getUserName(), orders.size());
-            return R.ok("排序更新成功");
-
-        } catch (Exception e) {
-            log.error("更新转发排序失败", e);
-            return R.err("更新排序时发生错误: " + e.getMessage());
+        Object raw = params.get("forwards");
+        if (!(raw instanceof List<?> items) || items.isEmpty()) {
+            return R.err("forwards参数不能为空");
         }
+
+        Map<Long, Integer> orders = new TreeMap<>();
+        try {
+            for (Object rawItem : items) {
+                if (!(rawItem instanceof Map<?, ?> item)) {
+                    return R.err("排序数据格式不正确");
+                }
+                Long id = Long.valueOf(String.valueOf(item.get("id")));
+                Integer order = Integer.valueOf(String.valueOf(item.get("inx")));
+                orders.put(id, order);
+            }
+        } catch (NumberFormatException e) {
+            return R.err("排序数据格式不正确");
+        }
+
+        UserInfo currentUser = getCurrentUserInfo();
+        List<Forward> selected = this.list(new QueryWrapper<Forward>().select("id", "inx")
+                .in("id", orders.keySet())
+                .eq(currentUser.getRoleId() != ADMIN_ROLE_ID, "user_id", currentUser.getUserId())
+                .orderByAsc("id").last("FOR UPDATE"));
+        if (selected.size() != orders.size()) {
+            return R.err("部分转发已不存在或无权限操作，请刷新后重试");
+        }
+        for (Forward forward : selected) {
+            int order = orders.get(forward.getId());
+            // 只更新排序字段，避免触碰允许写入 NULL 的拓扑字段。
+            if (!Objects.equals(forward.getInx(), order)
+                    && !this.update(null, new UpdateWrapper<Forward>().eq("id", forward.getId()).set("inx", order))) {
+                throw new IllegalStateException("转发排序保存失败");
+            }
+        }
+        return R.ok("排序更新成功");
     }
 
     /**
@@ -1099,6 +1920,33 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         return NodeInfo.success(inNode, outNode);
     }
 
+    private NodeInfo getRequiredNodes(Tunnel tunnel, Forward forward) {
+        NodeInfo nodes = getRequiredNodes(tunnel);
+        if (nodes.isHasError()) {
+            return nodes;
+        }
+
+        String settingsError = entrySettingsError(nodes.getInNode(), tunnel, forward);
+        return settingsError == null ? nodes : NodeInfo.error(settingsError);
+    }
+
+    private static String entrySettingsError(Node entry, Tunnel tunnel, Forward forward) {
+        if (entry == null) {
+            return "入口节点不存在";
+        }
+        if (Boolean.TRUE.equals(tunnel.getUdpSourceInOut()) && !NodeServiceImpl.supportsUdpSourceInOut(entry.getVersion())) {
+            return "UDP 智能绑定需要入口节点版本 1.2.7 或以上，请升级节点后重试";
+        }
+        if (forward.getAcceptProxyProtocol() != null && forward.getAcceptProxyProtocol() > 0
+                && !NodeServiceImpl.supportsRequiredProxyHeader(entry.getVersion())) {
+            return "强制接受 Proxy Protocol (TCP) 需要入口节点版本 1.2.9 或以上，请升级节点后重试";
+        }
+        if (Integer.valueOf(3).equals(forward.getSendProxyProtocol()) && !NodeServiceImpl.supportsUdpProxyProtocol(entry.getVersion())) {
+            return "发送 Proxy Protocol v2 (TCP+UDP) 需要入口节点版本 1.2.9 或以上";
+        }
+        return null;
+    }
+
     /**
      * 校验隧道选择方式：显式隧道 或 入口/出口设备组，二选一；设备组模式下校验设备组存在性与可见性。
      * 不创建/复用任何 Tunnel/UserTunnel 记录——设备组模式转发始终以 {@link TunnelResolver}
@@ -1175,12 +2023,10 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 出口可以是出口、入口＋出口或链式出口。前端只列出匹配的设备组，这里防止绕过前端。没有类型的旧数据按入口处理。
      */
     static String deviceGroupTypeError(DeviceGroup inGroup, DeviceGroup outGroup) {
-        String inDirection = inGroup.getDirection() == null ? "inbound" : inGroup.getDirection();
-        if (!"inbound".equals(inDirection) && !"both".equals(inDirection)) {
+        if (!TunnelResolver.supportsIngress(inGroup)) {
             return "设备组「" + inGroup.getName() + "」不能作为入口使用";
         }
-        if (outGroup != null && !"outbound".equals(outGroup.getDirection()) && !"both".equals(outGroup.getDirection())
-                && !"chain".equals(outGroup.getDirection())) {
+        if (outGroup != null && !TunnelResolver.supportsEgress(outGroup)) {
             return "设备组「" + outGroup.getName() + "」不能作为出口使用";
         }
         return null;
@@ -1191,14 +2037,26 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 没有配置（旧数据）按可选处理。
      */
     static String directForwardError(DeviceGroup inGroup, DeviceGroup outGroup) {
+        return directForwardError(inGroup, outGroup != null);
+    }
+
+    private String currentIngressPolicyError(Forward forward) {
+        if (forward.getTunnelId() != null || forward.getInDeviceGroupId() == null) {
+            return null;
+        }
+        DeviceGroup group = deviceGroupService.getById(forward.getInDeviceGroupId());
+        return group == null ? null : directForwardError(group, forward.getOutDeviceGroupId() != null);
+    }
+
+    private static String directForwardError(DeviceGroup inGroup, boolean hasExit) {
         Integer mode = inGroup.getDirectForwardMode();
         if (mode == null) {
             return null;
         }
-        if (mode == 0 && outGroup == null) {
+        if (mode == 0 && !hasExit) {
             return "入口设备组「" + inGroup.getName() + "」不允许直接转发，请选择出口设备组";
         }
-        if (mode == 2 && outGroup != null) {
+        if (mode == 2 && hasExit) {
             return "入口设备组「" + inGroup.getName() + "」只能直接转发，不能选择出口设备组";
         }
         return null;
@@ -1270,6 +2128,32 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return R.err("无权限使用设备组：" + group.getName());
         }
         return R.ok();
+    }
+
+    private boolean nodeScopeBlocked(User owner, Long entryGroupId, Tunnel tunnel) {
+        if (entryGroupId == null || owner == null || Objects.equals(owner.getRoleId(), ADMIN_ROLE_ID)
+                || owner.getGroupId() == null || owner.getGroupId() <= 0) {
+            return false;
+        }
+        Set<Long> allowed = nodeGroupScope.allowedNodeGroups(owner);
+        return allowed != null && nodeScopeBlocked(owner, entryGroupId, tunnel, allowed);
+    }
+
+    private boolean nodeScopeBlocked(User owner, Long entryGroupId, Tunnel tunnel, Set<Long> allowed) {
+        if (entryGroupId == null) {
+            return false;
+        }
+        if (tunnel == null || (Objects.equals(tunnel.getType(), TUNNEL_TYPE_TUNNEL_FORWARD) && tunnel.getOutNodeId() == null)) {
+            return true;
+        }
+        DeviceGroup entry = deviceGroupService.getById(entryGroupId);
+        Set<Long> required = new LinkedHashSet<>();
+        if (entry == null || entry.getOwnerUserId() == null || !entry.getOwnerUserId().equals(owner.getId())) {
+            required.add(tunnel.getInNodeId());
+        }
+        required.addAll(ExitFailover.allOutNodeIds(tunnel));
+        required.addAll(ChainExit.nodeIds(tunnel.getChainHops()));
+        return !nodeGroupScope.nodesAllowed(required, allowed);
     }
 
     /**
@@ -1363,6 +2247,14 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         return isFlowExhausted(user) ? "用户流量已用完" : null;
     }
 
+    private String currentRuleServiceBlockReason(User user) {
+        String reason = ruleServiceBlockReason(user, System.currentTimeMillis());
+        if (reason == null && packagePlanService.getById(user.getPackageId()) == null) {
+            return "用户套餐已不存在";
+        }
+        return reason;
+    }
+
     /** 管理员受到期和流量限制，但不要求套餐：默认的管理员账号没有套餐，要求套餐的话新装的面板连规则都建不了 */
     static String adminBlockReason(User user, long now) {
         if (user == null) {
@@ -1380,9 +2272,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     private static boolean isFlowExhausted(User user) {
-        long flowLimit = user.getFlow() == null ? 0L : user.getFlow();
-        long used = (user.getInFlow() == null ? 0L : user.getInFlow()) + (user.getOutFlow() == null ? 0L : user.getOutFlow());
-        return flowLimit <= 0 || used >= flowLimit * BYTES_TO_GB;
+        return user.hasExhaustedTraffic();
     }
 
     /**
@@ -1396,26 +2286,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         long userForwardCount = this.count(userQuery);
         if (userForwardCount >= userInfo.getNum()) {
             return R.err("用户总转发数量已达上限，当前限制：" + userInfo.getNum() + "个");
-        }
-
-        return R.ok();
-    }
-
-    /**
-     * 检查用户流量限制
-     */
-    private R checkUserFlowLimits(Integer userId, Forward forward) {
-        String blockReason = ruleServiceBlockReason(userService.getById(userId), System.currentTimeMillis());
-        if (blockReason != null) {
-            return R.err(RULE_SERVICE_BLOCKED_CODE, blockReason);
-        }
-
-        UserTunnel userTunnel = tunnelResolver.resolveUserTunnel(userId, forward);
-        if (userTunnel == null) {
-            return R.err("你没有该隧道权限");
-        }
-        if (isTunnelGrantExpired(userTunnel, System.currentTimeMillis())) {
-            return R.err(RULE_SERVICE_BLOCKED_CODE, TUNNEL_GRANT_EXPIRED);
         }
 
         return R.ok();
@@ -1523,6 +2393,12 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     private Forward updateForwardEntity(ForwardUpdateDto forwardUpdateDto, Forward existForward, Tunnel tunnel, boolean backupsChanged) {
         Forward forward = new Forward();
         BeanUtils.copyProperties(forwardUpdateDto, forward);
+        if (forwardUpdateDto.getSendProxyProtocol() == null) {
+            forward.setSendProxyProtocol(existForward.getSendProxyProtocol());
+        }
+        if (!forwardUpdateDto.isGroupIdSpecified()) {
+            forward.setGroupId(existForward.getGroupId());
+        }
         // 归属不能由请求决定：否则普通用户改掉 userId 就能把规则转给别人，流量也计到对方账上
         forward.setUserId(existForward.getUserId());
 
@@ -1554,10 +2430,25 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             keepDeployedChainPorts(tunnel, existForward);
         }
 
-        forward.setBackupOutNodeIds(ExitFailover.join(tunnel.getBackupOutNodeIds()));
-        forward.setChainHops(ChainExit.serialize(tunnel.getChainHops()));
+        recordDeployedRoute(forward, tunnel);
         forward.setUpdatedTime(System.currentTimeMillis());
         return forward;
+    }
+
+    private static void recordDeployedRoute(Forward forward, Tunnel tunnel) {
+        forward.setBackupOutNodeIds(ExitFailover.join(tunnel.getBackupOutNodeIds()));
+        forward.setChainHops(ChainExit.serialize(tunnel.getChainHops()));
+        forward.setExitProtocol(isOrdinaryDeviceRoute(forward, tunnel) ? tunnel.getProtocol() : null);
+        forward.setDeviceConfigSynced(true);
+    }
+
+    private static boolean isOrdinaryDeviceRoute(Forward forward, Tunnel tunnel) {
+        return forward.getTunnelId() == null && tunnel.getId() == null && tunnel.getOutNodeId() != null && !ChainExit.isChain(tunnel);
+    }
+
+    private static boolean isExitProtocolChanged(Forward forward, Tunnel tunnel) {
+        return isOrdinaryDeviceRoute(forward, tunnel) && forward.getExitProtocol() != null
+                && !Objects.equals(forward.getExitProtocol(), tunnel.getProtocol());
     }
 
     /** 把规则上记录的各跳端口填进按当前配置解析出的链式出口路径（调用前已确认两者各跳的节点和协议相同） */
@@ -1682,26 +2573,30 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 删除链式出口除第 1 跳服务以外的配置：各中间跳通往下一跳的链、第 2 跳起的中继服务。
      * 尽力而为（节点离线、已不存在都忽略），残留的由节点上线后的孤立配置清理删除
      */
-    private void deleteChainHopsAfterFirst(Tunnel tunnel, String serviceName) {
+    private String deleteChainHopsAfterFirst(Tunnel tunnel, String serviceName) {
         if (!ChainExit.isChain(tunnel)) {
-            return;
+            return null;
         }
+        String error = null;
         List<ChainExitHop> hops = tunnel.getChainHops();
         for (int i = 0; i < hops.size(); i++) {
             ChainExitHop hop = hops.get(i);
             if (i > 0) {
-                GostDto serviceResult = GostUtil.DeleteRemoteService(hop.getNodeId(), ChainExit.hopServiceBase(serviceName, i));
-                if (!isGostOperationSuccess(serviceResult)) {
-                    log.info("删除链式出口第 {} 跳（节点 {}）的中继服务失败: {}", i + 1, hop.getNodeId(), serviceResult.getMsg());
+                String message = gostDeleteError(GostUtil.DeleteRemoteService(hop.getNodeId(), ChainExit.hopServiceBase(serviceName, i)));
+                if (message != null) {
+                    log.info("删除链式出口第 {} 跳（节点 {}）的中继服务失败: {}", i + 1, hop.getNodeId(), message);
+                    if (error == null) error = message;
                 }
             }
             if (i < hops.size() - 1) {
-                GostDto chainResult = GostUtil.DeleteChains(hop.getNodeId(), ChainExit.hopChainBase(serviceName, i));
-                if (!isGostOperationSuccess(chainResult)) {
-                    log.info("删除链式出口第 {} 跳（节点 {}）通往下一跳的链失败: {}", i + 1, hop.getNodeId(), chainResult.getMsg());
+                String message = gostDeleteError(GostUtil.DeleteChains(hop.getNodeId(), ChainExit.hopChainBase(serviceName, i)));
+                if (message != null) {
+                    log.info("删除链式出口第 {} 跳（节点 {}）通往下一跳的链失败: {}", i + 1, hop.getNodeId(), message);
+                    if (error == null) error = message;
                 }
             }
         }
+        return error;
     }
 
     /**
@@ -1759,20 +2654,24 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 更新Gost服务
      */
     private R updateGostServices(Forward forward, Tunnel tunnel, Integer limiter, NodeInfo nodeInfo, UserTunnel userTunnel) {
+        return updateGostServices(forward, tunnel, limiter, nodeInfo, userTunnel, true);
+    }
+
+    private R updateGostServices(Forward forward, Tunnel tunnel, Integer limiter, NodeInfo nodeInfo, UserTunnel userTunnel, boolean recordFailure) {
         String serviceName = buildServiceName(forward.getId(), forward.getUserId(), userTunnel);
 
         // 隧道转发需要更新链和远程服务
         if (tunnel.getType() == TUNNEL_TYPE_TUNNEL_FORWARD) {
             R chainResult = updateChainService(nodeInfo.getInNode(), serviceName, ExitFailover.allOutIps(tunnel), forward.getOutPort(), tunnel.getProtocol(), tunnel.getInterfaceName());
             if (chainResult.getCode() != 0) {
-                updateForwardStatusToError(forward);
+                if (recordFailure) updateForwardStatusToError(forward);
                 return chainResult;
             }
 
             if (ChainExit.isChain(tunnel)) {
                 R hopResult = pushChainHops(serviceName, forward, tunnel, true);
                 if (hopResult.getCode() != 0) {
-                    updateForwardStatusToError(forward);
+                    if (recordFailure) updateForwardStatusToError(forward);
                     return hopResult;
                 }
             } else {
@@ -1782,7 +2681,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                             ? R.err("备用出口节点不存在")
                             : updateRemoteService(outNode, serviceName, forward, tunnel.getProtocol(), forward.getInterfaceName());
                     if (remoteResult.getCode() != 0) {
-                        updateForwardStatusToError(forward);
+                        if (recordFailure) updateForwardStatusToError(forward);
                         return remoteResult;
                     }
                 }
@@ -1796,7 +2695,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         // 更新主服务
         R serviceResult = updateMainService(nodeInfo.getInNode(), serviceName, forward, limiter, tunnel.getType(), tunnel, forward.getStrategy(), interfaceName);
         if (serviceResult.getCode() != 0) {
-            updateForwardStatusToError(forward);
+            if (recordFailure) updateForwardStatusToError(forward);
             return serviceResult;
         }
 
@@ -1806,89 +2705,405 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     /**
      * 隧道变化时更新Gost服务：先删除原配置，再创建新配置
      */
-    private R updateGostServicesWithTunnelChange(Forward existForward, Forward updatedForward, Tunnel newTunnel, Integer limiter, NodeInfo nodeInfo, UserTunnel userTunnel) {
-        // 1. 获取原隧道信息
-        Tunnel oldTunnel = tunnelResolver.resolveTunnel(existForward);
+    private R switchForwardDeployment(Forward previous, Forward attempted, Tunnel newTunnel, Integer limiter,
+                                      NodeInfo nodeInfo, UserTunnel newGrant, String serviceName) {
+        return switchForwardDeployment(previous, attempted, newTunnel, limiter, nodeInfo, newGrant, serviceName, null, false, null);
+    }
+
+    private R switchForwardDeployment(Forward previous, Forward attempted, Tunnel newTunnel, Integer limiter,
+                                      NodeInfo nodeInfo, UserTunnel newGrant, String serviceName, IngressPolicy policy,
+                                      boolean keepStopped, Long demoUserId) {
+        boolean ingressDirect = policy != null;
+        Tunnel oldTunnel = tunnelResolver.resolveTunnel(previous);
         if (oldTunnel == null) {
             return R.err("原隧道不存在，无法删除旧配置");
         }
-
-        // 2. 删除原有的Gost服务配置
-        R deleteResult = deleteOldGostServices(existForward, oldTunnel);
-        if (deleteResult.getCode() != 0) {
-            // 删除失败时记录日志，但不影响后续创建（可能原配置已不存在）
-            log.info("删除原隧道{}的Gost配置失败: {}", oldTunnel.getId(), deleteResult.getMsg());
+        Set<Long> nodeIds = forwardingNodeIds(oldTunnel);
+        nodeIds.addAll(forwardingNodeIds(newTunnel));
+        for (Long nodeId : nodeIds) {
+            if (ingressDirect && !Objects.equals(nodeId, newTunnel.getInNodeId())) {
+                continue;
+            }
+            if (!isDeploymentNodeOnline(nodeId)) {
+                return R.err("节点 " + nodeId + " 不在线，请等相关节点上线后再切换转发路径");
+            }
         }
 
-        // 3. 创建新的Gost服务配置
-        R createResult = createGostServices(updatedForward, newTunnel, limiter, nodeInfo, userTunnel);
-        if (createResult.getCode() != 0) {
-            updateForwardStatusToError(updatedForward);
-            return R.err("创建新隧道配置失败: " + createResult.getMsg());
+        JSONObject payload = new JSONObject();
+        payload.put("forwardId", previous.getId());
+        payload.put("summary", "恢复转发规则「" + previous.getName() + "」的部署");
+        payload.put("previousForward", previous);
+        payload.put("attemptedForward", attempted);
+        payload.put("attemptedTunnel", newTunnel);
+        payload.put("attemptedGrantId", newGrant == null ? null : newGrant.getId());
+        payload.put("ingressDirect", ingressDirect);
+        String key = deploymentRecoveryKey(previous.getId());
+        Long queueId;
+        try {
+            queueId = taskQueueService.enqueue("FORWARD_SYNC", key, payload.toJSONString(), new ArrayList<>(nodeIds), null);
+        } catch (RuntimeException e) {
+            log.warn("转发 {} 的路径恢复任务登记失败", previous.getId(), e);
+            return R.err("恢复任务保存失败，未切换转发路径");
+        }
+        if (queueId == null) {
+            return R.err("恢复任务保存失败，未切换转发路径");
         }
 
+        boolean saved = false;
+        try {
+            R result = ingressDirect
+                    ? replaceWithIngressDirect(previous, attempted, oldTunnel, newTunnel,
+                            nodeInfo, newGrant, serviceName, policy, keepStopped)
+                    : keepStopped
+                        ? deleteDeployedServices(previous, oldTunnel, tunnelResolver.resolveUserTunnel(previous.getUserId(), previous))
+                        : replaceForwardDeployment(previous, oldTunnel, attempted, newTunnel, limiter, nodeInfo, newGrant);
+            if (!ingressDirect && result.getCode() == 0) {
+                if (keepStopped) {
+                    attempted.setStatus(FORWARD_STATUS_PAUSED);
+                    attempted.setUpdatedTime(System.currentTimeMillis());
+                    result = writeGroupForwardChange(previous, demoUserId, () -> {
+                        if (!persistForwardEdit(attempted, previous, newTunnel)) {
+                            return R.err("暂停规则的转发路径保存失败");
+                        }
+                        taskQueueService.removeByTypeAndKey("FORWARD_SYNC", String.valueOf(previous.getId()));
+                        return R.ok();
+                    });
+                } else {
+                    result = writeGroupForwardChange(previous, demoUserId,
+                            () -> saveUpdatedForward(attempted, previous, newTunnel, true, serviceName, R.ok()));
+                }
+            }
+            saved = result.getCode() == 0 && !(result.getData() instanceof Map<?, ?> state
+                    && Boolean.TRUE.equals(state.get("syncPending")));
+            return result.getCode() == 0 ? result : R.err(result.getMsg() + "，已排入旧路径恢复任务");
+        } finally {
+            if (saved) {
+                taskQueueService.removeByTypeAndKey("FORWARD_SYNC", key);
+            } else {
+                taskQueueService.dispatch(queueId);
+            }
+        }
+    }
+
+    private R replaceWithIngressDirect(Forward previous, Forward attempted, Tunnel oldTunnel, Tunnel direct,
+                                      NodeInfo nodes, UserTunnel grant, String serviceName, IngressPolicy policy,
+                                      boolean keepStopped) {
+        R stopped = deleteDeploymentEntry(previous, oldTunnel.getInNodeId(), serviceName);
+        if (stopped.getCode() != 0) {
+            return stopped;
+        }
+        if (!keepStopped) {
+            R deployed = createGostServices(attempted, direct, null, nodes, grant);
+            if (deployed.getCode() != 0) {
+                return deployed;
+            }
+        }
+        attempted.setStatus(keepStopped ? FORWARD_STATUS_PAUSED : FORWARD_STATUS_ACTIVE);
+        attempted.setUpdatedTime(System.currentTimeMillis());
+        return writeForwardTransaction(attempted, "入口直出配置保存失败", () -> {
+            if (!lockActiveIngressPolicy(previous, policy)) {
+                return R.err("入口策略已变更，恢复原转发路径");
+            }
+            return writeIngressPolicyChange(previous, policy, () -> saveIngressDirect(previous, attempted, oldTunnel,
+                    direct, serviceName));
+        });
+    }
+
+    private R saveIngressDirect(Forward previous, Forward attempted, Tunnel oldTunnel, Tunnel direct,
+                                String serviceName) {
+        if (!persistForwardEdit(attempted, previous, direct)) {
+            return R.err("入口直出配置保存失败");
+        }
+        if (!queueRetiredPathCleanup(previous, oldTunnel, serviceName, false)) {
+            return R.err("旧出口清理任务保存失败");
+        }
+        taskQueueService.removeByTypeAndKey("FORWARD_SYNC", String.valueOf(previous.getId()));
         return R.ok();
     }
 
-    /**
-     * 删除原有的Gost服务（隧道变化时专用）
-     */
-    private R deleteOldGostServices(Forward forward, Tunnel oldTunnel) {
-        // 获取原隧道的用户隧道关系
-        UserTunnel oldUserTunnel = tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
+    @Override
+    public void queueRestoredRouteCleanup(Long forwardId) {
+        Forward previous = this.getById(forwardId);
+        Tunnel oldTunnel = previous == null ? null : resolveTunnelForStatus(previous);
+        if (oldTunnel != null) {
+            UserTunnel grant = tunnelResolver.resolveUserTunnel(previous.getUserId(), previous);
+            String serviceName = buildServiceName(forwardId, previous.getUserId(), grant);
+            if (!queueRetiredPathCleanup(previous, oldTunnel, serviceName, true)) {
+                throw new IllegalStateException("演示还原前登记旧转发路径清理失败");
+            }
+        }
+    }
+
+    private boolean queueRetiredPathCleanup(Forward previous, Tunnel oldTunnel, String serviceName, boolean cleanEntry) {
+        JSONObject cleanup = new JSONObject();
+        cleanup.put("forwardId", previous.getId());
+        cleanup.put("cleanupIngressTunnel", oldTunnel);
+        cleanup.put("cleanupServiceName", serviceName);
+        cleanup.put("cleanupOutPort", previous.getOutPort());
+        if (cleanEntry) {
+            cleanup.put("cleanupEntry", true);
+            cleanup.put("cleanupInPort", previous.getInPort());
+        }
+        cleanup.put("summary", "清理转发规则「" + previous.getName() + "」的旧出口配置");
+        String key = ForwardSyncTaskHandler.INGRESS_CLEANUP_PREFIX + previous.getId() + ":" + UUID.randomUUID();
+        Long taskId = taskQueueService.enqueue("FORWARD_SYNC", key, cleanup.toJSONString(),
+                new ArrayList<>(forwardingNodeIds(oldTunnel)), null);
+        if (taskId == null) {
+            return false;
+        }
+        taskQueueService.dispatch(taskId);
+        return true;
+    }
+
+    private record RouteConfig(Long nodeId, String name, boolean chain) {}
+
+    private static Set<RouteConfig> egressConfig(Tunnel tunnel, String name) {
+        Set<RouteConfig> configs = new LinkedHashSet<>();
+        if (tunnel == null || !Integer.valueOf(TUNNEL_TYPE_TUNNEL_FORWARD).equals(tunnel.getType())) {
+            return configs;
+        }
+        if (tunnel.getInNodeId() != null) {
+            configs.add(new RouteConfig(tunnel.getInNodeId(), name, true));
+        }
+        for (Long nodeId : ExitFailover.allOutNodeIds(tunnel)) {
+            configs.add(new RouteConfig(nodeId, name, false));
+        }
+        if (ChainExit.isChain(tunnel)) {
+            List<ChainExitHop> hops = tunnel.getChainHops();
+            for (int i = 0; i < hops.size(); i++) {
+                Long nodeId = hops.get(i).getNodeId();
+                if (i > 0) {
+                    configs.add(new RouteConfig(nodeId, ChainExit.hopServiceBase(name, i), false));
+                }
+                if (i < hops.size() - 1) {
+                    configs.add(new RouteConfig(nodeId, ChainExit.hopChainBase(name, i), true));
+                }
+            }
+        }
+        return configs;
+    }
+
+    @Override
+    public R cleanPreviousIngressPath(Long forwardId, Tunnel oldTunnel, String serviceName) {
+        return cleanRetiredForwardPath(forwardId, oldTunnel, serviceName, false);
+    }
+
+    @Override
+    public R cleanRetiredForwardPath(Long forwardId, Tunnel oldTunnel, String serviceName, boolean cleanEntry) {
+        synchronized (portAllocationLock) {
+            Set<RouteConfig> cleanup = egressConfig(oldTunnel, serviceName);
+            Forward current = this.getById(forwardId);
+            Tunnel currentTunnel = current == null ? null : tunnelResolver.resolveTunnel(current);
+            String currentName = null;
+            if (current != null) {
+                if ((cleanEntry && (currentTunnel == null || currentTunnel.getInNodeId() == null))
+                        || (currentTunnel == null && (current.getTunnelId() != null || current.getOutDeviceGroupId() != null))) {
+                    return R.err("当前转发路径无法确认，等待清理旧出口");
+                }
+                UserTunnel grant = tunnelResolver.resolveUserTunnel(current.getUserId(), current);
+                currentName = buildServiceName(forwardId, current.getUserId(), grant);
+                cleanup.removeAll(egressConfig(currentTunnel, currentName));
+            }
+            TaskQueue recovery = findPendingDeploymentRecovery(forwardId);
+            if (recovery != null) {
+                return R.err("等待转发路径恢复后清理旧配置");
+            }
+            String error = null;
+            Long previousEntry = oldTunnel.getInNodeId();
+            if (cleanEntry && previousEntry != null && (currentTunnel == null
+                    || !Objects.equals(previousEntry, currentTunnel.getInNodeId()) || !Objects.equals(serviceName, currentName))) {
+                error = gostDeleteError(GostUtil.DeleteService(previousEntry, serviceName));
+                if (error == null && (currentTunnel == null || !Objects.equals(previousEntry, currentTunnel.getInNodeId()))) {
+                    GostUtil.DeleteCLimiters(previousEntry, forwardId);
+                    GostUtil.DeleteLimiters(previousEntry, "fwd_" + forwardId);
+                }
+            }
+            for (RouteConfig config : cleanup) {
+                if (!isDeploymentNodeOnline(config.nodeId())) {
+                    error = "等待节点 " + config.nodeId() + " 上线清理旧出口";
+                    continue;
+                }
+                String failure = gostDeleteError(config.chain()
+                        ? GostUtil.DeleteChains(config.nodeId(), config.name())
+                        : GostUtil.DeleteRemoteService(config.nodeId(), config.name()));
+                if (failure != null) {
+                    error = failure;
+                }
+            }
+            return error == null ? R.ok() : R.err(error);
+        }
+    }
+
+    @Override
+    public R cleanReportedRelay(Long nodeId, Long forwardId, String serviceName) {
+        synchronized (portAllocationLock) {
+            Forward current = this.getById(forwardId);
+            if (current != null) {
+                Tunnel deployed = tunnelResolver.resolveTunnel(current);
+                if (deployed == null || findPendingDeploymentRecovery(forwardId) != null) {
+                    return R.ok();
+                }
+                UserTunnel grant = tunnelResolver.resolveUserTunnel(current.getUserId(), current);
+                String name = buildServiceName(forwardId, current.getUserId(), grant);
+                if (egressConfig(deployed, name).contains(new RouteConfig(nodeId, serviceName, false))) {
+                    return R.ok();
+                }
+            }
+            String error = gostDeleteError(GostUtil.DeleteRemoteService(nodeId, serviceName));
+            return error == null ? R.ok() : R.err(error);
+        }
+    }
+
+    boolean isDeploymentNodeOnline(Long nodeId) {
+        return WebSocketServer.hasOpenNodeSession(nodeId);
+    }
+
+    R replaceForwardDeployment(Forward previous, Tunnel oldTunnel, Forward attempted, Tunnel newTunnel,
+                               Integer limiter, NodeInfo nodeInfo, UserTunnel newGrant) {
+        UserTunnel oldGrant = tunnelResolver.resolveUserTunnel(previous.getUserId(), previous);
+        R deleted = deleteDeployedServices(previous, oldTunnel, oldGrant);
+        if (deleted.getCode() != 0) {
+            return deleted;
+        }
+        // The old listener has drained, and the new listener has yet to accept traffic.
+        attempted.setUpdatedTime(System.currentTimeMillis());
+        return createGostServices(attempted, newTunnel, limiter, nodeInfo, newGrant);
+    }
+
+    private static String deploymentRecoveryKey(Long forwardId) {
+        return ForwardSyncTaskHandler.DEPLOYMENT_RECOVERY_PREFIX + forwardId;
+    }
+
+    private TaskQueue findPendingDeploymentRecovery(Long forwardId) {
+        return taskQueueService.getOne(new QueryWrapper<TaskQueue>().eq("task_type", "FORWARD_SYNC")
+                .eq("dedup_key", deploymentRecoveryKey(forwardId)).eq("status", "PENDING"));
+    }
+
+    @Override
+    public GostDto pauseStrayReportedService(Long nodeId, String serviceName) {
+        synchronized (portAllocationLock) {
+            String[] ids = serviceName.split("_", 3);
+            Forward current = this.getById(ids[0]);
+            Tunnel tunnel = current == null ? null : tunnelResolver.resolveTunnel(current);
+            if (tunnel != null && ids.length == 3 && Objects.equals(ids[1], String.valueOf(current.getUserId()))
+                    && !Objects.equals(nodeId, tunnel.getInNodeId()) && !hasPendingDeploymentEntry(current.getId(), nodeId)) {
+                return GostUtil.PauseService(nodeId, serviceName);
+            }
+            GostDto ignored = new GostDto();
+            ignored.setMsg(GOST_SUCCESS_MSG);
+            return ignored;
+        }
+    }
+
+    @Override
+    public boolean hasPendingDeploymentEntry(Long forwardId, Long entryNodeId) {
+        if (forwardId != null && entryNodeId != null && entryNodeId.equals(initialDeploymentEntries.get(forwardId))) {
+            return true;
+        }
+        TaskQueue recovery = findPendingDeploymentRecovery(forwardId);
+        if (recovery == null || recovery.getPayload() == null) {
+            return false;
+        }
+        JSONObject attemptedTunnel = JSONObject.parseObject(recovery.getPayload()).getJSONObject("attemptedTunnel");
+        return attemptedTunnel != null && Objects.equals(entryNodeId, attemptedTunnel.getLong("inNodeId"));
+    }
+
+    @Override
+    public R recoverForwardDeployment(Forward previous, Forward attempted, Tunnel attemptedTunnel, Integer attemptedGrantId,
+                                      boolean ingressDirect) {
+        synchronized (portAllocationLock) {
+            Forward current = this.getById(previous.getId());
+            if (current != null && !sameDeployment(current, previous)) {
+                return syncForwardConfig(current, resolveTunnelForStatus(current), null);
+            }
+            if (current != null && ingressDirect) {
+                return recoverIngressEntry(current);
+            }
+            UserTunnel attemptedGrant = null;
+            if (attemptedGrantId != null) {
+                attemptedGrant = new UserTunnel();
+                attemptedGrant.setId(attemptedGrantId);
+            }
+            R cleanup = deleteDeployedServices(attempted, attemptedTunnel, attemptedGrant);
+            if (cleanup.getCode() != 0 || current == null) {
+                return cleanup;
+            }
+            return syncForwardConfig(current, resolveTunnelForStatus(current), null);
+        }
+    }
+
+    private R recoverIngressEntry(Forward current) {
+        Tunnel tunnel = tunnelResolver.resolveTunnel(current);
+        if (tunnel == null || tunnel.getInNodeId() == null) {
+            return R.err("原入口配置不可用");
+        }
+        UserTunnel grant = tunnelResolver.resolveUserTunnel(current.getUserId(), current);
+        String name = buildServiceName(current.getId(), current.getUserId(), grant);
+        if (!Objects.equals(current.getStatus(), FORWARD_STATUS_ACTIVE) || isForwardBlocked(current, grant)
+                || nodeScopeBlocked(userService.getById(current.getUserId()), current.getInDeviceGroupId(), tunnel)
+                || !Integer.valueOf(TUNNEL_STATUS_ACTIVE).equals(tunnel.getStatus())) {
+            String error = gostDeleteError(pauseOnNode(tunnel.getInNodeId(), name));
+            return error == null ? R.ok() : R.err(error);
+        }
+        // The attempted switch leaves the old chain and exits in place until it commits.
+        Node entry = nodeService.getNodeById(tunnel.getInNodeId());
+        return updateMainService(entry, name, current, null, tunnel.getType(), tunnel, current.getStrategy(), null);
+    }
+
+    static boolean sameDeployment(Forward left, Forward right) {
+        return Objects.equals(left.getTunnelId(), right.getTunnelId())
+                && Objects.equals(left.getInDeviceGroupId(), right.getInDeviceGroupId())
+                && Objects.equals(left.getOutDeviceGroupId(), right.getOutDeviceGroupId())
+                && Objects.equals(left.getInPort(), right.getInPort())
+                && Objects.equals(left.getOutPort(), right.getOutPort())
+                && Objects.equals(left.getExitProtocol(), right.getExitProtocol())
+                && Objects.equals(left.getBackupOutNodeIds(), right.getBackupOutNodeIds())
+                && Objects.equals(left.getChainHops(), right.getChainHops());
+    }
+
+    private R deleteDeployedServices(Forward forward, Tunnel oldTunnel, UserTunnel oldUserTunnel) {
         String serviceName = buildServiceName(forward.getId(), forward.getUserId(), oldUserTunnel);
-
-        // 获取原隧道的节点信息
-        NodeInfo oldNodeInfo = getRequiredNodes(oldTunnel);
-
-        // 删除主服务（使用原隧道的入口节点）
-        if (!oldNodeInfo.isHasError() && oldNodeInfo.getInNode() != null) {
-            GostDto serviceResult = GostUtil.DeleteService(oldNodeInfo.getInNode().getId(), serviceName);
-            if (!isGostOperationSuccess(serviceResult)) {
-                log.info("删除主服务失败: {}", serviceResult.getMsg());
-            }
-            if (resolveCLimiterId(forward) != null) {
-                GostUtil.DeleteCLimiters(oldNodeInfo.getInNode().getId(), forward.getId());
-            }
+        Long inNodeId = oldTunnel.getInNodeId();
+        R entry = deleteDeploymentEntry(forward, inNodeId, serviceName);
+        if (entry.getCode() != 0) {
+            return entry;
         }
 
-        // 如果原隧道是隧道转发类型，需要删除链和远程服务
         if (oldTunnel.getType() == TUNNEL_TYPE_TUNNEL_FORWARD) {
-            // 删除链服务
-            if (!oldNodeInfo.isHasError() && oldNodeInfo.getInNode() != null) {
-                GostDto chainResult = GostUtil.DeleteChains(oldNodeInfo.getInNode().getId(), serviceName);
-                if (!isGostOperationSuccess(chainResult)) {
-                    log.info("删除链服务失败: {}", chainResult.getMsg());
-                }
+            String error = gostDeleteError(GostUtil.DeleteChains(inNodeId, serviceName));
+            if (error != null) return R.err(error);
+            for (Long outNodeId : ExitFailover.allOutNodeIds(oldTunnel)) {
+                error = gostDeleteError(GostUtil.DeleteRemoteService(outNodeId, serviceName));
+                if (error != null) return R.err(error);
             }
-
-            // 删除远程服务（即使节点信息获取失败，也要尝试删除）
-            Node outNode = null;
-            if (!oldNodeInfo.isHasError()) {
-                outNode = oldNodeInfo.getOutNode();
-            } else {
-                // 即使获取节点信息失败，也尝试直接获取出口节点来删除远程服务
-                outNode = nodeService.getNodeById(oldTunnel.getOutNodeId());
-            }
-
-            if (outNode != null) {
-                GostDto remoteResult = GostUtil.DeleteRemoteService(outNode.getId(), serviceName);
-                if (!isGostOperationSuccess(remoteResult)) {
-                    log.info("删除远程服务失败: {}", remoteResult.getMsg());
-                }
-            }
-            // 原来部署的备用出口上的远端服务也要清掉（原隧道里的备用出口取自规则上记录的已部署清单）
-            for (Long backupId : oldTunnel.getBackupOutNodeIds() == null ? Collections.<Long>emptyList() : oldTunnel.getBackupOutNodeIds()) {
-                GostDto backupResult = GostUtil.DeleteRemoteService(backupId, serviceName);
-                if (!isGostOperationSuccess(backupResult)) {
-                    log.info("删除备用出口 {} 上的远程服务失败: {}", backupId, backupResult.getMsg());
-                }
-            }
-            // 原来是链式出口：按记录的路径清掉各跳的链和第 2 跳起的中继服务
-            deleteChainHopsAfterFirst(oldTunnel, serviceName);
+            error = deleteChainHopsAfterFirst(oldTunnel, serviceName);
+            if (error != null) return R.err(error);
         }
-
         return R.ok();
+    }
+
+    private R deleteDeploymentEntry(Forward forward, Long nodeId, String serviceName) {
+        if (nodeId == null) {
+            return R.err("原入口节点不存在");
+        }
+        String error = gostDeleteError(GostUtil.DeleteService(nodeId, serviceName));
+        if (error != null) {
+            return R.err(error);
+        }
+        if (resolveCLimiterId(forward) != null) {
+            GostUtil.DeleteCLimiters(nodeId, forward.getId());
+        }
+        GostUtil.DeleteLimiters(nodeId, "fwd_" + forward.getId());
+        return R.ok();
+    }
+
+    private String gostDeleteError(GostDto result) {
+        String message = result == null ? null : result.getMsg();
+        if (Objects.equals(message, GOST_SUCCESS_MSG)
+                || (message != null && message.contains(GOST_NOT_FOUND_MSG))) {
+            return null;
+        }
+        return message == null ? "节点未返回删除结果" : message;
     }
 
     /**
@@ -1975,7 +3190,11 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                 return R.err(climiterResult.getMsg());
             }
         }
-        String effectiveLimiter = resolveEffectiveLimiterName(inNode, forward, limiter);
+        R limiterResult = updateEffectiveLimiter(inNode, forward, limiter);
+        if (limiterResult.getCode() != 0) {
+            return limiterResult;
+        }
+        String effectiveLimiter = (String) limiterResult.getData();
         GostDto result = GostUtil.AddService(inNode.getId(), serviceName, forward.getInPort(), effectiveLimiter, forward.getRemoteAddr(), tunnelType, tunnel, strategy, forward.getWeights(), interfaceName, climiter, forward.getAcceptProxyProtocol(), forward.getSendProxyProtocol());
         return isGostOperationSuccess(result) ? R.ok() : R.err(result.getMsg());
     }
@@ -1996,7 +3215,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 保留这个参数只是为了不再牵动上层一串方法签名，属于安全的死代码，不影响行为。
      * 派生限速器统一命名为 "fwd_{forwardId}"，与 SpeedLimit 的纯数字ID命名空间区分，避免冲突。
      */
-    private String resolveEffectiveLimiterName(Node inNode, Forward forward, Integer legacySpeedLimitId) {
+    private R updateEffectiveLimiter(Node inNode, Forward forward, Integer legacySpeedLimitId) {
         List<Integer> candidates = new ArrayList<>();
 
         if (forward.getSpeedLimit() != null && forward.getSpeedLimit() > 0) {
@@ -2025,26 +3244,16 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         if (candidates.isEmpty()) {
             // 无限速来源：清理可能存在的旧派生限速器（忽略不存在的错误）
             GostUtil.DeleteLimiters(inNode.getId(), limiterName);
-            return null;
+            return R.ok();
         }
 
         int effectiveMbps = Collections.min(candidates);
-        String speedMBps = convertMbpsToMBps(effectiveMbps);
 
-        GostDto result = GostUtil.UpdateLimiters(inNode.getId(), limiterName, speedMBps);
-        if (result == null || (result.getMsg() != null && result.getMsg().contains(GOST_NOT_FOUND_MSG))) {
-            GostUtil.AddLimiters(inNode.getId(), limiterName, speedMBps);
+        GostDto result = GostUtil.UpdateLimiters(inNode.getId(), limiterName, effectiveMbps);
+        if (result.getMsg() != null && result.getMsg().contains(GOST_NOT_FOUND_MSG)) {
+            result = GostUtil.AddLimiters(inNode.getId(), limiterName, effectiveMbps);
         }
-        return limiterName;
-    }
-
-    /**
-     * Mbps 转 MB/s（除以8，保留1位小数），与 SpeedLimitServiceImpl.convertBitsToMBps 保持一致
-     */
-    private String convertMbpsToMBps(Integer speedMbps) {
-        double mbs = speedMbps / 8.0;
-        BigDecimal bd = new BigDecimal(mbs).setScale(1, RoundingMode.HALF_UP);
-        return bd.doubleValue() + "";
+        return isGostOperationSuccess(result) ? R.ok(limiterName) : R.err("更新限速器失败：" + result.getMsg());
     }
 
     /**
@@ -2076,6 +3285,10 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 更新主服务
      */
     private R updateMainService(Node inNode, String serviceName, Forward forward, Integer limiter, Integer tunnelType, Tunnel tunnel, String strategy, String interfaceName) {
+        String settingsError = entrySettingsError(inNode, tunnel, forward);
+        if (settingsError != null) {
+            return R.err(settingsError);
+        }
         Long climiter = resolveCLimiterId(forward);
         if (climiter != null) {
             GostDto climiterResult = GostUtil.UpdateCLimiters(inNode.getId(), climiter, forward.getConnLimit(), forward.getIpLimit());
@@ -2090,7 +3303,11 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             GostUtil.DeleteCLimiters(inNode.getId(), forward.getId());
         }
 
-        String effectiveLimiter = resolveEffectiveLimiterName(inNode, forward, limiter);
+        R limiterResult = updateEffectiveLimiter(inNode, forward, limiter);
+        if (limiterResult.getCode() != 0) {
+            return limiterResult;
+        }
+        String effectiveLimiter = (String) limiterResult.getData();
         GostDto result = GostUtil.UpdateService(inNode.getId(), serviceName, forward.getInPort(), effectiveLimiter, forward.getRemoteAddr(), tunnelType, tunnel, strategy, forward.getWeights(), interfaceName, climiter, forward.getAcceptProxyProtocol(), forward.getSendProxyProtocol());
 
         if (result.getMsg().contains(GOST_NOT_FOUND_MSG)) {
@@ -2329,7 +3546,46 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             }
         }
 
+        // Cleanup finishes after the forward row has released its old route. Reserve its remote listeners until then.
+        for (String payload : taskQueueService.pendingForwardPayloads(nodeId, ForwardSyncTaskHandler.INGRESS_CLEANUP_PREFIX)) {
+            JSONObject cleanup = JSONObject.parseObject(payload);
+            Tunnel oldTunnel = cleanup == null ? null : cleanup.getObject("cleanupIngressTunnel", Tunnel.class);
+            if (oldTunnel != null) {
+                reserveRelayPorts(usedPorts, nodeId, oldTunnel, cleanup.getInteger("cleanupOutPort"));
+                Integer oldEntryPort = cleanup.getInteger("cleanupInPort");
+                if (oldEntryPort != null && nodeId.equals(oldTunnel.getInNodeId())) {
+                    usedPorts.add(oldEntryPort);
+                }
+            }
+        }
+        // A failed deployment can leave a listener running until its recovery task removes it.
+        for (String payload : taskQueueService.pendingForwardPayloads(nodeId, ForwardSyncTaskHandler.DEPLOYMENT_RECOVERY_PREFIX)) {
+            JSONObject recovery = JSONObject.parseObject(payload);
+            Tunnel attemptedTunnel = recovery == null ? null : recovery.getObject("attemptedTunnel", Tunnel.class);
+            Forward attempted = recovery == null ? null : recovery.getObject("attemptedForward", Forward.class);
+            if (attemptedTunnel == null || attempted == null) {
+                continue;
+            }
+            if (nodeId.equals(attemptedTunnel.getInNodeId()) && attempted.getInPort() != null) {
+                usedPorts.add(attempted.getInPort());
+            }
+            reserveRelayPorts(usedPorts, nodeId, attemptedTunnel, attempted.getOutPort());
+        }
+
         return usedPorts;
+    }
+
+    private static void reserveRelayPorts(Set<Integer> usedPorts, Long nodeId, Tunnel tunnel, Integer outPort) {
+        if (outPort != null && ExitFailover.allOutNodeIds(tunnel).contains(nodeId)) {
+            usedPorts.add(outPort);
+        }
+        if (ChainExit.isChain(tunnel)) {
+            for (ChainExitHop hop : tunnel.getChainHops()) {
+                if (nodeId.equals(hop.getNodeId()) && hop.getPort() != null) {
+                    usedPorts.add(hop.getPort());
+                }
+            }
+        }
     }
 
 
@@ -2348,7 +3604,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return;
         }
         UserTunnel userTunnel = tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
-        NodeInfo nodeInfo = getRequiredNodes(tunnel);
+        NodeInfo nodeInfo = getRequiredNodes(tunnel, forward);
         if (nodeInfo.isHasError()) {
             return;
         }
@@ -2392,7 +3648,12 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         log.info("套餐变化，刷新 {} 个用户名下 {} 条运行中规则的限速", userIds.size(), forwards.size());
         for (Forward forward : forwards) {
             try {
-                refreshForwardLimits(forward);
+                synchronized (portAllocationLock) {
+                    Forward current = this.getById(forward.getId());
+                    if (current != null && Objects.equals(current.getStatus(), FORWARD_STATUS_ACTIVE)) {
+                        refreshForwardLimits(current);
+                    }
+                }
             } catch (Exception e) {
                 log.warn("刷新转发 {} 的限速失败: {}", forward.getId(), e.getMessage());
             }
@@ -2404,86 +3665,119 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 也不会因为节点离线等原因把规则状态改成异常——离线的节点上线后，规则本身的同步重试机制会按最新配置补推
      */
     private void refreshForwardLimits(Forward forward) {
-        Tunnel tunnel = tunnelResolver.resolveTunnel(forward);
+        Tunnel tunnel = resolveTunnelForStatus(forward);
         if (tunnel == null || tunnel.getStatus() == null || tunnel.getStatus() != TUNNEL_STATUS_ACTIVE) {
             return;
         }
-        NodeInfo nodeInfo = getRequiredNodes(tunnel);
-        if (nodeInfo.isHasError()) {
+        UserTunnel userTunnel = tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
+        if (nodeScopeBlocked(userService.getById(forward.getUserId()), forward.getInDeviceGroupId(), tunnel)) {
+            R paused = pauseForNodeScope(forward, null);
+            if (paused.getCode() != 0) {
+                enqueueForwardSyncTask(forward, tunnel, paused.getMsg());
+            }
             return;
         }
-        UserTunnel userTunnel = tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
+        if (isForwardBlocked(forward, userTunnel)) {
+            return;
+        }
         String serviceName = buildServiceName(forward.getId(), forward.getUserId(), userTunnel);
         String interfaceName = tunnel.getType() != TUNNEL_TYPE_TUNNEL_FORWARD ? forward.getInterfaceName() : null;
-        R result = updateMainService(nodeInfo.getInNode(), serviceName, forward, null, tunnel.getType(), tunnel, forward.getStrategy(), interfaceName);
+        Node inNode = tunnel.getInNodeId() == null ? null : nodeService.getNodeById(tunnel.getInNodeId());
+        R result = inNode == null ? R.err("入口节点不存在")
+                : updateMainService(inNode, serviceName, forward, null, tunnel.getType(), tunnel, forward.getStrategy(), interfaceName);
         if (result.getCode() != 0) {
             log.warn("刷新转发 {} 的限速失败: {}", forward.getId(), result.getMsg());
+            enqueueForwardSyncTask(forward, tunnel, result.getMsg());
         }
     }
 
     @Override
     public R retrySyncForward(Long forwardId) {
-        Forward forward = this.getById(forwardId);
-        if (forward == null) {
-            return R.err("转发规则不存在（可能已被删除）");
+        return retrySyncForward(forwardId, null);
+    }
+
+    @Override
+    public R retrySyncForward(Long forwardId, String reportedServiceName) {
+        synchronized (portAllocationLock) {
+            Forward forward = this.getById(forwardId);
+            if (forward == null) {
+                return R.err("转发规则不存在（可能已被删除）");
+            }
+            return syncForwardConfig(forward, resolveTunnelForStatus(forward), reportedServiceName);
         }
-        Tunnel tunnel = tunnelResolver.resolveTunnel(forward);
+    }
+
+    private R syncForwardConfig(Forward forward, Tunnel tunnel, String reportedServiceName) {
+        return syncForwardConfig(forward, tunnel, reportedServiceName, true);
+    }
+
+    private R syncForwardConfig(Forward forward, Tunnel tunnel, String reportedServiceName, boolean recordPushFailure) {
         if (tunnel == null) {
             return R.err("隧道不存在");
+        }
+        UserTunnel userTunnel = tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
+        if (Objects.equals(forward.getStatus(), FORWARD_STATUS_PAUSED)) {
+            // 暂停补偿只停止已有服务，避免重新开启监听。
+            return pauseDeployedServices(forward, tunnel, userTunnel, reportedServiceName);
+        }
+        if ((forward.getTunnelId() == null && (Integer.valueOf(0).equals(tunnel.getStatus())
+                || (forward.getOutDeviceGroupId() == null && currentIngressPolicyError(forward) != null)))
+                || isForwardBlocked(forward, userTunnel)
+                || nodeScopeBlocked(userService.getById(forward.getUserId()), forward.getInDeviceGroupId(), tunnel)) {
+            if (!updateForwardStatus(forward.getId(), FORWARD_STATUS_PAUSED)) {
+                return R.err("更新状态失败");
+            }
+            return pauseDeployedServices(forward, tunnel, userTunnel, reportedServiceName);
         }
         if (tunnel.getStatus() != TUNNEL_STATUS_ACTIVE) {
             return R.err("隧道已禁用");
         }
-        UserTunnel userTunnel = tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
-        NodeInfo nodeInfo = getRequiredNodes(tunnel);
+        NodeInfo nodeInfo = getRequiredNodes(tunnel, forward);
         if (nodeInfo.isHasError()) {
             return R.err(nodeInfo.getErrorMessage());
         }
-        boolean paused = Objects.equals(forward.getStatus(), FORWARD_STATUS_PAUSED);
-        R pushResult = updateGostServices(forward, tunnel, null, nodeInfo, userTunnel);
-        if (!paused) {
-            return keepActiveIfNodeOffline(forward, pushResult);
+        if (!recordPushFailure) {
+            for (Long nodeId : forwardingNodeIds(tunnel)) {
+                if (!isDeploymentNodeOnline(nodeId)) {
+                    return R.err("节点 " + nodeId + " 不在线，等待同步设备组配置");
+                }
+            }
         }
-        return keepPausedAfterPush(forward, tunnel, buildServiceName(forward.getId(), forward.getUserId(), userTunnel), pushResult);
+        R pushResult = updateGostServices(forward, tunnel, null, nodeInfo, userTunnel, recordPushFailure);
+        if (pushResult.getCode() == 0 && !Objects.equals(forward.getStatus(), FORWARD_STATUS_ACTIVE)
+                && !updateForwardStatus(forward.getId(), FORWARD_STATUS_ACTIVE)) {
+            return R.err("更新状态失败");
+        }
+        return recordPushFailure ? keepActiveIfNodeOffline(forward, pushResult) : pushResult;
     }
 
-    /**
-     * 节点更新配置时会关闭旧服务再启动新服务，暂停状态随之丢失。已暂停的规则仍要同步配置，
-     * 否则恢复时用的是旧配置，所以推送后立刻重新暂停；任何一步失败都返回错误，由队列继续重试。
-     */
-    R keepPausedAfterPush(Forward forward, Tunnel tunnel, String serviceName, R pushResult) {
-        if (pushResult.getCode() != 0) {
-            // 推送失败时规则被标成了异常，不还原的话下次重试就不再重新暂停，规则会恢复运行
-            forward.setStatus(FORWARD_STATUS_PAUSED);
-            restorePausedStatus(forward.getId());
-            return pushResult;
-        }
-        GostDto pauseResult = pauseOnNode(tunnel.getInNodeId(), serviceName);
-        if (!isGostOperationSuccess(pauseResult)) {
-            return R.err("重新暂停服务失败：" + pauseResult.getMsg());
+    R pauseOnNodes(Tunnel tunnel, String serviceName) {
+        List<String> errors = new ArrayList<>();
+        if (tunnel.getInNodeId() == null) {
+            errors.add("入口节点不存在");
+        } else {
+            collectPauseError(errors, tunnel.getInNodeId(), pauseOnNode(tunnel.getInNodeId(), serviceName));
         }
         if (tunnel.getType() == TUNNEL_TYPE_TUNNEL_FORWARD) {
+            if (tunnel.getOutNodeId() == null) {
+                errors.add("出口节点不存在");
+            }
             for (Long outNodeId : ExitFailover.allOutNodeIds(tunnel)) {
-                GostDto remoteResult = pauseRemoteOnNode(outNodeId, serviceName);
-                if (!isGostOperationSuccess(remoteResult)) {
-                    return R.err("重新暂停远端服务失败：" + remoteResult.getMsg());
-                }
+                collectPauseError(errors, outNodeId, pauseRemoteOnNode(outNodeId, serviceName));
             }
             for (Map.Entry<Long, String> hop : chainHopServicesAfterFirst(tunnel, serviceName)) {
-                GostDto hopResult = pauseRemoteOnNode(hop.getKey(), hop.getValue());
-                if (!isGostOperationSuccess(hopResult)) {
-                    return R.err("重新暂停链式出口中继服务失败：" + hopResult.getMsg());
-                }
+                collectPauseError(errors, hop.getKey(), pauseRemoteOnNode(hop.getKey(), hop.getValue()));
             }
         }
-        return pushResult;
+        return errors.isEmpty() ? R.ok() : R.err(String.join("，", errors));
     }
 
-    /**
-     * 暂停 / 恢复时配置推不到节点（没有设备、节点离线、服务还没同步到节点）：规则先记为目标状态，
-     * 登记「转发同步」任务，节点就绪后由 {@link #retrySyncForward} 推送配置——运行中的推送即启动，
-     * 已暂停的推送后重新暂停（见 keepPausedAfterPush）
-     */
+    private void collectPauseError(List<String> errors, Long nodeId, GostDto result) {
+        if (!isGostOperationSuccess(result)) {
+            errors.add("节点 " + nodeId + " 暂停失败：" + result.getMsg());
+        }
+    }
+
     /**
      * 设备组模式的规则，入口 / 出口设备组都还在但没有绑定设备（或设备已被删除）时的占位隧道：
      * 只带设备组当前的节点 ID（可能为空），用于暂停 / 恢复时照常记录状态；设备组被删了返回 null
@@ -2512,15 +3806,47 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     R saveStatusPendingSync(Forward forward, Tunnel tunnel, int targetStatus, String reason) {
-        forward.setStatus(targetStatus);
-        forward.setUpdatedTime(System.currentTimeMillis());
-        if (!this.updateById(forward)) {
-            return R.err("更新状态失败");
+        return saveStatusPendingSync(forward, tunnel, targetStatus, reason, null);
+    }
+
+    private R saveStatusPendingSync(Forward forward, Tunnel tunnel, int targetStatus, String reason, String reportedServiceName) {
+        return writeForwardTransaction(forward, "保存待同步状态失败", () -> {
+            if (!updateForwardStatus(forward.getId(), targetStatus)) {
+                return R.err("更新状态失败");
+            }
+            if (enqueueForwardSyncTask(forward, tunnel, reason, reportedServiceName) == null) {
+                log.warn("转发 {} 的状态同步任务未能保存：{}", forward.getId(), reason);
+                return R.err("保存状态同步任务失败");
+            }
+            String operation = targetStatus == FORWARD_STATUS_PAUSED ? "暂停" : "恢复";
+            log.warn("转发 {} 已记录{}状态，等待同步到节点：{}", forward.getId(), operation, reason);
+            R pending = R.ok(Map.of("syncPending", true));
+            pending.setMsg("已记录" + operation + "状态，等待节点同步");
+            return pending;
+        });
+    }
+
+    private R writeForwardTransaction(Forward forward, String failureMessage, Supplier<R> write) {
+        // 到期扫描会在一个外层事务内暂停多条规则，单条入队失败只回滚该规则的写入。
+        try {
+            TransactionTemplate writeTransaction = new TransactionTemplate(transactionTemplate.getTransactionManager(), transactionTemplate);
+            writeTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
+            return writeTransaction.execute(status -> {
+                R result = write.get();
+                if (result.getCode() != 0) {
+                    status.setRollbackOnly();
+                }
+                return result;
+            });
+        } catch (RuntimeException e) {
+            log.warn("转发 {} 的事务写入失败", forward.getId(), e);
+            return R.err(failureMessage);
         }
-        String operation = targetStatus == FORWARD_STATUS_PAUSED ? "暂停" : "恢复";
-        log.warn("转发 {} 已记为{}，但未能同步到节点：{}", forward.getId(), operation, reason);
-        enqueueForwardSyncTask(forward, tunnel, reason);
-        return okWithMsg("服务已" + operation);
+    }
+
+    private boolean updateForwardStatus(Long forwardId, int status) {
+        return this.update(null, new UpdateWrapper<Forward>().eq("id", forwardId)
+                .set("status", status).set("updated_time", System.currentTimeMillis()));
     }
 
     /**
@@ -2539,9 +3865,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         this.update(null, new UpdateWrapper<Forward>().eq("id", forwardId).set("status", FORWARD_STATUS_ACTIVE));
     }
 
-    void restorePausedStatus(Long forwardId) {
-        this.update(null, new UpdateWrapper<Forward>().eq("id", forwardId).set("status", FORWARD_STATUS_PAUSED));
-    }
 
     GostDto pauseOnNode(Long nodeId, String serviceName) {
         return GostUtil.PauseService(nodeId, serviceName);
@@ -2620,7 +3943,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 节点信息封装类
      */
     @Data
-    private static class NodeInfo {
+    static class NodeInfo {
         private final boolean hasError;
         private final String errorMessage;
         private final Node inNode;

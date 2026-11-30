@@ -15,6 +15,35 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RechargePayOptionsTest {
 
     @Test
+    void archivedWechatCredentialsExcludeTheSigningKeyAndOrderResponses() throws Exception {
+        JSONObject channel = JSONObject.parseObject("""
+                {"type":"wechatnative","config":{"pid":"merchant","appId":"app","publicKey":"platform",
+                   "apiV3Key":"callback-key","secret":"private-signing-key","url":"https://gateway.invalid"}}
+                """);
+        String snapshot = RechargeServiceImpl.paymentVerification(channel);
+        JSONObject config = JSONObject.parseObject(snapshot).getJSONObject("config");
+        assertEquals("callback-key", config.getString("apiV3Key"));
+        assertFalse(config.containsKey("secret"));
+        assertFalse(config.containsKey("url"));
+        com.admin.entity.Order order = new com.admin.entity.Order();
+        order.setPaymentVerification(snapshot);
+        assertFalse(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(order).contains("paymentVerification"));
+        assertFalse(com.alibaba.fastjson.JSON.toJSONString(order).contains("callback-key"));
+    }
+
+    @Test
+    void disablingAChannelKeepsVerificationForPendingOrders() {
+        JSONObject before = JSONObject.parseObject(
+                "{\"type\":\"wechatnative\",\"enabled\":true,\"config\":{\"pid\":\"merchant\",\"apiV3Key\":\"old\"}}");
+        JSONObject after = JSONObject.parseObject(before.toJSONString());
+        after.put("enabled", false);
+        assertTrue(ViteConfigServiceImpl.keepsPaymentVerification(before, after));
+        after.getJSONObject("config").put("apiV3Key", "new");
+        assertFalse(ViteConfigServiceImpl.keepsPaymentVerification(before, after));
+        assertFalse(ViteConfigServiceImpl.keepsPaymentVerification(before, null));
+    }
+
+    @Test
     void payTypesDefaultToNoneAndDropUnknown() {
         assertEquals(Collections.emptyList(), RechargeServiceImpl.allowedPayTypes(new JSONObject()));
         JSONObject channel = JSONObject.parseObject("{\"payTypes\":[\"wxpay\",\"bank\",\"alipay\",\"wxpay\",\"usdt\"]}");

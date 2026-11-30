@@ -497,6 +497,23 @@ td.probe-clickable:hover { text-decoration: underline; text-underline-offset: 2p
 .hide-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
 .hide-scrollbar::-webkit-scrollbar { display: none; }
 .settings-table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.row-reorder-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  color: hsl(var(--heroui-default-400));
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.row-reorder-handle[data-dragging] { cursor: grabbing; color: hsl(var(--heroui-primary)); }
+tr:has(.row-reorder-handle[data-drop-edge="top"]) > td { box-shadow: inset 0 2px hsl(var(--heroui-primary)); }
+tr:has(.row-reorder-handle[data-drop-edge="bottom"]) > td { box-shadow: inset 0 -2px hsl(var(--heroui-primary)); }
+@media (any-pointer: coarse) {
+  .row-reorder-handle { min-width: 44px; min-height: 44px; }
+}
 /* 移动端表格保持桌面的横向多列布局，宽度不够时在容器内左右滑动，而不是把列挤成窄条换行 */
 .settings-table-scroll table { min-width: 720px; }
 .payment-channel-table { min-width: 560px; }
@@ -659,6 +676,16 @@ section[role="dialog"] > footer { padding: 12px 24px 20px; gap: 8px; }
 .dialog-form [data-slot="input-wrapper"], .dialog-form button[data-slot="trigger"]:has([data-slot="selectorIcon"]) { border-width: 1px !important; border-color: hsl(var(--heroui-default-300)); border-radius: 6px; }
 .dialog-form [data-slot="input-wrapper"]:not(:has(textarea)), .dialog-form button[data-slot="trigger"]:has([data-slot="selectorIcon"]) { height: 32px; min-height: 32px; }
 .dialog-form [data-slot="input-wrapper"]:has(textarea) { height: auto; }
+.user-account-form [data-field-label] { margin-bottom: 0; }
+.user-account-form [data-unit-field] [data-slot="input-wrapper"] { border-radius: 6px 0 0 6px; }
+.user-account-form [data-unit-field] > :last-child {
+  border-width: 1px 1px 1px 0;
+  border-color: hsl(var(--heroui-default-300));
+  border-radius: 0 6px 6px 0;
+  padding-inline: 12px;
+  background: hsl(var(--heroui-default-100));
+  color: hsl(var(--heroui-foreground));
+}
 /* 深色输入框：暗色主题下，所有弹窗 / 抽屉里的输入框、多行输入框、下拉框底色比弹窗（#1f1f1f）更深，接近黑色；
    悬停、聚焦时也保持（flat 样式的输入框悬停会换底色，所以加 !important） */
 html.dark:not(.theme-transparent) section[role="dialog"] [data-slot="input-wrapper"],

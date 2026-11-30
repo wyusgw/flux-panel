@@ -4,6 +4,7 @@ import com.admin.common.dto.SpeedLimitUpdateDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.DemoArea;
 import com.admin.common.utils.WebSocketServer;
+import com.admin.service.impl.task.NodeSettingsSyncTaskHandler;
 import com.alibaba.fastjson.JSONObject;
 import com.alibaba.fastjson2.JSON;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +34,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 /**
  * 记录并撤销演示账号的改动。
@@ -47,27 +49,31 @@ public class DemoChangeService {
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
+    private final FlowBillingHistory flowBillingHistory;
     /** 演示账号的修改和恢复串行执行，否则别的请求的改动会被算到当前账号头上 */
     private final ReentrantLock lock = new ReentrantLock();
 
     private ForwardService forwardService;
     private SpeedLimitService speedLimitService;
+    private NodeSettingsSyncTaskHandler nodeSettingsSyncTaskHandler;
 
     /** 由系统持续改写的列：比较时忽略，恢复时也不写回。否则流量一变，就会误判为被别人改过而还原不了 */
     private static final Map<String, Set<String>> VOLATILE_COLUMNS = new HashMap<>();
 
     static {
-        VOLATILE_COLUMNS.put("forward", new HashSet<>(Arrays.asList("in_flow", "out_flow", "updated_time")));
+        VOLATILE_COLUMNS.put("forward", new HashSet<>(Arrays.asList("in_flow", "out_flow", "last_flow_reset_at", "updated_time", "device_config_synced")));
         VOLATILE_COLUMNS.put("user", new HashSet<>(Arrays.asList("in_flow", "out_flow", "updated_time",
-                "telegram_last_expiry_reminder_date", "telegram_last_flow_reminder_date")));
-        VOLATILE_COLUMNS.put("user_tunnel", new HashSet<>(Arrays.asList("in_flow", "out_flow")));
-        VOLATILE_COLUMNS.put("node", new HashSet<>(Arrays.asList("status", "version", "updated_time")));
+                "telegram_last_expiry_reminder_date", "telegram_last_flow_reminder_date", "last_flow_reset_at", "session_version")));
+        VOLATILE_COLUMNS.put("user_tunnel", new HashSet<>(Arrays.asList("in_flow", "out_flow", "last_flow_reset_at")));
+        VOLATILE_COLUMNS.put("node", new HashSet<>(Arrays.asList("status", "version", "updated_time", "offline_time", "last_info", "settings_revision")));
         VOLATILE_COLUMNS.put("tunnel", Collections.singleton("updated_time"));
     }
 
-    public DemoChangeService(JdbcTemplate jdbc, PlatformTransactionManager transactionManager) {
+    public DemoChangeService(JdbcTemplate jdbc, PlatformTransactionManager transactionManager,
+                             FlowBillingHistory flowBillingHistory) {
         this.jdbc = jdbc;
         this.transaction = new TransactionTemplate(transactionManager);
+        this.flowBillingHistory = flowBillingHistory;
     }
 
     @Autowired
@@ -78,6 +84,11 @@ public class DemoChangeService {
     @Autowired
     public void setSpeedLimitService(@Lazy SpeedLimitService speedLimitService) {
         this.speedLimitService = speedLimitService;
+    }
+
+    @Autowired
+    public void setNodeSettingsSyncTaskHandler(@Lazy NodeSettingsSyncTaskHandler nodeSettingsSyncTaskHandler) {
+        this.nodeSettingsSyncTaskHandler = nodeSettingsSyncTaskHandler;
     }
 
     /** 修改前调用：加锁并记下相关表的当前内容。之后必须调用 finish */
@@ -109,23 +120,44 @@ public class DemoChangeService {
         Set<String> ids = new HashSet<>(before.keySet());
         ids.addAll(after.keySet());
         for (String id : ids) {
-            String oldRow = before.get(id);
-            String newRow = after.get(id);
-            if (sameContent(table, oldRow, newRow)) {
-                continue;
-            }
-            List<Map<String, Object>> existing = jdbc.queryForList(
-                    "SELECT id, before_json FROM demo_change_log WHERE user_id = ? AND table_name = ? AND row_id = ?",
-                    userId, table, id);
-            if (existing.isEmpty()) {
-                jdbc.update("INSERT INTO demo_change_log (user_id, table_name, row_id, before_json, after_json, created_time) VALUES (?, ?, ?, ?, ?, ?)",
-                        userId, table, id, oldRow, newRow, System.currentTimeMillis());
-            } else if (sameContent(table, (String) existing.get(0).get("before_json"), newRow)) {
-                // 又改回了最初的样子，不再需要恢复
-                jdbc.update("DELETE FROM demo_change_log WHERE id = ?", existing.get(0).get("id"));
-            } else {
-                jdbc.update("UPDATE demo_change_log SET after_json = ? WHERE id = ?", newRow, existing.get(0).get("id"));
-            }
+            recordRowDiff(userId, table, id, before.get(id), after.get(id));
+        }
+    }
+
+    public R withChangeLock(Supplier<R> edit) {
+        acquire();
+        try {
+            return edit.get();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Capture only the row written by the policy task, inside its existing write transaction. */
+    public R recordForwardChange(Long userId, Long forwardId, Supplier<R> write) {
+        String id = forwardId.toString();
+        String before = readRow("forward", id, true);
+        R result = write.get();
+        if (result.getCode() == 0) {
+            recordRowDiff(userId, "forward", id, before, readRow("forward", id, false));
+        }
+        return result;
+    }
+
+    private void recordRowDiff(Long userId, String table, String id, String oldRow, String newRow) {
+        if (sameContent(table, oldRow, newRow)) {
+            return;
+        }
+        List<Map<String, Object>> existing = jdbc.queryForList(
+                "SELECT id, before_json FROM demo_change_log WHERE user_id = ? AND table_name = ? AND row_id = ?",
+                userId, table, id);
+        if (existing.isEmpty()) {
+            jdbc.update("INSERT INTO demo_change_log (user_id, table_name, row_id, before_json, after_json, created_time) VALUES (?, ?, ?, ?, ?, ?)",
+                    userId, table, id, oldRow, newRow, System.currentTimeMillis());
+        } else if (sameContent(table, (String) existing.get(0).get("before_json"), newRow)) {
+            jdbc.update("DELETE FROM demo_change_log WHERE id = ?", existing.get(0).get("id"));
+        } else {
+            jdbc.update("UPDATE demo_change_log SET after_json = ? WHERE id = ?", newRow, existing.get(0).get("id"));
         }
     }
 
@@ -150,8 +182,27 @@ public class DemoChangeService {
             String id = (String) entry.get("row_id");
             String before = (String) entry.get("before_json");
             String after = (String) entry.get("after_json");
-            if (sameContent(table, readRow(table, id), after)) {
+            boolean billingSource = "tunnel".equals(table) || "device_group".equals(table);
+            boolean node = "node".equals(table);
+            String current = readRow(table, id, billingSource || "forward".equals(table) || node);
+            if (sameContent(table, current, after)) {
+                if ("forward".equals(table) && current != null && forwardService != null
+                        && restoredDeploymentChanged(JSON.parseObject(current), before == null ? null : JSON.parseObject(before))) {
+                    forwardService.queueRestoredRouteCleanup(Long.valueOf(id));
+                }
                 writeRow(table, id, before, after);
+                if (forwardService != null) {
+                    syncRestoredScope(table, id, current, before);
+                }
+                if (before != null && after != null) {
+                    if (billingSource) {
+                        recordRestoredRate(table, id, JSON.parseObject(after), JSON.parseObject(before));
+                    } else if ("forward".equals(table)) {
+                        recordRestoredRoute(id, JSON.parseObject(after), JSON.parseObject(before));
+                    } else if (node) {
+                        queueRestoredNodeSettings(id, JSON.parseObject(current), JSON.parseObject(before));
+                    }
+                }
                 if (before != null) {
                     restored.add(table + ":" + id);
                 }
@@ -172,6 +223,43 @@ public class DemoChangeService {
         }
         jdbc.update("DELETE FROM demo_change_log WHERE user_id = ?", userId);
         refreshPackageLimits(packagesWithChangedLimit);
+    }
+
+    private static boolean restoredDeploymentChanged(com.alibaba.fastjson2.JSONObject current,
+                                                     com.alibaba.fastjson2.JSONObject restored) {
+        return restored == null || List.of("tunnel_id", "in_device_group_id", "out_device_group_id",
+                        "backup_out_node_ids", "chain_hops").stream()
+                .anyMatch(field -> !Objects.equals(current.get(field), restored.get(field)));
+    }
+
+    private void syncRestoredScope(String table, String id, String current, String before) {
+        switch (table) {
+            case "user_group" -> {
+                if (before != null) {
+                    forwardService.queueUserGroupScopeSync(Long.valueOf(id), null);
+                }
+            }
+            case "node_group_relation" -> {
+                var row = JSON.parseObject(current != null ? current : before);
+                if (row != null) {
+                    forwardService.queueNodeScopeSync(row.getLong("node_id"), null);
+                }
+            }
+            case "user" -> {
+                var restored = JSON.parseObject(before);
+                var previous = JSON.parseObject(current);
+                if (restored == null || restored.getLong("group_id") == null || (previous != null
+                        && Objects.equals(restored.getLong("group_id"), previous.getLong("group_id"))
+                        && Objects.equals(restored.getInteger("role_id"), previous.getInteger("role_id")))) {
+                    return;
+                }
+                forwardService.queueUserScopeSync(Long.valueOf(id), null);
+            }
+            default -> {
+                return;
+            }
+        }
+        WebSocketServer.broadcastProbeVisibilityAfterCommit();
     }
 
     /**
@@ -211,9 +299,6 @@ public class DemoChangeService {
                     case "speed_limit":
                         syncSpeedLimit(id);
                         break;
-                    case "node":
-                        syncNodeProtocol(id);
-                        break;
                     default:
                         break;
                 }
@@ -223,7 +308,7 @@ public class DemoChangeService {
         }
         for (Long forwardId : forwardIds) {
             try {
-                R result = forwardService.retrySyncForward(forwardId);
+                R result = forwardService.syncRestoredForward(forwardId);
                 if (result.getCode() != 0) {
                     log.warn("恢复后同步转发 {} 失败: {}", forwardId, result.getMsg());
                 }
@@ -250,17 +335,16 @@ public class DemoChangeService {
         speedLimitService.updateSpeedLimit(dto);
     }
 
-    private void syncNodeProtocol(String id) {
-        Map<String, Object> row = jdbc.queryForMap("SELECT http, tls, socks, ss, status FROM `node` WHERE id = ?", id);
-        if (!Integer.valueOf(1).equals(((Number) row.get("status")).intValue())) {
+    private void queueRestoredNodeSettings(String id, com.alibaba.fastjson2.JSONObject current,
+                                           com.alibaba.fastjson2.JSONObject restored) {
+        boolean proxyChanged = !Objects.equals(current.getString("proxy"), restored.getString("proxy"));
+        if (!proxyChanged && List.of("http", "tls", "socks", "ss").stream()
+                .allMatch(flag -> Objects.equals(current.getInteger(flag), restored.getInteger(flag)))) {
             return;
         }
-        JSONObject request = new JSONObject();
-        request.put("http", row.get("http"));
-        request.put("tls", row.get("tls"));
-        request.put("socks", row.get("socks"));
-        request.put("ss", row.get("ss"));
-        WebSocketServer.send_msg(Long.valueOf(id), request, "SetProtocol");
+        jdbc.update("UPDATE `node` SET settings_revision = GREATEST(COALESCE(settings_revision, 0) + 1, ?) WHERE id = ?",
+                System.currentTimeMillis(), id);
+        nodeSettingsSyncTaskHandler.queueRestore(Long.valueOf(id), proxyChanged);
     }
 
     /** 比较两行内容，忽略系统持续改写的列 */
@@ -408,9 +492,38 @@ public class DemoChangeService {
         return rows;
     }
 
-    private String readRow(String table, String id) {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM `" + table + "` WHERE id = ?", id);
+    private String readRow(String table, String id, boolean lockRow) {
+        String sql = "SELECT * FROM `" + table + "` WHERE id = ?" + (lockRow ? " FOR UPDATE" : "");
+        List<Map<String, Object>> rows = jdbc.queryForList(sql, id);
         return rows.isEmpty() ? null : canonical(rows.get(0));
+    }
+
+    private void recordRestoredRate(String table, String id, com.alibaba.fastjson2.JSONObject before,
+                                    com.alibaba.fastjson2.JSONObject restored) {
+        boolean tunnel = "tunnel".equals(table);
+        String multiplier = tunnel ? "traffic_ratio" : "ratio";
+        long now = System.currentTimeMillis();
+        long sourceId = Long.parseLong(id);
+        flowBillingHistory.recordChange(tunnel ? FlowBillingHistory.Source.TUNNEL : FlowBillingHistory.Source.DEVICE_GROUP,
+                sourceId, FlowBillingHistory.Rate.of(tunnel ? before.getInteger("flow") : null, before.getBigDecimal(multiplier)),
+                FlowBillingHistory.Rate.of(tunnel ? restored.getInteger("flow") : null, restored.getBigDecimal(multiplier)), now);
+        if (!tunnel) {
+            flowBillingHistory.recordDeviceEntryChange(sourceId, before.getLong("node_id"), restored.getLong("node_id"), now);
+        }
+    }
+
+    private void recordRestoredRoute(String id, com.alibaba.fastjson2.JSONObject before,
+                                     com.alibaba.fastjson2.JSONObject restored) {
+        Integer previousTunnel = before.getInteger("tunnel_id");
+        Long previousGroup = before.getLong("in_device_group_id");
+        Integer nextTunnel = restored.getInteger("tunnel_id");
+        Long nextGroup = restored.getLong("in_device_group_id");
+        if (Objects.equals(previousTunnel, nextTunnel) && Objects.equals(previousGroup, nextGroup)) {
+            return;
+        }
+        flowBillingHistory.recordRouteChange(Long.parseLong(id),
+                flowBillingHistory.configuredRoute(previousTunnel, previousGroup),
+                flowBillingHistory.configuredRoute(nextTunnel, nextGroup), System.currentTimeMillis());
     }
 
     private void writeRow(String table, String id, String before, String after) {

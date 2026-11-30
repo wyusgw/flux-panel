@@ -30,7 +30,6 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -65,7 +64,6 @@ class ForwardChainExitTest {
         tunnel.setOutNodeId(21L);
         tunnel.setOutIp("203.0.113.1");
         tunnel.setProtocol("tls");
-        doNothing().when(service).restorePausedStatus(anyLong());
     }
 
     private GostDto gost(String msg) {
@@ -143,7 +141,7 @@ class ForwardChainExitTest {
         doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
         doReturn(gost("OK")).when(service).pauseRemoteOnNode(anyLong(), anyString());
 
-        assertEquals(0, service.keepPausedAfterPush(forward, tunnel, NAME, R.ok()).getCode());
+        assertEquals(0, service.pauseOnNodes(tunnel, NAME).getCode());
 
         var order = inOrder(service);
         order.verify(service).pauseOnNode(10L, NAME);

@@ -3,10 +3,16 @@ package com.admin.service.impl;
 import com.admin.common.dto.DeviceGroupChainHopDto;
 import com.admin.common.dto.DeviceGroupDto;
 import com.admin.common.dto.DeviceGroupUpdateDto;
+import com.admin.common.dto.NodeDto;
+import com.admin.common.dto.NodeUpdateDto;
 import com.admin.common.dto.UserDeviceGroupDto;
 import com.admin.common.dto.UserDeviceGroupUpdateDto;
+import com.admin.common.interceptor.ReadOnlyInterceptor;
 import com.admin.common.lang.R;
+import com.admin.common.utils.ExitFailover;
 import com.admin.common.utils.JwtUtil;
+import com.admin.common.utils.TunnelResolver;
+import com.admin.common.utils.WebSocketServer;
 import com.admin.entity.DeviceGroup;
 import com.admin.entity.DeviceGroupChainHop;
 import com.admin.entity.DeviceGroupUserGroupRelation;
@@ -18,25 +24,34 @@ import com.admin.mapper.DeviceGroupMapper;
 import com.admin.mapper.DeviceGroupUserGroupRelationMapper;
 import com.admin.entity.SingleTunnelGroup;
 import com.admin.service.DeviceGroupService;
+import com.admin.service.FlowBillingHistory;
 import com.admin.service.ForwardService;
 import com.admin.service.NodeService;
 import com.admin.service.SingleTunnelGroupService;
 import com.admin.service.UserService;
 import com.admin.service.ViteConfigService;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -54,6 +69,9 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
 
     @Autowired
     private NodeService nodeService;
+
+    @Autowired
+    private FlowBillingHistory flowBillingHistory;
 
     @Autowired
     @Lazy
@@ -87,6 +105,23 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
     @Override
     @Transactional
     public R createDeviceGroup(DeviceGroupDto dto) {
+        if (dto.getNode() == null) {
+            return createDeviceGroupRecord(dto);
+        }
+        R nodeResult = saveGroupNode(dto.getDirection(), dto.getNodeId(), dto.getNode());
+        if (nodeResult.getCode() != 0) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return nodeResult;
+        }
+        dto.setNodeId((Long) nodeResult.getData());
+        R result = createDeviceGroupRecord(dto);
+        if (result.getCode() != 0) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+        }
+        return result;
+    }
+
+    private R createDeviceGroupRecord(DeviceGroupDto dto) {
         boolean isChain = "chain".equals(dto.getDirection());
 
         String allowedOut = normalizeAllowedOutGroupIds(dto.getAllowedOutGroupIds());
@@ -156,6 +191,9 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         if (isChain) {
             saveChainHops(group.getId(), dto.getChainHops());
         }
+        if (group.getNodeId() != null && !Integer.valueOf(0).equals(group.getHideInProbe())) {
+            notifyProbeVisibilityChanged();
+        }
 
         return R.ok();
     }
@@ -219,14 +257,14 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
 
         List<DeviceGroup> groups;
         if (isAdmin) {
-            groups = this.list(new QueryWrapper<DeviceGroup>().orderByAsc("sort"));
+            groups = this.list(new QueryWrapper<DeviceGroup>().orderByAsc("sort", "id"));
         } else {
             Integer userId = JwtUtil.getUserIdFromToken();
             User user = userService.getById(userId);
             Long userGroupId = user != null ? user.getGroupId() : null;
 
             // 可见范围：管理员建立的设备组（按用户组多对多关系再过滤一次）；或自己名下的单端隧道设备组
-            QueryWrapper<DeviceGroup> query = new QueryWrapper<DeviceGroup>().orderByAsc("sort");
+            QueryWrapper<DeviceGroup> query = new QueryWrapper<DeviceGroup>().orderByAsc("sort", "id");
             query.and(w -> {
                 w.and(w2 -> w2.isNull("owner_user_id"));
                 w.or().eq("owner_user_id", userId);
@@ -362,17 +400,71 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
     @Override
     @Transactional
     public R updateDeviceGroup(DeviceGroupUpdateDto dto) {
-        DeviceGroup group = this.getById(dto.getId());
+        if (dto.getNode() == null) {
+            return updateDeviceGroupRecord(dto);
+        }
+        if (dto.getNodeId() != null) {
+            // 先保存目标类型，节点校验地址时才能以本次修改后的设备组角色为准。
+            R groupResult = updateDeviceGroupRecord(dto);
+            if (groupResult.getCode() != 0) {
+                return groupResult;
+            }
+            R nodeResult = saveGroupNode(dto.getDirection(), dto.getNodeId(), dto.getNode());
+            if (nodeResult.getCode() != 0) {
+                TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+                return nodeResult;
+            }
+            return groupResult;
+        }
+        R nodeResult = saveGroupNode(dto.getDirection(), dto.getNodeId(), dto.getNode());
+        if (nodeResult.getCode() != 0) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return nodeResult;
+        }
+        dto.setNodeId((Long) nodeResult.getData());
+        R result = updateDeviceGroupRecord(dto);
+        if (result.getCode() != 0) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+        }
+        return result;
+    }
+
+    private R updateDeviceGroupRecord(DeviceGroupUpdateDto dto) {
+        DeviceGroup group = this.getOne(new QueryWrapper<DeviceGroup>().eq("id", dto.getId()).last("FOR UPDATE"));
         if (group == null) {
             return R.err(ERROR_GROUP_NOT_FOUND);
         }
 
-        boolean isChain = "chain".equals(dto.getDirection());
+        String direction = normalizeDirection(dto.getDirection());
+        boolean isChain = "chain".equals(direction);
+
+        if (!Objects.equals(group.getNodeId(), isChain ? null : dto.getNodeId())
+                && isNodeBindingUsedByForwards(group.getId())) {
+            return R.err("该设备组仍有转发使用，请先迁移相关转发规则，再更换绑定节点");
+        }
 
         // 已有转发规则在用的设备组不能在链式出口和其它类型之间切换：规则按创建时的类型部署（链式出口部署在各跳的节点上），
         // 切换后规则记录的部署和设备组对不上
         if (isChain != "chain".equals(group.getDirection()) && isUsedByForwards(group.getId())) {
             return R.err("该设备组已被转发规则使用，不能在链式出口和其它类型之间切换");
+        }
+        if (!Objects.equals(group.getDirection(), direction)) {
+            if (!isEntryDirection(direction) && forwardService.count(new QueryWrapper<Forward>()
+                    .eq("in_device_group_id", group.getId())) > 0) {
+                return R.err("该设备组仍被用作转发入口，请先修改相关转发规则");
+            }
+            if (!isExitDirection(direction)) {
+                if (!isChain && forwardService.count(new QueryWrapper<Forward>().eq("out_device_group_id", group.getId())) > 0) {
+                    return R.err("该设备组仍被用作转发出口，请先修改相关转发规则");
+                }
+                if (this.count(new QueryWrapper<DeviceGroup>().eq("failover_group_id", group.getId())) > 0) {
+                    return R.err(ERROR_IN_USE_AS_FAILOVER);
+                }
+            }
+            if (!"outbound".equals(direction) && chainHopMapper.selectCount(new QueryWrapper<DeviceGroupChainHop>()
+                    .eq("target_device_group_id", group.getId())) > 0) {
+                return R.err(ERROR_IN_USE_AS_HOP);
+            }
         }
 
         String allowedOut = normalizeAllowedOutGroupIds(dto.getAllowedOutGroupIds());
@@ -406,19 +498,26 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             if (node == null) {
                 return R.err(ERROR_NODE_NOT_FOUND);
             }
-            if (NodeServiceImpl.isAddressMissing(dto.getDirection(), node.getServerIp())) {
+            String address = dto.getNode() == null ? node.getServerIp() : dto.getNode().getServerIp();
+            if (NodeServiceImpl.isAddressMissing(direction, address)) {
                 return R.err(NodeServiceImpl.ERROR_ADDRESS_REQUIRED);
             }
         }
 
+        FlowBillingHistory.Rate previousRate = new FlowBillingHistory.Rate(false, group.getRatio());
+        int previousDirectMode = Objects.requireNonNullElse(group.getDirectForwardMode(), 1);
+        boolean previousUdpBinding = Integer.valueOf(1).equals(group.getUdpSourceInOut());
+        String previousProtocol = TunnelResolver.effectiveExitProtocol(group.getProtocol());
+        Long previousFailover = group.getFailoverGroupId();
         Long oldNodeId = group.getNodeId();
+        Integer oldHideInProbe = group.getHideInProbe();
 
         group.setName(dto.getName());
         group.setNodeId(isChain ? null : dto.getNodeId());
-        group.setDirection(normalizeDirection(dto.getDirection()));
+        group.setDirection(direction);
         // 协议留空表示未选择（保存为空串），实际建立隧道时由 TunnelResolver 按 TLS 处理
         group.setProtocol(dto.getProtocol() == null ? "" : dto.getProtocol().trim());
-        group.setRatio(dto.getRatio() != null ? dto.getRatio() : BigDecimal.ONE);
+        group.setRatio(dto.getRatio() != null ? dto.getRatio().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ONE);
         group.setHideInProbe(dto.getHideInProbe() != null ? dto.getHideInProbe() : 0);
         group.setRemark(dto.getRemark());
         group.setAllowedOutGroupIds(isEntryDirection(group.getDirection()) ? allowedOut : null);
@@ -431,11 +530,22 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         }
         group.setUpdatedTime(System.currentTimeMillis());
 
-        boolean result = this.updateById(group);
+        LambdaUpdateWrapper<DeviceGroup> update = Wrappers.<DeviceGroup>lambdaUpdate()
+                .eq(DeviceGroup::getId, group.getId())
+                .set(group.getAllowedOutGroupIds() == null, DeviceGroup::getAllowedOutGroupIds, null)
+                .set(group.getAllowedInGroupIds() == null, DeviceGroup::getAllowedInGroupIds, null)
+                .set(group.getFailoverGroupId() == null, DeviceGroup::getFailoverGroupId, null)
+                .set(isChain, DeviceGroup::getNodeId, null);
+        boolean result = this.update(group, update);
         if (!result) {
             return R.err(ERROR_UPDATE_FAILED);
         }
 
+        flowBillingHistory.recordChange(FlowBillingHistory.Source.DEVICE_GROUP, group.getId(), previousRate,
+                new FlowBillingHistory.Rate(false, group.getRatio()), group.getUpdatedTime());
+        flowBillingHistory.recordDeviceEntryChange(group.getId(), oldNodeId, group.getNodeId(), group.getUpdatedTime());
+        Set<Long> previousUserGroups = new LinkedHashSet<>(getUserGroupIds(group.getId()));
+        Set<Long> nextUserGroups = dto.getUserGroupIds() == null ? Set.of() : new LinkedHashSet<>(dto.getUserGroupIds());
         syncUserGroupRelations(group.getId(), dto.getUserGroupIds());
 
         if (isChain) {
@@ -449,12 +559,76 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         // 一并清理，避免残留成孤儿节点
         if (oldNodeId != null && !oldNodeId.equals(group.getNodeId())) {
             long remainingGroupCount = this.count(new QueryWrapper<DeviceGroup>().eq("node_id", oldNodeId));
-            if (remainingGroupCount == 0) {
+            if (remainingGroupCount == 0 && forwardService.count(new QueryWrapper<Forward>()
+                    .eq("in_device_group_id", group.getId())) == 0) {
                 nodeService.deleteNode(oldNodeId);
             }
         }
 
+        if (!Objects.equals(oldHideInProbe, group.getHideInProbe())
+                || !Objects.equals(oldNodeId, group.getNodeId()) || !previousUserGroups.equals(nextUserGroups)) {
+            notifyProbeVisibilityChanged();
+        }
+        int directMode = group.getDirectForwardMode();
+        boolean policyChanged = previousDirectMode != directMode;
+        Long demoUserId = ReadOnlyInterceptor.demoActor();
+        boolean policyQueued = (policyChanged || directMode != 1)
+                && forwardService.queueIngressPolicySync(group.getId(), group.getNodeId(), directMode, policyChanged, demoUserId);
+        boolean refreshEntry = isEntryDirection(direction) && (previousUdpBinding != Integer.valueOf(1).equals(group.getUdpSourceInOut())
+                || (dto.getNode() != null && (containsIpv6(dto.getNode().getIp()) || containsIpv6(dto.getNode().getServerIp()))));
+        Set<Long> exitGroups = affectedExitGroups(group, previousProtocol, previousFailover);
+        boolean configurationQueued = refreshEntry || !exitGroups.isEmpty();
+        if (configurationQueued) {
+            forwardService.queueDeviceGroupSync(group.getId(), refreshEntry, exitGroups, demoUserId);
+        }
+        if (policyQueued || configurationQueued) {
+            R response = R.ok();
+            response.setMsg("设备组已保存，正在同步既有转发规则");
+            return response;
+        }
         return R.ok(SUCCESS_UPDATE_MSG);
+    }
+
+    private static boolean containsIpv6(String addresses) {
+        return addresses != null && addresses.indexOf(':') >= 0;
+    }
+
+    private Set<Long> affectedExitGroups(DeviceGroup group, String previousProtocol, Long previousFailover) {
+        if ("chain".equals(group.getDirection())) {
+            return Set.of(group.getId());
+        }
+        if (!isExitDirection(group.getDirection())) {
+            return Set.of();
+        }
+        Set<Long> affected = new LinkedHashSet<>();
+        if (!previousProtocol.equals(TunnelResolver.effectiveExitProtocol(group.getProtocol()))) {
+            affected.add(group.getId());
+            chainHopMapper.selectList(new QueryWrapper<DeviceGroupChainHop>().select("device_group_id")
+                    .eq("target_device_group_id", group.getId())).forEach(hop -> affected.add(hop.getDeviceGroupId()));
+        }
+        if (!Objects.equals(previousFailover, group.getFailoverGroupId())) {
+            affected.add(group.getId());
+            affected.addAll(parentFailoverGroups(group.getId()));
+        }
+        return affected;
+    }
+
+    private R saveGroupNode(String direction, Long nodeId, NodeDto settings) {
+        if ("chain".equals(normalizeDirection(direction))) {
+            return R.err("链式出口不能绑定节点");
+        }
+        if (NodeServiceImpl.isAddressMissing(direction, settings.getServerIp())) {
+            return R.err(NodeServiceImpl.ERROR_ADDRESS_REQUIRED);
+        }
+        if (nodeId == null) {
+            R result = nodeService.createNode(settings);
+            return result.getCode() == 0 ? R.ok(((Node) result.getData()).getId()) : result;
+        }
+        NodeUpdateDto update = new NodeUpdateDto();
+        BeanUtils.copyProperties(settings, update);
+        update.setId(nodeId);
+        R result = nodeService.updateNode(update);
+        return result.getCode() == 0 ? R.ok(nodeId) : result;
     }
 
     @Override
@@ -465,6 +639,30 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             return R.err(ERROR_GROUP_NOT_FOUND);
         }
         return doDeleteGroup(group);
+    }
+
+    private boolean isNodeBindingUsedByForwards(Long groupId) {
+        if (isUsedByForwards(groupId)) {
+            return true;
+        }
+        Set<Long> affected = new LinkedHashSet<>();
+        chainHopMapper.selectList(new QueryWrapper<DeviceGroupChainHop>().select("device_group_id")
+                .eq("target_device_group_id", groupId)).forEach(hop -> affected.add(hop.getDeviceGroupId()));
+        affected.addAll(parentFailoverGroups(groupId));
+        return !affected.isEmpty() && forwardService.count(new QueryWrapper<Forward>()
+                .in("out_device_group_id", affected)) > 0;
+    }
+
+    private Set<Long> parentFailoverGroups(Long groupId) {
+        Set<Long> visited = new LinkedHashSet<>();
+        visited.add(groupId);
+        Set<Long> frontier = Set.of(groupId);
+        for (int depth = 0; depth < ExitFailover.MAX_BACKUPS && !frontier.isEmpty(); depth++) {
+            frontier = this.list(new QueryWrapper<DeviceGroup>().select("id").in("failover_group_id", frontier))
+                    .stream().map(DeviceGroup::getId).filter(visited::add).collect(Collectors.toSet());
+        }
+        visited.remove(groupId);
+        return visited;
     }
 
     /**
@@ -516,7 +714,14 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             }
         }
 
+        if (group.getNodeId() != null) {
+            notifyProbeVisibilityChanged();
+        }
         return R.ok(SUCCESS_DELETE_MSG);
+    }
+
+    private void notifyProbeVisibilityChanged() {
+        WebSocketServer.broadcastProbeVisibilityAfterCommit();
     }
 
     // ------------------------- 单端隧道：普通用户自建设备组 -------------------------
@@ -643,13 +848,15 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         if ("outbound".equals(group.getDirection())) {
             group.setProtocol(dto.getProtocol() != null && !dto.getProtocol().isEmpty() ? dto.getProtocol() : "tls");
         }
+        boolean clearSingleTunnelGroup = group.getSingleTunnelGroupId() != null && dto.getSingleTunnelGroupId() == null;
         group.setSingleTunnelGroupId(dto.getSingleTunnelGroupId());
         group.setUpdatedTime(System.currentTimeMillis());
-        boolean result = this.updateById(group);
-        if (result && dto.getSingleTunnelGroupId() == null) {
-            // MyBatis-Plus 默认 UPDATE 会跳过 null 字段，updateById 无法清空 single_tunnel_group_id，需要显式 set
-            this.update(new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<DeviceGroup>()
-                    .eq("id", group.getId()).set("single_tunnel_group_id", null));
+        boolean result = clearSingleTunnelGroup
+                ? this.update(group, Wrappers.<DeviceGroup>lambdaUpdate()
+                        .eq(DeviceGroup::getId, group.getId()).set(DeviceGroup::getSingleTunnelGroupId, null))
+                : this.updateById(group);
+        if (!result) {
+            org.springframework.transaction.interceptor.TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
         }
         return result ? R.ok(SUCCESS_UPDATE_MSG) : R.err(ERROR_UPDATE_FAILED);
     }
@@ -678,20 +885,26 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         if (ids == null || ids.isEmpty()) {
             return R.err("请选择要清空流量的设备");
         }
-        List<DeviceGroup> owned = new ArrayList<>();
+        LinkedHashSet<Long> nodeIds = new LinkedHashSet<>();
         for (Long id : ids) {
             DeviceGroup group = findOwnedGroupOrNull(userId, id);
             if (group == null) {
                 return R.err("设备组不存在或无权限操作");
             }
-            owned.add(group);
-        }
-        for (DeviceGroup group : owned) {
             if (group.getNodeId() != null) {
-                nodeTrafficCycleService.clear(group.getNodeId());
+                nodeIds.add(group.getNodeId());
             }
         }
-        return R.ok();
+        int failed = 0;
+        for (Long nodeId : nodeIds) {
+            if (!nodeTrafficCycleService.clear(nodeId)) {
+                failed++;
+            }
+        }
+        if (failed == 0) {
+            return R.ok();
+        }
+        return R.err("已重置 " + (nodeIds.size() - failed) + " 台设备，" + failed + " 台设备重置失败");
     }
 
     @Override
@@ -730,42 +943,63 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
     }
 
     @Override
+    @Transactional
     public R reorderDeviceGroups(List<Map<String, Object>> groups) {
         if (groups == null || groups.isEmpty()) {
             return R.err("排序数据不能为空");
         }
-
-        List<DeviceGroup> toUpdate = new ArrayList<>();
-        for (Map<String, Object> item : groups) {
-            DeviceGroup group = new DeviceGroup();
-            group.setId(Long.valueOf(item.get("id").toString()));
-            group.setSort(Integer.valueOf(item.get("sort").toString()));
-            toUpdate.add(group);
+        Map<Long, Integer> order = new TreeMap<>();
+        try {
+            for (Map<String, Object> item : groups) {
+                if (item == null) {
+                    return R.err("排序数据格式不正确");
+                }
+                long id = Long.parseLong(String.valueOf(item.get("id")));
+                int sort = Integer.parseInt(String.valueOf(item.get("sort")));
+                if (id <= 0 || sort < 0 || order.putIfAbsent(id, sort) != null) {
+                    return R.err("排序数据包含无效或重复的设备组");
+                }
+            }
+        } catch (NumberFormatException e) {
+            return R.err("排序数据格式不正确");
         }
-
-        boolean result = this.updateBatchById(toUpdate);
-        return result ? R.ok("排序更新成功") : R.err("排序更新失败");
+        List<DeviceGroup> selected = this.list(new QueryWrapper<DeviceGroup>().select("id", "sort")
+                .in("id", order.keySet()).orderByAsc("id").last("FOR UPDATE"));
+        if (selected.size() != order.size()) {
+            return R.err("部分设备组已不存在，请刷新后重试");
+        }
+        for (DeviceGroup group : selected) {
+            Integer sort = order.get(group.getId());
+            if (!Objects.equals(group.getSort(), sort) && !this.update(Wrappers.<DeviceGroup>lambdaUpdate()
+                    .eq(DeviceGroup::getId, group.getId()).set(DeviceGroup::getSort, sort))) {
+                throw new IllegalStateException("设备组排序更新失败");
+            }
+        }
+        WebSocketServer.broadcastAfterCommit("{\"type\":\"deviceGroupOrderChanged\"}");
+        return R.ok("排序更新成功");
     }
 
     @Override
+    @Transactional
     public R updateOfflineConfig(List<Map<String, Object>> groups) {
         if (groups == null || groups.isEmpty()) {
             return R.ok("离线通知配置保存成功");
         }
 
-        List<DeviceGroup> toUpdate = new ArrayList<>();
         for (Map<String, Object> item : groups) {
-            DeviceGroup group = new DeviceGroup();
-            group.setId(Long.valueOf(item.get("id").toString()));
-            group.setOfflineGraceEnabled(Boolean.TRUE.equals(item.get("offlineGraceEnabled")) ? 1 : 0);
-            group.setOfflineGraceSeconds(parseNullableInt(item.get("offlineGraceSeconds")));
-            group.setOfflineRetainEnabled(Boolean.TRUE.equals(item.get("offlineRetainEnabled")) ? 1 : 0);
-            group.setOfflineRetainSeconds(parseNullableInt(item.get("offlineRetainSeconds")));
-            toUpdate.add(group);
+            Long id = Long.valueOf(item.get("id").toString());
+            boolean updated = this.update(Wrappers.<DeviceGroup>lambdaUpdate()
+                    .eq(DeviceGroup::getId, id)
+                    .set(DeviceGroup::getOfflineGraceEnabled, Boolean.TRUE.equals(item.get("offlineGraceEnabled")) ? 1 : 0)
+                    .set(DeviceGroup::getOfflineGraceSeconds, parseNullableInt(item.get("offlineGraceSeconds")))
+                    .set(DeviceGroup::getOfflineRetainEnabled, Boolean.TRUE.equals(item.get("offlineRetainEnabled")) ? 1 : 0)
+                    .set(DeviceGroup::getOfflineRetainSeconds, parseNullableInt(item.get("offlineRetainSeconds"))));
+            if (!updated) {
+                throw new IllegalStateException("设备组 #" + id + " 的离线通知配置保存失败");
+            }
         }
-
-        boolean result = this.updateBatchById(toUpdate);
-        return result ? R.ok("离线通知配置保存成功") : R.err("离线通知配置保存失败");
+        WebSocketServer.offlineConfigChangedAfterCommit(true);
+        return R.ok("离线通知配置保存成功");
     }
 
     private Integer parseNullableInt(Object value) {

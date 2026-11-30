@@ -1,7 +1,6 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Card, CardBody, CardHeader } from "@heroui/card";
-import { Button } from "@heroui/button";
-import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@heroui/modal";
+import { Modal, ModalContent, ModalHeader, ModalBody } from "@heroui/modal";
 import {
   Table,
   TableHeader,
@@ -14,23 +13,8 @@ import { Spinner } from "@heroui/spinner";
 import toast from 'react-hot-toast';
 
 import { EmptyState } from "@/components/empty-state";
-import { ConfirmDialog } from "@/components/confirm-dialog";
 import { StatCell } from "@/components/stat-cell";
-import { getTaskQueueList, getTaskQueueHealth, getTaskQueueOverview, getTaskQueueErrorLogs, retryTaskQueue, deleteTaskQueue } from "@/api";
-
-interface TaskQueueItem {
-  id: number;
-  taskType: string;
-  taskTypeLabel: string;
-  summary: string;
-  nodeNames: string[];
-  status: 'PENDING' | 'SUCCESS';
-  retryCount: number;
-  lastError: string | null;
-  createdTime: number;
-  updatedTime: number;
-  completedTime: number | null;
-}
+import { getTaskQueueHealth, getTaskQueueOverview, getTaskQueueErrorLogs } from "@/api";
 
 interface TaskErrorLogItem {
   id: number;
@@ -60,7 +44,6 @@ interface TaskQueueHealth {
   retryingCount: number;
   exhaustedCount: number;
   successLastHour: number;
-  maxAutoRetry: number;
   errorLogCount: number;
   errorLogRetentionDays: number;
 }
@@ -79,42 +62,10 @@ const formatWait = (ms?: number): string => {
   return `${Math.floor(total / 3600)}h ${m % 60}m`;
 };
 
-const STATE_DOT_CLASS: Record<string, string> = {
-  default: 'bg-default-400',
-  success: 'bg-success-500',
-  warning: 'bg-warning-500',
-  danger: 'bg-danger-500'
-};
-
-// 自动重试上限以后端 health.maxAutoRetry 为准，加载前先用该默认值
-const DEFAULT_AUTO_RETRY_LIMIT = 20;
-
-type QueueFilter = 'pending' | 'success' | 'all';
-
-// 任务展示状态：由真实执行结果推导，未失败过的排队任务不显示为"待重试"
-const getItemState = (item: TaskQueueItem, limit: number): { label: string; color: 'default' | 'success' | 'warning' | 'danger' } => {
-  if (item.status === 'SUCCESS') return { label: '成功', color: 'success' };
-  if (item.retryCount >= limit) return { label: '已达重试上限', color: 'danger' };
-  if (item.retryCount > 0) return { label: '重试中', color: 'warning' };
-  return { label: '排队中', color: 'default' };
-};
-
 export default function TaskQueuePage() {
   const [loading, setLoading] = useState(true);
-  const [items, setItems] = useState<TaskQueueItem[]>([]);
   const [health, setHealth] = useState<TaskQueueHealth | null>(null);
   const [overview, setOverview] = useState<QueueOverviewRow[]>([]);
-  const [retryingId, setRetryingId] = useState<number | null>(null);
-
-  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-  const [itemToDelete, setItemToDelete] = useState<TaskQueueItem | null>(null);
-  const [deleteLoading, setDeleteLoading] = useState(false);
-
-  const [detailModalOpen, setDetailModalOpen] = useState(false);
-  const [detailItem, setDetailItem] = useState<TaskQueueItem | null>(null);
-
-  const [filter, setFilter] = useState<QueueFilter>('pending');
-
   const [errorLogsModalOpen, setErrorLogsModalOpen] = useState(false);
   const [errorLogs, setErrorLogs] = useState<TaskErrorLogItem[]>([]);
   const [errorLogsLoading, setErrorLogsLoading] = useState(false);
@@ -140,14 +91,9 @@ export default function TaskQueuePage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [listRes, healthRes, overviewRes] = await Promise.all([getTaskQueueList(), getTaskQueueHealth(), getTaskQueueOverview()]);
+      const [healthRes, overviewRes] = await Promise.all([getTaskQueueHealth(), getTaskQueueOverview()]);
       if (overviewRes.code === 0) {
         setOverview(overviewRes.data || []);
-      }
-      if (listRes.code === 0) {
-        setItems(listRes.data || []);
-      } else {
-        toast.error(listRes.msg || '获取队列失败');
       }
       if (healthRes.code === 0) {
         setHealth(healthRes.data || null);
@@ -164,65 +110,8 @@ export default function TaskQueuePage() {
     loadData();
   }, [loadData]);
 
-  const retryLimit = health?.maxAutoRetry ?? DEFAULT_AUTO_RETRY_LIMIT;
 
   const pendingCount = (health?.queuedCount ?? 0) + (health?.retryingCount ?? 0) + (health?.exhaustedCount ?? 0);
-
-  const visibleItems = useMemo(() => {
-    const filtered = items.filter(item => {
-      if (filter === 'pending') return item.status !== 'SUCCESS';
-      if (filter === 'success') return item.status === 'SUCCESS';
-      return true;
-    });
-    return filtered.sort((a, b) => b.updatedTime - a.updatedTime);
-  }, [items, filter]);
-
-  const handleRetry = async (item: TaskQueueItem) => {
-    setRetryingId(item.id);
-    try {
-      const res = await retryTaskQueue(item.id);
-      if (res.code === 0) {
-        toast.success('重试成功');
-        loadData();
-      } else {
-        toast.error(res.msg || '重试失败');
-        loadData();
-      }
-    } catch (error) {
-      toast.error('重试失败');
-    } finally {
-      setRetryingId(null);
-    }
-  };
-
-  const handleDelete = (item: TaskQueueItem) => {
-    setItemToDelete(item);
-    setDeleteModalOpen(true);
-  };
-
-  const handleViewDetail = (item: TaskQueueItem) => {
-    setDetailItem(item);
-    setDetailModalOpen(true);
-  };
-
-  const confirmDelete = async () => {
-    if (!itemToDelete) return;
-    setDeleteLoading(true);
-    try {
-      const res = await deleteTaskQueue(itemToDelete.id);
-      if (res.code === 0) {
-        toast.success('已从队列移除');
-        setDeleteModalOpen(false);
-        loadData();
-      } else {
-        toast.error(res.msg || '移除失败');
-      }
-    } catch (error) {
-      toast.error('移除失败');
-    } finally {
-      setDeleteLoading(false);
-    }
-  };
 
   if (loading) {
     return (
@@ -250,7 +139,6 @@ export default function TaskQueuePage() {
                 </span>
               ) : '—'}
               valueTone={health && !health.running ? 'danger' : 'default'}
-              hint={health ? `最近一次定时扫描：${health.lastSweepTime ? formatDate(health.lastSweepTime) : '尚未执行'}` : undefined}
             />
             <StatCell label="待处理" value={pendingCount} />
             <StatCell label="近一小时成功" value={health?.successLastHour ?? 0} valueTone={(health?.successLastHour ?? 0) > 0 ? 'success' : 'default'} />
@@ -292,149 +180,6 @@ export default function TaskQueuePage() {
           </div>
         </CardBody>
       </Card>
-
-      <Card className="management-table-card">
-        <CardHeader className="px-6 py-4 border-b border-default-100 flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-3 flex-wrap">
-            <h2 className="text-sm font-semibold">任务列表</h2>
-            {(health?.exhaustedCount ?? 0) > 0 && (
-              <span className="text-xs text-danger-600">{health?.exhaustedCount} 个任务已达重试上限，需手动处理</span>
-            )}
-          </div>
-          <div className="flex items-center gap-1">
-            {([['pending', '待处理'], ['success', '已完成'], ['all', '全部']] as [QueueFilter, string][]).map(([key, label]) => (
-              <Button key={key} size="sm" variant={filter === key ? 'flat' : 'light'} color="default" onPress={() => setFilter(key)}>
-                {label}
-              </Button>
-            ))}
-          </div>
-        </CardHeader>
-        <CardBody className="p-0">
-          <div className="settings-table-scroll">
-            <Table
-              removeWrapper
-              aria-label="队列监控"
-              classNames={{ base: "w-full", th: "management-table-heading", td: "management-table-cell" }}
-            >
-              <TableHeader>
-                <TableColumn>类型</TableColumn>
-                <TableColumn>内容</TableColumn>
-                <TableColumn>状态</TableColumn>
-                <TableColumn>重试次数</TableColumn>
-                <TableColumn>错误信息</TableColumn>
-                <TableColumn>更新时间</TableColumn>
-                <TableColumn align="end">操作</TableColumn>
-              </TableHeader>
-              <TableBody items={visibleItems} emptyContent={<EmptyState text={filter === 'success' ? '暂无已完成的任务' : '暂无待处理的任务'} />}>
-                {(item: TaskQueueItem) => {
-                  const state = getItemState(item, retryLimit);
-                  return (
-                    <TableRow key={item.id}>
-                      <TableCell>{item.taskTypeLabel}</TableCell>
-                      <TableCell>
-                        <span className="line-clamp-2 max-w-[260px] inline-block">{item.summary || '-'}</span>
-                      </TableCell>
-                      <TableCell>
-                        <span className="inline-flex items-center gap-1.5">
-                          <span className={`inline-block w-1.5 h-1.5 rounded-full ${STATE_DOT_CLASS[state.color]}`} />
-                          {state.label}
-                        </span>
-                      </TableCell>
-                      <TableCell>{item.retryCount}</TableCell>
-                      <TableCell>
-                        <span className="text-default-500 line-clamp-2 max-w-[220px] inline-block">{item.lastError || '-'}</span>
-                      </TableCell>
-                      <TableCell>{formatDate(item.updatedTime)}</TableCell>
-                      <TableCell>
-                        <div className="flex justify-end gap-1">
-                          <Button size="sm" variant="light" color="primary" onPress={() => handleViewDetail(item)}>详情</Button>
-                          {item.status !== 'SUCCESS' && (
-                            <Button size="sm" variant="light" color="primary" isLoading={retryingId === item.id} onPress={() => handleRetry(item)}>重试</Button>
-                          )}
-                          <Button size="sm" variant="light" color="danger" onPress={() => handleDelete(item)}>移除</Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                }}
-              </TableBody>
-            </Table>
-          </div>
-        </CardBody>
-      </Card>
-
-      <ConfirmDialog
-        isOpen={deleteModalOpen}
-        onOpenChange={setDeleteModalOpen}
-        title="移除任务"
-        message={<>你确定要移除「{itemToDelete?.taskTypeLabel}」任务吗？</>}
-        confirmText="确定"
-        onConfirm={confirmDelete}
-        loading={deleteLoading}
-      />
-
-      <Modal isOpen={detailModalOpen} onOpenChange={setDetailModalOpen} size="lg" scrollBehavior="outside" backdrop="opaque" placement="center">
-        <ModalContent>
-          {(onClose) => (
-            <>
-              <ModalHeader className="flex flex-col gap-1">
-                <h2 className="text-base font-semibold">作业详情</h2>
-                {detailItem && <span className="text-small text-default-500">#{detailItem.id}</span>}
-              </ModalHeader>
-              <ModalBody className="pb-6">
-                {detailItem && (
-                  <div className="space-y-3 text-sm">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-foreground">{detailItem.taskTypeLabel}</span>
-                      <span className="inline-flex items-center gap-1.5 text-default-600">
-                        <span className={`inline-block w-1.5 h-1.5 rounded-full ${STATE_DOT_CLASS[getItemState(detailItem, retryLimit).color]}`} />
-                        {getItemState(detailItem, retryLimit).label}
-                      </span>
-                    </div>
-
-                    <div>
-                      <p className="text-xs text-default-500 mb-1">任务内容</p>
-                      <p className="text-foreground whitespace-pre-wrap break-all">{detailItem.summary || '—'}</p>
-                    </div>
-
-                    <div>
-                      <p className="text-xs text-default-500 mb-1">关联节点</p>
-                      <p className="text-foreground">{detailItem.nodeNames && detailItem.nodeNames.length > 0 ? detailItem.nodeNames.join(' / ') : '—'}</p>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <p className="text-xs text-default-500 mb-1">重试次数</p>
-                        <p className="text-foreground">{detailItem.retryCount}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-default-500 mb-1">创建时间</p>
-                        <p className="text-foreground">{formatDate(detailItem.createdTime)}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-default-500 mb-1">更新时间</p>
-                        <p className="text-foreground">{formatDate(detailItem.updatedTime)}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-default-500 mb-1">完成时间</p>
-                        <p className="text-foreground">{detailItem.completedTime ? formatDate(detailItem.completedTime) : '—'}</p>
-                      </div>
-                    </div>
-
-                    <div>
-                      <p className="text-xs text-default-500 mb-1">最近错误</p>
-                      <p className="text-foreground whitespace-pre-wrap break-all">{detailItem.lastError || '—'}</p>
-                    </div>
-                  </div>
-                )}
-              </ModalBody>
-              <ModalFooter>
-                <Button size="sm" variant="bordered" onPress={onClose}>关闭</Button>
-              </ModalFooter>
-            </>
-          )}
-        </ModalContent>
-      </Modal>
 
       <Modal isOpen={errorLogsModalOpen} onOpenChange={setErrorLogsModalOpen} size="3xl" scrollBehavior="inside" backdrop="opaque" placement="center">
         <ModalContent>

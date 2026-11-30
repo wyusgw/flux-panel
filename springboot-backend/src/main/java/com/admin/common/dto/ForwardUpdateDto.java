@@ -2,6 +2,7 @@ package com.admin.common.dto;
 
 import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.TableField;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.NotNull;
@@ -44,8 +45,15 @@ public class ForwardUpdateDto {
     /**
      * 分组ID（未分组为空）
      */
-    @TableField(updateStrategy = FieldStrategy.IGNORED)
     private Long groupId;
+
+    @JsonIgnore
+    private boolean groupIdSpecified;
+
+    public void setGroupId(Long groupId) {
+        this.groupId = groupId;
+        this.groupIdSpecified = true;
+    }
 
     /**
      * 接受 Proxy Protocol（0-关闭，1-开启 TCP）

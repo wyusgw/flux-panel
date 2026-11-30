@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -81,14 +82,31 @@ public class NodeGroupScope {
         return sb.toString();
     }
 
-    /** 用户所在用户组限定的可用节点组；不限制（没有用户组、用户组不存在或没设置）时返回 null */
+    public List<Long> userGroupsUsing(Collection<Long> nodeGroupIds) {
+        return userGroupMapper.selectList(new QueryWrapper<UserGroup>().select("id", "node_group_ids")
+                        .isNotNull("node_group_ids").ne("node_group_ids", ""))
+                .stream().filter(group -> !Collections.disjoint(parseIds(group.getNodeGroupIds()), nodeGroupIds))
+                .map(UserGroup::getId).toList();
+    }
+
+    /** 未分组或未设置限制时返回 null；已有分组 ID 但记录缺失时拒绝访问。 */
     public Set<Long> allowedNodeGroups(User user) {
-        if (user == null || user.getGroupId() == null) {
+        return allowedNodeGroups(user, false);
+    }
+
+    /** Recheck the scope while committing a pause so a concurrent edit cannot supersede the decision. */
+    public Set<Long> lockAllowedNodeGroups(User user) {
+        return allowedNodeGroups(user, true);
+    }
+
+    private Set<Long> allowedNodeGroups(User user, boolean lock) {
+        if (user == null || user.getGroupId() == null || user.getGroupId() <= 0) {
             return null;
         }
-        UserGroup group = userGroupMapper.selectById(user.getGroupId());
+        UserGroup group = lock ? userGroupMapper.selectOne(new QueryWrapper<UserGroup>()
+                .eq("id", user.getGroupId()).last("FOR UPDATE")) : userGroupMapper.selectById(user.getGroupId());
         if (group == null) {
-            return null;
+            return Collections.emptySet();
         }
         Set<Long> ids = parseIds(group.getNodeGroupIds());
         return ids.isEmpty() ? null : ids;
@@ -131,6 +149,16 @@ public class NodeGroupScope {
         }
         List<Long> nodeIds = nodesOf(group);
         if (nodeIds.isEmpty()) {
+            return false;
+        }
+        return nodesAllowed(nodeIds, allowed);
+    }
+
+    public boolean nodesAllowed(Collection<Long> nodeIds, Set<Long> allowed) {
+        if (allowed == null || nodeIds.isEmpty()) {
+            return true;
+        }
+        if (nodeIds.stream().anyMatch(Objects::isNull)) {
             return false;
         }
         Map<Long, Set<Long>> nodeGroups = nodeGroupsOf(nodeIds);

@@ -2,11 +2,9 @@ package com.admin.service.impl.task;
 
 import com.admin.common.lang.R;
 import com.admin.common.utils.NotificationUtil;
-import com.admin.entity.PackagePlan;
 import com.admin.entity.TaskQueue;
 import com.admin.entity.User;
 import com.admin.service.OrderService;
-import com.admin.service.PackagePlanService;
 import com.admin.service.TaskHandler;
 import com.admin.service.UserService;
 import com.alibaba.fastjson.JSONObject;
@@ -18,8 +16,8 @@ import java.math.BigDecimal;
 
 /**
  * <p>
- * 任务队列的「订单续费」处理器：自动续费定时任务为每个到期窗口内、开启了自动续费的用户登记一条，
- * dedupKey 为「用户ID:本次到期时间」，同一用户同一个到期周期只会有一条任务，也就只会扣一次款。
+ * 任务队列的「订单续费」处理器处理即将到期和流量耗尽两种触发条件。
+ * 到期任务按用户、套餐和到期时间去重，更换套餐后可登记新的续费任务。
  * payload 约定：{"userId": 1, "expTime": 1700000000000, "packageId": 2, "summary": "..."}
  * </p>
  * <p>
@@ -48,10 +46,6 @@ public class OrderRenewTaskHandler implements TaskHandler {
 
     @Resource
     @Lazy
-    private PackagePlanService packagePlanService;
-
-    @Resource
-    @Lazy
     private NotificationUtil notificationUtil;
 
     @Override
@@ -70,7 +64,8 @@ public class OrderRenewTaskHandler implements TaskHandler {
         Long userId = payload != null ? payload.getLong("userId") : null;
         Long expTime = payload != null ? payload.getLong("expTime") : null;
         Long packageId = payload != null ? payload.getLong("packageId") : null;
-        if (userId == null || expTime == null || packageId == null) {
+        boolean exhaustedTraffic = payload != null && payload.getBooleanValue("exhaustedTraffic");
+        if (userId == null || packageId == null || (!exhaustedTraffic && expTime == null)) {
             return R.err("任务数据缺少 userId/expTime/packageId");
         }
 
@@ -83,7 +78,7 @@ public class OrderRenewTaskHandler implements TaskHandler {
             return R.ok("账号已被禁用，不再续费");
         }
         // 到期时间变了：这个周期已经续费过（或被管理员手动处理），不再重复扣款
-        if (user.getExpTime() == null || !expTime.equals(user.getExpTime())) {
+        if (!java.util.Objects.equals(expTime, user.getExpTime())) {
             return R.ok("该到期周期已处理");
         }
         if (user.getAutoRenew() == null || user.getAutoRenew() != 1 || !packageId.equals(user.getPackageId())) {
@@ -91,17 +86,16 @@ public class OrderRenewTaskHandler implements TaskHandler {
         }
 
         long now = System.currentTimeMillis();
-        if (now > expTime + GIVE_UP_AFTER_EXPIRY_MS) {
+        if (!exhaustedTraffic && now > expTime + GIVE_UP_AFTER_EXPIRY_MS) {
             notificationUtil.notifyRenewFailed(user, "已超过续费时限，自动续费已放弃，请手动续费");
             return R.ok("已放弃自动续费");
         }
 
-        PackagePlan plan = packagePlanService.getById(packageId);
-        BigDecimal price = (plan != null && plan.getPrice() != null) ? plan.getPrice() : BigDecimal.ZERO;
-
-        R result = orderService.purchasePackageForUser(user, packageId, null);
+        R result = orderService.renewPackageForUser(userId, packageId, expTime, exhaustedTraffic);
         if (result != null && result.getCode() == 0) {
-            notificationUtil.notifyRenewSuccess(user, price);
+            if (result.getData() instanceof BigDecimal) {
+                notificationUtil.notifyRenewSuccess(user, (BigDecimal) result.getData());
+            }
             return R.ok();
         }
         String reason = result != null ? result.getMsg() : "未知错误";

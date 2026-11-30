@@ -44,10 +44,11 @@ import java.util.concurrent.ThreadLocalRandom;
 public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> implements RechargeService {
 
     private static final String CONFIG_PAYMENT_MIN_AMOUNT = "payment_min_amount";
-    private static final String CONFIG_PAYMENT_CHANNELS = "payment_config_json";
-    private static final String ORDER_TYPE_RECHARGE = "recharge";
-    private static final int ORDER_STATUS_PENDING = 0;
-    private static final int ORDER_STATUS_PAID = 1;
+    static final String CONFIG_PAYMENT_CHANNELS = "payment_config_json";
+    static final String ORDER_TYPE_RECHARGE = "recharge";
+    static final int ORDER_STATUS_PENDING = 0;
+    static final int ORDER_STATUS_PAID = 1;
+    static final int ORDER_STATUS_CANCELLED = 2;
 
     static final String TYPE_EPAY = "epay";
     static final String TYPE_EPUSDT = "epusdt";
@@ -88,17 +89,8 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
             return R.err("用户未登录或token无效");
         }
 
-        User user = userService.getById(userId);
-        if (user == null) {
-            return R.err("用户不存在");
-        }
-
         if (dto.getAmount() == null || dto.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
             return R.err("充值金额必须大于0");
-        }
-
-        if (!hasConfiguredPaymentChannel()) {
-            return R.err("站点未配置可用的支付渠道");
         }
 
         BigDecimal minAmount = parseAmount(getConfigValue(CONFIG_PAYMENT_MIN_AMOUNT));
@@ -106,7 +98,13 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
             return R.err("充值金额不能低于最小充值金额 " + minAmount + " 元");
         }
 
-        JSONObject channel = findChannel(dto.getChannelId());
+        // Share the channel row lock with other checkouts and hold it until this order commits.
+        ViteConfig paymentConfig = viteConfigService.getOne(new QueryWrapper<ViteConfig>()
+                .eq("name", CONFIG_PAYMENT_CHANNELS).last("LOCK IN SHARE MODE"));
+        if (paymentConfig == null || StringUtils.isBlank(paymentConfig.getValue())) {
+            return R.err("站点未配置可用的支付渠道");
+        }
+        JSONObject channel = findChannel(paymentConfig.getValue(), dto.getChannelId());
         if (channel == null) {
             return R.err("支付渠道不存在");
         }
@@ -119,6 +117,11 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         }
         if (!isChannelUsable(channel)) {
             return R.err("该支付渠道尚未配置完整");
+        }
+
+        User user = userService.getOne(new QueryWrapper<User>().eq("id", userId).last("FOR UPDATE"));
+        if (user == null || User.disabledByAdmin(user)) {
+            return R.err("账号不可充值");
         }
 
         JSONObject config = channel.getJSONObject("config");
@@ -218,6 +221,7 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         order.setUserName(user.getUser());
         order.setType(ORDER_TYPE_RECHARGE);
         order.setChannelId(dto.getChannelId());
+        order.setPaymentVerification(paymentVerification(channel));
         order.setAmount(amount);
         order.setPayAmount(payAmount);
         order.setPayType(payType);
@@ -263,7 +267,7 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         }
 
         Order order = this.getOne(new QueryWrapper<Order>().eq("order_no", outTradeNo));
-        if (order == null) {
+        if (order == null || !ORDER_TYPE_RECHARGE.equals(order.getType())) {
             return "fail";
         }
 
@@ -272,8 +276,8 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
             return "success";
         }
 
-        JSONObject channel = findChannel(order.getChannelId());
-        if (channel == null) {
+        JSONObject channel = channelForCallback(order);
+        if (channel == null || !TYPE_EPAY.equals(channel.getString("type"))) {
             return "fail";
         }
         JSONObject config = channel.getJSONObject("config");
@@ -373,7 +377,20 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         com.alibaba.fastjson2.JSONObject body = parseBody(rawBody);
         if (body == null || !"TRANSACTION.SUCCESS".equals(body.getString("event_type"))) return false;
         // 订单号在加密的 resource 里，先找出用这些密钥能解密并验签的微信支付渠道
-        for (JSONObject channel : channelsOfType(TYPE_WECHAT_NATIVE)) {
+        List<JSONObject> active = channelsOfType(TYPE_WECHAT_NATIVE);
+        if (finishWechatNotify(timestamp, nonce, signature, rawBody, body, active)) {
+            return true;
+        }
+        List<JSONObject> archived = this.list(new QueryWrapper<Order>().select("DISTINCT payment_verification")
+                        .like("payment_verification", "\"type\":\"" + TYPE_WECHAT_NATIVE + "\""))
+                .stream().map(order -> readPaymentVerification(order.getPaymentVerification())).toList();
+        return finishWechatNotify(timestamp, nonce, signature, rawBody, body, archived);
+    }
+
+    private boolean finishWechatNotify(String timestamp, String nonce, String signature, String rawBody,
+                                       com.alibaba.fastjson2.JSONObject body, List<JSONObject> channels) {
+        for (JSONObject channel : channels) {
+            if (channel == null) continue;
             JSONObject config = channel.getJSONObject("config");
             if (config == null) continue;
             if (!PaymentGatewayUtil.wechatVerifyNotify(timestamp, nonce, rawBody, signature, config.getString("publicKey"),
@@ -385,9 +402,11 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
             if (transaction == null) continue;
 
             PendingNotify pending = loadOrder(transaction.getString("out_trade_no"), TYPE_WECHAT_NATIVE);
-            if (pending == null) return false;
+            if (pending == null) continue;
             if (pending.alreadyPaid) return true;
-            // 订单必须属于验签通过的这个渠道（商户号一致）
+            // Do not use a different order's archived credentials to authorize the payment.
+            if (!StringUtils.equals(config.getString("publicKey"), pending.config.getString("publicKey"))
+                    || !StringUtils.equals(config.getString("apiV3Key"), pending.config.getString("apiV3Key"))) continue;
             if (!StringUtils.equals(transaction.getString("mchid"), pending.config.getString("pid"))
                     || !StringUtils.equals(transaction.getString("appid"), pending.config.getString("appId"))) {
                 return false;
@@ -440,10 +459,10 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
             pending.alreadyPaid = true;
             return pending;
         }
-        JSONObject channel = findChannel(order.getChannelId());
+        JSONObject channel = channelForCallback(order);
         if (channel == null || !expectedType.equals(channel.getString("type"))) return null;
         JSONObject config = channel.getJSONObject("config");
-        if (config == null || StringUtils.isBlank(config.getString("secret"))) return null;
+        if (config == null) return null;
         pending.config = config;
         return pending;
     }
@@ -464,22 +483,30 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
     }
 
     /**
-     * 原子地把订单从待支付改为已支付并加值；已被并发请求处理时什么也不做。
+     * 已验签并核对的到账通知可以结算本地已取消的订单；重复通知只确认已支付状态。
      * 加值失败时抛出异常，让订单状态一起回滚，网关重试时还能重新处理，不会出现已支付却没加值
      */
     private void markPaid(Order order, String tradeNo) {
+        User user = lockOrderUser(order);
+        if (user == null) {
+            throw new IllegalStateException("充值订单的用户不存在");
+        }
         long now = System.currentTimeMillis();
         boolean updated = this.update(new UpdateWrapper<Order>()
                 .eq("id", order.getId())
-                .eq("order_status", ORDER_STATUS_PENDING)
+                .in("order_status", ORDER_STATUS_PENDING, ORDER_STATUS_CANCELLED)
                 .set("order_status", ORDER_STATUS_PAID)
                 .set("trade_no", tradeNo)
                 .set("paid_time", now)
                 .set("updated_time", now));
         if (!updated) {
-            return;
+            Order latest = this.getOne(new QueryWrapper<Order>().eq("id", order.getId()).last("FOR UPDATE"));
+            if (latest != null && Integer.valueOf(ORDER_STATUS_PAID).equals(latest.getOrderStatus())) {
+                return;
+            }
+            throw new IllegalStateException("无法确认充值订单已入账");
         }
-        if (!creditWallet(order, now)) {
+        if (!creditWallet(user, order, now)) {
             throw new IllegalStateException("充值加值失败，订单 " + order.getOrderNo());
         }
     }
@@ -498,6 +525,10 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
             return R.ok("订单已是已支付状态");
         }
 
+        User user = lockOrderUser(order);
+        if (user == null) {
+            return R.err("用户不存在，加值失败");
+        }
         long now = System.currentTimeMillis();
         // 与网关回调走相同的原子条件更新，避免与真实回调并发时重复加值
         boolean updated = this.update(new UpdateWrapper<Order>()
@@ -511,22 +542,22 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
             return R.err("订单状态已变化，请刷新后重试");
         }
 
-        if (!creditWallet(order, now)) {
-            return R.err("用户不存在，加值失败");
+        if (!creditWallet(user, order, now)) {
+            throw new IllegalStateException("加值失败");
         }
 
         return R.ok("已标记为支付成功并完成加值");
+    }
+
+    private User lockOrderUser(Order order) {
+        return userService.getOne(new QueryWrapper<User>().eq("id", order.getUserId()).last("FOR UPDATE"));
     }
 
     /**
      * 充值订单转为已支付后的加值动作：更新用户钱包余额并推送通知。
      * 由网关异步通知与管理员手动标记两处共用，调用前必须已完成订单状态的原子转换。
      */
-    private boolean creditWallet(Order order, long now) {
-        User user = userService.getById(order.getUserId());
-        if (user == null) {
-            return false;
-        }
+    private boolean creditWallet(User user, Order order, long now) {
         // 原子加值：写回读到的余额会覆盖同时发生的购买或其他充值
         boolean credited = userService.update(null, new UpdateWrapper<User>()
                 .eq("id", user.getId())
@@ -557,27 +588,6 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         } catch (NumberFormatException e) {
             return null;
         }
-    }
-
-    /**
-     * 站点是否已配置至少一个可用的支付渠道（启用状态、类型受支持且 URL/PID/密钥均已填写）。
-     * 在线支付无需单独的开关，只要存在这样的渠道即视为已启用。
-     */
-    private boolean hasConfiguredPaymentChannel() {
-        String json = getConfigValue(CONFIG_PAYMENT_CHANNELS);
-        if (StringUtils.isBlank(json)) {
-            return false;
-        }
-        try {
-            JSONArray channels = JSONArray.parseArray(json);
-            for (int i = 0; i < channels.size(); i++) {
-                if (isChannelUsable(channels.getJSONObject(i))) {
-                    return true;
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return false;
     }
 
     private boolean isChannelUsable(JSONObject channel) {
@@ -659,11 +669,42 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         return result;
     }
 
-    private JSONObject findChannel(String channelId) {
+    private JSONObject channelForCallback(Order order) {
+        return StringUtils.isBlank(order.getPaymentVerification())
+                ? findChannel(getConfigValue(CONFIG_PAYMENT_CHANNELS), order.getChannelId())
+                : readPaymentVerification(order.getPaymentVerification());
+    }
+
+    static String paymentVerification(JSONObject channel) {
+        JSONObject verification = new JSONObject();
+        String type = channel.getString("type");
+        verification.put("type", type);
+        JSONObject original = channel.getJSONObject("config");
+        JSONObject credentials = new JSONObject();
+        if (original != null) {
+            List<String> fields = switch (type) {
+                case TYPE_WECHAT_NATIVE -> List.of("pid", "appId", "publicKey", "apiV3Key");
+                case TYPE_ALIPAY_F2F -> List.of("pid", "publicKey");
+                default -> List.of("pid", "secret");
+            };
+            fields.forEach(field -> credentials.put(field, original.getString(field)));
+        }
+        verification.put("config", credentials);
+        return verification.toJSONString();
+    }
+
+    private static JSONObject readPaymentVerification(String json) {
+        try {
+            return JSONObject.parseObject(json);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    static JSONObject findChannel(String json, String channelId) {
         if (StringUtils.isBlank(channelId)) {
             return null;
         }
-        String json = getConfigValue(CONFIG_PAYMENT_CHANNELS);
         if (StringUtils.isBlank(json)) {
             return null;
         }

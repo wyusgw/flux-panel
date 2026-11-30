@@ -1,5 +1,6 @@
+import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { ToolbarAddIcon, ToolbarDeleteIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
@@ -30,14 +31,6 @@ import {
   reorderPackagePlans,
   getUserGroupList
 } from "@/api";
-
-const DragHandleIcon = () => (
-  <svg className="w-4 h-4 text-default-400" viewBox="0 0 24 24" fill="currentColor">
-    <circle cx="9" cy="6" r="1.5" /><circle cx="15" cy="6" r="1.5" />
-    <circle cx="9" cy="12" r="1.5" /><circle cx="15" cy="12" r="1.5" />
-    <circle cx="9" cy="18" r="1.5" /><circle cx="15" cy="18" r="1.5" />
-  </svg>
-);
 
 interface PackagePlanItem {
   id: number;
@@ -120,7 +113,6 @@ export default function PackagePlanPage() {
   const [selectedKeys, setSelectedKeys] = useState<any>(new Set([]));
   const [batchDeleteModalOpen, setBatchDeleteModalOpen] = useState(false);
   const [batchDeleteLoading, setBatchDeleteLoading] = useState(false);
-  const draggedIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     loadData();
@@ -226,7 +218,14 @@ export default function PackagePlanPage() {
     try {
       const res = await pushPackagePlanUpdate({ id: pushTarget.id, ...pushOptions });
       if (res.code === 0) {
-        toast.success(res.data > 0 ? `已推送给 ${res.data} 个用户` : '没有持有此套餐的用户');
+        const limitsOnly = pushOptions.limits && !pushOptions.flow && !pushOptions.group && !pushOptions.rules;
+        if (res.data <= 0) {
+          toast.success('没有持有此套餐的用户');
+        } else if (limitsOnly) {
+          toast.success(`已安排 ${res.data} 个用户的限速同步`);
+        } else {
+          toast.success(`已推送给 ${res.data} 个用户`);
+        }
         setPushTarget(null);
       } else {
         showApiFailure('套餐推送', res);
@@ -287,10 +286,8 @@ export default function PackagePlanPage() {
     }
   };
 
-  const handleRowDrop = async (targetId: number) => {
-    const draggedId = draggedIdRef.current;
-    draggedIdRef.current = null;
-    if (draggedId === null || draggedId === targetId) return;
+  const handleRowDrop = async (draggedId: number, targetId: number) => {
+    if (draggedId === targetId) return;
 
     const fromIndex = plans.findIndex(p => p.id === draggedId);
     const toIndex = plans.findIndex(p => p.id === targetId);
@@ -303,8 +300,12 @@ export default function PackagePlanPage() {
 
     try {
       const res = await reorderPackagePlans(reordered.map((p, index) => ({ id: p.id, sort: index })));
-      if (res.code !== 0) showApiFailure('排序保存', res);
+      if (res.code !== 0) {
+        setPlans(plans);
+        showApiFailure('排序保存', res);
+      }
     } catch (error) {
+      setPlans(plans);
       showApiFailure('排序保存', null);
     }
   };
@@ -352,7 +353,7 @@ export default function PackagePlanPage() {
             {selectedIds.length > 0 && <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setBatchDeleteModalOpen(true)}>批量删除（{selectedIds.length}）</Button>}
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加套餐</Button>
           </div>
-          <div className="-mx-4 -mb-4 settings-table-scroll">
+          <RowReorder className="-mx-4 -mb-4" items={plans} onMove={handleRowDrop}>
             <Table removeWrapper aria-label="套餐列表" selectionMode="multiple" selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>
               <TableHeader>
                 <TableColumn className="w-16">排序</TableColumn>
@@ -370,8 +371,8 @@ export default function PackagePlanPage() {
               </TableHeader>
               <TableBody emptyContent={<EmptyState />}>
                 {plans.map(plan => (
-                  <TableRow key={plan.id} onDragOver={(e: React.DragEvent) => e.preventDefault()} onDrop={() => handleRowDrop(plan.id)}>
-                    <TableCell><span draggable className="cursor-grab active:cursor-grabbing inline-flex" onDragStart={() => { draggedIdRef.current = plan.id; }}><DragHandleIcon /></span></TableCell>
+                  <TableRow key={plan.id}>
+                    <TableCell><RowReorderHandle id={plan.id} name={plan.name} /></TableCell>
                     <TableCell className="font-medium">{plan.name}（#{plan.id}）</TableCell>
                     <TableCell>{packageTypeLabel(plan.type, plan.durationDays)}</TableCell>
                     <TableCell>{groupName(plan.groupId)}</TableCell>
@@ -394,7 +395,7 @@ export default function PackagePlanPage() {
                 ))}
               </TableBody>
             </Table>
-          </div>
+          </RowReorder>
           </CardBody>
       </Card>
 

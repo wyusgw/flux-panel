@@ -44,6 +44,7 @@ class NotificationUtilTest {
     private final TaskQueueService queue = mock(TaskQueueService.class);
     private final com.admin.service.NodeService nodeService = mock(com.admin.service.NodeService.class);
     private final NotificationUtil notification = new NotificationUtil();
+    private final ViteConfig enabled = new ViteConfig();
 
     @BeforeEach
     void setUp() {
@@ -56,15 +57,38 @@ class NotificationUtilTest {
         ReflectionTestUtils.setField(notification, "telegramSendLogService", mock(TelegramSendLogService.class));
         ViteConfig config = new ViteConfig();
         config.setValue("token");
-        // 只有 Bot Token 有值，消息模板走默认值
+        enabled.setValue("true");
         when(configService.getOne(any())).thenAnswer(invocation -> {
             com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<?> wrapper = invocation.getArgument(0);
             wrapper.getSqlSegment();
+            if (wrapper.getParamNameValuePairs().containsValue("telegram_enabled")) {
+                return enabled;
+            }
             return wrapper.getParamNameValuePairs().containsValue("telegram_bot_token") ? config : null;
         });
         // 默认这个 Telegram 关联了多个账号，只关联一个的情况单独测试
         when(userService.count(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(2);
         when(deviceGroupService.list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(Collections.<DeviceGroup>emptyList());
+    }
+
+    @Test
+    void disabledChannelWithConfiguredTokenDoesNotQueueNotifications() {
+        enabled.setValue("false");
+        User user = user(1, "alice", 1, "100");
+
+        notification.notifyPaymentSuccess(user, BigDecimal.ONE, BigDecimal.TEN);
+        deviceOffline(user);
+
+        assertTrue(sent().isEmpty());
+    }
+
+    @Test
+    void remindersReportAcceptanceOnlyWhenTheQueueReturnsAnId() {
+        User alice = user(1, "alice", 1, "100");
+        when(queue.enqueue(eq("TELEGRAM_NOTIFY"), isNull(), any(), any(), isNull())).thenReturn(null, 15L);
+        assertFalse(notification.notifyExpiryReminder(alice, 3));
+        assertTrue(notification.notifyFlowReminder(alice, 90));
+        verify(queue).dispatch(15L);
     }
 
     private static User user(long id, String name, int role, String chatId) {
@@ -85,6 +109,66 @@ class NotificationUtilTest {
         ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
         verify(queue, atLeast(0)).enqueue(eq("TELEGRAM_NOTIFY"), isNull(), payload.capture(), any(), isNull());
         return payload.getAllValues().stream().map(JSON::parseObject).collect(Collectors.toList());
+    }
+
+    @Test
+    void queuedReminderRechecksCurrentBindingAndPreference() {
+        User alice = user(1, "alice", 1, "100");
+        alice.setFlow(100L);
+        alice.setInFlow(90 * User.BYTES_PER_GB);
+        notification.notifyFlowReminder(alice, 90);
+        JSONObject queued = sent().get(0);
+        when(userService.getById(1L)).thenReturn(alice);
+
+        assertEquals(1L, notification.prepareQueuedMessage(queued).userId());
+        alice.setNotifyFlowMode(0);
+        assertEquals(null, notification.prepareQueuedMessage(queued));
+        alice.setNotifyFlowMode(1);
+        alice.setTelegramChatId("200");
+        assertEquals(null, notification.prepareQueuedMessage(queued));
+    }
+
+    @Test
+    void queuedRemindersUseCurrentUsageAndExpiry() {
+        User alice = user(1, "alice", 1, "100");
+        alice.setFlow(100L);
+        alice.setInFlow(95 * User.BYTES_PER_GB);
+        alice.setExpTime(System.currentTimeMillis() + 60_000);
+        when(userService.getById(1L)).thenReturn(alice);
+        notification.notifyFlowReminder(alice, 95);
+        notification.notifyExpiryReminder(alice, 1);
+        List<JSONObject> queued = sent();
+
+        alice.setInFlow(92 * User.BYTES_PER_GB);
+        assertTrue(notification.prepareQueuedMessage(queued.get(0)).text().contains("92%"));
+        assertTrue(notification.prepareQueuedMessage(queued.get(1)).text().contains("1 天"));
+
+        alice.setInFlow(0L);
+        alice.setExpTime(System.currentTimeMillis() + java.time.Duration.ofDays(30).toMillis());
+        assertEquals(null, notification.prepareQueuedMessage(queued.get(0)));
+        assertEquals(null, notification.prepareQueuedMessage(queued.get(1)));
+    }
+
+    @Test
+    void queuedDeviceAlertRebuildsTheSharedMessageForEligibleAccounts() {
+        User admin = user(1, "root", 0, "100");
+        User alice = user(2, "alice", 1, "100");
+        deviceOffline(admin, alice);
+        JSONObject queued = sent().get(0);
+        Node node = new Node();
+        node.setId(1L);
+        node.setStatus(0);
+        when(nodeService.getById(1L)).thenReturn(node);
+        when(userService.listByIds(Arrays.asList(1L, 2L))).thenReturn(Arrays.asList(admin, alice));
+        admin.setTelegramChatId(null);
+
+        NotificationUtil.QueuedMessage message = notification.prepareQueuedMessage(queued);
+        assertEquals(2L, message.userId());
+        assertTrue(message.text().contains("alice"));
+        assertFalse(message.text().contains("root"));
+        assertFalse(message.text().contains("[管理员通知]"));
+        node.setStatus(1);
+        assertEquals(null, notification.prepareQueuedMessage(queued));
     }
 
     private void deviceOffline(User... candidates) {

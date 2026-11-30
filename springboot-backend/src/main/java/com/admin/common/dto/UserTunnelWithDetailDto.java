@@ -85,4 +85,7 @@ public class UserTunnelWithDetailDto {
 
     private Integer status;
 
-} 
+    /** 必需节点不可用，或该用户在此隧道的规则仍等待同步。 */
+    private boolean unsynced;
+
+}

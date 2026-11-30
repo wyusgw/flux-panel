@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * TCP ping 诊断的共用实现：转发规则诊断（ForwardServiceImpl.diagnoseForward）与
@@ -126,6 +127,14 @@ public class TcpPingDiagnosisUtil {
         }
     }
 
+    public static String planVersion(List<Probe> probes) {
+        List<List<Object>> plan = probes.stream().map(probe -> java.util.Arrays.<Object>asList(
+                probe.node.getId(), probe.targetIp, probe.targetPort, probe.leg, probe.groupId, probe.description))
+                .toList();
+        return org.springframework.util.DigestUtils.md5DigestAsHex(
+                com.alibaba.fastjson.JSON.toJSONBytes(plan));
+    }
+
     /** 按首次诊断的次数执行一个探测 */
     public static TcpPingDiagnosisResult run(Probe probe) {
         return run(probe, getPingCount());
@@ -137,16 +146,27 @@ public class TcpPingDiagnosisUtil {
 
     /** 在允许的探测里找与前端点开的那一段（段类型 + 目标地址 + 端口）一致的，找不到返回 null，避免借接口让节点去测任意地址 */
     public static Probe findProbe(List<Probe> probes, String leg, String targetIp, Integer targetPort) {
+        return findProbe(probes, leg, targetIp, targetPort, null);
+    }
+
+    /** 节点与目标都必须属于规则的诊断段。旧请求未传节点时，只接受能唯一确定来源的目标。 */
+    public static Probe findProbe(List<Probe> probes, String leg, String targetIp, Integer targetPort, Long nodeId) {
         if (targetIp == null || targetPort == null) {
             return null;
         }
+        Probe match = null;
         for (Probe probe : probes) {
-            if (probe.targetIp.equals(targetIp) && probe.targetPort == targetPort
-                    && (leg == null ? probe.leg == null : leg.equals(probe.leg))) {
-                return probe;
+            if (!Objects.equals(targetIp, probe.targetIp) || probe.targetPort != targetPort
+                    || !Objects.equals(leg, probe.leg) || (nodeId != null && !nodeId.equals(probe.node.getId()))) {
+                continue;
+            }
+            if (match == null) {
+                match = probe;
+            } else if (!Objects.equals(match.node.getId(), probe.node.getId())) {
+                return null;
             }
         }
-        return null;
+        return match;
     }
 
     /**
@@ -187,43 +207,40 @@ public class TcpPingDiagnosisUtil {
             result.setTargetPort(port);
             result.setDescription(description);
             result.setTimestamp(System.currentTimeMillis());
-            result.setRecovered(gostResult != null && "OK".equals(gostResult.getMsg()));
-            result.setDispatchFailed(!result.isRecovered() && isDispatchFailure(gostResult != null ? gostResult.getMsg() : null));
+            result.setAverageTime(-1.0);
+            result.setPacketLoss(100.0);
+            String reply = gostResult == null ? null : gostResult.getMsg();
+            if (!"OK".equals(reply)) {
+                result.setDispatchFailed(isDispatchFailure(reply));
+                result.setMessage(Objects.toString(reply, "节点无响应"));
+                return result;
+            }
 
-            if (result.isRecovered()) {
-                try {
-                    if (gostResult.getData() != null) {
-                        JSONObject tcpPingResponse = (JSONObject) gostResult.getData();
-                        boolean success = tcpPingResponse.getBooleanValue("success");
+            if (!(gostResult.getData() instanceof JSONObject data) || !(data.get("success") instanceof Boolean success)) {
+                result.setMessage("节点未返回有效的 TCP 诊断结果");
+                return result;
+            }
 
-                        result.setSuccess(success);
-                        result.setAttempts(parsePingAttempts(tcpPingResponse));
-                        if (success) {
-                            result.setMessage("TCP连接成功");
-                            result.setAverageTime(tcpPingResponse.getDoubleValue("averageTime"));
-                            result.setPacketLoss(tcpPingResponse.getDoubleValue("packetLoss"));
-                        } else {
-                            result.setMessage(tcpPingResponse.getString("errorMessage"));
-                            result.setAverageTime(-1.0);
-                            result.setPacketLoss(100.0);
-                        }
-                    } else {
-                        result.setSuccess(true);
-                        result.setMessage("TCP连接成功");
-                        result.setAverageTime(0.0);
-                        result.setPacketLoss(0.0);
+            try {
+                List<Map<String, Object>> attempts = parsePingAttempts(data);
+                if (success) {
+                    Double averageTime = data.getDouble("averageTime");
+                    Double packetLoss = data.getDouble("packetLoss");
+                    if (averageTime == null || packetLoss == null) {
+                        result.setMessage("节点未返回完整的 TCP 诊断结果");
+                        return result;
                     }
-                } catch (Exception e) {
-                    result.setSuccess(true);
-                    result.setMessage("TCP连接成功，但无法解析详细数据");
-                    result.setAverageTime(0.0);
-                    result.setPacketLoss(0.0);
+                    result.setAverageTime(averageTime);
+                    result.setPacketLoss(packetLoss);
+                    result.setMessage("TCP连接成功");
+                } else {
+                    result.setMessage(Objects.toString(data.get("errorMessage"), "TCP连接失败"));
                 }
-            } else {
-                result.setSuccess(false);
-                result.setMessage(gostResult != null ? gostResult.getMsg() : "节点无响应");
-                result.setAverageTime(-1.0);
-                result.setPacketLoss(100.0);
+                result.setAttempts(attempts);
+                result.setSuccess(success);
+                result.setRecovered(true);
+            } catch (RuntimeException e) {
+                result.setMessage("无法解析节点返回的 TCP 诊断结果");
             }
 
             return result;

@@ -119,6 +119,7 @@ export const getTaskQueueList = () => Network.post("/taskQueue/list");
 
 // 管理员仪表盘聚合统计
 export const getDashboardFlowStats = () => Network.post("/dashboard/flowStats");
+export const getDashboardRechargeStats = () => Network.post("/dashboard/rechargeStats");
 export const getNodeOnlineTrend = (range: 'day' | 'month' = 'day') => Network.post("/dashboard/nodeOnlineTrend", { range });
 export const getTaskQueueHealth = () => Network.post("/taskQueue/health");
 export const getTaskQueueOverview = () => Network.post("/taskQueue/overview");
@@ -128,8 +129,10 @@ export const deleteTaskQueue = (id: number) => Network.post("/taskQueue/delete",
 
 // 设备组CRUD操作 - 全部使用POST请求
 export const createDeviceGroup = (data: any) => Network.post("/deviceGroup/create", data);
+export const createDeviceGroupWithNode = (data: any) => Network.post("/deviceGroup/createWithNode", data);
 export const getDeviceGroupList = () => Network.post("/deviceGroup/list");
 export const updateDeviceGroup = (data: any) => Network.post("/deviceGroup/update", data);
+export const updateDeviceGroupWithNode = (data: any) => Network.post("/deviceGroup/updateWithNode", data);
 export const deleteDeviceGroup = (id: number) => Network.post("/deviceGroup/delete", { id });
 export const batchDeleteDeviceGroups = (ids: number[]) => Network.post("/deviceGroup/batchDelete", { ids });
 export const reorderDeviceGroups = (groups: Array<{ id: number; sort: number }>) => Network.post("/deviceGroup/reorder", { groups });
@@ -161,7 +164,39 @@ export const updateTunnel = (data: any) => Network.post("/tunnel/update", data);
 export const deleteTunnel = (id: number) => Network.post("/tunnel/delete", { id });
 // 诊断要依次对多段做 TCP ping，次数可配置，耗时可能超过默认的 30 秒请求超时
 const DIAGNOSE_TIMEOUT_MS = 150000;
-export const diagnoseTunnel = (tunnelId: number) => Network.post("/tunnel/diagnose", { tunnelId }, DIAGNOSE_TIMEOUT_MS);
+async function diagnoseInParts(path: string, params: Record<string, number>) {
+  const first = await Network.post(path, { ...params, probeIndex: 0 }, DIAGNOSE_TIMEOUT_MS);
+  const count = first.data?.probeCount;
+  if (first.code !== 0 || !Number.isInteger(count) || count <= 1) {
+    return first;
+  }
+
+  const version = first.data.probePlanVersion;
+  if (typeof version !== "string") {
+    return Network.post(path, params, DIAGNOSE_TIMEOUT_MS);
+  }
+
+  const results = [...first.data.results];
+  const dispatchStats = { ...first.data.dispatchStats };
+  for (let probeIndex = 1; probeIndex < count; probeIndex++) {
+    const part = await Network.post(path, { ...params, probeIndex }, DIAGNOSE_TIMEOUT_MS);
+    if (part.code !== 0) {
+      return part;
+    }
+    if (part.data?.probePlanVersion !== version || part.data.probeCount !== count ||
+        part.data.results?.length !== 1) {
+      return { code: -1, msg: "诊断段已变更，请重新诊断", data: null };
+    }
+
+    results.push(...part.data.results);
+    dispatchStats.sent += part.data.dispatchStats.sent;
+    dispatchStats.failed += part.data.dispatchStats.failed;
+    dispatchStats.recovered += part.data.dispatchStats.recovered;
+  }
+  return { ...first, data: { ...first.data, results, dispatchStats } };
+}
+
+export const diagnoseTunnel = (tunnelId: number) => diagnoseInParts("/tunnel/diagnose", { tunnelId });
 // 诊断详情：只对点开的那一段按「诊断详情连接次数」重新测试
 export const diagnoseTunnelDetail = (data: { tunnelId: number; leg?: string; targetIp: string; targetPort: number }) => Network.post("/tunnel/diagnoseDetail", data, DIAGNOSE_TIMEOUT_MS);
 
@@ -185,8 +220,8 @@ export const pauseForwardService = (forwardId: number) => Network.post("/forward
 export const resumeForwardService = (forwardId: number) => Network.post("/forward/resume", { id: forwardId });
 
 // 转发诊断操作
-export const diagnoseForward = (forwardId: number) => Network.post("/forward/diagnose", { forwardId }, DIAGNOSE_TIMEOUT_MS);
-export const diagnoseForwardDetail = (data: { forwardId: number; leg?: string; targetIp: string; targetPort: number }) => Network.post("/forward/diagnoseDetail", data, DIAGNOSE_TIMEOUT_MS);
+export const diagnoseForward = (forwardId: number) => diagnoseInParts("/forward/diagnose", { forwardId });
+export const diagnoseForwardDetail = (data: { forwardId: number; nodeId?: string | number; leg?: string; targetIp: string; targetPort: number }) => Network.post("/forward/diagnoseDetail", data, DIAGNOSE_TIMEOUT_MS);
 
 // 转发排序操作
 export const updateForwardOrder = (data: { forwards: Array<{ id: number; inx: number }> }) => Network.post("/forward/updateOrder", data);

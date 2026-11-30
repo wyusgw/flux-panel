@@ -1,9 +1,9 @@
 package com.admin.common.utils;
 
 
-import com.admin.common.dto.GostConfigDto;
 import com.admin.common.dto.GostDto;
-import com.admin.common.task.CheckGostConfigAsync;
+import com.admin.common.dto.NodeSettingsSnapshot;
+import com.admin.common.lang.R;
 import com.admin.entity.DeviceGroup;
 import com.admin.entity.Node;
 import com.admin.entity.NodeTrafficCycle;
@@ -13,15 +13,19 @@ import com.admin.service.TaskQueueService;
 import com.admin.service.NodeService;
 import com.admin.service.NodeTrafficCycleService;
 import com.admin.service.ViteConfigService;
+import com.admin.service.impl.task.NodeSettingsSyncTaskHandler;
 import com.admin.entity.User;
 import com.admin.mapper.UserMapper;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.PingMessage;
 import org.springframework.web.socket.TextMessage;
@@ -37,6 +41,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.UUID;
 
 
@@ -68,6 +73,9 @@ public class WebSocketServer extends TextWebSocketHandler {
     TaskQueueService taskQueueService;
 
     @Resource
+    NodeSettingsSyncTaskHandler nodeSettingsSyncTaskHandler;
+
+    @Resource
     NodeTrafficCycleService nodeTrafficCycleService;
 
     // 设备离线宽限期的延迟检查线程池：节点断线后若配置了宽限期，不立即标记离线，
@@ -87,6 +95,11 @@ public class WebSocketServer extends TextWebSocketHandler {
 
     // 节点上报间隔约 2~3 秒；超过这个时间没收到任何消息就认为连接已死
     private static final long NODE_HEARTBEAT_TIMEOUT_MILLIS = 20_000L;
+    private static final long MIN_HEARTBEAT_GRACE_MILLIS = 3_000L;
+    private static final long OFFLINE_WRITE_RETRY_SECONDS = 3L;
+    private record OfflineTransition(long lastSeen, long graceMillis, long offlineTime, long graceRevision) {}
+    private static final ConcurrentHashMap<Long, OfflineTransition> pendingOffline = new ConcurrentHashMap<>();
+    private static final AtomicLong offlineGraceRevision = new AtomicLong();
 
     // 为每个session提供锁对象，防止并发发送消息
     private static final ConcurrentHashMap<String, Object> sessionLocks = new ConcurrentHashMap<>();
@@ -114,89 +127,53 @@ public class WebSocketServer extends TextWebSocketHandler {
         public void setTimestamp(Long timestamp) { this.timestamp = timestamp; }
     }
 
-    //接受客户端消息
     @Override
     public void handleTextMessage(WebSocketSession session, TextMessage message) {
         try {
-            if (StringUtils.isNoneBlank(message.getPayload())) {
-                
-                String id = session.getAttributes().get("id").toString();
-                String type = session.getAttributes().get("type").toString();
-                String nodeSecret = (String) session.getAttributes().get("nodeSecret");
-
-                if (Objects.equals(type, "1")) {
-                    nodeLastSeen.put(Long.valueOf(id), System.currentTimeMillis());
+            if (!"1".equals(session.getAttributes().get("type")) || StringUtils.isBlank(message.getPayload())) {
+                return;
+            }
+            Long nodeId = Long.valueOf(session.getAttributes().get("id").toString());
+            synchronized (nodeSessions) {
+                if (nodeSessions.get(nodeId) != session) {
+                    return;
                 }
+                nodeLastSeen.put(nodeId, System.currentTimeMillis());
+            }
+            String nodeSecret = (String) session.getAttributes().get("nodeSecret");
+            String decryptedPayload = decryptMessageIfNeeded(message.getPayload(), nodeSecret);
+            JSONObject payload = JSONObject.parseObject(decryptedPayload);
+            if (payload == null) {
+                return;
+            }
 
-                // 尝试解密消息
-                String decryptedPayload = decryptMessageIfNeeded(message.getPayload(), nodeSecret);
+            String requestId = payload.getString("requestId");
+            if (requestId != null) {
+                completeNodeCommand(requestId, payload);
+                return;
+            }
+            if (!payload.containsKey("memory_usage")) {
+                return;
+            }
 
-                if (decryptedPayload.contains("memory_usage")){
-                    // 先发送确认消息
-                    sendToUser(session, "{\"type\":\"call\"}", nodeSecret);
-                }else if (decryptedPayload.contains("requestId")) {
-                    log.info("收到消息: {}", decryptedPayload);
-                    // 处理命令响应消息
-                    try {
-                        JSONObject responseJson = JSONObject.parseObject(decryptedPayload);
-                        String requestId = responseJson.getString("requestId");
-                        String responseMessage = responseJson.getString("message");
-                        String responseType = responseJson.getString("type");
-                        JSONObject responseData = responseJson.getJSONObject("data");
-                        
-                        if (requestId != null) {
-                            CompletableFuture<GostDto> future = pendingRequests.remove(requestId);
-
-                            if (future != null) {
-                                GostDto result = new GostDto();
-                                
-                                // 根据响应类型处理不同的数据
-                                if ("PingResponse".equals(responseType) && responseData != null) {
-                                    // 特殊处理ping响应，将完整的响应数据返回
-                                    result.setMsg(responseMessage != null ? responseMessage : "OK");
-                                    result.setData(responseData); // 保存ping详细结果
-                                } else {
-                                    // 其他类型的响应
-                                    result.setMsg(responseMessage != null ? responseMessage : "无响应消息");
-                                    if (responseData != null) {
-                                        result.setData(responseData);
-                                    }
-                                }
-                                
-                                future.complete(result);
-                            }
-                        }
-                    } catch (Exception e) {
-                        log.info("处理响应消息失败: {}", e.getMessage(), e);
-                    }
-                } else {
-                    log.info("收到消息: {}", decryptedPayload);
+            sendToUser(session, "{\"type\":\"call\"}", nodeSecret);
+            String info = withCycleTraffic(nodeId, payload);
+            synchronized (nodeSessions) {
+                if (nodeSessions.get(nodeId) != session) {
+                    return;
                 }
-
-                // 如果是节点类型，转发消息给其他会话
-                if (Objects.equals(type, "1")) {
-                    String info = withCycleTraffic(id, decryptedPayload);
-                    // 记住最后一次上报的状态，离线时存下来供「设备离线保留期」使用
-                    try {
-                        lastNodeInfo.put(Long.valueOf(id), info);
-                    } catch (NumberFormatException ignored) {
-                        // 节点 ID 不是数字时不记录
-                    }
-                    JSONObject jsonObject = new JSONObject();
-                    jsonObject.put("id", id);
-                    jsonObject.put("type", "info");
-                    jsonObject.put("data", info);
-                    String broadcastMessage = jsonObject.toJSONString();
-                    
-                    // 异步处理广播消息，避免阻塞当前线程
-                    for (WebSocketSession targetSession : activeSessions) {
-                        if (targetSession != null && targetSession.isOpen() && !targetSession.equals(session)
-                                && canSeeNode(targetSession, Long.valueOf(id))) {
-                            // 演示账号的探针页同样不能看到节点 IP
-                            boolean demo = Boolean.TRUE.equals(targetSession.getAttributes().get("demo"));
-                            sendToUser(targetSession, demo ? DemoDataMasker.maskIps(broadcastMessage) : broadcastMessage, null);
-                        }
-                    }
+                lastNodeInfo.put(nodeId, info);
+            }
+            JSONObject event = new JSONObject();
+            event.put("id", nodeId.toString());
+            event.put("type", "info");
+            event.put("data", info);
+            event.put("version", session.getAttributes().get("nodeVersion"));
+            String broadcast = event.toJSONString();
+            for (WebSocketSession target : activeSessions) {
+                if (target.isOpen() && canSeeNode(target, nodeId)) {
+                    boolean demo = Boolean.TRUE.equals(target.getAttributes().get("demo"));
+                    sendToUser(target, demo ? DemoDataMasker.maskIps(broadcast) : broadcast);
                 }
             }
         } catch (Exception e) {
@@ -204,19 +181,36 @@ public class WebSocketServer extends TextWebSocketHandler {
         }
     }
 
+    private void completeNodeCommand(String requestId, JSONObject response) {
+        CompletableFuture<GostDto> future = pendingRequests.remove(requestId);
+        if (future == null) {
+            return;
+        }
+        GostDto result = new GostDto();
+        String message = response.getString("message");
+        Object data = response.get("data");
+        if (data instanceof JSONObject) {
+            result.setData((JSONObject) data);
+        }
+        if (message == null) {
+            message = "PingResponse".equals(response.getString("type")) && result.getData() != null ? "OK" : "无响应消息";
+        }
+        result.setMsg(message);
+        future.complete(result);
+    }
+
     /**
      * 给节点上报的系统信息补上「周期流量」（cycle_upload / cycle_download / cycle_start），
      * 供节点状态页展示每月重置的流量；解析或统计失败时原样返回，不影响原有信息的转发
      */
-    private String withCycleTraffic(String nodeId, String payload) {
+    private String withCycleTraffic(Long nodeId, JSONObject info) {
         try {
-            JSONObject info = JSONObject.parseObject(payload);
-            if (info == null || !info.containsKey("bytes_transmitted") || !info.containsKey("bytes_received")) {
-                return payload;
+            if (!info.containsKey("bytes_transmitted") || !info.containsKey("bytes_received")) {
+                return info.toJSONString();
             }
             // 新版节点带上开机时间，用来区分服务器重启和统计范围变化（见 NodeTrafficCycleServiceImpl.delta）
             Long bootTime = info.containsKey("boot_time") ? info.getLong("boot_time") : null;
-            NodeTrafficCycle cycle = nodeTrafficCycleService.record(Long.valueOf(nodeId),
+            NodeTrafficCycle cycle = nodeTrafficCycleService.record(nodeId,
                     info.getLongValue("bytes_transmitted"), info.getLongValue("bytes_received"), bootTime);
             info.put("cycle_upload", cycle.getUpBytes());
             info.put("cycle_download", cycle.getDownBytes());
@@ -224,7 +218,7 @@ public class WebSocketServer extends TextWebSocketHandler {
             return info.toJSONString();
         } catch (Exception e) {
             log.warn("统计节点周期流量失败: nodeId={}, {}", nodeId, e.getMessage());
-            return payload;
+            return info.toJSONString();
         }
     }
 
@@ -298,261 +292,307 @@ public class WebSocketServer extends TextWebSocketHandler {
         return cryptoCache.computeIfAbsent(secret, AESCrypto::create);
     }
 
-    // 建立连接
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         try {
-            String id = session.getAttributes().get("id").toString();
-            String type = session.getAttributes().get("type").toString();
-            
-            if (!Objects.equals(type, "1")) {
-                // 网页管理员连接
+            if (!"1".equals(session.getAttributes().get("type"))) {
                 activeSessions.add(session);
-                log.info("管理员连接建立，sessionId: {}", session.getId());
-            } else {
-                // 客户端节点连接
-                Long nodeId = Long.valueOf(id);
-                String version = (String) session.getAttributes().get("nodeVersion");
-                String http = (String) session.getAttributes().get("http");
-                String tls = (String) session.getAttributes().get("tls");
-                String socks = (String) session.getAttributes().get("socks");
-                String ss = (String) session.getAttributes().get("ss");
-                
-                log.info("节点 {} 尝试连接，开始处理连接逻辑", nodeId);
-                
-                // 检查是否已有该节点的连接，如果有则记录日志但直接覆盖
-                WebSocketSession existingSession = nodeSessions.get(nodeId);
-                if (existingSession != null && existingSession.isOpen()) {
-                    log.info("节点 {} 已有连接存在: {}，新连接将覆盖旧连接", nodeId, existingSession.getId());
-                    // 清理旧连接的锁对象
-                    sessionLocks.remove(existingSession.getId());
-                }
-                
-                // 直接覆盖会话映射（不主动关闭旧连接，让它自然断开）
-                nodeSessions.put(nodeId, session);
-                nodeLastSeen.put(nodeId, System.currentTimeMillis());
-                
-                // 如果有旧连接，在覆盖映射后主动关闭它
-                if (existingSession != null && existingSession.isOpen()) {
-                    try {
-                        log.info("主动关闭节点 {} 的旧连接: {}", nodeId, existingSession.getId());
-                        existingSession.close();
-                    } catch (Exception e) {
-                        log.info("关闭节点 {} 旧连接失败: {}", nodeId, e.getMessage());
-                    }
-                }
-                
-                // 更新节点状态为在线
-                Node node = nodeService.getById(nodeId);
-                if (node != null) {
-                    // 更新状态和版本信息
-                    node.setStatus(1);
-                    if (version != null) {
-                        node.setVersion(version);
-                    }
-                    if (http != null) {
-                        node.setHttp(Integer.parseInt(http));
-                    }
-                    if (tls != null) {
-                        node.setTls(Integer.parseInt(tls));
-                    }
-                    if (socks != null) {
-                        node.setSocks(Integer.parseInt(socks));
-                    }
-                    if (ss != null) {
-                        node.setSs(Integer.parseInt(ss));
-                    }
-
-                    boolean updateResult = nodeService.updateById(node);
-                    
-                    if (updateResult) {
-                        log.info("节点 {} 连接建立成功，状态更新为在线，版本: {}", nodeId, version);
-                        
-                        // 广播节点上线状态给所有管理员
-                        JSONObject res = new JSONObject();
-                        res.put("id", id);
-                        res.put("type", "status");
-                        res.put("data", 1);
-                        broadcastNodeMessage(nodeId, res.toJSONString());
-                        notificationUtil.notifyDeviceStatus(node, true);
-
-                        // 节点上线后异步重试该节点相关、之前因离线等原因失败的任务队列项（如转发同步），
-                        // 放到独立线程池执行，避免阻塞当前的 WebSocket 连接建立流程
-                        offlineCheckScheduler.execute(() -> {
-                            try {
-                                taskQueueService.retryByNodeId(nodeId);
-                            } catch (Exception e) {
-                                log.warn("节点 {} 上线后重试任务队列异常: {}", nodeId, e.getMessage(), e);
-                            }
-                        });
-                    } else {
-                        log.info("节点 {} 状态更新失败", nodeId);
-                    }
-                } else {
-                    log.info("节点 {} 不存在，无法更新状态", nodeId);
-                    // 移除无效的会话
-                    nodeSessions.remove(nodeId);
-                }
-            }
-
-        } catch (Exception e) {
-            log.info("建立连接时发生异常: {}", e.getMessage(), e);
-            // 异常情况下，确保清理会话
-            try {
-                String id = session.getAttributes().get("id").toString();
-                String type = session.getAttributes().get("type").toString();
-                if (Objects.equals(type, "1")) {
-                    Long nodeId = Long.valueOf(id);
-                    nodeSessions.remove(nodeId);
-                    log.info("由于异常，移除节点 {} 的会话", nodeId);
-                }
-            } catch (Exception cleanupException) {
-                log.info("清理异常会话时出错: {}", cleanupException.getMessage());
-            }
-        }
-    }
-
-    // 连接关闭后
-    @Override
-    public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        try {
-            String id = session.getAttributes().get("id").toString();
-            String type = session.getAttributes().get("type").toString();
-            String sessionId = session.getId();
-            
-            log.info("连接关闭，ID: {}, 类型: {}, 状态: {}", id, type, status);
-            
-            if (!Objects.equals(type, "1")) {
-                // 管理员连接关闭
-                boolean removed = activeSessions.remove(session);
-                log.info("管理员连接关闭，sessionId: {}, 移除结果: {}", sessionId, removed);
-            } else {
-                // 客户端节点连接关闭
-                Long nodeId = Long.valueOf(id);
-                
-                // 验证当前会话是否还是活跃会话（关键：这里会自动过滤掉被覆盖的旧连接）
-                WebSocketSession currentSession = nodeSessions.get(nodeId);
-                if (currentSession == null || !currentSession.equals(session)) {
-                    log.info("节点 {} 连接关闭，但已有新连接或会话不匹配，跳过状态更新", nodeId);
-                    sessionLocks.remove(sessionId);
+                if (!isCurrentUserSession(session)) {
+                    cleanupSession(session);
+                    session.close(CloseStatus.POLICY_VIOLATION);
                     return;
                 }
-                
-                log.info("节点 {} 当前活跃连接关闭，开始验证并更新状态", nodeId);
-
-                    handleNodeSessionGone(nodeId);
+                log.info("网页连接建立，sessionId: {}", session.getId());
+                return;
             }
-            
-            // 清理session锁对象
-            sessionLocks.remove(sessionId);
 
-        } catch (Exception e) {
-            log.info("关闭连接时发生异常: {}", e.getMessage(), e);
-        }
-    }
-
-    /**
-     * 节点会话已经失效（连接关闭，或长时间没有上报被判定为死连接）后的统一处理：
-     * 立即清理连接映射，再按宽限期设置决定立刻标记离线还是延迟标记
-     */
-    private void handleNodeSessionGone(Long nodeId) {
-        // 连接映射立即清理，保证消息路由的正确性不受宽限期影响
-        nodeSessions.remove(nodeId);
-        nodeLastSeen.remove(nodeId);
-
-        long graceSeconds = resolveOfflineGraceSeconds(nodeId);
-        if (graceSeconds <= 0) {
-            markNodeOffline(nodeId);
-        } else {
-            log.info("节点 {} 断线，{} 秒宽限期后若仍未重连才标记离线", nodeId, graceSeconds);
-            offlineCheckScheduler.schedule(() -> {
-                if (!nodeSessions.containsKey(nodeId)) {
-                    markNodeOffline(nodeId);
-                } else {
-                    log.info("节点 {} 已在宽限期内重连，跳过离线标记", nodeId);
+            Long nodeId = Long.valueOf(session.getAttributes().get("id").toString());
+            String secret = (String) session.getAttributes().get("nodeSecret");
+            String version = (String) session.getAttributes().get("nodeVersion");
+            NodeSettingsSnapshot settings = (NodeSettingsSnapshot) session.getAttributes().get("nodeSettings");
+            Node node;
+            WebSocketSession previous;
+            boolean wasOffline;
+            synchronized (nodeSessions) {
+                node = nodeService.getById(nodeId);
+                if (node == null || secret == null || !secret.equals(node.getSecret())) {
+                    session.close(CloseStatus.POLICY_VIOLATION);
+                    return;
                 }
-            }, graceSeconds, TimeUnit.SECONDS);
+                wasOffline = !Integer.valueOf(1).equals(node.getStatus());
+                Node update = new Node();
+                update.setId(nodeId);
+                update.setStatus(1);
+                update.setVersion(version);
+                if (!nodeService.update(update, new UpdateWrapper<Node>().eq("id", nodeId).eq("secret", secret))) {
+                    session.close(CloseStatus.POLICY_VIOLATION);
+                    return;
+                }
+                if (settings != null) {
+                    nodeService.update(null, new UpdateWrapper<Node>().eq("id", nodeId).eq("secret", secret)
+                            .lt(settings.revision() > 0, "settings_revision", settings.revision())
+                            .eq(settings.revision() == 0, "settings_revision", 0L)
+                            .set("proxy", settings.proxy()).set("http", settings.http()).set("tls", settings.tls())
+                            .set("socks", settings.socks()).set("ss", settings.ss())
+                            .set("settings_revision", settings.revision()));
+                } else {
+                    importLegacyProtocolSettings(nodeId, secret, session);
+                }
+                previous = nodeSessions.put(nodeId, session);
+                pendingOffline.remove(nodeId);
+                nodeLastSeen.put(nodeId, System.currentTimeMillis());
+            }
+
+            if (previous != null && previous != session) {
+                closeNodeSession(previous, CloseStatus.NORMAL);
+            }
+            if (nodeSessions.get(nodeId) != session) {
+                return;
+            }
+            if (settings != null) {
+                CompletableFuture.runAsync(() -> reconcileNodeSettings(nodeId, session, settings.revision()));
+            }
+
+            node.setStatus(1);
+            JSONObject event = new JSONObject();
+            event.put("id", nodeId.toString());
+            event.put("type", "status");
+            event.put("data", 1);
+            if (version != null) {
+                event.put("version", version);
+            }
+            broadcastNodeMessage(nodeId, event.toJSONString());
+            if (wasOffline) {
+                notificationUtil.notifyDeviceStatus(node, true);
+            }
+            taskQueueService.retryByNodeId(nodeId);
+        } catch (Exception e) {
+            log.info("建立连接时发生异常: {}", e.getMessage(), e);
+            closeNodeSession(session, CloseStatus.SERVER_ERROR);
         }
     }
 
-    /**
-     * 节点心跳检测：节点每 2~3 秒会上报一次系统信息，如果超过 {@link #NODE_HEARTBEAT_TIMEOUT_MILLIS}
-     * 没收到任何消息，说明设备大概率已断电或断网。这种情况下 TCP 连接是"半开"的，服务端收不到 close 事件，
-     * 靠操作系统的 TCP 超时可能要几十分钟甚至更久才发现，期间节点状态一直显示在线。
-     * 这里主动判定为断线：先按正常断线流程清理并标记离线，再尝试关闭底层连接
-     * （不依赖关闭回调，因为对端已死时回调可能迟迟不来；之后即使回调触发，也会因为会话已不是当前会话而跳过）。
-     */
-    @Scheduled(fixedRate = 5000)
+    private void importLegacyProtocolSettings(Long nodeId, String secret, WebSocketSession session) {
+        Node reported = new Node();
+        reported.setHttp(protocolSetting(session, "http"));
+        reported.setTls(protocolSetting(session, "tls"));
+        reported.setSocks(protocolSetting(session, "socks"));
+        reported.setSs(protocolSetting(session, "ss"));
+        if (reported.getHttp() == null && reported.getTls() == null && reported.getSocks() == null && reported.getSs() == null) {
+            return;
+        }
+        // An unversioned reconnect must not replace the desired settings of a pending restore.
+        nodeService.update(reported, new UpdateWrapper<Node>().eq("id", nodeId).eq("secret", secret)
+                .notExists("SELECT 1 FROM task_queue q WHERE q.task_type = '" + NodeSettingsSyncTaskHandler.TASK_TYPE
+                        + "' AND q.dedup_key = CONCAT('', node.id) AND q.status = 'PENDING'"));
+    }
+
+    private Integer protocolSetting(WebSocketSession session, String name) {
+        String value = (String) session.getAttributes().get(name);
+        return value == null ? null : Integer.valueOf(value);
+    }
+
+    private void reconcileNodeSettings(Long nodeId, WebSocketSession session, long reportedRevision) {
+        try {
+            Node node = nodeService.getById(nodeId);
+            if (node == null || nodeSessions.get(nodeId) != session) {
+                return;
+            }
+            NodeSettingsSnapshot desired = NodeSettingsSnapshot.from(node);
+            if (desired.revision() > reportedRevision) {
+                nodeSettingsSyncTaskHandler.queue(nodeId);
+            }
+        } catch (RuntimeException e) {
+            log.warn("节点 {} 重连后同步设置失败", nodeId, e);
+        }
+    }
+
+    public static R pushNodeSettings(Long nodeId, NodeSettingsSnapshot settings) {
+        WebSocketSession session = nodeSessions.get(nodeId);
+        if (session != null && session.isOpen() && settings.equals(session.getAttributes().get("nodeSettings"))) {
+            return R.ok();
+        }
+        GostDto result = send_msg(nodeId, settings.commandPayload(), "SetNodeSettings", 15);
+        return "OK".equals(result.getMsg()) ? R.ok() : R.err(Objects.toString(result.getMsg(), "节点未返回设置同步结果"));
+    }
+
+    @Override
+    public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        sessionLocks.remove(session.getId());
+        if ("1".equals(session.getAttributes().get("type"))) {
+            Long nodeId = Long.valueOf(session.getAttributes().get("id").toString());
+            handleNodeSessionGone(nodeId, session);
+        } else {
+            activeSessions.remove(session);
+        }
+    }
+
+    public void revokeNodeSession(Long nodeId, String previousSecret) {
+        WebSocketSession session;
+        synchronized (nodeSessions) {
+            session = nodeSessions.get(nodeId);
+        }
+        if (session != null && Objects.equals(previousSecret, session.getAttributes().get("nodeSecret"))) {
+            handleNodeSessionGone(nodeId, session);
+            closeNodeSession(session, CloseStatus.POLICY_VIOLATION);
+        }
+    }
+
+    private static void closeNodeSession(WebSocketSession session, CloseStatus status) {
+        sessionLocks.remove(session.getId());
+        try {
+            if (session.isOpen()) {
+                session.close(status);
+            }
+        } catch (Exception e) {
+            log.info("关闭节点连接失败 [sessionId={}]: {}", session.getId(), e.getMessage());
+        }
+    }
+
+    private boolean handleNodeSessionGone(Long nodeId, WebSocketSession session) {
+        if (nodeSessions.get(nodeId) != session) {
+            return false;
+        }
+        long revision = offlineGraceRevision.get();
+        return handleNodeSessionGone(nodeId, session, null, configuredGraceMillis(nodeId), revision);
+    }
+
+    /** 只处理当前连接；宽限期从最后一次心跳开始计算。 */
+    private boolean handleNodeSessionGone(Long nodeId, WebSocketSession session, Long observedLastSeen,
+                                          long graceMillis, long revision) {
+        OfflineTransition transition;
+        synchronized (nodeSessions) {
+            Long lastSeen = nodeLastSeen.get(nodeId);
+            if ((observedLastSeen != null && !observedLastSeen.equals(lastSeen))
+                    || !nodeSessions.remove(nodeId, session)) {
+                return false;
+            }
+            nodeLastSeen.remove(nodeId);
+            long now = System.currentTimeMillis();
+            long basis = lastSeen == null ? now : lastSeen;
+            transition = new OfflineTransition(basis, graceMillis,
+                    now + Math.max(0L, graceMillis - (now - basis)), revision);
+            pendingOffline.put(nodeId, transition);
+        }
+        sessionLocks.remove(session.getId());
+        scheduleOfflineTransition(nodeId, transition);
+        return true;
+    }
+
+    private void scheduleOfflineTransition(Long nodeId, OfflineTransition transition) {
+        long delay = transition.offlineTime() - System.currentTimeMillis();
+        if (delay <= 0) {
+            markNodeOffline(nodeId, transition);
+        } else {
+            offlineCheckScheduler.schedule(() -> markNodeOffline(nodeId, transition), delay, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private void refreshOfflineTransition(Long nodeId, OfflineTransition transition) {
+        long revision = offlineGraceRevision.get();
+        if (transition.graceRevision() == revision || pendingOffline.get(nodeId) != transition) {
+            return;
+        }
+        long grace = configuredGraceMillis(nodeId);
+        long now = System.currentTimeMillis();
+        long deadline = grace == transition.graceMillis() ? transition.offlineTime()
+                : now + Math.max(0L, grace - (now - transition.lastSeen()));
+        OfflineTransition updated = new OfflineTransition(transition.lastSeen(), grace, deadline, revision);
+        synchronized (nodeSessions) {
+            if (!pendingOffline.replace(nodeId, transition, updated)) {
+                return;
+            }
+        }
+        scheduleOfflineTransition(nodeId, updated);
+    }
+
+    private long configuredGraceMillis(Long nodeId) {
+        long seconds = resolveOfflineGraceSeconds(nodeId);
+        return seconds <= 0 ? 0L : Math.max(MIN_HEARTBEAT_GRACE_MILLIS,
+                TimeUnit.SECONDS.toMillis(seconds));
+    }
+
+    /** 无关闭通知的半开连接按配置检测；未设置宽限期时保留默认心跳超时。 */
+    @Scheduled(fixedRate = 1000)
     public void checkNodeHeartbeat() {
+        pendingOffline.forEach(this::refreshOfflineTransition);
         long now = System.currentTimeMillis();
         for (java.util.Map.Entry<Long, WebSocketSession> entry : nodeSessions.entrySet()) {
             Long nodeId = entry.getKey();
             WebSocketSession session = entry.getValue();
+            if (!session.isOpen()) {
+                handleNodeSessionGone(nodeId, session);
+                continue;
+            }
             Long lastSeen = nodeLastSeen.get(nodeId);
-            if (lastSeen == null) {
-                // 兜底：没有记录时从现在开始计时，避免误判
-                nodeLastSeen.putIfAbsent(nodeId, now);
+            if (lastSeen == null || now - lastSeen < MIN_HEARTBEAT_GRACE_MILLIS) {
                 continue;
             }
-            if (now - lastSeen <= NODE_HEARTBEAT_TIMEOUT_MILLIS) {
-                continue;
+            long revision = offlineGraceRevision.get();
+            long grace = configuredGraceMillis(nodeId);
+            long timeout = grace == 0 ? NODE_HEARTBEAT_TIMEOUT_MILLIS : grace;
+            if (now - lastSeen >= timeout && handleNodeSessionGone(nodeId, session, lastSeen, timeout, revision)) {
+                log.info("节点 {} 心跳超时，关闭连接", nodeId);
+                offlineCheckScheduler.execute(() -> closeNodeSession(session, CloseStatus.NORMAL));
             }
-            // 用 remove(key, value) 保证只处理仍是当前会话的节点，避免和刚好完成的重连冲突
-            if (!nodeSessions.remove(nodeId, session)) {
-                continue;
-            }
-            log.info("节点 {} 已 {} 秒没有上报数据，判定连接已失效", nodeId, (now - lastSeen) / 1000);
-            sessionLocks.remove(session.getId());
-            handleNodeSessionGone(nodeId);
-            offlineCheckScheduler.execute(() -> {
-                try {
-                    session.close();
-                } catch (Exception e) {
-                    log.info("关闭节点 {} 的失效连接失败: {}", nodeId, e.getMessage());
-                }
-            });
         }
     }
 
     // 将节点标记为离线：更新状态、广播给管理端、发送离线通知
-    private void markNodeOffline(Long nodeId) {
+    private void markNodeOffline(Long nodeId, OfflineTransition transition) {
+        if (transition.graceRevision() != offlineGraceRevision.get()) {
+            refreshOfflineTransition(nodeId, transition);
+            return;
+        }
+        Node node;
+        long offlineTime = transition.offlineTime();
         try {
-            Node node = nodeService.getById(nodeId);
-            if (node == null) {
-                log.info("节点 {} 不存在，无法更新离线状态", nodeId);
-                return;
+            synchronized (nodeSessions) {
+                if (pendingOffline.get(nodeId) != transition || nodeSessions.containsKey(nodeId)) {
+                    return;
+                }
+                node = nodeService.getById(nodeId);
+                String lastInfo = lastNodeInfo.get(nodeId);
+                if (node != null && !nodeService.update(null, new UpdateWrapper<Node>().eq("id", nodeId)
+                        .set("status", 0).set("offline_time", offlineTime)
+                        .set(lastInfo != null, "last_info", lastInfo))) {
+                    throw new IllegalStateException("离线状态更新未写入");
+                }
+                pendingOffline.remove(nodeId);
+                lastNodeInfo.remove(nodeId);
             }
-            long offlineTime = System.currentTimeMillis();
+        } catch (RuntimeException e) {
+            log.warn("节点 {} 离线状态保存失败，将重试: {}", nodeId, e.getMessage());
+            if (pendingOffline.get(nodeId) == transition) {
+                offlineCheckScheduler.schedule(() -> markNodeOffline(nodeId, transition), OFFLINE_WRITE_RETRY_SECONDS, TimeUnit.SECONDS);
+            }
+            return;
+        }
+
+        if (node == null || nodeSessions.containsKey(nodeId)) {
+            return;
+        }
+        try {
             node.setStatus(0);
             node.setOfflineTime(offlineTime);
-            String lastInfo = lastNodeInfo.remove(nodeId);
-            if (lastInfo != null) {
-                node.setLastInfo(lastInfo);
+            log.info("节点 {} 状态更新为离线成功", nodeId);
+            JSONObject res = new JSONObject();
+            res.put("id", nodeId.toString());
+            res.put("type", "status");
+            res.put("data", 0);
+            long retainSeconds = offlineRetainPolicy.retainSeconds(nodeId);
+            if (retainSeconds >= 0) {
+                res.put("retainedUntil", offlineTime + retainSeconds * 1000L);
             }
-            boolean updateResult = nodeService.updateById(node);
-            if (updateResult) {
-                log.info("节点 {} 状态更新为离线成功", nodeId);
-                JSONObject res = new JSONObject();
-                res.put("id", nodeId.toString());
-                res.put("type", "status");
-                res.put("data", 0);
-                // 设备离线保留期：告诉节点状态页最后状态保留到什么时候；没启用时不带，页面沿用原来的行为
-                long retainSeconds = offlineRetainPolicy.retainSeconds(nodeId);
-                if (retainSeconds >= 0) {
-                    res.put("retainedUntil", offlineTime + retainSeconds * 1000L);
-                }
-                broadcastNodeMessage(nodeId, res.toJSONString());
-                notificationUtil.notifyDeviceStatus(node, false);
-            } else {
-                log.info("节点 {} 状态更新为离线失败", nodeId);
-            }
+            broadcastNodeMessage(nodeId, res.toJSONString());
+            notificationUtil.notifyDeviceStatus(node, false);
         } catch (Exception e) {
             log.info("标记节点 {} 离线时发生异常: {}", nodeId, e.getMessage(), e);
         }
     }
 
     /**
-     * 解析该节点断线后应等待多久才标记离线（秒）：优先取绑定该节点的设备组自定义设置，
+     * 解析从节点最后一次心跳起等待多久才标记离线（秒）：优先取绑定该节点的设备组自定义设置，
      * 未启用自定义则取全局默认设置；全局默认也未启用时返回 0（不延迟，立即标记，与旧行为一致）。
      */
     private long resolveOfflineGraceSeconds(Long nodeId) {
@@ -608,7 +648,11 @@ public class WebSocketServer extends TextWebSocketHandler {
                     }
                 } catch (Exception e) {
                     log.info("发送WebSocket消息失败 [sessionId={}]: {}", sessionId, e.getMessage());
-                    cleanupSession(socketSession);
+                    if ("1".equals(socketSession.getAttributes().get("type"))) {
+                        offlineCheckScheduler.execute(() -> closeNodeSession(socketSession, CloseStatus.SERVER_ERROR));
+                    } else {
+                        cleanupSession(socketSession);
+                    }
                 }
             }
         } else {
@@ -617,7 +661,7 @@ public class WebSocketServer extends TextWebSocketHandler {
     }
     
     /**
-     * 清理失效的session，自动识别是节点session还是管理员session
+     * 清理失效的网页会话。节点映射由离线状态流程移除。
      */
     private static void cleanupSession(WebSocketSession session) {
         if (session == null) return;
@@ -627,16 +671,7 @@ public class WebSocketServer extends TextWebSocketHandler {
         // 清理session锁
         sessionLocks.remove(sessionId);
         
-        boolean removedFromAdmin = activeSessions.remove(session);
-        
-        if (!removedFromAdmin) {
-            nodeSessions.entrySet().removeIf(entry -> {
-                if (entry.getValue() == session) {
-                    return true;
-                }
-                return false;
-            });
-        }
+        activeSessions.remove(session);
     }
 
     /** 节点消息只发给能看到这个节点的连接：普通用户不该收到隐藏节点和别人的自建节点 */
@@ -668,11 +703,7 @@ public class WebSocketServer extends TextWebSocketHandler {
     public void revalidateUserSessions() {
         for (WebSocketSession session : activeSessions) {
             try {
-                Object id = session.getAttributes().get("id");
-                Object roleId = session.getAttributes().get("roleId");
-                boolean demo = Boolean.TRUE.equals(session.getAttributes().get("demo"));
-                User user = id == null ? null : userMapper.selectById(Integer.valueOf(id.toString()));
-                if (!canKeepUserSession(user, roleId instanceof Integer ? (Integer) roleId : null, demo)) {
+                if (!isCurrentUserSession(session)) {
                     log.info("账号状态已变化，断开网页连接，sessionId: {}", session.getId());
                     session.close(CloseStatus.POLICY_VIOLATION);
                     cleanupSession(session);
@@ -680,6 +711,30 @@ public class WebSocketServer extends TextWebSocketHandler {
             } catch (Exception e) {
                 // 查询失败时不断开，下一轮再判断，避免数据库抖动把所有人踢下线
                 log.warn("复查网页连接失败: {}", e.getMessage());
+            }
+        }
+    }
+
+    private boolean isCurrentUserSession(WebSocketSession session) {
+        Object id = session.getAttributes().get("id");
+        Object roleId = session.getAttributes().get("roleId");
+        boolean demo = Boolean.TRUE.equals(session.getAttributes().get("demo"));
+        User user = id == null ? null : userMapper.selectById(Long.valueOf(id.toString()));
+        return canKeepUserSession(user, roleId instanceof Integer ? (Integer) roleId : null, demo)
+                && Objects.equals(user.getSessionVersion(), session.getAttributes().get("sessionVersion"));
+    }
+
+    public static void revokeUserSessions(Long userId, String currentVersion) {
+        for (WebSocketSession session : activeSessions) {
+            if (Objects.equals(userId, session.getAttributes().get("id"))
+                    && !Objects.equals(currentVersion, session.getAttributes().get("sessionVersion"))) {
+                try {
+                    session.close(CloseStatus.POLICY_VIOLATION);
+                } catch (Exception e) {
+                    log.warn("关闭已撤销的网页连接失败: {}", session.getId(), e);
+                } finally {
+                    cleanupSession(session);
+                }
             }
         }
     }
@@ -728,6 +783,39 @@ public class WebSocketServer extends TextWebSocketHandler {
     }
 
     // 广播消息
+    public static void broadcastProbeVisibilityAfterCommit() {
+        afterCommit(() -> {
+            visibleNodesCache.clear();
+            broadcastMessage("{\"type\":\"deviceGroupVisibilityChanged\"}");
+        });
+    }
+
+    public static void broadcastAfterCommit(String message) {
+        afterCommit(() -> broadcastMessage(message));
+    }
+
+    public static void offlineConfigChangedAfterCommit(boolean graceChanged) {
+        afterCommit(() -> {
+            if (graceChanged) {
+                offlineGraceRevision.incrementAndGet();
+            }
+            broadcastMessage("{\"type\":\"deviceOfflineConfigChanged\"}");
+        });
+    }
+
+    private static void afterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                action.run();
+            }
+        });
+    }
+
     public static void broadcastMessage(String message) {
         for (WebSocketSession session : activeSessions) {
             sendToUser(session, message);
@@ -769,6 +857,33 @@ public class WebSocketServer extends TextWebSocketHandler {
 
 
 
+    public static boolean hasOpenNodeSession(Long nodeId) {
+        WebSocketSession session = nodeSessions.get(nodeId);
+        return session != null && session.isOpen();
+    }
+
+    public static boolean hasReportedOnlineNode(Long nodeId) {
+        synchronized (nodeSessions) {
+            OfflineTransition transition = pendingOffline.get(nodeId);
+            return hasOpenNodeSession(nodeId) || (transition != null && System.currentTimeMillis() < transition.offlineTime());
+        }
+    }
+
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void clearStaleNodeStatuses() {
+        synchronized (nodeSessions) {
+            java.util.Set<Long> connected = new java.util.HashSet<>(nodeSessions.keySet());
+            connected.addAll(pendingOffline.keySet());
+            try {
+                nodeService.update(null, new UpdateWrapper<Node>().eq("status", 1)
+                        .notIn(!connected.isEmpty(), "id", connected)
+                        .set("status", 0).set("offline_time", System.currentTimeMillis()));
+            } catch (RuntimeException e) {
+                log.warn("启动时校正节点在线状态失败", e);
+            }
+        }
+    }
+
     public static GostDto send_msg(Long node_id, Object msg, String type) {
         return send_msg(node_id, msg, type, 10);
     }
@@ -787,9 +902,7 @@ public class WebSocketServer extends TextWebSocketHandler {
         }
 
         if (!nodeSession.isOpen()) {
-            log.info("发送消息失败：节点 {} 连接已断开，清理会话", node_id);
-            nodeSessions.remove(node_id);
-            sessionLocks.remove(nodeSession.getId());
+            log.info("发送消息失败：节点 {} 连接已断开", node_id);
             GostDto result = new GostDto();
             result.setMsg("节点连接已断开");
             return result;

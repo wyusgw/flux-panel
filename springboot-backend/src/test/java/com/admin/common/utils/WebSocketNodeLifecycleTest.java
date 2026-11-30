@@ -1,0 +1,259 @@
+package com.admin.common.utils;
+
+import com.admin.entity.DeviceGroup;
+import com.admin.entity.Node;
+import com.admin.entity.User;
+import com.admin.entity.ViteConfig;
+import com.admin.mapper.UserMapper;
+import com.admin.service.DeviceGroupService;
+import com.admin.service.NodeService;
+import com.admin.service.TaskQueueNodeService;
+import com.admin.service.TaskQueueService;
+import com.admin.service.ViteConfigService;
+import com.admin.service.impl.TaskQueueServiceImpl;
+import com.alibaba.fastjson.JSONObject;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class WebSocketNodeLifecycleTest {
+
+    private final WebSocketServer server = new WebSocketServer();
+
+    @BeforeEach
+    void setUp() {
+        server.nodeService = mock(NodeService.class);
+        server.notificationUtil = mock(NotificationUtil.class);
+        server.deviceGroupService = mock(DeviceGroupService.class);
+        server.offlineRetainPolicy = mock(OfflineRetainPolicy.class);
+        server.viteConfigService = mock(ViteConfigService.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void commandSeeingClosedSocketStillRecordsOfflineAndNotifies(boolean closeCallbackArrives) {
+        long nodeId = 49105L;
+        Node node = node(nodeId);
+        when(server.nodeService.getById(nodeId)).thenReturn(node);
+        when(server.nodeService.update(any(), any())).thenReturn(true);
+        WebSocketSession socket = nodeSession(nodeId);
+        registerNodeSession(nodeId, socket, System.currentTimeMillis());
+        when(socket.isOpen()).thenReturn(false);
+        sessionMap("sessionLocks").put(socket.getId(), new Object());
+
+        try {
+            assertEquals("节点连接已断开", WebSocketServer.send_msg(nodeId, new JSONObject(), "TcpPing", 1).getMsg());
+            if (closeCallbackArrives) {
+                server.afterConnectionClosed(socket, CloseStatus.NORMAL);
+            }
+            server.checkNodeHeartbeat();
+
+            assertFalse(WebSocketServer.hasReportedOnlineNode(nodeId));
+            assertFalse(sessionMap("sessionLocks").containsKey(socket.getId()));
+            assertEquals(0, node.getStatus());
+            verify(server.nodeService).update(any(), any());
+            verify(server.notificationUtil).notifyDeviceStatus(node, false);
+        } finally {
+            removeNodeSession(nodeId);
+            sessionMap("sessionLocks").remove(socket.getId());
+        }
+    }
+
+    @Test
+    void disablingGroupGraceRecalculatesTheDeadlineOfAnAlreadyDisconnectedNode() {
+        long nodeId = 49106L;
+        Node node = node(nodeId);
+        when(server.nodeService.getById(nodeId)).thenReturn(node);
+        when(server.nodeService.update(any(), any())).thenReturn(true);
+        DeviceGroup group = new DeviceGroup();
+        group.setOfflineGraceEnabled(1);
+        group.setOfflineGraceSeconds(30);
+        when(server.deviceGroupService.list(any())).thenReturn(List.of(group));
+        WebSocketSession socket = nodeSession(nodeId);
+        registerNodeSession(nodeId, socket, System.currentTimeMillis());
+
+        try {
+            server.afterConnectionClosed(socket, CloseStatus.NORMAL);
+            assertTrue(WebSocketServer.hasReportedOnlineNode(nodeId));
+
+            group.setOfflineGraceEnabled(0);
+            WebSocketServer.offlineConfigChangedAfterCommit(true);
+            server.checkNodeHeartbeat();
+
+            assertFalse(WebSocketServer.hasReportedOnlineNode(nodeId));
+            verify(server.notificationUtil).notifyDeviceStatus(node, false);
+        } finally {
+            removeNodeSession(nodeId);
+        }
+    }
+
+    @Test
+    void extendingGlobalGraceInvalidatesThePreviouslyScheduledDeadline() {
+        long nodeId = 49107L;
+        ViteConfig enabled = new ViteConfig();
+        enabled.setValue("true");
+        ViteConfig seconds = new ViteConfig();
+        seconds.setValue("5");
+        when(server.viteConfigService.getOne(any())).thenReturn(enabled, seconds);
+        WebSocketSession socket = nodeSession(nodeId);
+        registerNodeSession(nodeId, socket, System.currentTimeMillis());
+
+        try {
+            server.afterConnectionClosed(socket, CloseStatus.NORMAL);
+            Object previous = sessionMap("pendingOffline").get(nodeId);
+
+            seconds.setValue("30");
+            when(server.viteConfigService.getOne(any())).thenReturn(enabled, seconds);
+            WebSocketServer.offlineConfigChangedAfterCommit(true);
+            server.checkNodeHeartbeat();
+            ReflectionTestUtils.invokeMethod(server, "markNodeOffline", nodeId, previous);
+
+            assertTrue(WebSocketServer.hasReportedOnlineNode(nodeId));
+            verify(server.nodeService, never()).update(any(), any());
+        } finally {
+            removeNodeSession(nodeId);
+        }
+    }
+
+    @Test
+    void offlineDeadlineRunsWhileAnotherNodeIsRetryingTasks() throws Exception {
+        long reconnectingId = 49101L;
+        long disconnectingId = 49102L;
+        Node disconnecting = node(disconnectingId);
+        when(server.nodeService.getById(reconnectingId)).thenReturn(node(reconnectingId));
+        when(server.nodeService.getById(disconnectingId)).thenReturn(disconnecting);
+        when(server.nodeService.update(any(), any())).thenReturn(true);
+
+        DeviceGroup grace = new DeviceGroup();
+        grace.setOfflineGraceEnabled(1);
+        grace.setOfflineGraceSeconds(3);
+        when(server.deviceGroupService.list(any())).thenReturn(List.of(grace));
+
+        var links = mock(TaskQueueNodeService.class);
+        var tasks = new TaskQueueServiceImpl();
+        ReflectionTestUtils.setField(tasks, "taskQueueNodeService", links);
+        server.taskQueueService = tasks;
+        CountDownLatch retryStarted = new CountDownLatch(1);
+        CountDownLatch releaseRetry = new CountDownLatch(1);
+        when(links.list(any())).thenAnswer(call -> {
+            retryStarted.countDown();
+            releaseRetry.await(10, TimeUnit.SECONDS);
+            return List.of();
+        });
+
+        WebSocketSession reconnecting = nodeSession(reconnectingId);
+        WebSocketSession closing = nodeSession(disconnectingId);
+        try {
+            server.afterConnectionEstablished(reconnecting);
+            assertTrue(retryStarted.await(2, TimeUnit.SECONDS));
+            server.afterConnectionEstablished(closing);
+            server.afterConnectionClosed(closing, CloseStatus.NORMAL);
+
+            verify(server.notificationUtil, timeout(5000)).notifyDeviceStatus(disconnecting, false);
+        } finally {
+            releaseRetry.countDown();
+            ReflectionTestUtils.invokeMethod(tasks, "shutdownDispatchExecutor");
+            removeNodeSession(reconnectingId);
+            removeNodeSession(disconnectingId);
+        }
+    }
+
+    @Test
+    void onlineAndTelemetryEventsCarryTheNewlySavedNodeVersion() throws Exception {
+        long nodeId = 49103L;
+        long adminId = 49104L;
+        Node node = node(nodeId);
+        node.setVersion("1.2.7");
+        when(server.nodeService.getById(nodeId)).thenReturn(node);
+        when(server.nodeService.update(any(), any())).thenReturn(true);
+        server.taskQueueService = mock(TaskQueueService.class);
+        server.userMapper = mock(UserMapper.class);
+        User admin = new User();
+        admin.setRoleId(0);
+        admin.setStatus(1);
+        when(server.userMapper.selectById(adminId)).thenReturn(admin);
+        WebSocketSession probe = session(adminId, Map.of("type", "0", "id", adminId, "roleId", 0));
+        WebSocketSession connected = nodeSession(nodeId);
+
+        try {
+            server.afterConnectionEstablished(probe);
+            server.afterConnectionEstablished(connected);
+            server.handleTextMessage(connected, new TextMessage("{\"memory_usage\":10}"));
+
+            var saved = ArgumentCaptor.forClass(Node.class);
+            verify(server.nodeService).update(saved.capture(), any(UpdateWrapper.class));
+            assertEquals("1.2.9", saved.getValue().getVersion());
+            var message = ArgumentCaptor.forClass(TextMessage.class);
+            verify(probe, times(2)).sendMessage(message.capture());
+            JSONObject event = JSONObject.parseObject(message.getAllValues().get(0).getPayload());
+            assertEquals("status", event.getString("type"));
+            assertEquals(1, event.getIntValue("data"));
+            assertEquals(saved.getValue().getVersion(), event.getString("version"));
+            JSONObject info = JSONObject.parseObject(message.getAllValues().get(1).getPayload());
+            assertEquals("info", info.getString("type"));
+            assertEquals(saved.getValue().getVersion(), info.getString("version"));
+        } finally {
+            server.afterConnectionClosed(probe, CloseStatus.NORMAL);
+            removeNodeSession(nodeId);
+        }
+    }
+
+    private static Node node(long id) {
+        Node node = new Node();
+        node.setId(id);
+        node.setStatus(1);
+        node.setSecret("test-fixture");
+        return node;
+    }
+
+    private static WebSocketSession nodeSession(long id) {
+        return session(id, Map.of("type", "1", "id", id, "nodeSecret", "test-fixture", "nodeVersion", "1.2.9"));
+    }
+
+    private static WebSocketSession session(long id, Map<String, Object> attributes) {
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.getId()).thenReturn("lifecycle-" + id);
+        when(session.isOpen()).thenReturn(true);
+        when(session.getAttributes()).thenReturn(attributes);
+        return session;
+    }
+
+    private static void removeNodeSession(long nodeId) {
+        for (String field : List.of("nodeSessions", "nodeLastSeen", "pendingOffline", "lastNodeInfo")) {
+            sessionMap(field).remove(nodeId);
+        }
+    }
+
+    private static void registerNodeSession(long nodeId, WebSocketSession socket, long lastSeen) {
+        sessionMap("nodeSessions").put(nodeId, socket);
+        sessionMap("nodeLastSeen").put(nodeId, lastSeen);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<Object, Object> sessionMap(String field) {
+        return (Map<Object, Object>) ReflectionTestUtils.getField(WebSocketServer.class, field);
+    }
+}

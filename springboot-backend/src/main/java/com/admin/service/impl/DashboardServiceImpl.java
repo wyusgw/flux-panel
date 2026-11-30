@@ -4,7 +4,9 @@ import com.admin.common.lang.R;
 import com.admin.entity.Node;
 import com.admin.entity.NodeDailyRawFlow;
 import com.admin.entity.NodeOnlineHistory;
+import com.admin.entity.Order;
 import com.admin.mapper.NodeOnlineHistoryMapper;
+import com.admin.mapper.OrderMapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.admin.entity.User;
 import com.admin.entity.UserDailyRawFlow;
@@ -17,7 +19,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
@@ -50,6 +56,55 @@ public class DashboardServiceImpl implements DashboardService {
 
     @Resource
     private NodeOnlineHistoryMapper nodeOnlineHistoryMapper;
+
+    @Resource
+    private OrderMapper orderMapper;
+
+    public record RechargePoint(String label, BigDecimal amount) {}
+
+    public record RechargeStats(BigDecimal today, BigDecimal yesterday, BigDecimal thisMonth, BigDecimal lastMonth,
+                                List<RechargePoint> dailyTrend, List<RechargePoint> monthlyTrend) {}
+
+    @Override
+    public R getRechargeStats() {
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate today = LocalDate.now(zone);
+        YearMonth month = YearMonth.from(today);
+        long since = month.minusMonths(5).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        List<Order> paidRecharges = orderMapper.selectList(new QueryWrapper<Order>()
+                .select("amount", "paid_time", "created_time")
+                .eq("type", RechargeServiceImpl.ORDER_TYPE_RECHARGE)
+                .eq("order_status", RechargeServiceImpl.ORDER_STATUS_PAID)
+                .apply("COALESCE(NULLIF(paid_time, 0), created_time) >= {0}", since));
+
+        Map<LocalDate, BigDecimal> daily = new HashMap<>();
+        Map<YearMonth, BigDecimal> monthly = new HashMap<>();
+        for (Order recharge : paidRecharges) {
+            Long paidAt = recharge.getPaidTime();
+            if (paidAt == null || paidAt == 0L) {
+                paidAt = recharge.getCreatedTime();
+            }
+            if (paidAt == null || recharge.getAmount() == null) {
+                continue;
+            }
+            LocalDate day = Instant.ofEpochMilli(paidAt).atZone(zone).toLocalDate();
+            daily.merge(day, recharge.getAmount(), BigDecimal::add);
+            monthly.merge(YearMonth.from(day), recharge.getAmount(), BigDecimal::add);
+        }
+
+        List<RechargePoint> dailyTrend = new ArrayList<>(14);
+        for (LocalDate day = today.minusDays(13); !day.isAfter(today); day = day.plusDays(1)) {
+            dailyTrend.add(new RechargePoint(day.getMonthValue() + "/" + day.getDayOfMonth(),
+                    daily.getOrDefault(day, BigDecimal.ZERO)));
+        }
+        List<RechargePoint> monthlyTrend = new ArrayList<>(6);
+        for (YearMonth entry = month.minusMonths(5); !entry.isAfter(month); entry = entry.plusMonths(1)) {
+            monthlyTrend.add(new RechargePoint(entry.getMonthValue() + "月", monthly.getOrDefault(entry, BigDecimal.ZERO)));
+        }
+        return R.ok(new RechargeStats(daily.getOrDefault(today, BigDecimal.ZERO),
+                daily.getOrDefault(today.minusDays(1), BigDecimal.ZERO), monthly.getOrDefault(month, BigDecimal.ZERO),
+                monthly.getOrDefault(month.minusMonths(1), BigDecimal.ZERO), dailyTrend, monthlyTrend));
+    }
 
     @Override
     public R getFlowStats() {

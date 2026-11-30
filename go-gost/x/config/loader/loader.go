@@ -1,7 +1,10 @@
 package loader
 
 import (
+	"net"
+
 	"github.com/go-gost/core/logger"
+	"github.com/go-gost/core/service"
 	"github.com/go-gost/x/config"
 	"github.com/go-gost/x/config/parsing"
 	admission_parser "github.com/go-gost/x/config/parsing/admission"
@@ -217,9 +220,16 @@ func register(cfg *config.Config) error {
 		registry.ServiceRegistry().Unregister(name)
 	}
 	for _, svcCfg := range cfg.Services {
-		svc, err := service_parser.ParseService(svcCfg)
-		if err != nil {
-			return err
+		var svc service.Service
+		if svcCfg.Metadata["paused"] == true {
+			// Keep the service addressable for resume, update and delete without binding a listener.
+			svc = pausedService(svcCfg.Addr)
+		} else {
+			var err error
+			svc, err = service_parser.ParseService(svcCfg)
+			if err != nil {
+				return err
+			}
 		}
 		if svc != nil {
 			if err := registry.ServiceRegistry().Register(svcCfg.Name, svc); err != nil {
@@ -230,3 +240,11 @@ func register(cfg *config.Config) error {
 
 	return nil
 }
+
+type pausedService string
+
+func (s pausedService) Serve() error    { return nil }
+func (s pausedService) Close() error    { return nil }
+func (s pausedService) Addr() net.Addr  { return s }
+func (s pausedService) Network() string { return "paused" }
+func (s pausedService) String() string  { return string(s) }

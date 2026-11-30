@@ -96,6 +96,15 @@ func (c *relayConnector) Connect(ctx context.Context, conn net.Conn, network, ad
 	}
 
 	if address != "" {
+		// Relay uses source first and destination last when both addresses are present.
+		// Older relay forwarders still read the last address as the destination.
+		source := ctxvalue.ClientAddrFromContext(ctx)
+		if source != "" {
+			feature := &relay.AddrFeature{}
+			if err := feature.ParseFrom(string(source)); err == nil && net.ParseIP(feature.Host) != nil {
+				req.Features = append(req.Features, feature)
+			}
+		}
 		af := &relay.AddrFeature{}
 		if err := af.ParseFrom(address); err != nil {
 			return nil, err

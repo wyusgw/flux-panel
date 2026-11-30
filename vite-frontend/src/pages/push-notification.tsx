@@ -1,3 +1,4 @@
+import { HEADER_COLUMN_CLASS, HEADER_TABLE_CLASS_NAMES } from "@/components/table-header-filter";
 import { InfoCircleFilled } from "@/components/ant-icons";
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -345,7 +346,9 @@ export default function PushNotificationPage() {
               <HelpTooltip content="用于向用户 / 管理员发送充值到账、设备上下线等推送通知，采用长轮询方式接收 Telegram 消息，无需公网 HTTPS 入口">Telegram Bot 推送通道</HelpTooltip>
             </h1>
           </div>
-          <Button size="sm" color={telegramChanged ? 'primary' : 'default'} isDisabled={!telegramChanged} onPress={saveTelegramChannel} isLoading={telegramSaving}>保存通道配置</Button>
+          <Button size="sm" color={telegramChanged ? 'primary' : 'default'} isDisabled={!telegramChanged && !(telegramEnabled && telegramToken)} onPress={saveTelegramChannel} isLoading={telegramSaving}>
+            {telegramChanged ? '保存通道配置' : '重新同步通道配置'}
+          </Button>
         </CardHeader>
         <CardBody className="p-4 lg:p-5 space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-center">
@@ -412,7 +415,7 @@ export default function PushNotificationPage() {
             <InfoIcon />
             <div>
               <p className="font-semibold">行为说明</p>
-              <p>1. 设备离线宽限期：设备最后一次心跳超过该时间后，会被标记为离线，并触发离线通知。</p>
+              <p>1. 设备离线宽限期：从最后一次心跳开始计时，启用时最短为 3 秒。超过后会标记离线并触发通知。</p>
               <p>2. 设备离线保留期：设备离线后继续保留在线会话信息的最长时间，超过后会被彻底移除。</p>
               <p>3. 全局默认值可以单独开启或关闭；关闭时，宽限期为断线立即标记离线，保留期为不保留离线前的状态。</p>
               <p>4. 若某个设备组未启用自定义值，则自动继承全局默认值；若全局默认也未启用，则按第 3 条处理。</p>
@@ -426,7 +429,7 @@ export default function PushNotificationPage() {
                 <label className="text-sm text-foreground inline-flex items-center gap-1 leading-none"><HelpTooltip content="设备最后一次心跳超过该时间后才标记为离线">设备离线宽限期</HelpTooltip></label>
                 <div className="w-full max-w-2xl lg:justify-self-end flex items-center gap-2">
                   <Switch size="sm" isSelected={graceEnabled} onValueChange={setGraceEnabled} />
-                  <Input autoComplete="off" type="number" isDisabled={!graceEnabled} value={graceSeconds} onChange={(e) => setGraceSeconds(e.target.value)} variant="bordered" size="sm" endContent={<span className="text-xs text-default-400">秒</span>} className="max-w-[160px]" />
+                  <Input autoComplete="off" type="number" min={3} isDisabled={!graceEnabled} value={graceSeconds} onChange={(e) => setGraceSeconds(e.target.value)} variant="bordered" size="sm" endContent={<span className="text-xs text-default-400">秒</span>} className="max-w-[160px]" />
                 </div>
               </div>
               <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-center">
@@ -442,11 +445,11 @@ export default function PushNotificationPage() {
           <div>
             <h2 className="text-sm font-semibold text-foreground mb-3">设备组覆盖设置</h2>
             <div className="settings-table-scroll">
-              <Table removeWrapper aria-label="设备组离线通知覆盖设置" classNames={{ th: "management-table-heading", td: "management-table-cell", table: "min-w-[640px]" }}>
+              <Table removeWrapper aria-label="设备组离线通知覆盖设置" classNames={{ ...HEADER_TABLE_CLASS_NAMES, table: "min-w-[640px]" }}>
                 <TableHeader>
-                  <TableColumn>设备组</TableColumn>
-                  <TableColumn>自定义设备离线宽限期</TableColumn>
-                  <TableColumn>自定义设备离线保留期</TableColumn>
+                  <TableColumn className={HEADER_COLUMN_CLASS}>设备组</TableColumn>
+                  <TableColumn className={HEADER_COLUMN_CLASS}>自定义设备离线宽限期</TableColumn>
+                  <TableColumn className={HEADER_COLUMN_CLASS}>自定义设备离线保留期</TableColumn>
                 </TableHeader>
                 <TableBody emptyContent={<EmptyState text="暂无设备组" />}>
                   {groups.map(group => {
@@ -457,7 +460,7 @@ export default function PushNotificationPage() {
                         <TableCell>
                           <div className="flex items-center gap-2">
                             <Switch size="sm" isSelected={o.graceEnabled} onValueChange={(v) => updateGroupOverride(group.id, { graceEnabled: v })} />
-                            <Input autoComplete="off" type="number" isDisabled={!o.graceEnabled} value={o.graceSeconds} onChange={(e) => updateGroupOverride(group.id, { graceSeconds: e.target.value })} variant="bordered" size="sm" endContent={<span className="text-xs text-default-400">秒</span>} className="max-w-[140px]" />
+                            <Input autoComplete="off" type="number" min={3} isDisabled={!o.graceEnabled} value={o.graceSeconds} onChange={(e) => updateGroupOverride(group.id, { graceSeconds: e.target.value })} variant="bordered" size="sm" endContent={<span className="text-xs text-default-400">秒</span>} className="max-w-[140px]" />
                           </div>
                         </TableCell>
                         <TableCell>
@@ -581,13 +584,13 @@ export default function PushNotificationPage() {
         </CardHeader>
         <CardBody className="p-4 lg:p-5">
           <div className="settings-table-scroll">
-            <Table removeWrapper aria-label="Telegram 发送记录" classNames={{ th: "management-table-heading", td: "management-table-cell", table: "min-w-[720px]" }}>
+            <Table removeWrapper aria-label="Telegram 发送记录" classNames={{ ...HEADER_TABLE_CLASS_NAMES, table: "min-w-[720px]" }}>
               <TableHeader>
-                <TableColumn>时间</TableColumn>
-                <TableColumn>接收者</TableColumn>
-                <TableColumn>类型</TableColumn>
-                <TableColumn>状态</TableColumn>
-                <TableColumn>内容/错误</TableColumn>
+                <TableColumn className={HEADER_COLUMN_CLASS}>时间</TableColumn>
+                <TableColumn className={HEADER_COLUMN_CLASS}>接收者</TableColumn>
+                <TableColumn className={HEADER_COLUMN_CLASS}>类型</TableColumn>
+                <TableColumn className={HEADER_COLUMN_CLASS}>状态</TableColumn>
+                <TableColumn className={HEADER_COLUMN_CLASS}>内容/错误</TableColumn>
               </TableHeader>
               <TableBody emptyContent={logsLoading ? '加载中...' : <EmptyState text="暂无发送记录" />}>
                 {logs.map((item) => (

@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { ToolbarAddIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from "@heroui/table";
+import type { SortDescriptor } from "@heroui/table";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Select, SelectItem } from "@heroui/select";
@@ -15,6 +16,8 @@ import toast from 'react-hot-toast';
 import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { HelpTooltip } from "@/components/help-tooltip";
+import { HeaderCell, HEADER_TABLE_CLASS_NAMES, TableHeaderFilter } from "@/components/table-header-filter";
+import { nextSort, SortCarets } from "@/components/table-sort";
 import { DiagnosisResultItem, DispatchStats, DiagnosisLeg, DiagnosisPanelFeedback } from "@/components/tcp-ping-diagnosis";
 
 
@@ -77,11 +80,33 @@ interface DiagnosisResult {
   results: DiagnosisResultItem[];
 }
 
+const EMPTY_TEXT_FILTERS = { id: '', name: '' };
+const EMPTY_OPTION_FILTERS = { type: [], entry: [], exit: [], flow: [], status: [] } as Record<
+  'type' | 'entry' | 'exit' | 'flow' | 'status', string[]
+>;
+const TYPE_OPTIONS = [
+  { value: '1', label: '端口转发' },
+  { value: '2', label: '隧道转发' },
+];
+const FLOW_OPTIONS = [
+  { value: '1', label: '单向计算' },
+  { value: '2', label: '双向计算' },
+];
+const STATUS_OPTIONS = ['正常', '未同步', '禁用', '未知'].map(label => ({ value: label, label }));
+const NO_NODE = 'no-node';
+
+const getExitNodeId = (tunnel: Tunnel) => tunnel.type === 1 ? tunnel.inNodeId : tunnel.outNodeId;
+
 export default function TunnelPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [tunnels, setTunnels] = useState<Tunnel[]>([]);
-  const [nodes, setNodes] = useState<Node[]>([]);
+  const [nodeList, setNodeList] = useState<Node[] | null>(null);
+  const [textFilters, setTextFilters] = useState(EMPTY_TEXT_FILTERS);
+  const [optionFilters, setOptionFilters] = useState(EMPTY_OPTION_FILTERS);
+  const [sortDescriptor, setSortDescriptor] = useState<SortDescriptor>();
+  const nodes = nodeList ?? [];
+  const nodesById = new Map(nodes.map(node => [node.id, node]));
   
   // 模态框状态
   const [modalOpen, setModalOpen] = useState(false);
@@ -145,8 +170,9 @@ export default function TunnelPage() {
       }
       
       if (nodesRes.code === 0) {
-        setNodes(nodesRes.data || []);
+        setNodeList(nodesRes.data || []);
       } else {
+        setNodeList(null);
         console.warn('获取节点列表失败:', nodesRes.msg);
       }
     } catch (error) {
@@ -292,7 +318,7 @@ export default function TunnelPage() {
         : await createTunnel(data);
         
       if (response.code === 0) {
-        toast.success(isEdit ? '更新成功' : '创建成功');
+        toast.success(isEdit && typeof response.data === 'string' ? response.data : isEdit ? '更新成功' : '创建成功');
         setModalOpen(false);
         loadData();
       } else {
@@ -393,20 +419,20 @@ export default function TunnelPage() {
   // 获取节点名称
   const getNodeName = (nodeId?: number): string => {
     if (!nodeId) return '-';
-    const node = nodes.find(n => n.id === nodeId);
+    const node = nodesById.get(nodeId);
     return node ? node.name : `节点${nodeId}`;
   };
 
   // 获取状态显示
-  const getStatusDisplay = (status: number) => {
-    switch (status) {
-      case 1:
-        return { text: '启用', color: 'success' };
-      case 0:
-        return { text: '禁用', color: 'default' };
-      default:
-        return { text: '未知', color: 'warning' };
-    }
+  const getStatusDisplay = (tunnel: Tunnel) => {
+    if (tunnel.status === 0) return { text: '禁用', className: 'text-default-500' };
+    if (tunnel.status !== 1 || nodeList === null) return { text: '未知', className: 'text-warning-600' };
+
+    const entryOffline = nodesById.get(tunnel.inNodeId)?.status !== 1;
+    const exitOffline = tunnel.type === 2 &&
+      (tunnel.outNodeId == null || nodesById.get(tunnel.outNodeId)?.status !== 1);
+    if (entryOffline || exitOffline) return { text: '未同步', className: 'text-default-500' };
+    return { text: '正常', className: 'text-success-600' };
   };
 
   // 获取类型显示
@@ -442,6 +468,66 @@ export default function TunnelPage() {
     }
   };
 
+  const nodeOptions = (ids: (number | undefined)[]) => [...new Set(ids)]
+    .map(id => ({ value: String(id ?? NO_NODE), label: id == null ? '无节点' : getNodeName(id) }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'zh'));
+  const entryOptions = nodeOptions(tunnels.map(tunnel => tunnel.inNodeId));
+  const exitOptions = nodeOptions(tunnels.map(getExitNodeId));
+  const idKeyword = textFilters.id.trim().replace(/^#/, '');
+  const nameKeyword = textFilters.name.trim().toLowerCase();
+  const hasFilters = Object.values(textFilters).some(value => value.trim())
+    || Object.values(optionFilters).some(values => values.length > 0);
+  const matchesOption = (key: keyof typeof optionFilters, value: string | number | undefined) =>
+    optionFilters[key].length === 0 || optionFilters[key].includes(String(value ?? NO_NODE));
+  const displayedTunnels = tunnels.filter(tunnel =>
+    String(tunnel.id).includes(idKeyword)
+    && tunnel.name.toLowerCase().includes(nameKeyword)
+    && matchesOption('type', tunnel.type)
+    && matchesOption('entry', tunnel.inNodeId)
+    && matchesOption('exit', getExitNodeId(tunnel))
+    && matchesOption('flow', tunnel.flow)
+    && matchesOption('status', getStatusDisplay(tunnel).text)
+  );
+  if (sortDescriptor) {
+    const direction = sortDescriptor.direction === 'descending' ? -1 : 1;
+    displayedTunnels.sort((a, b) => {
+      switch (sortDescriptor.column) {
+        case 'name': return a.name.localeCompare(b.name, 'zh') * direction;
+        case 'usedFlow': return ((a.usedFlow ?? 0) - (b.usedFlow ?? 0)) * direction;
+        default: return (a.id - b.id) * direction;
+      }
+    });
+  }
+
+  const sortIcon = (key: string) => (
+    <SortCarets direction={sortDescriptor?.column === key ? sortDescriptor.direction : undefined} />
+  );
+  const textHeader = (key: keyof typeof textFilters, label: string) => (
+    <HeaderCell label={label}>
+      <span className="inline-flex items-center gap-1.5">
+        {sortIcon(key)}
+        <TableHeaderFilter
+          type="text"
+          label={label}
+          text={textFilters[key]}
+          onTextChange={value => setTextFilters(previous => ({ ...previous, [key]: value }))}
+          onClear={() => setTextFilters(previous => ({ ...previous, [key]: '' }))}
+        />
+      </span>
+    </HeaderCell>
+  );
+  const optionHeader = (key: keyof typeof optionFilters, label: string, options: typeof TYPE_OPTIONS) => (
+    <HeaderCell label={label}>
+      <TableHeaderFilter
+        type="options"
+        label={label}
+        options={options}
+        selected={optionFilters[key]}
+        onSelectedChange={values => setOptionFilters(previous => ({ ...previous, [key]: values }))}
+        onClear={() => setOptionFilters(previous => ({ ...previous, [key]: [] }))}
+      />
+    </HeaderCell>
+  );
 
   if (loading) {
     return (
@@ -468,6 +554,12 @@ export default function TunnelPage() {
         <div className="flex flex-wrap items-center gap-3.5">
           <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>新增隧道</Button>
           <RefreshButton refreshing={refreshing} onRefresh={handleRefresh} />
+          {hasFilters && (
+            <Button size="sm" variant="light" onPress={() => {
+              setTextFilters(EMPTY_TEXT_FILTERS);
+              setOptionFilters(EMPTY_OPTION_FILTERS);
+            }}>清除全部筛选</Button>
+          )}
         </div>
 
         {/* 隧道列表 */}
@@ -477,36 +569,40 @@ export default function TunnelPage() {
                 <Table
                   removeWrapper
                   aria-label="隧道列表"
-                  classNames={{ base: "w-full", table: "w-full tunnel-table", th: "management-table-heading", td: "management-table-cell" }}
+                  sortDescriptor={sortDescriptor}
+                  onSortChange={next => setSortDescriptor(previous => nextSort(previous, next))}
+                  classNames={{ ...HEADER_TABLE_CLASS_NAMES, base: "w-full", table: "w-full tunnel-table" }}
                 >
                   <TableHeader>
-                    <TableColumn>隧道名</TableColumn>
-                    <TableColumn>入口</TableColumn>
-                    <TableColumn>出口</TableColumn>
-                    <TableColumn>流量配置</TableColumn>
-                    <TableColumn>已用流量</TableColumn>
-                    <TableColumn>状态</TableColumn>
-                    <TableColumn align="end">操作</TableColumn>
+                    <TableColumn key="id" allowsSorting className="w-24">{textHeader('id', 'ID')}</TableColumn>
+                    <TableColumn key="name" allowsSorting>{textHeader('name', '隧道名')}</TableColumn>
+                    <TableColumn key="type">{optionHeader('type', '隧道类型', TYPE_OPTIONS)}</TableColumn>
+                    <TableColumn key="entry">{optionHeader('entry', '入口', entryOptions)}</TableColumn>
+                    <TableColumn key="exit">{optionHeader('exit', '出口', exitOptions)}</TableColumn>
+                    <TableColumn key="flow">{optionHeader('flow', '流量配置', FLOW_OPTIONS)}</TableColumn>
+                    <TableColumn key="usedFlow" allowsSorting>
+                      <HeaderCell label="已用流量">{sortIcon('usedFlow')}</HeaderCell>
+                    </TableColumn>
+                    <TableColumn key="status">{optionHeader('status', '状态', STATUS_OPTIONS)}</TableColumn>
+                    <TableColumn key="actions" align="end">操作</TableColumn>
                   </TableHeader>
-                  <TableBody items={tunnels}>
+                  <TableBody items={displayedTunnels} emptyContent={<EmptyState text="没有符合筛选条件的隧道" />}>
                     {(tunnel) => {
-                      const statusDisplay = getStatusDisplay(tunnel.status);
+                      const statusDisplay = getStatusDisplay(tunnel);
                       const typeDisplay = getTypeDisplay(tunnel.type);
                       return (
                         <TableRow key={tunnel.id}>
+                          <TableCell className="whitespace-nowrap tabular-nums">#{tunnel.id}</TableCell>
+                          <TableCell className="font-medium text-foreground">{tunnel.name}</TableCell>
                           <TableCell>
-                            <div className="font-medium text-foreground">{tunnel.name}</div>
-                            <div className="flex items-center gap-1.5 mt-1">
-                              <span className="text-xs text-default-400">#{tunnel.id}</span>
-                              <Chip color={typeDisplay.color as any} variant="light" size="sm" className="text-xs">{typeDisplay.text}</Chip>
-                            </div>
+                            <Chip color={typeDisplay.color as any} variant="light" size="sm" className="text-xs">{typeDisplay.text}</Chip>
                           </TableCell>
                           <TableCell>
                             <div className="font-medium">{getNodeName(tunnel.inNodeId)}</div>
                             <div className="text-xs text-default-500">{getDisplayIp(tunnel.inIp)}</div>
                           </TableCell>
                           <TableCell>
-                            <div className="font-medium">{tunnel.type === 1 ? getNodeName(tunnel.inNodeId) : getNodeName(tunnel.outNodeId)}</div>
+                            <div className="font-medium">{getNodeName(getExitNodeId(tunnel))}</div>
                             <div className="text-xs text-default-500">{tunnel.type === 1 ? getDisplayIp(tunnel.inIp) : getDisplayIp(tunnel.outIp)}</div>
                             {tunnel.type === 1 && <div className="text-xs text-default-400">同入口</div>}
                           </TableCell>
@@ -516,7 +612,7 @@ export default function TunnelPage() {
                           </TableCell>
                           <TableCell>{formatFlow(tunnel.usedFlow || 0)}</TableCell>
                           <TableCell>
-                            <Chip size="sm" variant="light" color={statusDisplay.color as any}>{statusDisplay.text}</Chip>
+                            <span className={`whitespace-nowrap text-sm ${statusDisplay.className}`}>{statusDisplay.text}</span>
                           </TableCell>
                           <TableCell>
                             <div className="flex justify-end items-center gap-1">
@@ -546,13 +642,14 @@ export default function TunnelPage() {
         </Card>
 
         {/* 新增/编辑模态框 */}
-        <Modal 
+        <Modal
           isOpen={modalOpen}
           onOpenChange={setModalOpen}
           size="2xl"
-        scrollBehavior="outside"
-        backdrop="opaque"
-        placement="center"
+          scrollBehavior="inside"
+          backdrop="opaque"
+          placement="center"
+          hideCloseButton
         >
           <ModalContent>
             {(onClose) => (
@@ -562,8 +659,8 @@ export default function TunnelPage() {
                     {isEdit ? '编辑隧道' : '新增隧道'}
                   </h2>
                 </ModalHeader>
-                <ModalBody>
-                  <div className="space-y-3 pb-4">
+                <ModalBody className="py-0">
+                  <div className="dialog-form space-y-3">
                     <Input labelPlacement="outside-top"
                       size="sm" autoComplete="off"
                       label="隧道名称"
@@ -677,7 +774,7 @@ export default function TunnelPage() {
                     <div className="grid grid-cols-2 gap-3">
                       <Input labelPlacement="outside-top"
                         size="sm" autoComplete="off"
-                        label={<HelpTooltip content="V6或者双栈填写[::],V4填写0.0.0.0。不懂的就去看文档网站内的说明">TCP监听地址</HelpTooltip>}
+                        label={<HelpTooltip content="IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。">TCP监听地址</HelpTooltip>}
                         placeholder="请输入TCP监听地址"
                         value={form.tcpListenAddr}
                         onChange={(e) => setForm(prev => ({ ...prev, tcpListenAddr: e.target.value }))}
@@ -693,7 +790,7 @@ export default function TunnelPage() {
 
                       <Input labelPlacement="outside-top"
                         size="sm" autoComplete="off"
-                        label={<HelpTooltip content="V6或者双栈填写[::],V4填写0.0.0.0。不懂的就去看文档网站内的说明">UDP监听地址</HelpTooltip>}
+                        label={<HelpTooltip content="IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。">UDP监听地址</HelpTooltip>}
                         placeholder="请输入UDP监听地址"
                         value={form.udpListenAddr}
                         onChange={(e) => setForm(prev => ({ ...prev, udpListenAddr: e.target.value }))}
@@ -798,11 +895,11 @@ export default function TunnelPage() {
                   </div>
                 </ModalBody>
                 <ModalFooter>
-                  <Button size="sm" variant="bordered" onPress={onClose}>
+                  <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>
                     取消
                   </Button>
                   <Button size="sm"
-                    color="primary"
+                    color="primary" className="dialog-btn"
                     onPress={handleSubmit}
                     isLoading={submitLoading}
                   >
@@ -870,4 +967,4 @@ export default function TunnelPage() {
       </div>
     
   );
-} 
+}

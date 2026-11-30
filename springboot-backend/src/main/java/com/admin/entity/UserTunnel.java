@@ -41,6 +41,8 @@ public class UserTunnel implements Serializable {
 
     private Long flowResetTime;
 
+    private Long lastFlowResetAt;
+
     private Long expTime;
 
     @TableField(updateStrategy = FieldStrategy.IGNORED)

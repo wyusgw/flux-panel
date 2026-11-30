@@ -95,8 +95,8 @@ public class MenuPermissionController {
         }
         List<String> selected = params.get("selected") instanceof List ? (List<String>) params.get("selected") : new ArrayList<>();
         String merged = MenuPermission.merge(selected, target.getMenuPermissions(), isAdmin(target), this::configValue);
-        userService.update(new UpdateWrapper<User>().eq("id", target.getId()).set("menu_permissions", merged));
-        return R.ok();
+        boolean updated = userService.update(new UpdateWrapper<User>().eq("id", target.getId()).set("menu_permissions", merged));
+        return updated ? R.ok() : R.err("页面权限保存失败");
     }
 
     private boolean isFullAdmin() {

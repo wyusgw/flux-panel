@@ -2,6 +2,8 @@ package com.admin.service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
@@ -38,7 +40,7 @@ class DemoChangeServiceTest {
                 + " UNIQUE (`user_id`,`table_name`,`row_id`))");
         jdbc.update("INSERT INTO `config` VALUES (1, 'app_name', 'flux', 100), (2, 'site_announcement', NULL, 100)");
         jdbc.update("INSERT INTO `user` VALUES (7, 1, '03:00', NULL), (8, 1, NULL, 5), (9, 0, NULL, 5), (10, 0, NULL, 6)");
-        service = new DemoChangeService(jdbc, new DataSourceTransactionManager(dataSource));
+        service = new DemoChangeService(jdbc, new DataSourceTransactionManager(dataSource), new FlowBillingHistory(jdbc));
     }
 
     private void demoEdit(long userId, String sql, Object... args) {
@@ -62,6 +64,26 @@ class DemoChangeServiceTest {
         service.restore(DEMO_A);
         assertEquals("flux", appName());
         assertEquals(0, pending(DEMO_A));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1.2.7", "1.2.9"})
+    void restoringOfflineNodeSettingsCreatesANewerRevisionAndQueuesTheRestore(String version) {
+        var settingsSync = org.mockito.Mockito.mock(com.admin.service.impl.task.NodeSettingsSyncTaskHandler.class);
+        service.setNodeSettingsSyncTaskHandler(settingsSync);
+        jdbc.execute("CREATE TABLE `node` (id BIGINT PRIMARY KEY, version VARCHAR(10), status INT, "
+                + " proxy VARCHAR(100), http INT, tls INT, socks INT, ss INT, settings_revision BIGINT)");
+        jdbc.update("INSERT INTO `node` VALUES (1, ?, 1, NULL, 0, 0, 0, 0, 100)", version);
+        var snapshot = service.begin(List.of("node"));
+        jdbc.update("UPDATE `node` SET proxy = 'socks5://127.0.0.1:1080', http = 1, settings_revision = 200 WHERE id = 1");
+        service.finish(DEMO_A, snapshot);
+        jdbc.update("UPDATE `node` SET status = 0 WHERE id = 1");
+
+        service.restore(DEMO_A);
+
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM `node` WHERE proxy IS NULL AND http = 0 AND status = 0", Integer.class));
+        assertTrue(jdbc.queryForObject("SELECT settings_revision FROM `node` WHERE id = 1", Long.class) > 200L);
+        org.mockito.Mockito.verify(settingsSync).queueRestore(1L, true);
     }
 
     @Test
@@ -171,7 +193,7 @@ class DemoChangeServiceTest {
     void forwardRestoresDespiteTrafficCountersMovingAndKeepsTheCounters() {
         createForwardTable();
         ForwardService forwards = org.mockito.Mockito.mock(ForwardService.class);
-        org.mockito.Mockito.when(forwards.retrySyncForward(1L)).thenReturn(com.admin.common.lang.R.ok());
+        org.mockito.Mockito.when(forwards.syncRestoredForward(1L)).thenReturn(com.admin.common.lang.R.ok());
         service.setForwardService(forwards);
 
         trafficEdit("forward", "UPDATE `forward` SET remote_addr = 'evil:443' WHERE id = 1");
@@ -180,7 +202,7 @@ class DemoChangeServiceTest {
 
         assertEquals("real:443", jdbc.queryForObject("SELECT remote_addr FROM `forward` WHERE id = 1", String.class));
         assertEquals(999L, jdbc.queryForObject("SELECT in_flow FROM `forward` WHERE id = 1", Long.class));
-        org.mockito.Mockito.verify(forwards).retrySyncForward(1L);
+        org.mockito.Mockito.verify(forwards).syncRestoredForward(1L);
     }
 
     @Test
@@ -199,22 +221,22 @@ class DemoChangeServiceTest {
     void deletedForwardComesBackAndIsPushedCreatedOneIsRemovedWithoutPush() {
         createForwardTable();
         ForwardService forwards = org.mockito.Mockito.mock(ForwardService.class);
-        org.mockito.Mockito.when(forwards.retrySyncForward(1L)).thenReturn(com.admin.common.lang.R.ok());
+        org.mockito.Mockito.when(forwards.syncRestoredForward(1L)).thenReturn(com.admin.common.lang.R.ok());
         service.setForwardService(forwards);
         trafficEdit("forward", "DELETE FROM `forward` WHERE id = 1");
         trafficEdit("forward", "INSERT INTO `forward` VALUES (2, 'new:1', 1, 0, 0, 1, 2, NULL, NULL)");
         service.restore(DEMO_A);
         assertEquals(1, jdbc.queryForList("SELECT 1 FROM `forward` WHERE id = 1").size());
         assertEquals(0, jdbc.queryForList("SELECT 1 FROM `forward` WHERE id = 2").size());
-        org.mockito.Mockito.verify(forwards).retrySyncForward(1L);
-        org.mockito.Mockito.verify(forwards, org.mockito.Mockito.never()).retrySyncForward(2L);
+        org.mockito.Mockito.verify(forwards).syncRestoredForward(1L);
+        org.mockito.Mockito.verify(forwards, org.mockito.Mockito.never()).syncRestoredForward(2L);
     }
 
     @Test
     void failedNodePushDoesNotBreakDataRestore() {
         createForwardTable();
         ForwardService forwards = org.mockito.Mockito.mock(ForwardService.class);
-        org.mockito.Mockito.when(forwards.retrySyncForward(1L)).thenThrow(new RuntimeException("node offline"));
+        org.mockito.Mockito.when(forwards.syncRestoredForward(1L)).thenThrow(new RuntimeException("node offline"));
         service.setForwardService(forwards);
         trafficEdit("forward", "UPDATE `forward` SET remote_addr = 'evil:443' WHERE id = 1");
         service.restore(DEMO_A);

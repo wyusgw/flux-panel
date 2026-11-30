@@ -2,26 +2,35 @@ package com.admin.service.impl;
 
 import com.admin.common.dto.GostDto;
 import com.admin.common.lang.R;
+import com.admin.common.utils.TunnelResolver;
+import com.admin.entity.DeviceGroup;
 import com.admin.entity.Forward;
 import com.admin.entity.Tunnel;
+import com.admin.service.DeviceGroupService;
+import com.admin.service.TaskQueueService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doNothing;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class ForwardFailoverLifecycleTest {
 
@@ -45,7 +54,6 @@ class ForwardFailoverLifecycleTest {
         tunnel.setInNodeId(10L);
         tunnel.setOutNodeId(20L);
         tunnel.setOutIp("203.0.113.1");
-        doNothing().when(service).restorePausedStatus(anyLong());
     }
 
     private GostDto gost(String msg) {
@@ -64,7 +72,7 @@ class ForwardFailoverLifecycleTest {
         doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
         doReturn(gost("OK")).when(service).pauseRemoteOnNode(anyLong(), anyString());
 
-        R result = service.keepPausedAfterPush(forward, tunnel, NAME, R.ok());
+        R result = service.pauseOnNodes(tunnel, NAME);
 
         assertEquals(0, result.getCode());
         var order = inOrder(service);
@@ -81,7 +89,7 @@ class ForwardFailoverLifecycleTest {
         doReturn(gost("OK")).when(service).pauseRemoteOnNode(20L, NAME);
         doReturn(gost("节点不在线")).when(service).pauseRemoteOnNode(21L, NAME);
 
-        assertEquals(-1, service.keepPausedAfterPush(forward, tunnel, NAME, R.ok()).getCode());
+        assertEquals(-1, service.pauseOnNodes(tunnel, NAME).getCode());
     }
 
     @Test
@@ -89,7 +97,7 @@ class ForwardFailoverLifecycleTest {
         doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
         doReturn(gost("OK")).when(service).pauseRemoteOnNode(anyLong(), anyString());
 
-        assertEquals(0, service.keepPausedAfterPush(forward, tunnel, NAME, R.ok()).getCode());
+        assertEquals(0, service.pauseOnNodes(tunnel, NAME).getCode());
 
         verify(service).pauseRemoteOnNode(20L, NAME);
         verify(service, never()).pauseRemoteOnNode(21L, NAME);
@@ -129,5 +137,46 @@ class ForwardFailoverLifecycleTest {
         synthetic.setBackupOutNodeIds(Arrays.asList(21L));
         forward.setTunnelId(3);
         assertFalse(backupsChanged(forward, synthetic));
+    }
+
+    @Test
+    void nodeAddressChangeDispatchesRulesUsingItAsMainBackupOrChainExit() {
+        DeviceGroupService groups = mock(DeviceGroupService.class);
+        TunnelResolver resolver = mock(TunnelResolver.class);
+        TaskQueueService queue = mock(TaskQueueService.class);
+        ReflectionTestUtils.setField(service, "deviceGroupService", groups);
+        ReflectionTestUtils.setField(service, "tunnelResolver", resolver);
+        ReflectionTestUtils.setField(service, "taskQueueService", queue);
+        DeviceGroup group = new DeviceGroup();
+        group.setId(100L);
+        when(groups.list(any())).thenReturn(List.of(group));
+        when(resolver.resolveTunnel(any(Forward.class))).thenReturn(tunnel);
+        when(queue.enqueue(eq("FORWARD_SYNC"), anyString(), anyString(), any(), isNull()))
+                .thenAnswer(invocation -> Long.valueOf(invocation.<String>getArgument(1)));
+
+        Forward legacy = rule(1L, null);
+        legacy.setTunnelId(200);
+        Forward primary = rule(2L, 100L);
+        Forward backup = rule(3L, 101L);
+        backup.setBackupOutNodeIds("20,30");
+        Forward chain = rule(4L, 102L);
+        chain.setChainHops("[{\"nodeId\":20,\"groupId\":100,\"port\":2000,\"protocol\":\"tls\"}]");
+        Forward unrelated = rule(5L, 101L);
+        unrelated.setBackupOutNodeIds("201,30");
+        doReturn(List.of(legacy, primary, backup, chain, unrelated)).when(service).list(any());
+
+        service.syncForNodeAddressChange(20L, List.of(200L));
+
+        for (long id : List.of(1L, 2L, 3L, 4L)) {
+            verify(queue).dispatch(id);
+        }
+        verify(queue, never()).dispatch(5L);
+    }
+
+    private Forward rule(long id, Long exitGroupId) {
+        Forward rule = new Forward();
+        rule.setId(id);
+        rule.setOutDeviceGroupId(exitGroupId);
+        return rule;
     }
 }

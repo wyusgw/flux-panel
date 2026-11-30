@@ -1,5 +1,6 @@
 package com.admin.common.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 
 import javax.validation.constraints.NotBlank;
@@ -53,6 +54,22 @@ public class UserUpdateDto {
      */
     private Long packageId;
 
+    @JsonIgnore
+    private boolean groupIdSpecified;
+
+    @JsonIgnore
+    private boolean packageIdSpecified;
+
+    public void setGroupId(Long groupId) {
+        this.groupId = groupId;
+        this.groupIdSpecified = true;
+    }
+
+    public void setPackageId(Long packageId) {
+        this.packageId = packageId;
+        this.packageIdSpecified = true;
+    }
+
     /**
      * 钱包余额（元）
      */
@@ -78,4 +95,4 @@ public class UserUpdateDto {
      */
     @javax.validation.constraints.Size(max = 500, message = "备注不能超过500个字符")
     private String remark;
-} 
+}

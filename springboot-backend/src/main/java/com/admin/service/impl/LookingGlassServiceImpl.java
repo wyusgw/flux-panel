@@ -10,12 +10,16 @@ import com.admin.entity.ViteConfig;
 import com.admin.service.LookingGlassService;
 import com.admin.service.NodeService;
 import com.admin.service.ViteConfigService;
+import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.List;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -38,6 +42,9 @@ public class LookingGlassServiceImpl implements LookingGlassService {
     /** DNS 查询很快，节点侧超时 8 秒 */
     private static final int DNS_QUERY_WAIT_SECONDS = 10;
     private static final Pattern IPV4_PATTERN = Pattern.compile("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b");
+    private static final int TCP_PING_WAIT_SECONDS = 16;
+    private static final Pattern IPV6_PATTERN = Pattern.compile(
+            "(?<![a-zA-Z0-9_.:%-])(?=[0-9a-fA-F.]*:)[0-9a-fA-F:.]+(?:%[a-zA-Z0-9_.-]+)?(?![a-zA-Z0-9_:%-])");
 
     @Autowired
     private NodeService nodeService;
@@ -70,6 +77,11 @@ public class LookingGlassServiceImpl implements LookingGlassService {
             return R.err("目标地址过长");
         }
 
+        DiagnosisTarget target = parseTarget(rawTarget);
+        if (target == null) {
+            return R.err("目标地址格式不正确");
+        }
+
         Node node = findVisibleNode(dto.getNodeId());
         if (node == null) {
             return R.err("节点不存在或无权限访问");
@@ -78,7 +90,7 @@ public class LookingGlassServiceImpl implements LookingGlassService {
         // 诊断同样不能用来探测节点本机和内网：TCP Ping 相当于端口扫描。-开头的地址还会被诊断命令当成参数
         if (!isAdmin) {
             ViteConfig allowPrivate = viteConfigService.getOne(new QueryWrapper<ViteConfig>().eq("name", ForwardTargetPolicy.CONFIG_ALLOW_PRIVATE));
-            String blocked = ForwardTargetPolicy.checkRemoteAddrs(rawTarget,
+            String blocked = ForwardTargetPolicy.checkHost(target.host(),
                     allowPrivate != null && "true".equals(allowPrivate.getValue()), null, java.net.InetAddress::getAllByName);
             if (blocked != null) {
                 return R.err(blocked.replace("不能转发到", "不能诊断"));
@@ -87,36 +99,15 @@ public class LookingGlassServiceImpl implements LookingGlassService {
 
         GostDto gostResult;
         if ("ping".equals(type)) {
-            String host = rawTarget;
-            int port = 80;
-            int colonIdx = rawTarget.lastIndexOf(':');
-            if (colonIdx > 0) {
-                try {
-                    port = Integer.parseInt(rawTarget.substring(colonIdx + 1));
-                    host = rawTarget.substring(0, colonIdx);
-                } catch (NumberFormatException e) {
-                    host = rawTarget;
-                    port = 80;
-                }
-            }
-            if (host.isEmpty()) {
-                return R.err("目标地址格式不正确");
-            }
-
             JSONObject data = new JSONObject();
-            data.put("ip", host);
-            data.put("port", port);
+            data.put("ip", target.host());
+            data.put("port", target.port());
             data.put("count", 4);
             data.put("timeout", 3000);
-            gostResult = WebSocketServer.send_msg(node.getId(), data, "TcpPing");
+            gostResult = WebSocketServer.send_msg(node.getId(), data, "TcpPing", TCP_PING_WAIT_SECONDS);
         } else {
-            String host = stripPort(rawTarget);
-            if (host.isEmpty()) {
-                return R.err("目标地址格式不正确");
-            }
-
             JSONObject data = new JSONObject();
-            data.put("host", host);
+            data.put("host", target.host());
 
             switch (type) {
                 case "traceroute":
@@ -136,12 +127,14 @@ public class LookingGlassServiceImpl implements LookingGlassService {
             }
         }
 
+        boolean hideIp = !isAdmin && isHideIpEnabled();
         if (gostResult == null || !"OK".equals(gostResult.getMsg())) {
-            return R.err(gostResult != null ? gostResult.getMsg() : "节点无响应");
+            String msg = gostResult != null ? gostResult.getMsg() : "节点无响应";
+            return R.err(hideIp && msg != null ? maskIpAddresses(msg) : msg);
         }
 
         Object resultData = gostResult.getData();
-        if (!isAdmin && isHideIpEnabled() && resultData instanceof JSONObject) {
+        if (hideIp && resultData instanceof JSONObject) {
             maskIpAddressesInPlace((JSONObject) resultData, type);
         }
 
@@ -154,9 +147,72 @@ public class LookingGlassServiceImpl implements LookingGlassService {
         return R.ok(result);
     }
 
-    private String stripPort(String rawTarget) {
-        int colonIdx = rawTarget.lastIndexOf(':');
-        return colonIdx > 0 ? rawTarget.substring(0, colonIdx) : rawTarget;
+    record DiagnosisTarget(String host, int port) {}
+
+    static DiagnosisTarget parseTarget(String value) {
+        String host = value;
+        String portText = null;
+        int firstColon = value.indexOf(':');
+        if (value.startsWith("[")) {
+            int closingBracket = value.indexOf(']');
+            if (closingBracket < 0 || !isIpv6(value.substring(1, closingBracket))) {
+                return null;
+            }
+            host = value.substring(1, closingBracket);
+            if (closingBracket + 1 < value.length()) {
+                if (value.charAt(closingBracket + 1) != ':') {
+                    return null;
+                }
+                portText = value.substring(closingBracket + 2);
+            }
+        } else if (firstColon >= 0 && firstColon == value.lastIndexOf(':')) {
+            host = value.substring(0, firstColon);
+            portText = value.substring(firstColon + 1);
+        }
+
+        if (!host.matches("[a-zA-Z0-9_][a-zA-Z0-9._-]*") && !isIpv6(host)) {
+            return null;
+        }
+        if (portText == null) {
+            return new DiagnosisTarget(host, 80);
+        }
+        if (!portText.matches("[0-9]{1,5}")) {
+            return null;
+        }
+        int port = Integer.parseInt(portText);
+        return port >= 1 && port <= 65535 ? new DiagnosisTarget(host, port) : null;
+    }
+
+    private static boolean isIpv6(String value) {
+        if (!value.contains(":") || !value.matches("[0-9a-fA-F:.]+")) {
+            return false;
+        }
+        try {
+            InetAddress.getByName(value);
+            return true;
+        } catch (UnknownHostException e) {
+            return false;
+        }
+    }
+
+    static String maskIpAddresses(String text) {
+        Matcher matcher = IPV6_PATTERN.matcher(text);
+        StringBuilder masked = new StringBuilder();
+        while (matcher.find()) {
+            String candidate = matcher.group();
+            int scope = candidate.indexOf('%');
+            String address = scope < 0 ? candidate : candidate.substring(0, scope);
+            String trailing = "";
+            if (address.endsWith(".")) {
+                address = address.substring(0, address.length() - 1);
+                trailing = ".";
+            }
+            if (isIpv6(address)) {
+                matcher.appendReplacement(masked, "••••:••••" + trailing);
+            }
+        }
+        matcher.appendTail(masked);
+        return IPV4_PATTERN.matcher(masked).replaceAll("•••.•••.•••.•••");
     }
 
     private boolean isHideIpEnabled() {
@@ -174,12 +230,23 @@ public class LookingGlassServiceImpl implements LookingGlassService {
         if (maskOutput) {
             String output = data.getString("output");
             if (output != null) {
-                data.put("output", IPV4_PATTERN.matcher(output).replaceAll("•••.•••.•••.•••"));
+                data.put("output", maskIpAddresses(output));
             }
         }
-        String errorMessage = data.getString("errorMessage");
-        if (errorMessage != null) {
-            data.put("errorMessage", IPV4_PATTERN.matcher(errorMessage).replaceAll("•••.•••.•••.•••"));
+        maskField(data, "errorMessage");
+        if ("ping".equals(type) && data.get("attempts") instanceof JSONArray attempts) {
+            for (Object attempt : attempts) {
+                if (attempt instanceof JSONObject detail) {
+                    maskField(detail, "error");
+                }
+            }
+        }
+    }
+
+    private void maskField(JSONObject data, String field) {
+        String text = data.getString(field);
+        if (text != null) {
+            data.put(field, maskIpAddresses(text));
         }
     }
 

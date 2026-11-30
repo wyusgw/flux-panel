@@ -25,7 +25,7 @@ export default function UserGroupPage() {
       ]}
       extraField={{
         key: 'nodeGroupIds',
-        label: <HelpTooltip content="设置后，该用户组的用户只能看到、使用节点属于所选节点组的设备组；用户自己添加的单端隧道设备不受限制；留空表示不限制">可用节点组</HelpTooltip>,
+        label: <HelpTooltip content="设置后只能使用所选节点组的设备，超出范围的已有规则会暂停。留空表示不限制，用户自己的单端隧道设备仍可使用。">可用节点组</HelpTooltip>,
         columnLabel: '可用节点组',
         placeholder: '留空表示不限制',
         emptyText: '不限制',

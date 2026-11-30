@@ -1,5 +1,6 @@
 package com.admin.common.task;
 
+import cn.hutool.crypto.digest.DigestUtil;
 import com.admin.common.utils.TelegramBotUtil;
 import com.admin.entity.User;
 import com.admin.entity.ViteConfig;
@@ -66,17 +67,9 @@ public class TelegramPollingTask {
                 return;
             }
 
-            long offset = 0L;
-            String offsetStr = getConfigValue("telegram_update_offset");
-            if (offsetStr != null && !offsetStr.isEmpty()) {
-                try {
-                    offset = Long.parseLong(offsetStr);
-                } catch (NumberFormatException ignored) {
-                }
-            }
-
+            long offset = readOffset(token);
             List<TelegramBotUtil.TelegramUpdate> updates = TelegramBotUtil.getUpdates(token, offset);
-            if (updates.isEmpty()) {
+            if (updates.isEmpty() || !token.equals(getConfigValue("telegram_bot_token"))) {
                 return;
             }
 
@@ -85,9 +78,23 @@ public class TelegramPollingTask {
                 maxUpdateId = Math.max(maxUpdateId, update.updateId);
                 handleUpdate(token, update);
             }
-            setConfigValue("telegram_update_offset", String.valueOf(maxUpdateId + 1));
+            setConfigValue(offsetKey(token), String.valueOf(maxUpdateId + 1));
         } catch (Exception e) {
             log.warn("Telegram 轮询任务异常: {}", e.getMessage());
+        }
+    }
+
+    // A response from an old bot can only move that bot's cursor, even during a token change.
+    static String offsetKey(String token) {
+        return "telegram_token_offset_" + DigestUtil.sha256Hex(token);
+    }
+
+    long readOffset(String token) {
+        String value = getConfigValue(offsetKey(token));
+        try {
+            return value == null ? 0L : Math.max(0L, Long.parseLong(value));
+        } catch (NumberFormatException ignored) {
+            return 0L;
         }
     }
 
@@ -152,14 +159,18 @@ public class TelegramPollingTask {
             return;
         }
 
-        userService.update(new UpdateWrapper<User>()
+        boolean updated = userService.update(new UpdateWrapper<User>()
                 .eq("id", user.getId())
+                .eq("telegram_bind_code", code)
+                .eq("telegram_bind_time", user.getTelegramBindTime())
                 .set("telegram_chat_id", update.chatId)
                 .set("telegram_bind_code", null)
                 .set("telegram_bind_time", null)
                 .set("updated_time", System.currentTimeMillis()));
 
-        TelegramBotUtil.sendMessage(token, update.chatId, "账号 " + user.getUser() + " 绑定成功！后续将通过 Telegram 接收该账号的推送通知。可以用其他账号的绑定码继续绑定。");
+        TelegramBotUtil.sendMessage(token, update.chatId, updated
+                ? "账号 " + user.getUser() + " 绑定成功！后续将通过 Telegram 接收该账号的推送通知。可以用其他账号的绑定码继续绑定。"
+                : "绑定未保存，请在个人中心重新获取绑定码");
     }
 
     /** 去掉指令后的 @机器人用户名（如 /help@xxx_bot），群组里点选菜单命令时会带上 */
@@ -174,16 +185,13 @@ public class TelegramPollingTask {
 
     /** 一个 Telegram 可以关联多个账号，/unbind 解除它关联的全部账号；只解除某一个账号在个人中心操作 */
     private void handleUnbind(String token, TelegramBotUtil.TelegramUpdate update) {
-        long count = userService.count(new QueryWrapper<User>().eq("telegram_chat_id", update.chatId));
-        if (count == 0) {
-            TelegramBotUtil.sendMessage(token, update.chatId, "当前未绑定任何账号");
-            return;
-        }
-        userService.update(new UpdateWrapper<User>()
+        int count = userService.getBaseMapper().update(null, new UpdateWrapper<User>()
                 .eq("telegram_chat_id", update.chatId)
                 .set("telegram_chat_id", null)
                 .set("updated_time", System.currentTimeMillis()));
-        TelegramBotUtil.sendMessage(token, update.chatId, "已解除 " + count + " 个账号的绑定，将不再接收这些账号的推送通知");
+        TelegramBotUtil.sendMessage(token, update.chatId, count > 0
+                ? "已解除 " + count + " 个账号的绑定，将不再接收这些账号的推送通知"
+                : "当前未绑定任何账号");
     }
 
     private String getConfigValue(String name) {

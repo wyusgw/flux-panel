@@ -49,6 +49,12 @@ public class Order extends BaseEntity {
      */
     private String channelId;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @com.alibaba.fastjson.annotation.JSONField(serialize = false)
+    @com.alibaba.fastjson2.annotation.JSONField(serialize = false)
+    @lombok.ToString.Exclude
+    private String paymentVerification;
+
     /**
      * 支付网关返回的交易号（充值订单专用）
      */

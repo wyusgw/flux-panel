@@ -99,6 +99,16 @@ class NodeGroupScopeTest {
     }
 
     @Test
+    void missingAssignedUserGroupDoesNotGrantNodeAccess() {
+        User user = new User();
+        user.setGroupId(5L);
+
+        Set<Long> allowed = scope.allowedNodeGroups(user);
+        assertEquals(Collections.emptySet(), allowed);
+        assertFalse(NodeGroupScope.nodeAllowed(10L, allowed, Map.of(10L, Set.of(1L))));
+    }
+
+    @Test
     void onlyDevicesOnAllowedNodeGroupsPass() {
         Set<Long> allowed = Collections.singleton(1L);
         assertTrue(scope.groupAllowed(group(100L, "outbound", 10L), allowed));

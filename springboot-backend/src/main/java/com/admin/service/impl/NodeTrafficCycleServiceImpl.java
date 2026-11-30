@@ -19,6 +19,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -62,17 +63,23 @@ public class NodeTrafficCycleServiceImpl extends ServiceImpl<NodeTrafficCycleMap
                 state.setLastRawUp(rawUp);
                 state.setLastRawDown(rawDown);
             }
-            if (state.getCycleStart() == null || state.getCycleStart() < cycleStart) {
+            Long previousStart = state.getCycleStart();
+            Long previousReport = state.getUpdatedTime() == null ? previousStart : state.getUpdatedTime();
+            boolean newCycle = !Objects.equals(previousStart, cycleStart);
+            if (newCycle) {
                 // 进入新周期（或重置日被改动后起点落在新的位置）：清零重新累计
                 state.setCycleStart(cycleStart);
                 state.setUpBytes(0L);
                 state.setDownBytes(0L);
             }
             Boolean rebooted = rebooted(state.getLastBootTime(), bootTime);
-            long deltaUp = delta(state.getLastRawUp(), rawUp, rebooted);
-            long deltaDown = delta(state.getLastRawDown(), rawDown, rebooted);
-            state.setUpBytes(state.getUpBytes() + deltaUp);
-            state.setDownBytes(state.getDownBytes() + deltaDown);
+            boolean spansBoundary = newCycle && (previousReport == null || previousReport < cycleStart);
+            // A reboot inside the cycle provides a known counter origin even if the previous report was before it.
+            boolean rebootInCycle = Boolean.TRUE.equals(rebooted) && bootTime >= cycleStart / 1000 && bootTime <= now / 1000;
+            if (!spansBoundary || rebootInCycle) {
+                state.setUpBytes(state.getUpBytes() + delta(state.getLastRawUp(), rawUp, rebooted));
+                state.setDownBytes(state.getDownBytes() + delta(state.getLastRawDown(), rawDown, rebooted));
+            }
             state.setLastRawUp(rawUp);
             state.setLastRawDown(rawDown);
             if (bootTime != null && bootTime > 0) {
@@ -125,7 +132,7 @@ public class NodeTrafficCycleServiceImpl extends ServiceImpl<NodeTrafficCycleMap
         NodeTrafficCycle state = states.computeIfAbsent(nodeId, this::loadOrCreate);
         synchronized (state) {
             long cycleStart = currentCycleStart(System.currentTimeMillis(), getResetDay(), getResetTime());
-            if (state.getCycleStart() == null || state.getCycleStart() < cycleStart) {
+            if (!Objects.equals(state.getCycleStart(), cycleStart)) {
                 return 0L;
             }
             return state.getUpBytes() + state.getDownBytes();
@@ -133,18 +140,30 @@ public class NodeTrafficCycleServiceImpl extends ServiceImpl<NodeTrafficCycleMap
     }
 
     @Override
-    public void clear(Long nodeId) {
+    public boolean clear(Long nodeId) {
         NodeTrafficCycle state = states.computeIfAbsent(nodeId, this::loadOrCreate);
         synchronized (state) {
             // 从没上报过就没有可清的，也不能落库：周期起点不允许为空
             if (state.getCycleStart() == null) {
-                return;
+                return true;
             }
-            // 只清累计值，网卡计数基准要保留，否则下次上报会把整个网卡计数都算成增量
-            state.setUpBytes(0L);
-            state.setDownBytes(0L);
-            state.setUpdatedTime(System.currentTimeMillis());
-            dirty.add(nodeId);
+            // 保留网卡计数基准，落库成功后再更新内存。
+            NodeTrafficCycle cleared = snapshot(state);
+            cleared.setUpBytes(0L);
+            cleared.setDownBytes(0L);
+            try {
+                if (!this.saveOrUpdate(cleared)) {
+                    return false;
+                }
+            } catch (RuntimeException e) {
+                log.warn("重置节点周期流量落库失败: nodeId={}", nodeId, e);
+                return false;
+            }
+            state.setId(cleared.getId());
+            state.setUpBytes(cleared.getUpBytes());
+            state.setDownBytes(cleared.getDownBytes());
+            dirty.remove(nodeId);
+            return true;
         }
     }
 
@@ -215,32 +234,40 @@ public class NodeTrafficCycleServiceImpl extends ServiceImpl<NodeTrafficCycleMap
     public void flush() {
         for (Long nodeId : dirty.toArray(new Long[0])) {
             NodeTrafficCycle state = states.get(nodeId);
-            if (state == null || !dirty.remove(nodeId)) {
+            if (state == null) {
                 continue;
             }
-            try {
-                NodeTrafficCycle copy;
-                synchronized (state) {
-                    copy = new NodeTrafficCycle();
-                    copy.setId(state.getId());
-                    copy.setNodeId(state.getNodeId());
-                    copy.setCycleStart(state.getCycleStart());
-                    copy.setUpBytes(state.getUpBytes());
-                    copy.setDownBytes(state.getDownBytes());
-                    copy.setLastRawUp(state.getLastRawUp());
-                    copy.setLastRawDown(state.getLastRawDown());
-                    copy.setLastBootTime(state.getLastBootTime());
-                    copy.setUpdatedTime(state.getUpdatedTime());
+            synchronized (state) {
+                if (!dirty.contains(nodeId)) {
+                    continue;
                 }
-                this.saveOrUpdate(copy);
-                synchronized (state) {
-                    state.setId(copy.getId());
+                try {
+                    NodeTrafficCycle copy = snapshot(state);
+                    if (this.saveOrUpdate(copy)) {
+                        state.setId(copy.getId());
+                        dirty.remove(nodeId);
+                    } else {
+                        log.warn("节点周期流量未写入，下次再试: nodeId={}", nodeId);
+                    }
+                } catch (RuntimeException e) {
+                    log.warn("节点周期流量落库失败，下次再试: nodeId={}, {}", nodeId, e.getMessage());
                 }
-            } catch (Exception e) {
-                dirty.add(nodeId);
-                log.warn("节点周期流量落库失败，下次再试: nodeId={}, {}", nodeId, e.getMessage());
             }
         }
+    }
+
+    private NodeTrafficCycle snapshot(NodeTrafficCycle state) {
+        NodeTrafficCycle copy = new NodeTrafficCycle();
+        copy.setId(state.getId());
+        copy.setNodeId(state.getNodeId());
+        copy.setCycleStart(state.getCycleStart());
+        copy.setUpBytes(state.getUpBytes());
+        copy.setDownBytes(state.getDownBytes());
+        copy.setLastRawUp(state.getLastRawUp());
+        copy.setLastRawDown(state.getLastRawDown());
+        copy.setLastBootTime(state.getLastBootTime());
+        copy.setUpdatedTime(state.getUpdatedTime());
+        return copy;
     }
 
     @PreDestroy

@@ -1,6 +1,7 @@
 package com.admin.config;
 
 
+import com.admin.common.dto.NodeSettingsSnapshot;
 import com.admin.common.utils.IpUtils;
 import com.admin.common.utils.JwtUtil;
 import com.admin.common.utils.WebSocketServer;
@@ -58,6 +59,10 @@ public class WebSocketInterceptor extends HttpSessionHandshakeInterceptor {
             attributes.put("id", node.getId());
             attributes.put("nodeSecret", secret);
             attributes.put("nodeVersion", version);
+            NodeSettingsSnapshot settings = NodeSettingsSnapshot.decode(request.getHeaders().getFirst("X-Node-Settings"), secret);
+            if (settings != null) {
+                attributes.put("nodeSettings", settings);
+            }
             attributes.put("http",http);
             attributes.put("tls",tls);
             attributes.put("socks",socks);
@@ -73,12 +78,16 @@ public class WebSocketInterceptor extends HttpSessionHandshakeInterceptor {
             // 这里不经过 HTTP 拦截器，要自己回数据库核对：取消管理员、封禁或删除后，旧令牌不能继续接收节点信息
             User user = userMapper.selectById(JwtUtil.getUserIdFromToken(secret));
             boolean demo = JwtUtil.isDemoToken(secret);
-            if (!WebSocketServer.canKeepUserSession(user, JwtUtil.getRoleIdFromToken(secret), demo)) {
+            if (!JwtUtil.matchesSession(secret, user)
+                    || !WebSocketServer.canKeepUserSession(user, JwtUtil.getRoleIdFromToken(secret), demo)) {
                 return false;
             }
             attributes.put("id", JwtUtil.getUserIdFromToken(secret));
             attributes.put("roleId", user.getRoleId());
             attributes.put("demo", demo);
+            if (user.getSessionVersion() != null) {
+                attributes.put("sessionVersion", user.getSessionVersion());
+            }
         }
         attributes.put("type", type);
         return true;

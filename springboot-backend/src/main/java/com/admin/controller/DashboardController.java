@@ -32,6 +32,13 @@ public class DashboardController {
 
     @LogAnnotation
     @RequireRole
+    @PostMapping("/rechargeStats")
+    public R getRechargeStats() {
+        return dashboardService.getRechargeStats();
+    }
+
+    @LogAnnotation
+    @RequireRole
     @PostMapping("/nodeOnlineTrend")
     public R getNodeOnlineTrend(@RequestBody(required = false) java.util.Map<String, Object> params) {
         Object range = params != null ? params.get("range") : null;

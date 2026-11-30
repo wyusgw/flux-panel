@@ -1,28 +1,42 @@
 package com.admin.service.impl;
 
-import com.admin.common.dto.ForwardUpdateDto;
 import com.admin.common.dto.GostDto;
 import com.admin.common.lang.R;
+import com.admin.common.utils.TunnelResolver;
 import com.admin.entity.Forward;
 import com.admin.entity.Tunnel;
+import com.admin.entity.TaskQueue;
+import com.admin.service.NodeService;
+import com.admin.service.UserService;
 import com.admin.service.TaskQueueService;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class ForwardEditKeepsStateTest {
 
@@ -32,12 +46,17 @@ class ForwardEditKeepsStateTest {
     private TaskQueueService taskQueue;
     private Forward updated;
     private Tunnel tunnel;
+    private EmbeddedDatabase database;
 
     @BeforeEach
     void setUp() {
         service = spy(new ForwardServiceImpl());
         taskQueue = mock(TaskQueueService.class);
         ReflectionTestUtils.setField(service, "taskQueueService", taskQueue);
+        database = new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2).generateUniqueName(true).build();
+        ReflectionTestUtils.setField(service, "transactionTemplate",
+                new TransactionTemplate(new DataSourceTransactionManager(database)));
+        when(taskQueue.enqueue(anyString(), anyString(), anyString(), any(), any())).thenReturn(8L);
         updated = new Forward();
         updated.setId(7L);
         updated.setUserId(5);
@@ -45,11 +64,17 @@ class ForwardEditKeepsStateTest {
         tunnel.setType(1);
         tunnel.setInNodeId(10L);
         doReturn(true).when(service).updateById(any(Forward.class));
-        doNothing().when(service).restorePausedStatus(anyLong());
+        doReturn(true).when(service).update(eq(null), any());
+    }
+
+    @AfterEach
+    void tearDown() {
+        database.shutdown();
     }
 
     private Forward exist(int status) {
         Forward forward = new Forward();
+        forward.setId(updated.getId());
         forward.setStatus(status);
         return forward;
     }
@@ -97,6 +122,7 @@ class ForwardEditKeepsStateTest {
     @Test
     void pauseFailureSavesTheEditAndQueuesARetry() {
         doReturn(gost("节点不在线")).when(service).pauseOnNode(anyLong(), anyString());
+        assertEquals(0, service.registerPausedEditRecovery(exist(0), Set.of(10L)).getCode());
 
         R result = service.saveUpdatedForward(updated, exist(0), tunnel, false, NAME, R.ok());
 
@@ -109,6 +135,7 @@ class ForwardEditKeepsStateTest {
 
     @Test
     void offlineNodeKeepsPausedStatusWhileSavingAndQueueing() {
+        assertEquals(0, service.registerPausedEditRecovery(exist(0), Set.of(10L)).getCode());
         R result = service.saveUpdatedForward(updated, exist(0), tunnel, false, NAME, R.err("节点不在线"));
 
         assertEquals(0, result.getCode());
@@ -119,29 +146,127 @@ class ForwardEditKeepsStateTest {
 
     @Test
     void offlineNodeStillSavesRunningRuleAsRunning() {
-        service.saveUpdatedForward(updated, exist(1), tunnel, false, NAME, R.err("节点不在线"));
+        R result = service.saveUpdatedForward(updated, exist(1), tunnel, false, NAME, R.err("节点不在线"));
 
+        assertEquals(0, result.getCode());
         assertEquals(1, updated.getStatus());
         assertEquals(1, enqueued());
     }
 
     @Test
-    void offlineTunnelChangeIsSavedWithoutQueueing() {
-        service.saveUpdatedForward(updated, exist(0), tunnel, true, NAME, R.err("节点不在线"));
+    void offlineEditRollsBackItsChangesWhenQueueRegistrationFails() {
+        JdbcTemplate jdbc = new JdbcTemplate(database);
+        jdbc.execute("CREATE TABLE forwarding (name VARCHAR(30))");
+        jdbc.execute("INSERT INTO forwarding VALUES ('original')");
+        doAnswer(call -> jdbc.update("UPDATE forwarding SET name = 'edited'") == 1)
+                .when(service).updateById(updated);
+        when(taskQueue.enqueue(anyString(), anyString(), anyString(), any(), any())).thenReturn(null);
 
-        assertEquals(0, updated.getStatus());
+        R result = service.saveUpdatedForward(updated, exist(1), tunnel, false, NAME, R.err("节点不在线"));
+
+        assertNotEquals(0, result.getCode());
+        assertEquals("original", jdbc.queryForObject("SELECT name FROM forwarding", String.class));
+    }
+
+    @Test
+    void offlineTunnelChangeDoesNotSaveNewPathOrChangeTheOldState() {
+        R result = service.saveUpdatedForward(updated, exist(0), tunnel, true, NAME, R.err("节点不在线"));
+
+        assertEquals(-1, result.getCode());
+        assertEquals("节点不在线", result.getMsg());
+        verify(service, never()).updateById(any(Forward.class));
         assertEquals(0, enqueued());
     }
 
     @Test
-    void failedPushOfPausedRuleRestoresPausedStatus() {
-        updated.setStatus(-1); // updateGostServices 失败时改成的异常状态
+    void pathSwitchChecksOldNodesBeforeRemovingAnyService() {
+        Forward previous = exist(1);
+        Tunnel oldTunnel = new Tunnel();
+        oldTunnel.setInNodeId(99L);
+        oldTunnel.setType(1);
+        TunnelResolver resolver = mock(TunnelResolver.class);
+        doReturn(oldTunnel).when(resolver).resolveTunnel(previous);
+        ReflectionTestUtils.setField(service, "tunnelResolver", resolver);
 
+        R result = ReflectionTestUtils.invokeMethod(service, "switchForwardDeployment",
+                previous, updated, tunnel, null, null, null, NAME);
+
+        assertEquals(-1, result.getCode());
+        assertEquals("节点 99 不在线，请等相关节点上线后再切换转发路径", result.getMsg());
+        verify(service, never()).updateById(any(Forward.class));
+        verify(resolver, never()).resolveUserTunnel(any(), any(Forward.class));
+        assertEquals(0, enqueued());
+    }
+
+    @Test
+    void switchedPausedRuleRetainsTheRecoveryWhenTheNewNodeDoesNotPause() {
+        Forward previous = exist(0);
+        previous.setUserId(5);
+        previous.setOutDeviceGroupId(3L);
+        updated.setOutDeviceGroupId(4L);
+        TunnelResolver resolver = mock(TunnelResolver.class);
+        when(resolver.resolveTunnel(previous)).thenReturn(tunnel);
+        ReflectionTestUtils.setField(service, "tunnelResolver", resolver);
+        doReturn(true).when(service).isDeploymentNodeOnline(anyLong());
+        doReturn(R.ok()).when(service).replaceForwardDeployment(previous, tunnel, updated, tunnel, null, null, null);
+        doReturn(gost("节点不在线")).when(service).pauseOnNode(anyLong(), anyString());
+
+        R result = ReflectionTestUtils.invokeMethod(service, "switchForwardDeployment",
+                previous, updated, tunnel, null, null, null, NAME);
+
+        assertEquals(0, result.getCode());
+        assertEquals(java.util.Map.of("syncPending", true), result.getData());
+        verify(taskQueue).dispatch(8L);
+        verify(taskQueue, never()).removeByTypeAndKey("FORWARD_SYNC", "deployment:7");
+    }
+
+    @Test
+    void staleStrayReportCannotPauseTheCurrentEntry() {
+        TunnelResolver resolver = mock(TunnelResolver.class);
+        when(resolver.resolveTunnel(updated)).thenReturn(tunnel);
+        ReflectionTestUtils.setField(service, "tunnelResolver", resolver);
+        doReturn(updated).when(service).getById("7");
+
+        assertEquals("OK", service.pauseStrayReportedService(10L, NAME).getMsg());
+    }
+
+    @Test
+    void successfulNodeSwitchWithFailedDatabaseWriteDispatchesDurableRecovery() {
+        Forward previous = exist(1);
+        previous.setTunnelId(3);
+        previous.setUserId(5);
+        updated.setTunnelId(4);
+        Tunnel oldTunnel = new Tunnel();
+        oldTunnel.setType(1);
+        oldTunnel.setInNodeId(99L);
+        TunnelResolver resolver = mock(TunnelResolver.class);
+        when(resolver.resolveTunnel(previous)).thenReturn(oldTunnel);
+        ReflectionTestUtils.setField(service, "tunnelResolver", resolver);
+        com.admin.service.FlowBillingHistory history = mock(com.admin.service.FlowBillingHistory.class);
+        ReflectionTestUtils.setField(service, "flowBillingHistory", history);
+        doReturn(true).when(service).isDeploymentNodeOnline(anyLong());
+        doReturn(R.ok()).when(service).replaceForwardDeployment(previous, oldTunnel, updated, tunnel, null, null, null);
+        doReturn(false).when(service).updateById(updated);
+
+        R result = ReflectionTestUtils.invokeMethod(service, "switchForwardDeployment",
+                previous, updated, tunnel, null, null, null, NAME);
+
+        assertNotEquals(0, result.getCode());
+        assertTrue(result.getMsg().contains("旧路径恢复任务"));
+        var order = org.mockito.Mockito.inOrder(taskQueue, service);
+        order.verify(taskQueue).enqueue(eq("FORWARD_SYNC"), eq("deployment:7"), anyString(), any(), eq(null));
+        order.verify(service).replaceForwardDeployment(previous, oldTunnel, updated, tunnel, null, null, null);
+        order.verify(taskQueue).dispatch(8L);
+        verify(taskQueue, never()).removeByTypeAndKey("FORWARD_SYNC", "deployment:7");
+    }
+
+    @Test
+    void failedPushOfPausedRuleLeavesTheSavedRulePaused() {
         R result = service.saveUpdatedForward(updated, exist(0), tunnel, false, NAME, R.err("端口被占用"));
 
         assertEquals("端口被占用", result.getMsg());
         assertEquals(0, updated.getStatus());
-        verify(service).restorePausedStatus(7L);
+        verify(service, never()).update(eq(null), any());
     }
 
     @Test
@@ -152,7 +277,7 @@ class ForwardEditKeepsStateTest {
 
         assertEquals("端口被占用", result.getMsg());
         assertEquals(-1, updated.getStatus());
-        verify(service, never()).restorePausedStatus(eq(7L));
+        verify(service).update(eq(null), any());
     }
 
     private String groupError(int roleId, Long groupId, Long currentGroupId) throws Exception {
@@ -186,40 +311,22 @@ class ForwardEditKeepsStateTest {
     }
 
     @Test
-    void tunnelSyncCopiesEveryRuleSetting() {
-        Forward forward = new Forward();
-        forward.setId(7L);
-        forward.setUserId(5);
-        forward.setName("rule");
-        forward.setTunnelId(3);
-        forward.setRemoteAddr("198.51.100.9:443");
-        forward.setStrategy("round");
-        forward.setWeights("1,2");
-        forward.setInPort(3001);
-        forward.setInterfaceName("eth0");
-        forward.setGroupId(4L);
-        forward.setAcceptProxyProtocol(1);
-        forward.setSendProxyProtocol(2);
-        forward.setIpLimit(10);
-        forward.setConnLimit(20);
-        forward.setSpeedLimit(30);
+    void unchangedTunnelEditRetriesPendingRuleSync() {
+        updated.setTunnelId(3);
+        updated.setStatus(1);
+        tunnel.setStatus(1);
+        TunnelResolver resolver = mock(TunnelResolver.class);
+        ReflectionTestUtils.setField(service, "tunnelResolver", resolver);
+        ReflectionTestUtils.setField(service, "nodeService", mock(NodeService.class));
+        ReflectionTestUtils.setField(service, "userService", mock(UserService.class));
+        when(resolver.resolveTunnel(updated)).thenReturn(tunnel);
+        doReturn(updated).when(service).getById(7L);
+        TaskQueue pending = new TaskQueue();
+        pending.setPayload("{\"forwardId\":7}");
+        when(taskQueue.getOne(any())).thenReturn(null, pending);
 
-        ForwardUpdateDto dto = TunnelServiceImpl.toForwardUpdateDto(forward);
-
-        assertEquals(7L, dto.getId());
-        assertEquals(5, dto.getUserId());
-        assertEquals("rule", dto.getName());
-        assertEquals(3, dto.getTunnelId());
-        assertEquals("198.51.100.9:443", dto.getRemoteAddr());
-        assertEquals("round", dto.getStrategy());
-        assertEquals("1,2", dto.getWeights());
-        assertEquals(3001, dto.getInPort());
-        assertEquals("eth0", dto.getInterfaceName());
-        assertEquals(4L, dto.getGroupId());
-        assertEquals(1, dto.getAcceptProxyProtocol());
-        assertEquals(2, dto.getSendProxyProtocol());
-        assertEquals(10, dto.getIpLimit());
-        assertEquals(20, dto.getConnLimit());
-        assertEquals(30, dto.getSpeedLimit());
+        assertEquals("入口节点不存在", service.syncForwardForTunnel(7L, 3, true).getMsg());
+        assertEquals("入口节点不存在", service.syncForwardForTunnel(7L, 3, false).getMsg());
+        assertEquals(2, enqueued());
     }
 }

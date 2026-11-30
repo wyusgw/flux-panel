@@ -6,20 +6,27 @@ import (
 	"github.com/go-gost/x/config"
 )
 
-func saveConfig() {
+func saveConfig() error {
+	return config.OnUpdate(writeConfig)
+}
 
-	file := "gost.json"
-
-	f, err := os.Create(file)
+func writeConfig(c *config.Config) error {
+	f, err := os.CreateTemp(".", ".gost-*.json")
 	if err != nil {
-		return
+		return err
 	}
-	defer f.Close()
+	defer os.Remove(f.Name())
 
-	if err := config.Global().Write(f, "json"); err != nil {
-
-		return
+	writeErr := c.Write(f, "json")
+	if writeErr == nil {
+		writeErr = f.Sync()
 	}
-
-	return
+	closeErr := f.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), "gost.json")
 }

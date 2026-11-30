@@ -407,7 +407,7 @@ export default function AccountCenterPage() {
   };
 
   // 订阅流量查询地址（openApi/subStore）：用账号专属的 Token，地址里不含账号密码。
-  // 面板接口地址可能是相对路径（与页面同域）也可能是 App 里设置的绝对地址，统一转成完整地址；
+  // 将面板 API 地址转成可在其他客户端使用的完整地址。
   // format=json 时返回 {"upload","download","total","expire"}，响应头 subscription-userinfo 照常带上
   const subscriptionUrl = (token: string) => {
     const base = new URL(axios.defaults.baseURL || '/api/v1/', window.location.href).toString().replace(/\/?$/, '/');

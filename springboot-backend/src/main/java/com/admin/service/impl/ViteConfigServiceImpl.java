@@ -1,15 +1,28 @@
 package com.admin.service.impl;
 
 import com.admin.entity.ViteConfig;
+import com.admin.entity.Order;
+import com.admin.mapper.OrderMapper;
+import com.admin.mapper.UserMapper;
+import com.admin.common.utils.JwtUtil;
+import com.alibaba.fastjson.JSONObject;
+import com.alibaba.fastjson.JSONArray;
 import com.admin.mapper.ViteConfigMapper;
 import com.admin.service.ViteConfigService;
 import com.admin.common.lang.R;
+import com.admin.common.interceptor.JwtInterceptor;
+import com.admin.entity.User;
 import com.admin.common.utils.TelegramBotUtil;
+import com.admin.common.utils.WebSocketServer;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
+import java.net.URI;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +47,16 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
     private static final String ERROR_UPDATE_MSG = "配置更新失败";
     private static final String ERROR_CONFIG_NOT_FOUND = "配置不存在";
     private static final String ERROR_CONFIG_NAME_REQUIRED = "配置名称不能为空";
+    private static final String TELEGRAM_WEBHOOK_PATH = "/api/v1/telegram/webhook/";
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private OrderMapper orderMapper;
+
+    @Autowired
+    private UserMapper userMapper;
 
     // ========== 公共接口实现 ==========
 
@@ -74,12 +97,13 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         QueryWrapper<ViteConfig> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq("name", name);
         ViteConfig config = this.getOne(queryWrapper);
+        boolean admin = isAdminRequest();
 
-        if (config == null || (isSecretConfig(config.getName()) && !isAdminRequest())) {
+        if (config == null || (isSecretConfig(config.getName()) && !admin)) {
             return R.err(ERROR_CONFIG_NOT_FOUND);
         }
 
-        if (!isAdminRequest()) {
+        if (!admin) {
             config.setValue(publicValue(config.getName(), config.getValue()));
         }
         return R.ok(config);
@@ -92,26 +116,139 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
      * @return 更新结果响应
      */
     @Override
-    public R updateConfigs(Map<String, String> configMap) {
+    public synchronized R updateConfigs(Map<String, String> configMap) {
         if (configMap == null || configMap.isEmpty()) {
             return R.err("配置数据不能为空");
         }
 
+        String reminderError = validateTelegramReminderSettings(configMap);
+        if (reminderError != null) {
+            return R.err(reminderError);
+        }
+
         try {
-            for (Map.Entry<String, String> entry : configMap.entrySet()) {
-                String name = entry.getKey();
-                String value = entry.getValue();
-                
-                if (!StringUtils.hasText(name)) {
-                    continue; // 跳过无效的配置名
+            R result = transactionTemplate.execute(status -> {
+                String paymentKey = RechargeServiceImpl.CONFIG_PAYMENT_CHANNELS;
+                if (configMap.containsKey(paymentKey)) {
+                    R payment = validatePaymentChannelChanges(configText(configMap.get(paymentKey)));
+                    if (payment.getCode() != 0) {
+                        status.setRollbackOnly();
+                        return payment;
+                    }
                 }
-                
-                updateOrCreateConfig(name, value);
+                boolean telegramChanged = configMap.containsKey("telegram_bot_token")
+                        || configMap.containsKey("telegram_webhook_url")
+                        || "true".equals(configMap.get("telegram_enabled"));
+                String previousToken = telegramChanged ? configText(getConfigValueInternal("telegram_bot_token")) : "";
+                String previousUrl = telegramChanged ? configText(getConfigValueInternal("telegram_webhook_url")) : "";
+                for (Map.Entry<String, String> entry : configMap.entrySet()) {
+                    if (StringUtils.hasText(entry.getKey())) {
+                        updateOrCreateConfig(entry.getKey(), configText(entry.getValue()));
+                    }
+                }
+                if (telegramChanged) {
+                    R telegram = applyTelegramChannel(configMap, previousToken, previousUrl);
+                    if (telegram.getCode() != 0) {
+                        status.setRollbackOnly();
+                        return telegram;
+                    }
+                }
+                return R.ok(SUCCESS_UPDATE_MSG);
+            });
+            boolean graceChanged = configMap.containsKey("device_offline_grace_enabled")
+                    || configMap.containsKey("device_offline_grace_seconds");
+            if (result.getCode() == 0 && (graceChanged || configMap.containsKey("device_offline_retain_enabled")
+                    || configMap.containsKey("device_offline_retain_seconds"))) {
+                WebSocketServer.offlineConfigChangedAfterCommit(graceChanged);
             }
-            return R.ok(SUCCESS_UPDATE_MSG);
+            return result;
         } catch (Exception e) {
             return R.err(ERROR_UPDATE_MSG + ": " + e.getMessage());
         }
+    }
+
+    private static String validateTelegramReminderSettings(Map<String, String> configMap) {
+        String hour = configMap.get("telegram_reminder_hour");
+        if (StringUtils.hasText(hour) && !isIntegerInRange(hour, 0, 23)) {
+            return "每日推送时间必须是 0 到 23 的整数";
+        }
+        String days = configMap.get("telegram_expiry_reminder_days");
+        if (StringUtils.hasText(days) && !isIntegerInRange(days, 1, Integer.MAX_VALUE)) {
+            return "到期提醒阈值必须是大于 0 的整数";
+        }
+        String percent = configMap.get("telegram_flow_reminder_percent");
+        if (StringUtils.hasText(percent)) {
+            try {
+                double value = Double.parseDouble(percent.trim());
+                if (value > 0 && value <= 100) {
+                    return null;
+                }
+            } catch (NumberFormatException ignored) {
+                // 与超出范围的数值共用错误提示。
+            }
+            return "流量提醒阈值必须大于 0 且不超过 100";
+        }
+        return null;
+    }
+
+    private static boolean isIntegerInRange(String text, int min, int max) {
+        try {
+            int value = Integer.parseInt(text.trim());
+            return value >= min && value <= max;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private R validatePaymentChannelChanges(String updated) {
+        // Checkout takes a shared lock on the same row through the order insert.
+        ViteConfig current = this.getOne(new QueryWrapper<ViteConfig>()
+                .eq("name", RechargeServiceImpl.CONFIG_PAYMENT_CHANNELS).last("FOR UPDATE"));
+        if (current == null || !StringUtils.hasText(current.getValue()) || current.getValue().equals(updated)) {
+            return R.ok();
+        }
+        JSONArray previous = JSONArray.parseArray(current.getValue());
+        if (previous == null || previous.isEmpty()) {
+            return R.ok();
+        }
+        for (int i = 0; i < previous.size(); i++) {
+            JSONObject before = previous.getJSONObject(i);
+            String id = before.getString("id");
+            JSONObject after = RechargeServiceImpl.findChannel(updated, id);
+            if (keepsPaymentVerification(before, after)) {
+                continue;
+            }
+            List<Order> pending = orderMapper.selectList(new QueryWrapper<Order>().select("id")
+                    .eq("channel_id", id).eq("type", RechargeServiceImpl.ORDER_TYPE_RECHARGE)
+                    .eq("order_status", RechargeServiceImpl.ORDER_STATUS_PENDING).last("LIMIT 1 FOR UPDATE"));
+            if (!pending.isEmpty()) {
+                return R.err("支付渠道「" + before.getString("name")
+                        + "」仍有待付款订单。可以先停用该渠道，待订单处理完毕后再删除或修改验证资料。");
+            }
+            // Older cancelled orders can still receive a valid late callback after the channel is retired.
+            orderMapper.update(null, new UpdateWrapper<Order>()
+                    .eq("channel_id", id).eq("type", RechargeServiceImpl.ORDER_TYPE_RECHARGE)
+                    .eq("order_status", RechargeServiceImpl.ORDER_STATUS_CANCELLED).isNull("payment_verification")
+                    .set("payment_verification", RechargeServiceImpl.paymentVerification(before)));
+        }
+        return R.ok();
+    }
+
+    static boolean keepsPaymentVerification(JSONObject before, JSONObject after) {
+        if (after == null || !java.util.Objects.equals(before.getString("type"), after.getString("type"))) {
+            return false;
+        }
+        JSONObject oldConfig = before.getJSONObject("config");
+        JSONObject newConfig = after.getJSONObject("config");
+        if (oldConfig == null || newConfig == null) {
+            return oldConfig == newConfig;
+        }
+        for (String field : List.of("secret", "pid", "publicKey", "apiV3Key", "appId")) {
+            if (!java.util.Objects.equals(oldConfig.getString(field), newConfig.getString(field))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 站点设置里演示账号能改的配置项，其余（注册、验证码、流量重置、日志保留、Looking Glass 隐藏 IP 等）改了影响真实用户且恢复不了后果 */
@@ -159,6 +296,10 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         return value == null || value.isEmpty() ? null : value;
     }
 
+    private static String configText(String value) {
+        return value == null ? "" : value;
+    }
+
     // ========== 私有辅助方法 ==========
 
     /** 只有真管理员能读取的配置：服务端密钥、Bot Token、Webhook 地址（路径里带 Token） */
@@ -196,16 +337,20 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
     }
 
     /** 当前请求是否来自真管理员：必须带有签名和有效期都通过校验的管理员令牌，不能只看令牌里自称的角色；演示账号不算 */
-    private static boolean isAdminRequest() {
+    private boolean isAdminRequest() {
         try {
             javax.servlet.http.HttpServletRequest request = com.admin.common.utils.HttpContextUtils.getHttpServletRequest();
             if (request.getAttribute(com.admin.common.interceptor.ReadOnlyInterceptor.CONFIG_SECRETS_HIDDEN_ATTRIBUTE) != null) {
                 return false;
             }
             String token = request.getHeader("Authorization");
-            return token != null && com.admin.common.utils.JwtUtil.validateToken(token)
-                    && Integer.valueOf(0).equals(com.admin.common.utils.JwtUtil.getRoleIdFromToken(token))
-                    && !com.admin.common.utils.JwtUtil.isDemoToken(token);
+            if (token == null || !JwtUtil.validateToken(token)
+                    || !Integer.valueOf(0).equals(JwtUtil.getRoleIdFromToken(token)) || JwtUtil.isDemoToken(token)) {
+                return false;
+            }
+            User user = request.getAttribute(JwtInterceptor.AUTHENTICATED_USER) instanceof User authenticated
+                    ? authenticated : userMapper.selectById(JwtUtil.getUserIdFromToken(token));
+            return JwtUtil.matchesSession(token, user);
         } catch (Exception e) {
             return false;
         }
@@ -221,62 +366,69 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         queryWrapper.eq("name", name);
         ViteConfig existingConfig = this.getOne(queryWrapper);
 
-        if (existingConfig != null) {
-            // 更新现有配置
-            existingConfig.setValue(value);
-            existingConfig.setTime(System.currentTimeMillis());
-            this.updateById(existingConfig);
-        } else {
-            // 创建新配置
-            ViteConfig newConfig = new ViteConfig();
-            newConfig.setName(name);
-            newConfig.setValue(value);
-            newConfig.setTime(System.currentTimeMillis());
-            this.save(newConfig);
+        ViteConfig config = existingConfig != null ? existingConfig : new ViteConfig();
+        if (existingConfig != null && java.util.Objects.equals(config.getValue(), value)) {
+            return;
         }
-
-        // Bot Token 保存时顺带校验并自动回填机器人用户名，供绑定页面生成 t.me 深链
-        if ("telegram_bot_token".equals(name)) {
-            String username = TelegramBotUtil.getMe(value);
-            if (username != null) {
-                QueryWrapper<ViteConfig> usernameQuery = new QueryWrapper<>();
-                usernameQuery.eq("name", "telegram_bot_username");
-                ViteConfig usernameConfig = this.getOne(usernameQuery);
-                if (usernameConfig != null) {
-                    usernameConfig.setValue(username);
-                    usernameConfig.setTime(System.currentTimeMillis());
-                    this.updateById(usernameConfig);
-                } else {
-                    ViteConfig newUsernameConfig = new ViteConfig();
-                    newUsernameConfig.setName("telegram_bot_username");
-                    newUsernameConfig.setValue(username);
-                    newUsernameConfig.setTime(System.currentTimeMillis());
-                    this.save(newUsernameConfig);
-                }
-            }
-        }
-
-        // Bot Token 或 Webhook URL 任一项变更时，都需要按最新的两个值重新同步 Webhook 注册状态：
-        // Webhook URL 非空则注册 Webhook（此后长轮询会自动让路）；为空则取消注册，回退为长轮询。
-        if ("telegram_bot_token".equals(name) || "telegram_webhook_url".equals(name)) {
-            syncTelegramWebhook();
+        config.setName(name);
+        config.setValue(value);
+        config.setTime(System.currentTimeMillis());
+        if (!(existingConfig != null ? this.updateById(config) : this.save(config))) {
+            throw new IllegalStateException("无法保存配置项 " + name);
         }
     }
 
-    /**
-     * 按当前保存的 telegram_bot_token / telegram_webhook_url 同步 Telegram 的 Webhook 注册状态
-     */
-    private void syncTelegramWebhook() {
-        String token = getConfigValueInternal("telegram_bot_token");
-        String webhookUrl = getConfigValueInternal("telegram_webhook_url");
-        if (token == null || token.isEmpty()) {
-            return;
+    private R applyTelegramChannel(Map<String, String> changes, String previousToken, String previousUrl) {
+        String token = configText(changes.getOrDefault("telegram_bot_token", previousToken));
+        String url = configText(changes.getOrDefault("telegram_webhook_url", previousUrl));
+        if ("false".equals(changes.get("telegram_enabled")) && token.equals(previousToken) && url.equals(previousUrl)) {
+            return R.ok();
         }
-        if (webhookUrl != null && !webhookUrl.isEmpty()) {
-            TelegramBotUtil.setWebhook(token, webhookUrl);
-        } else {
-            TelegramBotUtil.deleteWebhook(token);
+        if (token.isEmpty() && (!url.isEmpty() || "true".equals(changes.get("telegram_enabled")))) {
+            return R.err("请先填写 Telegram Bot Token");
         }
+        if (!token.equals(previousToken)) {
+            String username = token.isEmpty() ? "" : TelegramBotUtil.getMe(token);
+            if (username == null) {
+                return R.err("Telegram Bot Token 验证失败，请检查配置后重试");
+            }
+            updateOrCreateConfig("telegram_bot_username", username);
+        }
+
+        // Telegram 确认后才提交配置；Webhook 失败时保留原设置与接收方式。
+        if (!url.isEmpty()) {
+            String webhookUrl;
+            try {
+                webhookUrl = webhookUrlForToken(url, token);
+            } catch (IllegalArgumentException e) {
+                return R.err("Telegram Webhook URL 格式不正确");
+            }
+            if (!webhookUrl.equals(url)) {
+                updateOrCreateConfig("telegram_webhook_url", webhookUrl);
+            }
+            return TelegramBotUtil.setWebhook(token, webhookUrl) ? R.ok() : R.err("Telegram Webhook 注册失败，原配置已保留");
+        }
+        String pollingToken = token.isEmpty() && !previousUrl.isEmpty() ? previousToken : token;
+        return pollingToken.isEmpty() || TelegramBotUtil.deleteWebhook(pollingToken)
+                ? R.ok() : R.err("Telegram Webhook 取消失败，原配置已保留");
+    }
+
+    static String webhookUrlForToken(String url, String token) {
+        URI uri = URI.create(url);
+        String path = uri.getRawPath();
+        int endpoint = path == null ? -1 : path.lastIndexOf(TELEGRAM_WEBHOOK_PATH);
+        if (endpoint < 0) {
+            return url;
+        }
+        int tokenStart = endpoint + TELEGRAM_WEBHOOK_PATH.length();
+        if (path.indexOf('/', tokenStart) >= 0) {
+            return url;
+        }
+
+        String query = uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery();
+        String fragment = uri.getRawFragment() == null ? "" : "#" + uri.getRawFragment();
+        int pathStart = url.length() - query.length() - fragment.length() - path.length();
+        return url.substring(0, pathStart + tokenStart) + token + query + fragment;
     }
 
     private String getConfigValueInternal(String name) {

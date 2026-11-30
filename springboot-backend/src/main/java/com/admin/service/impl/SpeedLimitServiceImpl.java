@@ -22,8 +22,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -52,9 +50,6 @@ public class SpeedLimitServiceImpl extends ServiceImpl<SpeedLimitMapper, SpeedLi
     /** 限速规则状态 */
     private static final int SPEED_LIMIT_ACTIVE_STATUS = 1;
     private static final int SPEED_LIMIT_INACTIVE_STATUS = 0;
-    
-    /** 速度转换比率：比特到字节 */
-    private static final double BITS_TO_BYTES_RATIO = 8.0;
     
     /** 成功响应消息 */
     private static final String SUCCESS_UPDATE_MSG = "限速规则更新成功";
@@ -286,13 +281,12 @@ public class SpeedLimitServiceImpl extends ServiceImpl<SpeedLimitMapper, SpeedLi
      * @return 操作结果响应
      */
     private R addGostLimiter(SpeedLimit speedLimit, Tunnel tunnel) {
-        String speedInMBps = convertBitsToMBps(speedLimit.getSpeed());
         Node node = nodeService.getNodeById(tunnel.getInNodeId());
         
         GostDto gostResult = GostUtil.AddLimiters(
            node.getId(),
             speedLimit.getId(), 
-            speedInMBps
+            speedLimit.getSpeed()
         );
         
         return isGostOperationSuccess(gostResult) ? R.ok() : R.err(gostResult.getMsg());
@@ -306,15 +300,14 @@ public class SpeedLimitServiceImpl extends ServiceImpl<SpeedLimitMapper, SpeedLi
      * @return 操作结果响应
      */
     private R updateGostLimiter(SpeedLimit speedLimit, Tunnel tunnel) {
-        String speedInMBps = convertBitsToMBps(speedLimit.getSpeed());
         Node node = nodeService.getNodeById(tunnel.getInNodeId());
 
         // 尝试更新限速器
-        GostDto gostResult = GostUtil.UpdateLimiters(node.getId(), speedLimit.getId(), speedInMBps);
+        GostDto gostResult = GostUtil.UpdateLimiters(node.getId(), speedLimit.getId(), speedLimit.getSpeed());
         
         // 如果限速器不存在，则创建新的
         if (gostResult.getMsg().contains(GOST_NOT_FOUND_MSG)) {
-            gostResult = GostUtil.AddLimiters(node.getId(), speedLimit.getId(), speedInMBps);
+            gostResult = GostUtil.AddLimiters(node.getId(), speedLimit.getId(), speedLimit.getSpeed());
         }
         
         return isGostOperationSuccess(gostResult) ? R.ok() : R.err(gostResult.getMsg());
@@ -342,18 +335,6 @@ public class SpeedLimitServiceImpl extends ServiceImpl<SpeedLimitMapper, SpeedLi
     private void handleGostOperationFailure(SpeedLimit speedLimit) {
         speedLimit.setStatus(SPEED_LIMIT_INACTIVE_STATUS);
         speedLimitService.updateById(speedLimit);
-    }
-
-    /**
-     * 将比特率转换为兆字节每秒
-     * 
-     * @param speedInBits 比特率速度
-     * @return 兆字节每秒字符串
-     */
-    private String convertBitsToMBps(Integer speedInBits) {
-        double mbs = speedInBits / BITS_TO_BYTES_RATIO;
-        BigDecimal bd = new BigDecimal(mbs).setScale(1, RoundingMode.HALF_UP);
-        return bd.doubleValue() + "";
     }
 
     /**

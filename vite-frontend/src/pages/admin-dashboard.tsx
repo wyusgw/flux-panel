@@ -13,9 +13,8 @@ import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, R
 
 import { StatCell } from "@/components/stat-cell";
 import { EmptyState } from "@/components/empty-state";
-import { getAllUsers, getNodeList, getAdminOrderList, getTaskQueueHealth, getDashboardFlowStats, getNodeOnlineTrend } from "@/api";
+import { getAllUsers, getNodeList, getTaskQueueHealth, getDashboardFlowStats, getDashboardRechargeStats, getNodeOnlineTrend } from "@/api";
 
-type Order = { amount?: number; orderStatus?: number; createdTime?: number; paidTime?: number };
 type User = { id: number; user: string; name?: string; inFlow?: number; outFlow?: number };
 type Node = { id: number; name: string; ip?: string; status?: number };
 type TaskQueueHealth = { running: boolean; queuedCount: number; retryingCount: number; exhaustedCount: number; successLastHour: number };
@@ -27,18 +26,6 @@ type FlowStats = {
 };
 const EMPTY_FLOW_STATS: FlowStats = { todayTotal: 0, yesterdayTotal: 0, todayUserRanking: [], yesterdayUserRanking: [], todayNodeRanking: [], yesterdayNodeRanking: [] };
 
-const isSameDay = (time: number | undefined, date: Date) => {
-  if (!time) return false;
-  const value = new Date(time);
-  return value.getFullYear() === date.getFullYear() && value.getMonth() === date.getMonth() && value.getDate() === date.getDate();
-};
-
-const isSameMonth = (time: number | undefined, date: Date) => {
-  if (!time) return false;
-  const value = new Date(time);
-  return value.getFullYear() === date.getFullYear() && value.getMonth() === date.getMonth();
-};
-
 const currency = (amount: number) => `${amount.toFixed(2)} 元`;
 const formatFlow = (value: number) => value < 1024 ** 2 ? `${(value / 1024).toFixed(2)} KiB` : value < 1024 ** 3 ? `${(value / 1024 ** 2).toFixed(2)} MiB` : `${(value / 1024 ** 3).toFixed(2)} GiB`;
 
@@ -48,6 +35,10 @@ const ChartIcon = () => <BarChartOutlined />;
 // 充值趋势迷你折线图：「今日充值」「本月充值」两格右侧用的是同一个组件，
 // 只是喂进去的趋势数据范围不同（按天 14 天 / 按月 6 个月）
 type TrendPoint = { label: string; amount: number };
+type RechargeStats = {
+  today: number; yesterday: number; thisMonth: number; lastMonth: number;
+  dailyTrend: TrendPoint[]; monthlyTrend: TrendPoint[];
+};
 const RechargeTrend = ({ data }: { data: TrendPoint[] }) => (
   <div className="hidden sm:block h-12 w-32 flex-shrink-0">
     <ResponsiveContainer width="100%" height="100%">
@@ -276,17 +267,17 @@ function RankTable({ title, rows: allRows, kind }: { title: string; rows: { name
 export default function AdminDashboardPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [nodes, setNodes] = useState<Node[]>([]);
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [rechargeStats, setRechargeStats] = useState<RechargeStats | null>(null);
   const navigate = useNavigate();
   const [queueHealth, setQueueHealth] = useState<TaskQueueHealth | null>(null);
   const [flowStats, setFlowStats] = useState<FlowStats>(EMPTY_FLOW_STATS);
   const loadData = useCallback(async () => {
-    const [userResponse, nodeResponse, orderResponse, taskQueueResponse, flowStatsResponse] = await Promise.all([
-      getAllUsers({ current: 1, size: 1000 }), getNodeList(), getAdminOrderList(), getTaskQueueHealth(), getDashboardFlowStats(),
+    const [userResponse, nodeResponse, rechargeResponse, taskQueueResponse, flowStatsResponse] = await Promise.all([
+      getAllUsers({ current: 1, size: 1000 }), getNodeList(), getDashboardRechargeStats(), getTaskQueueHealth(), getDashboardFlowStats(),
     ]);
     if (userResponse.code === 0) setUsers(userResponse.data || []);
     if (nodeResponse.code === 0) setNodes(nodeResponse.data || []);
-    if (orderResponse.code === 0) setOrders(orderResponse.data || []);
+    if (rechargeResponse.code === 0) setRechargeStats(rechargeResponse.data || null);
     if (taskQueueResponse.code === 0) setQueueHealth(taskQueueResponse.data || null);
     if (flowStatsResponse.code === 0) setFlowStats({ ...EMPTY_FLOW_STATS, ...flowStatsResponse.data });
   }, []);
@@ -296,43 +287,15 @@ export default function AdminDashboardPage() {
   const offlineNodeCount = nodes.length - onlineNodeCount;
   const queuePending = queueHealth ? queueHealth.queuedCount + queueHealth.retryingCount + queueHealth.exhaustedCount : 0;
 
-  const now = new Date();
-  const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
-  const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const paidAmount = (predicate: (time: number | undefined) => boolean) => orders.filter(order => order.orderStatus === 1 && predicate(order.paidTime || order.createdTime)).reduce((sum, order) => sum + Number(order.amount || 0), 0);
-
-  // 充值趋势：最近 14 天/最近 6 个月，直接从已经整批拉回来的 orders 里按天/按月汇总，
-  // 不需要额外的后端接口
-  const dailyRechargeTrend = useMemo(() => {
-    const today = new Date();
-    const days: TrendPoint[] = [];
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date(today); d.setDate(today.getDate() - i);
-      const amount = orders.filter(o => o.orderStatus === 1 && isSameDay(o.paidTime || o.createdTime, d)).reduce((sum, o) => sum + Number(o.amount || 0), 0);
-      days.push({ label: `${d.getMonth() + 1}/${d.getDate()}`, amount });
-    }
-    return days;
-  }, [orders]);
-  const monthlyRechargeTrend = useMemo(() => {
-    const today = new Date();
-    const months: TrendPoint[] = [];
-    for (let i = 5; i >= 0; i--) {
-      const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
-      const amount = orders.filter(o => o.orderStatus === 1 && isSameMonth(o.paidTime || o.createdTime, d)).reduce((sum, o) => sum + Number(o.amount || 0), 0);
-      months.push({ label: `${d.getMonth() + 1}月`, amount });
-    }
-    return months;
-  }, [orders]);
-
   return <div className="dashboard-home px-4 lg:px-6 py-5 lg:py-6 max-w-[1600px] mx-auto">
     <section className="dashboard-panel mb-5 overflow-hidden">
       <div className="px-6 py-4 border-b border-default-100"><h2 className="text-sm font-semibold">数据一览</h2></div>
       {/* 两栏统计格，窄屏也保持两栏（迷你曲线在窄屏隐藏） */}
       <div className="grid grid-cols-2">
-        <StatCell label="今日充值" value={currency(paidAmount(time => isSameDay(time, now)))} chart={<RechargeTrend data={dailyRechargeTrend} />} />
-        <StatCell label="昨日充值" value={currency(paidAmount(time => isSameDay(time, yesterday)))} />
-        <StatCell label="本月充值" value={currency(paidAmount(time => isSameMonth(time, now)))} chart={<RechargeTrend data={monthlyRechargeTrend} />} />
-        <StatCell label="上月充值" value={currency(paidAmount(time => isSameMonth(time, lastMonth)))} />
+        <StatCell label="今日充值" value={rechargeStats ? currency(rechargeStats.today) : '—'} chart={rechargeStats && <RechargeTrend data={rechargeStats.dailyTrend} />} />
+        <StatCell label="昨日充值" value={rechargeStats ? currency(rechargeStats.yesterday) : '—'} />
+        <StatCell label="本月充值" value={rechargeStats ? currency(rechargeStats.thisMonth) : '—'} chart={rechargeStats && <RechargeTrend data={rechargeStats.monthlyTrend} />} />
+        <StatCell label="上月充值" value={rechargeStats ? currency(rechargeStats.lastMonth) : '—'} />
         <StatCell label="今日单向流量" value={formatFlow(flowStats.todayTotal)} />
         <StatCell label="昨日单向流量" value={formatFlow(flowStats.yesterdayTotal)} />
         <StatCell label="总用户" value={String(users.length)} />

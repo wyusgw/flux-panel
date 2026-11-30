@@ -37,9 +37,11 @@ public interface TaskQueueService extends IService<TaskQueue> {
     R retryOne(Long queueId);
 
     /**
-     * 某个节点重新上线时调用：重试所有与该节点关联的队列项，不区分任务类型
+     * 某个节点重新上线时调用：在后台依序重试与该节点关联的队列项
      */
     void retryByNodeId(Long nodeId);
+
+    List<String> pendingForwardPayloads(Long nodeId, String keyPrefix);
 
     /**
      * 定时兜底扫描：重试所有还没超过自动重试次数上限的队列项

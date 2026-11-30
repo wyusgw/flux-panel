@@ -134,7 +134,12 @@ public class TunnelController extends BaseController {
     @PostMapping("/diagnose")
     public R diagnoseTunnel(@RequestBody Map<String, Object> params) {
         Long tunnelId = Long.valueOf(params.get("tunnelId").toString());
-        return tunnelService.diagnoseTunnel(tunnelId);
+        Object index = params.get("probeIndex");
+        if (index != null && !(index instanceof Integer)) {
+            return R.err("诊断段索引无效");
+        }
+        return index == null ? tunnelService.diagnoseTunnel(tunnelId)
+                : tunnelService.diagnoseTunnel(tunnelId, (Integer) index);
     }
 
     /**

@@ -4,9 +4,12 @@ import com.admin.common.dto.ForwardDto;
 import com.admin.common.dto.ForwardUpdateDto;
 import com.admin.common.lang.R;
 import com.admin.entity.Forward;
+import com.admin.entity.Tunnel;
+import com.admin.entity.UserTunnel;
 import com.baomidou.mybatisplus.extension.service.IService;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * <p>
@@ -38,8 +41,45 @@ public interface ForwardService extends IService<Forward> {
      */
     R updateForward(ForwardUpdateDto forwardUpdateDto);
 
-    /** 隧道配置变化时系统重新同步规则：和 updateForward 相同，但管理员流量用完也要同步 */
-    R syncForwardForTunnel(ForwardUpdateDto forwardUpdateDto);
+    /** 隧道配置变化或上次同步未完成时，推送该规则当前配置。 */
+    R syncForwardForTunnel(Long forwardId, Integer tunnelId, boolean configurationChanged);
+
+    void queueTunnelForwardSync(Forward forward, Tunnel tunnel);
+
+    boolean queueIngressPolicySync(Long groupId, Long entryNodeId, int directMode, boolean policyChanged, Long demoUserId);
+
+    R retryIngressPolicySync(Long groupId, int directMode, Long demoUserId);
+
+    void queueDeviceGroupSync(Long groupId, boolean refreshEntry, Set<Long> exitGroups, Long demoUserId);
+
+    R retryDeviceGroupSync(Long groupId, boolean refreshEntry, List<Long> exitGroups, Long demoUserId);
+
+    void queueLegacyDeviceSync();
+
+    R retryLegacyDeviceSync(Long forwardId);
+
+    void queueUserGroupScopeSync(Long groupId, Long demoUserId);
+
+    R retryUserGroupScopeSync(Long groupId, Long demoUserId);
+
+    void queueUserScopeSync(Long userId, Long demoUserId);
+
+    void queueNodeScopeSync(Long nodeId, Long demoUserId);
+
+    R retryScopeSync(Long groupId, Long userId, Long nodeId, Long demoUserId);
+
+    R cleanPreviousIngressPath(Long forwardId, Tunnel oldTunnel, String serviceName);
+
+    R cleanRetiredForwardPath(Long forwardId, Tunnel oldTunnel, String serviceName, boolean cleanEntry);
+
+    void queueRestoredRouteCleanup(Long forwardId);
+
+    R cleanReportedRelay(Long nodeId, Long forwardId, String serviceName);
+
+    R syncRestoredForward(Long forwardId);
+
+    /** 下发使用该出口地址的运行中规则，失败时保留队列重试。 */
+    void syncForNodeAddressChange(Long nodeId, List<Long> tunnelIds);
 
     /**
      * 删除端口转发
@@ -47,6 +87,12 @@ public interface ForwardService extends IService<Forward> {
      * @return 结果
      */
     R deleteForward(Long id);
+
+    /** 清理被撤销授权的部署，并在节点确认删除后移除规则。 */
+    R deleteForwardsForGrant(UserTunnel grant);
+
+    /** 清理被停用账号的转发，运行配置和规则记录均删除后才返回成功。 */
+    R deleteForwardsForUser(Long userId);
 
     /**
      * 强制删除端口转发
@@ -69,6 +115,14 @@ public interface ForwardService extends IService<Forward> {
      */
     R pauseForward(Long id);
 
+    /** 暂停被停用、到期或用尽流量的规则，节点失联时登记重试。 */
+    R pauseForwardForPolicy(Long id, String reportedServiceName);
+
+    /** 暂停规则前锁定并复查账号额度，或由 grantId 指定的隧道权限额度。 */
+    R pauseForwardForExhaustedQuota(Long id, Integer userId, Integer grantId, String reportedServiceName);
+
+    void pauseExpiredForwards(Long id, Long expectedExpiry, boolean tunnelGrant);
+
     /**
      * 恢复转发服务
      * @param id 转发ID
@@ -83,8 +137,14 @@ public interface ForwardService extends IService<Forward> {
      */
     R diagnoseForward(Long id);
 
+    R diagnoseForward(Long id, Integer probeIndex);
+
     /** 诊断详情：只对某一段重新测试，按「诊断详情连接次数」执行 */
-    R diagnoseForwardDetail(Long id, String leg, String targetIp, Integer targetPort);
+    default R diagnoseForwardDetail(Long id, String leg, String targetIp, Integer targetPort) {
+        return diagnoseForwardDetail(id, leg, targetIp, targetPort, null);
+    }
+
+    R diagnoseForwardDetail(Long id, String leg, String targetIp, Integer targetPort, Long nodeId);
 
     /**
      * 更新转发排序
@@ -99,7 +159,7 @@ public interface ForwardService extends IService<Forward> {
     /**
      * 用户的套餐变化（换套餐、套餐限速被修改）后，把这些用户名下正在运行的转发规则的限速重新下发到入口节点，
      * 让新的套餐限速立刻生效，不必逐条规则手动保存。
-     * 在事务提交之后异步执行（调用方处于事务中时等提交完成再刷新，避免读到旧的套餐），不阻塞调用方，失败只记日志。
+     * 在事务提交之后异步执行，节点同步失败时登记重试，已经暂停的规则在恢复时使用最新限速。
      */
     void refreshLimitsAfterCommit(java.util.Collection<Integer> userIds);
 
@@ -109,5 +169,15 @@ public interface ForwardService extends IService<Forward> {
      * @param forwardId 转发ID
      * @return 结果（code=0 表示推送成功）
      */
+    com.admin.common.dto.GostDto pauseStrayReportedService(Long nodeId, String serviceName);
+
+    boolean hasPendingDeploymentEntry(Long forwardId, Long entryNodeId);
+
+    R recoverForwardDeployment(Forward previous, Forward attempted, Tunnel attemptedTunnel, Integer attemptedGrantId,
+                               boolean ingressDirect);
+
     R retrySyncForward(Long forwardId);
+
+    /** 在重试暂停时也检查触发流量上报的旧服务名。 */
+    R retrySyncForward(Long forwardId, String reportedServiceName);
 }

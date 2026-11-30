@@ -63,7 +63,9 @@ func (l *tcpListener) Init(md md.Metadata) (err error) {
 
 	l.logger.Debugf("pp: %d", l.options.ProxyProtocol)
 
-	ln = proxyproto.WrapListener(l.options.ProxyProtocol, ln, 10*time.Second)
+	if l.options.ProxyProtocol > 0 {
+		ln = proxyproto.RequireHeader(ln, 10*time.Second)
+	}
 	ln = metrics.WrapListener(l.options.Service, ln)
 	ln = stats.WrapListener(ln, l.options.Stats)
 	ln = admission.WrapListener(l.options.Admission, ln)

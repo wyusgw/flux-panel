@@ -24,6 +24,9 @@ public class DeviceGroupUpdateDto {
      */
     private Long nodeId;
 
+    @Valid
+    private NodeDto node;
+
     private String direction;
 
     /**

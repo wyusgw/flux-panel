@@ -63,6 +63,6 @@ public class OrderPurchaseTaskHandler implements TaskHandler {
         if (user == null) {
             return R.err("用户不存在");
         }
-        return orderService.purchasePackageForUser(user, packageId, redeemCode);
+        return orderService.purchasePackageForTask(task.getId(), user, packageId, redeemCode);
     }
 }

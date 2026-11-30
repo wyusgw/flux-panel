@@ -2,6 +2,7 @@ package com.admin.common.utils;
 
 import com.admin.entity.DeviceGroup;
 import com.admin.entity.Node;
+import com.admin.entity.PackagePlan;
 import com.admin.entity.User;
 import com.admin.entity.ViteConfig;
 import com.admin.service.DeviceGroupService;
@@ -11,6 +12,7 @@ import com.admin.service.TelegramSendLogService;
 import com.admin.service.UserService;
 import com.admin.service.ViteConfigService;
 import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import lombok.extern.slf4j.Slf4j;
@@ -24,6 +26,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -54,6 +57,9 @@ public class NotificationUtil {
     private static final String DEFAULT_TPL_RENEW_FAILED = "原因：{reason}";
     private static final String DEFAULT_TPL_EXPIRY_REMINDER = "您的套餐将于 {days} 天后到期，请及时续费";
     private static final String DEFAULT_TPL_FLOW_REMINDER = "您的套餐流量已使用 {percent}%，即将用尽，请留意";
+    private static final long MILLIS_PER_DAY = 24 * 60 * 60 * 1000L;
+    private static final int DEFAULT_EXPIRY_REMINDER_DAYS = 7;
+    private static final double DEFAULT_FLOW_ALERT_PERCENT = 90.0;
 
     @Resource
     private UserService userService;
@@ -83,14 +89,13 @@ public class NotificationUtil {
         try {
             if (user == null || isBlank(user.getTelegramChatId())) return;
             if (user.getNotifyPaymentMode() == null || user.getNotifyPaymentMode() != 1) return;
-            String token = getConfigValue("telegram_bot_token");
-            if (isBlank(token)) return;
+            if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return;
 
             Map<String, String> vars = new LinkedHashMap<>();
             vars.put("amount", escapeHtml(amount.toPlainString()));
             vars.put("balance", escapeHtml(newBalance.toPlainString()));
             String text = buildMessage("充值成功", user, render("telegram_tpl_payment_success", DEFAULT_TPL_PAYMENT_SUCCESS, vars));
-            sendWithRetry(user.getId(), user.getTelegramChatId(), text, "PAYMENT_SUCCESS", token);
+            sendWithRetry(user.getId(), user.getTelegramChatId(), text, "PAYMENT_SUCCESS");
         } catch (Exception e) {
             log.warn("发送充值通知失败: {}", e.getMessage());
         }
@@ -102,11 +107,9 @@ public class NotificationUtil {
     public void notifyDeviceStatus(Node node, boolean online) {
         try {
             if (node == null || node.getId() == null) return;
-            String token = getConfigValue("telegram_bot_token");
-            if (isBlank(token)) return;
+            if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return;
 
-            List<DeviceGroup> groups = deviceGroupService.list(new QueryWrapper<DeviceGroup>().eq("node_id", node.getId()));
-            List<Long> nodeGroupIds = groups.stream().map(DeviceGroup::getId).collect(Collectors.toList());
+            List<Long> nodeGroupIds = deviceGroupsOf(node.getId());
 
             List<User> candidates = userService.list(new QueryWrapper<User>()
                     .ne("notify_device_mode", 0)
@@ -114,13 +117,10 @@ public class NotificationUtil {
 
             Map<String, String> vars = new LinkedHashMap<>();
             vars.put("name", escapeHtml(node.getName()));
-            String title = online ? "设备恢复在线" : "设备离线";
             String tplKey = online ? "telegram_tpl_device_online" : "telegram_tpl_device_offline";
             String defaultTpl = online ? DEFAULT_TPL_DEVICE_ONLINE : DEFAULT_TPL_DEVICE_OFFLINE;
             String type = online ? "DEVICE_ONLINE" : "DEVICE_OFFLINE";
             String body = render(tplKey, defaultTpl, vars);
-            // 管理员的设备上下线通知标题前加红/绿圆点 emoji，一眼区分离线与恢复（项目里唯一允许用 emoji 的地方，见类注释）
-            String adminTitle = (online ? EMOJI_GREEN_CIRCLE : EMOJI_RED_CIRCLE) + " [管理员通知] " + title;
 
             // 管理员与普通用户一样只按各自的 notify_device_mode / 设备组范围过滤，
             // 不再无条件接收全部设备上下线通知（否则白名单/黑名单对管理员不生效）。
@@ -128,20 +128,138 @@ public class NotificationUtil {
             // 一个 Telegram 可以关联多个账号，同一条设备通知对它们内容完全相同，所以每个 Telegram 只发一条，并列出涉及的账号
             Map<String, List<User>> recipients = new LinkedHashMap<>();
             for (User candidate : candidates) {
-                if (isBlank(candidate.getTelegramChatId())) continue;
+                if (User.disabledByAdmin(candidate) || isBlank(candidate.getTelegramChatId())) continue;
                 if (!shouldNotifyDevice(candidate, nodeGroupIds)) continue;
                 if (!canSeeNode(candidate, node.getId())) continue;
                 recipients.computeIfAbsent(candidate.getTelegramChatId(), chatId -> new ArrayList<>()).add(candidate);
             }
             for (Map.Entry<String, List<User>> recipient : recipients.entrySet()) {
                 List<User> users = recipient.getValue();
-                boolean anyAdmin = users.stream().anyMatch(user -> user.getRoleId() != null && user.getRoleId() == 0);
-                String text = buildMessage(anyAdmin ? adminTitle : title, users, body);
-                sendWithRetry(users.get(0).getId(), recipient.getKey(), text, type, token);
+                JSONObject payload = new JSONObject();
+                payload.put("nodeId", node.getId());
+                payload.put("recipientIds", users.stream().map(User::getId).collect(Collectors.toList()));
+                payload.put("body", body);
+                sendWithRetry(users.get(0).getId(), recipient.getKey(), buildDeviceMessage(online, users, body), type, payload);
             }
         } catch (Exception e) {
             log.warn("发送设备状态通知失败: {}", e.getMessage());
         }
+    }
+
+    public record QueuedMessage(Long userId, String text) {}
+
+    /** 发出消息前重新确认当前绑定、通知偏好和设备可见性。 */
+    public QueuedMessage prepareQueuedMessage(JSONObject payload) {
+        String type = payload.getString("type");
+        if (type == null) {
+            return null;
+        }
+        String chatId = payload.getString("chatId");
+        if ("DEVICE_ONLINE".equals(type) || "DEVICE_OFFLINE".equals(type)) {
+            Long nodeId = payload.getLong("nodeId");
+            JSONArray recipientIds = payload.getJSONArray("recipientIds");
+            String body = payload.getString("body");
+            if (nodeId == null || recipientIds == null || recipientIds.isEmpty() || body == null) {
+                return null;
+            }
+            boolean online = "DEVICE_ONLINE".equals(type);
+            Node node = nodeService.getById(nodeId);
+            if (node == null || !Objects.equals(node.getStatus(), online ? 1 : 0)) {
+                return null;
+            }
+            List<Long> groupIds = deviceGroupsOf(nodeId);
+            List<User> recipients = userService.listByIds(recipientIds.toJavaList(Long.class)).stream()
+                    .filter(user -> isCurrentRecipient(user, chatId) && shouldNotifyDevice(user, groupIds)
+                            && canSeeNode(user, nodeId))
+                    .collect(Collectors.toList());
+            return recipients.isEmpty() ? null : new QueuedMessage(recipients.get(0).getId(),
+                    buildDeviceMessage(online, recipients, body));
+        }
+
+        Long userId = payload.getLong("userId");
+        User user = userId == null ? null : userService.getById(userId);
+        if (!isCurrentRecipient(user, chatId)) {
+            return null;
+        }
+        boolean enabled = switch (type) {
+            case "PAYMENT_SUCCESS" -> Integer.valueOf(1).equals(user.getNotifyPaymentMode());
+            case "RENEW_SUCCESS", "RENEW_FAILED" -> isNotifyEnabled(user.getNotifyRenewMode());
+            case "EXPIRY_REMINDER" -> isNotifyEnabled(user.getNotifyExpiryMode());
+            case "FLOW_REMINDER" -> isNotifyEnabled(user.getNotifyFlowMode());
+            default -> false;
+        };
+        if (!enabled) {
+            return null;
+        }
+        String text = payload.getString("text");
+        if ("EXPIRY_REMINDER".equals(type)) {
+            long days = daysUntilExpiry(user, System.currentTimeMillis());
+            if (days == 0 || days > getExpiryReminderDays()) {
+                return null;
+            }
+            text = expiryReminderText(user, days);
+        } else if ("FLOW_REMINDER".equals(type)) {
+            double percent = usedFlowPercent(user);
+            if (percent < getFlowReminderThreshold()) {
+                return null;
+            }
+            text = flowReminderText(user, percent);
+        }
+        return new QueuedMessage(userId, text);
+    }
+
+    public static long daysUntilExpiry(User user, long now) {
+        Long expiry = user.getExpTime();
+        return expiry == null || expiry <= now || expiry == PackagePlan.PERMANENT_EXP_TIME
+                ? 0 : (long) Math.ceil((expiry - now) / (double) MILLIS_PER_DAY);
+    }
+
+    public static double usedFlowPercent(User user) {
+        Long flow = user.getFlow();
+        if (flow == null || flow <= 0 || flow == User.UNLIMITED_TRAFFIC_GB) {
+            return 0;
+        }
+        double used = (double) Objects.requireNonNullElse(user.getInFlow(), 0L)
+                + Objects.requireNonNullElse(user.getOutFlow(), 0L);
+        return used / (flow * (double) User.BYTES_PER_GB) * 100.0;
+    }
+
+    public int getExpiryReminderDays() {
+        String value = getConfigValue("telegram_expiry_reminder_days");
+        try {
+            int days = value == null ? 0 : Integer.parseInt(value.trim());
+            return days > 0 ? days : DEFAULT_EXPIRY_REMINDER_DAYS;
+        } catch (NumberFormatException e) {
+            return DEFAULT_EXPIRY_REMINDER_DAYS;
+        }
+    }
+
+    public double getFlowReminderThreshold() {
+        String value = getConfigValue("telegram_flow_reminder_percent");
+        try {
+            double percent = value == null ? 0 : Double.parseDouble(value.trim());
+            return percent > 0 && percent <= 100 ? percent : DEFAULT_FLOW_ALERT_PERCENT;
+        } catch (NumberFormatException e) {
+            return DEFAULT_FLOW_ALERT_PERCENT;
+        }
+    }
+
+    private boolean isCurrentRecipient(User user, String chatId) {
+        return user != null && !User.disabledByAdmin(user) && !isBlank(chatId)
+                && Objects.equals(chatId, user.getTelegramChatId());
+    }
+
+    private List<Long> deviceGroupsOf(Long nodeId) {
+        return deviceGroupService.list(new QueryWrapper<DeviceGroup>().eq("node_id", nodeId)).stream()
+                .map(DeviceGroup::getId).collect(Collectors.toList());
+    }
+
+    private String buildDeviceMessage(boolean online, List<User> users, String body) {
+        String title = online ? "设备恢复在线" : "设备离线";
+        if (users.stream().anyMatch(user -> Integer.valueOf(0).equals(user.getRoleId()))) {
+            title = (online ? EMOJI_GREEN_CIRCLE : EMOJI_RED_CIRCLE) + " [管理员通知] " + title;
+        }
+        return buildMessage(title, users, body);
     }
 
     /**
@@ -151,12 +269,11 @@ public class NotificationUtil {
         try {
             if (user == null || isBlank(user.getTelegramChatId())) return;
             if (!isNotifyEnabled(user.getNotifyRenewMode())) return;
-            String token = getConfigValue("telegram_bot_token");
-            if (isBlank(token)) return;
+            if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return;
             Map<String, String> vars = new LinkedHashMap<>();
             vars.put("amount", escapeHtml(amount.toPlainString()));
             String text = buildMessage("自动续费成功", user, render("telegram_tpl_renew_success", DEFAULT_TPL_RENEW_SUCCESS, vars));
-            sendWithRetry(user.getId(), user.getTelegramChatId(), text, "RENEW_SUCCESS", token);
+            sendWithRetry(user.getId(), user.getTelegramChatId(), text, "RENEW_SUCCESS");
         } catch (Exception e) {
             log.warn("发送自动续费成功通知失败: {}", e.getMessage());
         }
@@ -169,12 +286,11 @@ public class NotificationUtil {
         try {
             if (user == null || isBlank(user.getTelegramChatId())) return;
             if (!isNotifyEnabled(user.getNotifyRenewMode())) return;
-            String token = getConfigValue("telegram_bot_token");
-            if (isBlank(token)) return;
+            if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return;
             Map<String, String> vars = new LinkedHashMap<>();
             vars.put("reason", escapeHtml(isBlank(reason) ? "未知错误" : reason));
             String text = buildMessage("自动续费失败", user, render("telegram_tpl_renew_failed", DEFAULT_TPL_RENEW_FAILED, vars));
-            sendWithRetry(user.getId(), user.getTelegramChatId(), text, "RENEW_FAILED", token);
+            sendWithRetry(user.getId(), user.getTelegramChatId(), text, "RENEW_FAILED");
         } catch (Exception e) {
             log.warn("发送自动续费失败通知失败: {}", e.getMessage());
         }
@@ -183,37 +299,43 @@ public class NotificationUtil {
     /**
      * 套餐即将到期提醒
      */
-    public void notifyExpiryReminder(User user, long diffDays) {
+    public boolean notifyExpiryReminder(User user, long diffDays) {
         try {
-            if (user == null || isBlank(user.getTelegramChatId())) return;
-            if (!isNotifyEnabled(user.getNotifyExpiryMode())) return;
-            String token = getConfigValue("telegram_bot_token");
-            if (isBlank(token)) return;
-            Map<String, String> vars = new LinkedHashMap<>();
-            vars.put("days", String.valueOf(Math.max(diffDays, 0)));
-            String text = buildMessage("套餐到期提醒", user, render("telegram_tpl_expiry_reminder", DEFAULT_TPL_EXPIRY_REMINDER, vars));
-            sendWithRetry(user.getId(), user.getTelegramChatId(), text, "EXPIRY_REMINDER", token);
+            if (user == null || isBlank(user.getTelegramChatId())) return false;
+            if (!isNotifyEnabled(user.getNotifyExpiryMode())) return false;
+            if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return false;
+            return sendWithRetry(user.getId(), user.getTelegramChatId(), expiryReminderText(user, diffDays), "EXPIRY_REMINDER");
         } catch (Exception e) {
             log.warn("发送到期提醒失败: {}", e.getMessage());
         }
+        return false;
     }
 
     /**
      * 流量即将用尽提醒
      */
-    public void notifyFlowReminder(User user, double usedPercent) {
+    public boolean notifyFlowReminder(User user, double usedPercent) {
         try {
-            if (user == null || isBlank(user.getTelegramChatId())) return;
-            if (!isNotifyEnabled(user.getNotifyFlowMode())) return;
-            String token = getConfigValue("telegram_bot_token");
-            if (isBlank(token)) return;
-            Map<String, String> vars = new LinkedHashMap<>();
-            vars.put("percent", String.format("%.0f", usedPercent));
-            String text = buildMessage("流量提醒", user, render("telegram_tpl_flow_reminder", DEFAULT_TPL_FLOW_REMINDER, vars));
-            sendWithRetry(user.getId(), user.getTelegramChatId(), text, "FLOW_REMINDER", token);
+            if (user == null || isBlank(user.getTelegramChatId())) return false;
+            if (!isNotifyEnabled(user.getNotifyFlowMode())) return false;
+            if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return false;
+            return sendWithRetry(user.getId(), user.getTelegramChatId(), flowReminderText(user, usedPercent), "FLOW_REMINDER");
         } catch (Exception e) {
             log.warn("发送流量提醒失败: {}", e.getMessage());
         }
+        return false;
+    }
+
+    private String expiryReminderText(User user, long days) {
+        String body = render("telegram_tpl_expiry_reminder", DEFAULT_TPL_EXPIRY_REMINDER,
+                Map.of("days", String.valueOf(Math.max(days, 0))));
+        return buildMessage("套餐到期提醒", user, body);
+    }
+
+    private String flowReminderText(User user, double percent) {
+        String body = render("telegram_tpl_flow_reminder", DEFAULT_TPL_FLOW_REMINDER,
+                Map.of("percent", String.format("%.0f", percent)));
+        return buildMessage("流量提醒", user, body);
     }
 
     /**
@@ -319,20 +441,37 @@ public class NotificationUtil {
      * 发送失败则留在队列里由定时兜底扫描自动重试；发送记录由 TelegramNotifyTaskHandler 在每次发送尝试后写入。
      * 不阻塞/不影响当前调用方的主流程
      */
-    private void sendWithRetry(Long userId, String chatId, String text, String type, String token) {
+    private boolean sendWithRetry(Long userId, String chatId, String text, String type) {
+        return sendWithRetry(userId, chatId, text, type, new JSONObject());
+    }
+
+    private boolean sendWithRetry(Long userId, String chatId, String text, String type, JSONObject payload) {
+        Long queueId;
         try {
-            JSONObject payload = new JSONObject();
             payload.put("userId", userId);
             payload.put("type", type);
             payload.put("chatId", chatId);
             payload.put("text", text);
             payload.put("parseMode", PARSE_MODE_HTML);
             payload.put("summary", "Telegram 通知：" + (text.length() > 40 ? text.substring(0, 40) + "..." : text));
-            Long queueId = taskQueueService.enqueue("TELEGRAM_NOTIFY", null, payload.toJSONString(), Collections.emptyList(), null);
-            taskQueueService.dispatch(queueId);
+            queueId = taskQueueService.enqueue("TELEGRAM_NOTIFY", null, payload.toJSONString(), Collections.emptyList(), null);
         } catch (Exception e) {
             log.warn("登记 Telegram 通知任务失败: {}", e.getMessage());
+            return false;
         }
+        if (queueId == null) {
+            return false;
+        }
+        try {
+            taskQueueService.dispatch(queueId);
+        } catch (RuntimeException e) {
+            log.warn("Telegram 通知已入队，等待定时任务执行: {}", e.getMessage());
+        }
+        return true;
+    }
+
+    public boolean isTelegramEnabled() {
+        return "true".equals(getConfigValue("telegram_enabled"));
     }
 
     private String getConfigValue(String name) {

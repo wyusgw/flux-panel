@@ -109,22 +109,29 @@ func main() {
 	// 加载配置文件
 	config, err := LoadConfig("config.json")
 	if err != nil {
-		fmt.Println("配置加载失败: %v\n", err)
+		fmt.Printf("配置加载失败: %v\n", err)
 		fmt.Println("请确保当前目录存在 config.json 文件")
 		os.Exit(1)
 	}
 
-	fmt.Println("配置加载成功 - addr: %s", config.Addr)
+	service.SetProtocolBlock(config.Http, config.Tls, config.Socks, config.Ss)
+	fmt.Printf("配置加载成功 - addr: %s\n", config.Addr)
 
 	log := xlogger.NewLogger()
 	logger.SetDefault(log)
 
-	wsReporter := socket.StartWebSocketReporterWithConfig(config.Addr, config.Secret, config.Http, config.Tls, config.Socks, config.Ss, "1.2.7")
-	defer wsReporter.Stop()
 	service.SetHTTPReportURL(config.Addr, config.Secret)
 	if err := service.SetReportProxy(config.Proxy); err != nil {
 		fmt.Printf("代理配置无效，上报将直连面板: %v\n", err)
 	}
+	if err := service.StartTrafficOutbox(".traffic-outbox"); err != nil {
+		logger.Default().Fatalf("无法初始化流量补送目录: %v", err)
+	}
+	spoolContext, stopSpool := context.WithCancel(context.Background())
+	defer stopSpool()
+	go service.RestoreTrafficSpoolAliases(spoolContext)
+	wsReporter := socket.StartWebSocketReporterWithConfig(config.Addr, config.Secret, config.Http, config.Tls, config.Socks, config.Ss, "1.2.9")
+	defer wsReporter.Stop()
 
 	p := &program{}
 	if err := svc.Run(p); err != nil {

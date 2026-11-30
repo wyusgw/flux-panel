@@ -57,6 +57,25 @@ class ReadOnlyInterceptorTest {
     }
 
     @Test
+    void passwordResetRejectsOldSessionsAndAcceptsNewLogin() {
+        User account = user(0, 1, 0);
+        when(userMapper.selectById(any())).thenReturn(account);
+        JwtInterceptor authentication = new JwtInterceptor(userMapper);
+        String oldToken = JwtUtil.generateToken(account);
+        assertTrue(authentication.preHandle(request("/api/v1/user/userPackage", oldToken),
+                new MockHttpServletResponse(), new Object()));
+
+        account.setSessionVersion("new-version");
+        assertThrows(com.admin.common.exception.UnauthorizedException.class, () ->
+                authentication.preHandle(request("/api/v1/user/userPackage", oldToken),
+                        new MockHttpServletResponse(), new Object()));
+        assertThrows(com.admin.common.exception.UnauthorizedException.class, () ->
+                call(request("/api/v1/config/list", oldToken)));
+        assertTrue(authentication.preHandle(request("/api/v1/user/userPackage", JwtUtil.generateToken(account)),
+                new MockHttpServletResponse(), new Object()));
+    }
+
+    @Test
     void demoAdminReadsAreMarkedForMasking() {
         User demo = user(0, 1, 1);
         when(userMapper.selectById(any())).thenReturn(demo);

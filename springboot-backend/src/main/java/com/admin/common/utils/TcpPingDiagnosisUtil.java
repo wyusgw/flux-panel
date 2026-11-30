@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * TCP ping 诊断的共用实现：转发规则诊断（ForwardServiceImpl.diagnoseForward）与
@@ -126,6 +127,14 @@ public class TcpPingDiagnosisUtil {
         }
     }
 
+    public static String planVersion(List<Probe> probes) {
+        List<List<Object>> plan = probes.stream().map(probe -> java.util.Arrays.<Object>asList(
+                probe.node.getId(), probe.targetIp, probe.targetPort, probe.leg, probe.groupId, probe.description))
+                .toList();
+        return org.springframework.util.DigestUtils.md5DigestAsHex(
+                com.alibaba.fastjson.JSON.toJSONBytes(plan));
+    }
+
     /** 按首次诊断的次数执行一个探测 */
     public static TcpPingDiagnosisResult run(Probe probe) {
         return run(probe, getPingCount());
@@ -137,16 +146,27 @@ public class TcpPingDiagnosisUtil {
 
     /** 在允许的探测里找与前端点开的那一段（段类型 + 目标地址 + 端口）一致的，找不到返回 null，避免借接口让节点去测任意地址 */
     public static Probe findProbe(List<Probe> probes, String leg, String targetIp, Integer targetPort) {
+        return findProbe(probes, leg, targetIp, targetPort, null);
+    }
+
+    /** 节点与目标都必须属于规则的诊断段。旧请求未传节点时，只接受能唯一确定来源的目标。 */
+    public static Probe findProbe(List<Probe> probes, String leg, String targetIp, Integer targetPort, Long nodeId) {
         if (targetIp == null || targetPort == null) {
             return null;
         }
+        Probe match = null;
         for (Probe probe : probes) {
-            if (probe.targetIp.equals(targetIp) && probe.targetPort == targetPort
-                    && (leg == null ? probe.leg == null : leg.equals(probe.leg))) {
-                return probe;
+            if (!Objects.equals(targetIp, probe.targetIp) || probe.targetPort != targetPort
+                    || !Objects.equals(leg, probe.leg) || (nodeId != null && !nodeId.equals(probe.node.getId()))) {
+                continue;
+            }
+            if (match == null) {
+                match = probe;
+            } else if (!Objects.equals(match.node.getId(), probe.node.getId())) {
+                return null;
             }
         }
-        return null;
+        return match;
     }
 
     /**

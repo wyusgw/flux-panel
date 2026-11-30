@@ -114,6 +114,8 @@ class NotificationUtilTest {
     @Test
     void queuedReminderRechecksCurrentBindingAndPreference() {
         User alice = user(1, "alice", 1, "100");
+        alice.setFlow(100L);
+        alice.setInFlow(90 * User.BYTES_PER_GB);
         notification.notifyFlowReminder(alice, 90);
         JSONObject queued = sent().get(0);
         when(userService.getById(1L)).thenReturn(alice);
@@ -127,6 +129,27 @@ class NotificationUtilTest {
     }
 
     @Test
+    void queuedRemindersUseCurrentUsageAndExpiry() {
+        User alice = user(1, "alice", 1, "100");
+        alice.setFlow(100L);
+        alice.setInFlow(95 * User.BYTES_PER_GB);
+        alice.setExpTime(System.currentTimeMillis() + 60_000);
+        when(userService.getById(1L)).thenReturn(alice);
+        notification.notifyFlowReminder(alice, 95);
+        notification.notifyExpiryReminder(alice, 1);
+        List<JSONObject> queued = sent();
+
+        alice.setInFlow(92 * User.BYTES_PER_GB);
+        assertTrue(notification.prepareQueuedMessage(queued.get(0)).text().contains("92%"));
+        assertTrue(notification.prepareQueuedMessage(queued.get(1)).text().contains("1 天"));
+
+        alice.setInFlow(0L);
+        alice.setExpTime(System.currentTimeMillis() + java.time.Duration.ofDays(30).toMillis());
+        assertEquals(null, notification.prepareQueuedMessage(queued.get(0)));
+        assertEquals(null, notification.prepareQueuedMessage(queued.get(1)));
+    }
+
+    @Test
     void queuedDeviceAlertRebuildsTheSharedMessageForEligibleAccounts() {
         User admin = user(1, "root", 0, "100");
         User alice = user(2, "alice", 1, "100");
@@ -134,6 +157,7 @@ class NotificationUtilTest {
         JSONObject queued = sent().get(0);
         Node node = new Node();
         node.setId(1L);
+        node.setStatus(0);
         when(nodeService.getById(1L)).thenReturn(node);
         when(userService.listByIds(Arrays.asList(1L, 2L))).thenReturn(Arrays.asList(admin, alice));
         admin.setTelegramChatId(null);
@@ -143,6 +167,8 @@ class NotificationUtilTest {
         assertTrue(message.text().contains("alice"));
         assertFalse(message.text().contains("root"));
         assertFalse(message.text().contains("[管理员通知]"));
+        node.setStatus(1);
+        assertEquals(null, notification.prepareQueuedMessage(queued));
     }
 
     private void deviceOffline(User... candidates) {

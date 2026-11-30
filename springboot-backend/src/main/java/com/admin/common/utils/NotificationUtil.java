@@ -2,6 +2,7 @@ package com.admin.common.utils;
 
 import com.admin.entity.DeviceGroup;
 import com.admin.entity.Node;
+import com.admin.entity.PackagePlan;
 import com.admin.entity.User;
 import com.admin.entity.ViteConfig;
 import com.admin.service.DeviceGroupService;
@@ -56,6 +57,9 @@ public class NotificationUtil {
     private static final String DEFAULT_TPL_RENEW_FAILED = "原因：{reason}";
     private static final String DEFAULT_TPL_EXPIRY_REMINDER = "您的套餐将于 {days} 天后到期，请及时续费";
     private static final String DEFAULT_TPL_FLOW_REMINDER = "您的套餐流量已使用 {percent}%，即将用尽，请留意";
+    private static final long MILLIS_PER_DAY = 24 * 60 * 60 * 1000L;
+    private static final int DEFAULT_EXPIRY_REMINDER_DAYS = 7;
+    private static final double DEFAULT_FLOW_ALERT_PERCENT = 90.0;
 
     @Resource
     private UserService userService;
@@ -155,8 +159,12 @@ public class NotificationUtil {
             Long nodeId = payload.getLong("nodeId");
             JSONArray recipientIds = payload.getJSONArray("recipientIds");
             String body = payload.getString("body");
-            if (nodeId == null || recipientIds == null || recipientIds.isEmpty() || body == null
-                    || nodeService.getById(nodeId) == null) {
+            if (nodeId == null || recipientIds == null || recipientIds.isEmpty() || body == null) {
+                return null;
+            }
+            boolean online = "DEVICE_ONLINE".equals(type);
+            Node node = nodeService.getById(nodeId);
+            if (node == null || !Objects.equals(node.getStatus(), online ? 1 : 0)) {
                 return null;
             }
             List<Long> groupIds = deviceGroupsOf(nodeId);
@@ -165,7 +173,7 @@ public class NotificationUtil {
                             && canSeeNode(user, nodeId))
                     .collect(Collectors.toList());
             return recipients.isEmpty() ? null : new QueuedMessage(recipients.get(0).getId(),
-                    buildDeviceMessage("DEVICE_ONLINE".equals(type), recipients, body));
+                    buildDeviceMessage(online, recipients, body));
         }
 
         Long userId = payload.getLong("userId");
@@ -180,7 +188,60 @@ public class NotificationUtil {
             case "FLOW_REMINDER" -> isNotifyEnabled(user.getNotifyFlowMode());
             default -> false;
         };
-        return enabled ? new QueuedMessage(userId, payload.getString("text")) : null;
+        if (!enabled) {
+            return null;
+        }
+        String text = payload.getString("text");
+        if ("EXPIRY_REMINDER".equals(type)) {
+            long days = daysUntilExpiry(user, System.currentTimeMillis());
+            if (days == 0 || days > getExpiryReminderDays()) {
+                return null;
+            }
+            text = expiryReminderText(user, days);
+        } else if ("FLOW_REMINDER".equals(type)) {
+            double percent = usedFlowPercent(user);
+            if (percent < getFlowReminderThreshold()) {
+                return null;
+            }
+            text = flowReminderText(user, percent);
+        }
+        return new QueuedMessage(userId, text);
+    }
+
+    public static long daysUntilExpiry(User user, long now) {
+        Long expiry = user.getExpTime();
+        return expiry == null || expiry <= now || expiry == PackagePlan.PERMANENT_EXP_TIME
+                ? 0 : (long) Math.ceil((expiry - now) / (double) MILLIS_PER_DAY);
+    }
+
+    public static double usedFlowPercent(User user) {
+        Long flow = user.getFlow();
+        if (flow == null || flow <= 0 || flow == User.UNLIMITED_TRAFFIC_GB) {
+            return 0;
+        }
+        double used = (double) Objects.requireNonNullElse(user.getInFlow(), 0L)
+                + Objects.requireNonNullElse(user.getOutFlow(), 0L);
+        return used / (flow * (double) User.BYTES_PER_GB) * 100.0;
+    }
+
+    public int getExpiryReminderDays() {
+        String value = getConfigValue("telegram_expiry_reminder_days");
+        try {
+            int days = value == null ? 0 : Integer.parseInt(value.trim());
+            return days > 0 ? days : DEFAULT_EXPIRY_REMINDER_DAYS;
+        } catch (NumberFormatException e) {
+            return DEFAULT_EXPIRY_REMINDER_DAYS;
+        }
+    }
+
+    public double getFlowReminderThreshold() {
+        String value = getConfigValue("telegram_flow_reminder_percent");
+        try {
+            double percent = value == null ? 0 : Double.parseDouble(value.trim());
+            return percent > 0 && percent <= 100 ? percent : DEFAULT_FLOW_ALERT_PERCENT;
+        } catch (NumberFormatException e) {
+            return DEFAULT_FLOW_ALERT_PERCENT;
+        }
     }
 
     private boolean isCurrentRecipient(User user, String chatId) {
@@ -243,10 +304,7 @@ public class NotificationUtil {
             if (user == null || isBlank(user.getTelegramChatId())) return false;
             if (!isNotifyEnabled(user.getNotifyExpiryMode())) return false;
             if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return false;
-            Map<String, String> vars = new LinkedHashMap<>();
-            vars.put("days", String.valueOf(Math.max(diffDays, 0)));
-            String text = buildMessage("套餐到期提醒", user, render("telegram_tpl_expiry_reminder", DEFAULT_TPL_EXPIRY_REMINDER, vars));
-            return sendWithRetry(user.getId(), user.getTelegramChatId(), text, "EXPIRY_REMINDER");
+            return sendWithRetry(user.getId(), user.getTelegramChatId(), expiryReminderText(user, diffDays), "EXPIRY_REMINDER");
         } catch (Exception e) {
             log.warn("发送到期提醒失败: {}", e.getMessage());
         }
@@ -261,14 +319,23 @@ public class NotificationUtil {
             if (user == null || isBlank(user.getTelegramChatId())) return false;
             if (!isNotifyEnabled(user.getNotifyFlowMode())) return false;
             if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return false;
-            Map<String, String> vars = new LinkedHashMap<>();
-            vars.put("percent", String.format("%.0f", usedPercent));
-            String text = buildMessage("流量提醒", user, render("telegram_tpl_flow_reminder", DEFAULT_TPL_FLOW_REMINDER, vars));
-            return sendWithRetry(user.getId(), user.getTelegramChatId(), text, "FLOW_REMINDER");
+            return sendWithRetry(user.getId(), user.getTelegramChatId(), flowReminderText(user, usedPercent), "FLOW_REMINDER");
         } catch (Exception e) {
             log.warn("发送流量提醒失败: {}", e.getMessage());
         }
         return false;
+    }
+
+    private String expiryReminderText(User user, long days) {
+        String body = render("telegram_tpl_expiry_reminder", DEFAULT_TPL_EXPIRY_REMINDER,
+                Map.of("days", String.valueOf(Math.max(days, 0))));
+        return buildMessage("套餐到期提醒", user, body);
+    }
+
+    private String flowReminderText(User user, double percent) {
+        String body = render("telegram_tpl_flow_reminder", DEFAULT_TPL_FLOW_REMINDER,
+                Map.of("percent", String.format("%.0f", percent)));
+        return buildMessage("流量提醒", user, body);
     }
 
     /**

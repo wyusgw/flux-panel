@@ -38,13 +38,6 @@ import java.util.List;
 @EnableScheduling
 public class ExpiryReminderAsync {
 
-    // 永久套餐到期时间哨兵值，与购买套餐一致（9999-09-09 08:09:09）；旧的 2099-12-31 也远在提醒 / 续费窗口之外，同样不会被处理
-    private static final long PERMANENT_EXP_TIME = com.admin.entity.PackagePlan.PERMANENT_EXP_TIME;
-    // 与 dashboard.tsx 的“无限流量”哨兵值保持一致
-    private static final long UNLIMITED_FLOW = 99999L;
-    private static final long GB = 1024L * 1024L * 1024L;
-    private static final int DEFAULT_EXPIRY_REMINDER_DAYS = 7;
-    private static final double DEFAULT_FLOW_ALERT_PERCENT = 90.0;
     private static final int DEFAULT_REMINDER_HOUR = 9;
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
@@ -78,8 +71,8 @@ public class ExpiryReminderAsync {
     private void doRemind() {
         String today = LocalDate.now().format(DATE_FORMAT);
         long now = System.currentTimeMillis();
-        int expiryReminderDays = getConfiguredExpiryReminderDays();
-        double flowAlertPercent = getConfiguredFlowAlertPercent();
+        int expiryReminderDays = notificationUtil.getExpiryReminderDays();
+        double flowAlertPercent = notificationUtil.getFlowReminderThreshold();
 
         List<User> users = userService.list(new QueryWrapper<User>().select("id").isNotNull("telegram_chat_id")
                 .and(query -> query.nested(expiry -> expiry.eq("notify_expiry_mode", 1)
@@ -110,24 +103,16 @@ public class ExpiryReminderAsync {
         boolean flowQueued = false;
 
         if (!today.equals(user.getTelegramLastExpiryReminderDate())) {
-            Long expTime = user.getExpTime();
-            if (expTime != null && expTime != PERMANENT_EXP_TIME) {
-                long diffDays = (long) Math.ceil((expTime - now) / (double) (24 * 60 * 60 * 1000));
-                if (diffDays > 0 && diffDays <= expiryReminderDays) {
-                    expiryQueued = notificationUtil.notifyExpiryReminder(user, diffDays);
-                }
+            long diffDays = NotificationUtil.daysUntilExpiry(user, now);
+            if (diffDays > 0 && diffDays <= expiryReminderDays) {
+                expiryQueued = notificationUtil.notifyExpiryReminder(user, diffDays);
             }
         }
 
         if (!today.equals(user.getTelegramLastFlowReminderDate())) {
-            Long flow = user.getFlow();
-            if (flow != null && flow > 0 && flow != UNLIMITED_FLOW) {
-                long used = (user.getInFlow() != null ? user.getInFlow() : 0L)
-                        + (user.getOutFlow() != null ? user.getOutFlow() : 0L);
-                double percent = used / (flow * (double) GB) * 100.0;
-                if (percent >= flowAlertPercent) {
-                    flowQueued = notificationUtil.notifyFlowReminder(user, percent);
-                }
+            double percent = NotificationUtil.usedFlowPercent(user);
+            if (percent >= flowAlertPercent) {
+                flowQueued = notificationUtil.notifyFlowReminder(user, percent);
             }
         }
 
@@ -148,28 +133,6 @@ public class ExpiryReminderAsync {
             return (hour >= 0 && hour <= 23) ? hour : DEFAULT_REMINDER_HOUR;
         } catch (NumberFormatException e) {
             return DEFAULT_REMINDER_HOUR;
-        }
-    }
-
-    private int getConfiguredExpiryReminderDays() {
-        String value = getConfigValue("telegram_expiry_reminder_days");
-        if (value == null || value.isEmpty()) return DEFAULT_EXPIRY_REMINDER_DAYS;
-        try {
-            int days = Integer.parseInt(value.trim());
-            return days > 0 ? days : DEFAULT_EXPIRY_REMINDER_DAYS;
-        } catch (NumberFormatException e) {
-            return DEFAULT_EXPIRY_REMINDER_DAYS;
-        }
-    }
-
-    private double getConfiguredFlowAlertPercent() {
-        String value = getConfigValue("telegram_flow_reminder_percent");
-        if (value == null || value.isEmpty()) return DEFAULT_FLOW_ALERT_PERCENT;
-        try {
-            double percent = Double.parseDouble(value.trim());
-            return (percent > 0 && percent <= 100) ? percent : DEFAULT_FLOW_ALERT_PERCENT;
-        } catch (NumberFormatException e) {
-            return DEFAULT_FLOW_ALERT_PERCENT;
         }
     }
 

@@ -1,9 +1,10 @@
 import { ResetFlowDialog } from "@/components/reset-flow-dialog";
-import { OfflineScriptDownload } from "@/components/offline-script-download";
+import { OfflineDeploymentDownloads, type OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
+import { CopyableCommand } from "@/components/copyable-command";
 import { formatFlow } from "@/utils/format-flow";
 import { showApiFailure } from "@/components/error-dialog";
 import { TipButton } from "@/components/tip-button";
-import { ApiOutlined, CopyOutlined, FireOutlined, KeyOutlined, SettingOutlined } from "@/components/ant-icons";
+import { ApiOutlined, FireOutlined, KeyOutlined, SettingOutlined } from "@/components/ant-icons";
 import { GroupManageDrawer } from "@/components/group-manage-drawer";
 import { useState, useEffect } from "react";
 import type { Selection } from "@react-types/shared";
@@ -77,7 +78,7 @@ interface InstallInfo {
   commandAuto: string;
   commandOverseas: string;
   offlineCommand: string;
-  downloadUrls: { offlineAmd64: string; offlineArm64: string; offlineScript?: string };
+  downloadUrls: OfflineDownloadUrls;
 }
 
 const DEFAULT_FORM: GroupForm = {
@@ -105,10 +106,6 @@ const DockIcon = ({ className }: { className?: string }) => (
 
 const KeyIcon = ({ className }: { className?: string }) => (
   <KeyOutlined className={className} />
-);
-
-const IconCopy = () => (
-  <CopyOutlined />
 );
 
 export default function SingleTunnelPage() {
@@ -679,28 +676,14 @@ export default function SingleTunnelPage() {
               </ModalHeader>
               <ModalBody>
                 <div className="space-y-4 text-sm">
-                  <div className="space-y-2">
-                    <div className="text-default-600">请按目标机器的架构下载离线包。</div>
-                    <div className="flex flex-col gap-1">
-                      <a className="text-primary underline break-all" href={offlineInfo?.downloadUrls.offlineAmd64} target="_blank" rel="noopener noreferrer">flux-panel-offline-amd64.zip（x86_64）</a>
-                      <a className="text-primary underline break-all" href={offlineInfo?.downloadUrls.offlineArm64} target="_blank" rel="noopener noreferrer">flux-panel-offline-arm64.zip（aarch64）</a>
-                    </div>
-                    <OfflineScriptDownload url={offlineInfo?.downloadUrls.offlineScript} />
-                  </div>
+                  <OfflineDeploymentDownloads urls={offlineInfo?.downloadUrls} onCopy={copyToClipboard} />
 
                   <div className="space-y-2 pt-1 border-t border-default-100">
                     <div className="text-default-600 pt-3">『{offlineTitle}』的离线对接命令：</div>
-                    <div className="relative bg-default-100 dark:bg-content2 rounded-lg p-3 pr-10">
-                      <code className="block font-mono text-xs whitespace-pre-wrap break-all text-foreground">{offlineInfo?.offlineCommand}</code>
-                      <button
-                        type="button"
-                        className="absolute right-2 top-2 text-default-400 hover:text-foreground"
-                        title="复制命令"
-                        onClick={() => offlineInfo && copyToClipboard(offlineInfo.offlineCommand, '已复制离线对接命令')}
-                      >
-                        <IconCopy />
-                      </button>
-                    </div>
+                    <CopyableCommand
+                      command={offlineInfo?.offlineCommand}
+                      onCopy={command => copyToClipboard(command, '已复制离线对接命令')}
+                    />
                   </div>
 
                   <p className="text-default-500 text-xs leading-relaxed">

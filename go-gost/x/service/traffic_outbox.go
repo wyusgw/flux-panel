@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -26,10 +27,20 @@ type pendingStream struct {
 	last      uint64
 }
 
+const (
+	maxTrafficOutboxFiles = 4096
+	maxTrafficOutboxBytes = 64 << 20
+)
+
+var errTrafficOutboxFull = errors.New("流量补送目录已满，等待面板确认已有报告")
+
 type trafficOutbox struct {
-	directory string
-	mu        sync.Mutex
-	streams   map[string]pendingStream
+	directory    string
+	mu           sync.Mutex
+	streams      map[string]pendingStream
+	loaded       map[string]bool
+	pendingFiles int
+	pendingBytes int64
 }
 
 var trafficReports *trafficOutbox
@@ -53,6 +64,12 @@ func StartTrafficOutbox(directory string) error {
 }
 
 func (o *trafficOutbox) restore(directory string) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.loaded[directory] {
+		return nil
+	}
+
 	dir, err := os.Open(directory)
 	if err != nil {
 		return err
@@ -60,6 +77,8 @@ func (o *trafficOutbox) restore(directory string) error {
 	defer dir.Close()
 
 	streams := make(map[string]pendingStream)
+	var count int
+	var size int64
 	for {
 		files, err := dir.Readdirnames(256)
 		for _, name := range files {
@@ -67,6 +86,16 @@ func (o *trafficOutbox) restore(directory string) error {
 			if !valid {
 				continue
 			}
+			info, statErr := os.Stat(filepath.Join(directory, name))
+			if os.IsNotExist(statErr) {
+				continue
+			}
+			if statErr != nil {
+				return statErr
+			}
+			count++
+			size += info.Size()
+
 			pending, exists := streams[stream]
 			if !exists {
 				pending = pendingStream{directory: directory, first: sequence, last: sequence}
@@ -83,8 +112,12 @@ func (o *trafficOutbox) restore(directory string) error {
 			return err
 		}
 	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
+	if o.loaded == nil {
+		o.loaded = make(map[string]bool)
+	}
+	o.loaded[directory] = true
+	o.pendingFiles += count
+	o.pendingBytes += size
 	for stream, pending := range streams {
 		if _, active := o.streams[stream]; !active {
 			o.streams[stream] = pending
@@ -216,6 +249,12 @@ func (report TrafficReportItem) fileName() string {
 }
 
 func (o *trafficOutbox) checkWritable() error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.pendingFiles >= maxTrafficOutboxFiles || o.pendingBytes >= maxTrafficOutboxBytes {
+		return errTrafficOutboxFull
+	}
+
 	file, err := os.CreateTemp(o.directory, ".report-check-*")
 	if err != nil {
 		return err
@@ -235,13 +274,34 @@ func (o *trafficOutbox) checkWritable() error {
 }
 
 func (o *trafficOutbox) save(report TrafficReportItem) error {
+	data, err := json.Marshal(report)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(o.directory, report.fileName())
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var previousSize int64
+	additionalFiles := 1
+	if info, statErr := os.Stat(path); statErr == nil {
+		previousSize = info.Size()
+		additionalFiles = 0
+	} else if !os.IsNotExist(statErr) {
+		return statErr
+	}
+	additionalBytes := int64(len(data)) - previousSize
+	if (additionalFiles > 0 && o.pendingFiles >= maxTrafficOutboxFiles) ||
+		(additionalBytes > 0 && additionalBytes > maxTrafficOutboxBytes-o.pendingBytes) {
+		return errTrafficOutboxFull
+	}
+
 	file, err := os.CreateTemp(o.directory, ".report-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
-	if err := json.NewEncoder(file).Encode(report); err != nil {
+	if _, err := file.Write(data); err != nil {
 		return err
 	}
 	if err := file.Sync(); err != nil {
@@ -250,15 +310,15 @@ func (o *trafficOutbox) save(report TrafficReportItem) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(file.Name(), filepath.Join(o.directory, report.fileName())); err != nil {
+	if err := os.Rename(file.Name(), path); err != nil {
 		return err
 	}
+	o.pendingFiles += additionalFiles
+	o.pendingBytes += additionalBytes
 	if err := syncDirectory(o.directory); err != nil {
 		return err
 	}
 
-	o.mu.Lock()
-	defer o.mu.Unlock()
 	stream := report.StreamID
 	pending, running := o.streams[stream]
 	if !running {
@@ -278,6 +338,24 @@ func syncDirectory(path string) error {
 	}
 	defer dir.Close()
 	return dir.Sync()
+}
+
+func (o *trafficOutbox) removeAcknowledged(path string) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	info, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+	o.pendingFiles--
+	o.pendingBytes -= info.Size()
+	return nil
 }
 
 func (o *trafficOutbox) send(stream string) {
@@ -305,10 +383,7 @@ func (o *trafficOutbox) send(stream string) {
 			var ok bool
 			ok, err = sendTrafficReport(context.Background(), report)
 			if err == nil && ok {
-				err = os.Remove(path)
-				if os.IsNotExist(err) {
-					err = nil
-				}
+				err = o.removeAcknowledged(path)
 			} else if err == nil {
 				err = fmt.Errorf("面板未确认流量上报")
 			}

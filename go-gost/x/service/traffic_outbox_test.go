@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -234,6 +235,72 @@ func TestOutboxWriteFailureDoesNotAdvanceStream(t *testing.T) {
 	}
 	if len(outbox.streams) != 0 {
 		t.Fatal("failed disk write advanced the stream")
+	}
+}
+
+func TestFullOutboxPreservesReportsUntilAcknowledged(t *testing.T) {
+	stream := xid.New().String()
+	first := TrafficReportItem{StreamID: stream, Sequence: 1, D: 17}
+	second := TrafficReportItem{StreamID: stream, Sequence: 2, D: 17}
+	for _, limit := range []string{"files", "bytes"} {
+		t.Run(limit, func(t *testing.T) {
+			outbox := &trafficOutbox{directory: t.TempDir(), streams: map[string]pendingStream{stream: {first: 1}}}
+			if limit == "files" {
+				outbox.pendingFiles = maxTrafficOutboxFiles - 1
+			} else {
+				data, err := json.Marshal(first)
+				if err != nil {
+					t.Fatal(err)
+				}
+				outbox.pendingBytes = maxTrafficOutboxBytes - int64(len(data))
+			}
+			if err := outbox.save(first); err != nil {
+				t.Fatal(err)
+			}
+			if err := outbox.save(second); !errors.Is(err, errTrafficOutboxFull) {
+				t.Fatalf("expected a full outbox, got %v", err)
+			}
+			if pending := outbox.streams[stream]; pending.last != first.Sequence {
+				t.Fatalf("full outbox changed the pending sequence: %+v", pending)
+			}
+			firstPath := filepath.Join(outbox.directory, first.fileName())
+			if _, err := os.Stat(firstPath); err != nil {
+				t.Fatalf("pending report was removed: %v", err)
+			}
+			if err := outbox.removeAcknowledged(firstPath); err != nil {
+				t.Fatal(err)
+			}
+			if err := outbox.save(second); err != nil {
+				t.Fatalf("acknowledgment did not release capacity: %v", err)
+			}
+		})
+	}
+}
+
+func TestRestoredSpoolUsesSharedCapacityOnce(t *testing.T) {
+	stream := xid.New().String()
+	previous := t.TempDir()
+	report := TrafficReportItem{StreamID: stream, Sequence: 1, D: 17}
+	path := filepath.Join(previous, report.fileName())
+	data, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outbox := &trafficOutbox{directory: t.TempDir(), pendingBytes: maxTrafficOutboxBytes - int64(len(data)),
+		streams: map[string]pendingStream{stream: {directory: previous, first: 1, last: 1}}}
+	for i := 0; i < 2; i++ {
+		if err := outbox.restore(previous); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if outbox.pendingFiles != 1 || outbox.pendingBytes != maxTrafficOutboxBytes {
+		t.Fatalf("unexpected recovered usage: %d files, %d bytes", outbox.pendingFiles, outbox.pendingBytes)
+	}
+	if err := outbox.save(TrafficReportItem{StreamID: xid.New().String(), Sequence: 1}); !errors.Is(err, errTrafficOutboxFull) {
+		t.Fatalf("restored reports did not count toward shared capacity: %v", err)
 	}
 }
 

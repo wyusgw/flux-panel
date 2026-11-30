@@ -10,6 +10,8 @@ import (
 	"github.com/go-gost/core/observer/stats"
 )
 
+const maxTrafficSamples = 8192
+
 type Stats struct {
 	updated             atomic.Bool
 	totalConns          atomic.Uint64
@@ -23,6 +25,7 @@ type Stats struct {
 	trackTraffic        atomic.Bool
 	trafficMu           sync.Mutex
 	trafficSamples      []TrafficSample
+	trafficTotalsOnly   bool
 	trafficGeneration   uint64
 }
 
@@ -77,22 +80,32 @@ func (s *Stats) addTraffic(bytes uint64, input bool) {
 	if s.trackTraffic.Load() && bytes != 0 {
 		s.trafficMu.Lock()
 		defer s.trafficMu.Unlock()
-
-		at := time.Now().UnixMilli()
-		if len(s.trafficSamples) == 0 || at > s.trafficSamples[len(s.trafficSamples)-1].AtMs {
-			s.trafficSamples = append(s.trafficSamples, TrafficSample{AtMs: at})
-		}
-		sample := &s.trafficSamples[len(s.trafficSamples)-1]
-		if input {
-			sample.Input += bytes
-		} else {
-			sample.Output += bytes
+		if !s.trafficTotalsOnly {
+			s.addTrafficSample(time.Now().UnixMilli(), bytes, input)
 		}
 	}
 	if input {
 		s.inputBytes.Add(bytes)
 	} else {
 		s.outputBytes.Add(bytes)
+	}
+}
+
+func (s *Stats) addTrafficSample(at int64, bytes uint64, input bool) {
+	if len(s.trafficSamples) == 0 || at > s.trafficSamples[len(s.trafficSamples)-1].AtMs {
+		if len(s.trafficSamples) == maxTrafficSamples {
+			// Keep exact totals over the pending interval without retaining unbounded timestamps.
+			s.trafficSamples = nil
+			s.trafficTotalsOnly = true
+			return
+		}
+		s.trafficSamples = append(s.trafficSamples, TrafficSample{AtMs: at})
+	}
+	sample := &s.trafficSamples[len(s.trafficSamples)-1]
+	if input {
+		sample.Input += bytes
+	} else {
+		sample.Output += bytes
 	}
 }
 
@@ -112,6 +125,10 @@ func (s *Stats) AcknowledgeSnapshot(snapshot TrafficSnapshot) {
 		return
 	}
 	s.AcknowledgeTraffic(snapshot.Input, snapshot.Output)
+	if s.trafficTotalsOnly {
+		s.trafficTotalsOnly = s.inputBytes.Load() != 0 || s.outputBytes.Load() != 0
+		return
+	}
 	if n := len(snapshot.Samples); n != 0 {
 		last := &s.trafficSamples[n-1]
 		last.Input -= snapshot.Samples[n-1].Input
@@ -163,6 +180,7 @@ func (s *Stats) Reset() {
 	s.trafficMu.Lock()
 	defer s.trafficMu.Unlock()
 	s.trafficSamples = nil
+	s.trafficTotalsOnly = false
 	s.trafficGeneration++
 	s.updated.Store(false)
 	s.totalConns.Store(0)

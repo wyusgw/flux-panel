@@ -95,26 +95,41 @@ func createServices(req createServicesRequest) error {
 	return nil
 }
 
+var ErrUpdateServiceNotFound = errors.New("not found")
+var ErrInvalidServiceUpdate = errors.New("invalid service update")
+
 func updateServices(req updateServicesRequest) error {
-	if len(req.Data) == 0 {
-		return errors.New("services list cannot be empty")
+	return updateConfiguredServices(req.Data, writeConfig, false)
+}
+
+// UpdateServices replaces existing services in the node management API's running configuration.
+func UpdateServices(requested []config.ServiceConfig) error {
+	return updateConfiguredServices(requested, nil, true)
+}
+
+func updateConfiguredServices(requested []config.ServiceConfig, save func(*config.Config) error, requireExisting bool) error {
+	if len(requested) == 0 {
+		return fmt.Errorf("%w: services list cannot be empty", ErrInvalidServiceUpdate)
 	}
 
-	replacements := make(map[string]*config.ServiceConfig, len(req.Data))
-	for i := range req.Data {
-		name := strings.TrimSpace(req.Data[i].Name)
+	serviceLifecycleMu.Lock()
+	defer serviceLifecycleMu.Unlock()
+
+	replacements := make(map[string]*config.ServiceConfig, len(requested))
+	for i := range requested {
+		name := strings.TrimSpace(requested[i].Name)
 		if name == "" {
-			return errors.New("service name is required")
+			return fmt.Errorf("%w: service name is required", ErrInvalidServiceUpdate)
 		}
 		if _, exists := replacements[name]; exists {
-			return fmt.Errorf("service %s appears more than once", name)
+			return fmt.Errorf("%w: service %s appears more than once", ErrInvalidServiceUpdate, name)
 		}
-		req.Data[i].Name = name
-		replacements[name] = &req.Data[i]
+		requested[i].Name = name
+		replacements[name] = &requested[i]
 	}
 
 	reg := registry.ServiceRegistry()
-	previous := make(map[string]*config.ServiceConfig, len(req.Data))
+	previous := make(map[string]*config.ServiceConfig, len(requested))
 	config.OnUpdate(func(c *config.Config) error {
 		for _, entry := range c.Services {
 			if _, updating := replacements[entry.Name]; updating {
@@ -124,13 +139,15 @@ func updateServices(req updateServicesRequest) error {
 		return nil
 	})
 
-	existing := make(map[string]service.Service, len(req.Data))
-	for _, entry := range req.Data {
+	existing := make(map[string]service.Service, len(requested))
+	for _, entry := range requested {
 		if svc := reg.Get(entry.Name); svc != nil {
 			if previous[entry.Name] == nil {
 				return fmt.Errorf("running service %s has no configuration to restore", entry.Name)
 			}
 			existing[entry.Name] = svc
+		} else if requireExisting {
+			return fmt.Errorf("service %s %w", entry.Name, ErrUpdateServiceNotFound)
 		}
 	}
 	prepared, err := prepareServiceRetirements(existing)
@@ -139,8 +156,8 @@ func updateServices(req updateServicesRequest) error {
 	}
 	defer abortServiceRetirements(prepared)
 
-	registered := make(map[string]service.Service, len(req.Data))
-	stopped := make([]string, 0, len(req.Data))
+	registered := make(map[string]service.Service, len(requested))
+	stopped := make([]string, 0, len(requested))
 	rollback := func(updateErr error) error {
 		for name := range registered {
 			reg.Unregister(name)
@@ -169,14 +186,16 @@ func updateServices(req updateServicesRequest) error {
 		return updateErr
 	}
 
-	for i := range req.Data {
-		entry := &req.Data[i]
+	for i := range requested {
+		entry := &requested[i]
 		name := entry.Name
 		if existing[name] != nil {
 			var closeErr error
 			if finish := prepared[name]; finish != nil {
 				delete(prepared, name)
 				closeErr = finish(true)
+			} else if err := existing[name].Close(); err != nil {
+				return rollback(fmt.Errorf("close service %s failed: %w", name, err))
 			}
 			reg.Unregister(name)
 			stopped = append(stopped, name)
@@ -198,7 +217,7 @@ func updateServices(req updateServicesRequest) error {
 	}
 	err = config.OnUpdate(func(c *config.Config) error {
 		next := *c
-		next.Services = make([]*config.ServiceConfig, 0, len(c.Services)+len(req.Data))
+		next.Services = make([]*config.ServiceConfig, 0, len(c.Services)+len(requested))
 		for _, entry := range c.Services {
 			if replacement := replacements[entry.Name]; replacement != nil {
 				next.Services = append(next.Services, replacement)
@@ -207,13 +226,15 @@ func updateServices(req updateServicesRequest) error {
 				next.Services = append(next.Services, entry)
 			}
 		}
-		for i := range req.Data {
-			if entry := replacements[req.Data[i].Name]; entry != nil {
+		for i := range requested {
+			if entry := replacements[requested[i].Name]; entry != nil {
 				next.Services = append(next.Services, entry)
 			}
 		}
-		if err := writeConfig(&next); err != nil {
-			return err
+		if save != nil {
+			if err := save(&next); err != nil {
+				return err
+			}
 		}
 		c.Services = next.Services
 		return nil
@@ -221,7 +242,7 @@ func updateServices(req updateServicesRequest) error {
 	if err != nil {
 		return rollback(fmt.Errorf("save services failed: %w", err))
 	}
-	for _, entry := range req.Data {
+	for _, entry := range requested {
 		go registered[entry.Name].Serve()
 	}
 	return nil

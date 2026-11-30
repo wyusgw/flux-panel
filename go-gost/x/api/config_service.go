@@ -3,11 +3,8 @@ package api
 import (
 	"errors"
 	"fmt"
-
 	"net/http"
-
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-gost/core/service"
@@ -217,51 +214,16 @@ func updateService(ctx *gin.Context) {
 	//       200: updateServiceResponse
 
 	var req updateServiceRequest
-	ctx.ShouldBindUri(&req)
-	ctx.ShouldBindJSON(&req.Data)
-
-	name := strings.TrimSpace(req.Service)
-
-	old := registry.ServiceRegistry().Get(name)
-	if old == nil {
-		writeError(ctx, NewError(http.StatusBadRequest, ErrCodeNotFound, fmt.Sprintf("service %s not found", name)))
+	if err := ctx.ShouldBindUri(&req); err != nil {
+		writeError(ctx, NewError(http.StatusBadRequest, ErrCodeInvalid, "service name is required"))
 		return
 	}
-	old.Close()
-	registry.ServiceRegistry().Unregister(name)
-
-	// 等待端口释放
-	time.Sleep(500 * time.Millisecond)
-
-	req.Data.Name = name
-
-	svc, err := parser.ParseService(&req.Data)
-	if err != nil {
-		writeError(ctx, NewError(http.StatusInternalServerError, ErrCodeFailed, fmt.Sprintf("create service %s failed: %s", name, err.Error())))
+	if err := ctx.ShouldBindJSON(&req.Data); err != nil {
+		writeError(ctx, NewError(http.StatusBadRequest, ErrCodeInvalid, "invalid service configuration"))
 		return
 	}
-
-	if err := registry.ServiceRegistry().Register(name, svc); err != nil {
-		svc.Close()
-		writeError(ctx, NewError(http.StatusBadRequest, ErrCodeDup, fmt.Sprintf("service %s already exists", name)))
-		return
-	}
-
-	go svc.Serve()
-
-	config.OnUpdate(func(c *config.Config) error {
-		for i := range c.Services {
-			if c.Services[i].Name == name {
-				c.Services[i] = &req.Data
-				break
-			}
-		}
-		return nil
-	})
-
-	ctx.JSON(http.StatusOK, Response{
-		Msg: "OK",
-	})
+	req.Data.Name = req.Service
+	updateConfiguredServices(ctx, []config.ServiceConfig{req.Data})
 }
 
 func updateServices(ctx *gin.Context) {
@@ -276,77 +238,26 @@ func updateServices(ctx *gin.Context) {
 	//       200: updateServicesResponse
 
 	var req updateServicesRequest
-	ctx.ShouldBindJSON(&req.Data)
-
-	if len(req.Data) == 0 {
-		writeError(ctx, NewError(http.StatusBadRequest, ErrCodeInvalid, "services list cannot be empty"))
+	if err := ctx.ShouldBindJSON(&req.Data); err != nil {
+		writeError(ctx, NewError(http.StatusBadRequest, ErrCodeInvalid, "invalid service configuration"))
 		return
 	}
+	updateConfiguredServices(ctx, req.Data)
+}
 
-	// 第一阶段：验证所有服务存在
-	for _, serviceConfig := range req.Data {
-		name := strings.TrimSpace(serviceConfig.Name)
-		if name == "" {
-			writeError(ctx, NewError(http.StatusBadRequest, ErrCodeInvalid, "service name is required"))
-			return
+func updateConfiguredServices(ctx *gin.Context, services []config.ServiceConfig) {
+	if err := socket.UpdateServices(services); err != nil {
+		switch {
+		case errors.Is(err, socket.ErrUpdateServiceNotFound):
+			writeError(ctx, NewError(http.StatusBadRequest, ErrCodeNotFound, err.Error()))
+		case errors.Is(err, socket.ErrInvalidServiceUpdate):
+			writeError(ctx, NewError(http.StatusBadRequest, ErrCodeInvalid, err.Error()))
+		default:
+			writeError(ctx, NewError(http.StatusInternalServerError, ErrCodeFailed, err.Error()))
 		}
-		serviceConfig.Name = name
-
-		old := registry.ServiceRegistry().Get(name)
-		if old == nil {
-			writeError(ctx, NewError(http.StatusBadRequest, ErrCodeNotFound, fmt.Sprintf("service %s not found", name)))
-			return
-		}
+		return
 	}
-
-	// 第二阶段：按照原来的updateService逻辑，逐个更新服务
-	for _, serviceConfig := range req.Data {
-		name := strings.TrimSpace(serviceConfig.Name)
-		serviceConfig.Name = name
-
-		// 1. 获取旧服务
-		old := registry.ServiceRegistry().Get(name)
-
-		// 2. 关闭旧服务
-		old.Close()
-
-		// 3. 从注册表移除旧服务
-		registry.ServiceRegistry().Unregister(name)
-
-		// 4. 解析新服务配置
-		svc, err := parser.ParseService(&serviceConfig)
-		if err != nil {
-			writeError(ctx, NewError(http.StatusInternalServerError, ErrCodeFailed, fmt.Sprintf("create service %s failed: %s", name, err.Error())))
-			return
-		}
-
-		// 5. 注册新服务
-		if err := registry.ServiceRegistry().Register(name, svc); err != nil {
-			svc.Close()
-			writeError(ctx, NewError(http.StatusBadRequest, ErrCodeDup, fmt.Sprintf("service %s already exists", name)))
-			return
-		}
-
-		// 6. 启动新服务
-		go svc.Serve()
-	}
-
-	// 第三阶段：更新配置
-	config.OnUpdate(func(c *config.Config) error {
-		for _, serviceConfig := range req.Data {
-			for i := range c.Services {
-				if c.Services[i].Name == serviceConfig.Name {
-					c.Services[i] = &serviceConfig
-					break
-				}
-			}
-		}
-		return nil
-	})
-
-	ctx.JSON(http.StatusOK, Response{
-		Msg: "OK",
-	})
+	ctx.JSON(http.StatusOK, Response{Msg: "OK"})
 }
 
 // swagger:parameters deleteServiceRequest

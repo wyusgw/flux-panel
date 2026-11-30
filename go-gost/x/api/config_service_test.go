@@ -100,3 +100,40 @@ func TestDeleteEndpointsKeepServiceWhenCheckpointFails(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateEndpointsKeepServiceWhenCheckpointFails(t *testing.T) {
+	previous := config.Global()
+	t.Cleanup(func() { config.Set(previous) })
+	for _, endpoint := range []string{"single", "batch"} {
+		t.Run(endpoint, func(t *testing.T) {
+			entry := &config.ServiceConfig{Name: "update-test"}
+			config.Set(&config.Config{Services: []*config.ServiceConfig{entry}})
+			svc := &deleteCheckpointFailure{}
+			services := registry.ServiceRegistry()
+			if err := services.Register(entry.Name, svc); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { services.Unregister(entry.Name) })
+			body := `{"name":"update-test","addr":":43210"}`
+			if endpoint == "batch" {
+				body = "[" + body + "]"
+			}
+			response := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(response)
+			ctx.Request = httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body))
+			ctx.Request.Header.Set("Content-Type", "application/json")
+			if endpoint == "single" {
+				ctx.Params = gin.Params{{Key: "service", Value: entry.Name}}
+				updateService(ctx)
+			} else {
+				updateServices(ctx)
+			}
+			if response.Code != http.StatusInternalServerError || !strings.Contains(response.Body.String(), "checkpoint failed") {
+				t.Fatalf("expected checkpoint failure, got %d %s", response.Code, response.Body)
+			}
+			if services.Get(entry.Name) != svc || len(config.Global().Services) != 1 || config.Global().Services[0] != entry {
+				t.Fatal("the failed update removed the service or changed its configuration")
+			}
+		})
+	}
+}

@@ -3,12 +3,17 @@ package com.admin.controller;
 import com.admin.common.utils.TunnelResolver;
 import com.admin.common.lang.R;
 import com.admin.entity.Forward;
+import com.admin.entity.PackagePlan;
 import com.admin.entity.Tunnel;
+import com.admin.entity.User;
 import com.admin.entity.UserTunnel;
 import com.admin.service.ForwardService;
+import com.admin.service.PackagePlanService;
+import com.admin.service.UserService;
 import com.admin.service.UserTunnelService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -113,6 +118,16 @@ class FlowPauseTest {
     }
 
     @Test
+    void reportOnTheSameEntryWaitsForTheNewDeployment() {
+        when(forwardService.hasPendingDeploymentEntry(7L, 10L)).thenReturn(true);
+
+        assertEquals("retry", upload("7_5_0_tcp", 10L));
+
+        verify(forwardService, never()).getById(any());
+        verify(controller, never()).pauseStrayService(any(), anyString());
+    }
+
+    @Test
     void reportFromANodeNoLongerCarryingTheRuleIsNotBilledAndThatServiceIsPaused() {
         doNothing().when(controller).pauseStrayService(any(), anyString());
         when(forwardService.getById("7")).thenReturn(forward(7L, 1));
@@ -153,5 +168,35 @@ class FlowPauseTest {
         grant.setStatus(0);
         controller.checkUserTunnelRelatedLimits("77", "2_5_77", "5");
         verify(forwardService).pauseForwardForPolicy(2L, "2_5_77");
+    }
+
+    @Test
+    void exhaustedAccountAndTunnelGrantPauseThroughTheirOwnQuotaRechecks() {
+        controller.userService = mock(UserService.class);
+        controller.userTunnelService = mock(UserTunnelService.class);
+        controller.packagePlanService = mock(PackagePlanService.class);
+        User owner = new User();
+        owner.setRoleId(1);
+        owner.setStatus(1);
+        owner.setPackageId(3L);
+        owner.setFlow(1L);
+        owner.setInFlow(User.BYTES_PER_GB);
+        UserTunnel grant = userTunnel(77);
+        grant.setTunnelId(4);
+        grant.setStatus(1);
+        grant.setFlow(1L);
+        grant.setInFlow(User.BYTES_PER_GB);
+        when(controller.userService.getById("5")).thenReturn(owner);
+        when(controller.packagePlanService.getById(3L)).thenReturn(new PackagePlan());
+        when(controller.userTunnelService.getById("77")).thenReturn(grant);
+        when(forwardService.list(any())).thenReturn(Collections.singletonList(forward(2L, 1)));
+        when(forwardService.pauseForwardForExhaustedQuota(any(), any(), any(), any())).thenReturn(R.ok());
+
+        ReflectionTestUtils.invokeMethod(controller, "checkUserRelatedLimits", "5", "2_5_77");
+        controller.checkUserTunnelRelatedLimits("77", "2_5_77", "5");
+
+        verify(forwardService).pauseForwardForExhaustedQuota(2L, 5, null, "2_5_77");
+        verify(forwardService).pauseForwardForExhaustedQuota(2L, 5, 77, "2_5_77");
+        verify(forwardService, never()).pauseForwardForPolicy(any(), any());
     }
 }

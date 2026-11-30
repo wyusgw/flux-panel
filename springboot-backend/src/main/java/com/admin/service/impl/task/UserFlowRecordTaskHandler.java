@@ -43,6 +43,11 @@ public class UserFlowRecordTaskHandler implements TaskHandler {
     }
 
     @Override
+    public boolean requiresAtomicCompletion() {
+        return true;
+    }
+
+    @Override
     public R handle(TaskQueue task) {
         JSONObject payload = JSONObject.parseObject(task.getPayload());
         Integer userId = payload != null ? payload.getInteger("userId") : null;

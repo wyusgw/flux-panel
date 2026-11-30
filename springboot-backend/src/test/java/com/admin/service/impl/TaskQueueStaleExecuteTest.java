@@ -78,6 +78,18 @@ class TaskQueueStaleExecuteTest {
     }
 
     @Test
+    void queueRevisionReplacedWhileWaitingIsNotExecuted() {
+        TaskQueue original = item("PENDING", 0);
+        original.setUpdatedTime(10L);
+        TaskQueue replacement = item("PENDING", 0);
+        replacement.setUpdatedTime(11L);
+
+        execute(original, replacement);
+
+        verify(handler, never()).handle(any());
+    }
+
+    @Test
     void manualRetryOfExhaustedTaskStillRuns() {
         TaskQueue exhausted = item("PENDING", 20);
         doReturn(exhausted).when(service).getById(9L);

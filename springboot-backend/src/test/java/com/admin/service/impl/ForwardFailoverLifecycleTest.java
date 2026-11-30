@@ -24,7 +24,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -55,7 +54,6 @@ class ForwardFailoverLifecycleTest {
         tunnel.setInNodeId(10L);
         tunnel.setOutNodeId(20L);
         tunnel.setOutIp("203.0.113.1");
-        doNothing().when(service).restorePausedStatus(anyLong());
     }
 
     private GostDto gost(String msg) {
@@ -74,7 +72,7 @@ class ForwardFailoverLifecycleTest {
         doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
         doReturn(gost("OK")).when(service).pauseRemoteOnNode(anyLong(), anyString());
 
-        R result = service.keepPausedAfterPush(forward, tunnel, NAME, R.ok());
+        R result = service.pauseOnNodes(tunnel, NAME);
 
         assertEquals(0, result.getCode());
         var order = inOrder(service);
@@ -91,7 +89,7 @@ class ForwardFailoverLifecycleTest {
         doReturn(gost("OK")).when(service).pauseRemoteOnNode(20L, NAME);
         doReturn(gost("节点不在线")).when(service).pauseRemoteOnNode(21L, NAME);
 
-        assertEquals(-1, service.keepPausedAfterPush(forward, tunnel, NAME, R.ok()).getCode());
+        assertEquals(-1, service.pauseOnNodes(tunnel, NAME).getCode());
     }
 
     @Test
@@ -99,7 +97,7 @@ class ForwardFailoverLifecycleTest {
         doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
         doReturn(gost("OK")).when(service).pauseRemoteOnNode(anyLong(), anyString());
 
-        assertEquals(0, service.keepPausedAfterPush(forward, tunnel, NAME, R.ok()).getCode());
+        assertEquals(0, service.pauseOnNodes(tunnel, NAME).getCode());
 
         verify(service).pauseRemoteOnNode(20L, NAME);
         verify(service, never()).pauseRemoteOnNode(21L, NAME);

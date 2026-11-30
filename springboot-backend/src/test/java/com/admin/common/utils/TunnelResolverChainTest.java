@@ -91,6 +91,8 @@ class TunnelResolverChainTest {
         assertNotNull(tunnel);
         assertEquals(2, tunnel.getType());
         assertEquals(10L, tunnel.getInNodeId());
+        assertEquals("", tunnel.getTcpListenAddr());
+        assertEquals("", tunnel.getUdpListenAddr());
         assertEquals(21L, tunnel.getOutNodeId());
         assertEquals("203.0.113.1", tunnel.getOutIp());
         assertEquals("tls", tunnel.getProtocol());
@@ -101,6 +103,22 @@ class TunnelResolverChainTest {
         assertEquals(3L, hops.get(1).getGroupId());
         assertEquals("mwss", hops.get(1).getProtocol()); // 第 2 跳开了 Mux
         assertNull(hops.get(1).getPort());
+    }
+
+    @Test
+    void ordinaryRulesKeepTheDeployedProtocolUntilTheNewRouteIsSaved() {
+        Forward rule = new Forward();
+        rule.setInDeviceGroupId(1L);
+        rule.setOutDeviceGroupId(3L);
+        rule.setExitProtocol("tls");
+        node(10L, "2001:db8::10");
+
+        Tunnel desired = resolver.resolveTunnel(null, 1L, 3L);
+        assertEquals("2001:db8::10", desired.getInIp());
+        assertEquals("", desired.getTcpListenAddr());
+        assertEquals("", desired.getUdpListenAddr());
+        assertEquals("wss", desired.getProtocol());
+        assertEquals("tls", resolver.resolveTunnel(rule).getProtocol());
     }
 
     @Test

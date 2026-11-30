@@ -103,12 +103,17 @@ public class ForwardController extends BaseController {
     @PostMapping("/diagnose")
     public R diagnoseForward(@RequestBody Map<String, Object> params) {
         Long forwardId = Long.valueOf(params.get("forwardId").toString());
-        return forwardService.diagnoseForward(forwardId);
+        Object index = params.get("probeIndex");
+        if (index != null && !(index instanceof Integer)) {
+            return R.err("诊断段索引无效");
+        }
+        return index == null ? forwardService.diagnoseForward(forwardId)
+                : forwardService.diagnoseForward(forwardId, (Integer) index);
     }
 
     /**
      * 诊断详情：点开某一段的详细结果时，只对这一段重新测试（次数取站点设置里的「诊断详情连接次数」）
-     * @param params 包含 forwardId、leg（inbound/outbound）、targetIp、targetPort
+     * @param params 包含 forwardId、nodeId、leg（inbound/outbound）、targetIp、targetPort
      */
     @LogAnnotation
     @PostMapping("/diagnoseDetail")
@@ -117,7 +122,14 @@ public class ForwardController extends BaseController {
         String leg = params.get("leg") != null ? params.get("leg").toString() : null;
         String targetIp = params.get("targetIp") != null ? params.get("targetIp").toString() : null;
         Integer targetPort = params.get("targetPort") != null ? Integer.valueOf(params.get("targetPort").toString()) : null;
-        return forwardService.diagnoseForwardDetail(forwardId, leg, targetIp, targetPort);
+        Object source = params.get("nodeId");
+        Long nodeId;
+        try {
+            nodeId = source == null ? null : Long.valueOf(source.toString());
+        } catch (NumberFormatException e) {
+            return R.err("诊断节点 ID 无效");
+        }
+        return forwardService.diagnoseForwardDetail(forwardId, leg, targetIp, targetPort, nodeId);
     }
 
     /**

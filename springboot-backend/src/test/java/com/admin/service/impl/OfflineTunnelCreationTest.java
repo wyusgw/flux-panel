@@ -1,14 +1,24 @@
 package com.admin.service.impl;
 
 import com.admin.common.dto.TunnelDto;
+import com.admin.common.dto.TunnelUpdateDto;
+import com.admin.common.utils.GostUtil;
 import com.admin.entity.Node;
 import com.admin.entity.Tunnel;
+import com.admin.service.FlowBillingHistory;
+import com.admin.service.ForwardService;
 import com.admin.service.NodeService;
+import com.alibaba.fastjson.JSONObject;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -32,6 +42,8 @@ class OfflineTunnelCreationTest {
         dto.setFlow(1);
         dto.setType(type);
         dto.setInNodeId(1L);
+        dto.setTcpListenAddr("::");
+        dto.setUdpListenAddr(" [::1] ");
         if (type == 2) {
             Node exit = new Node();
             exit.setStatus(exitStatus);
@@ -48,5 +60,51 @@ class OfflineTunnelCreationTest {
         assertEquals(type == 1 ? 1L : 2L, saved.getValue().getOutNodeId());
         assertEquals(entry.getIp(), saved.getValue().getInIp());
         assertEquals(type == 1 ? entry.getServerIp() : "192.0.2.3", saved.getValue().getOutIp());
+        assertEquals("[::]", saved.getValue().getTcpListenAddr());
+        assertEquals("[::1]", saved.getValue().getUdpListenAddr());
+    }
+
+    @Test
+    void rejectsListenPortInHostFieldAndStoresNormalizedIpv6OnUpdate() {
+        TunnelServiceImpl service = spy(new TunnelServiceImpl());
+        Tunnel existing = new Tunnel();
+        existing.setId(1L);
+        existing.setTcpListenAddr("0.0.0.0");
+        existing.setUdpListenAddr("0.0.0.0");
+        doReturn(existing, (Tunnel) null).when(service).getOne(any());
+        doReturn(true).when(service).updateById(any(Tunnel.class));
+        ReflectionTestUtils.setField(service, "flowBillingHistory", mock(FlowBillingHistory.class));
+        ForwardService forwards = mock(ForwardService.class);
+        when(forwards.list(any())).thenReturn(List.of());
+        ReflectionTestUtils.setField(service, "forwardService", forwards);
+        TunnelUpdateDto dto = new TunnelUpdateDto();
+        dto.setId(1L);
+        dto.setName("test");
+        dto.setProtocol("tls");
+        dto.setFlow(1);
+        dto.setTcpListenAddr("[::1]:8000");
+        dto.setUdpListenAddr("::");
+
+        assertNotEquals(0, service.updateTunnel(dto).getCode());
+        verify(service, never()).updateById(any(Tunnel.class));
+
+        doReturn(existing, (Tunnel) null).when(service).getOne(any());
+        dto.setTcpListenAddr("::1");
+        assertEquals(0, service.updateTunnel(dto).getCode());
+        assertEquals("[::1]", existing.getTcpListenAddr());
+        assertEquals("[::]", existing.getUdpListenAddr());
+    }
+
+    @Test
+    void existingUnbracketedIpv6IsNormalizedWhenPushedToEitherListener() {
+        assertEquals("0.0.0.0", GostUtil.normalizeListenHost("[0.0.0.0]"));
+        Tunnel tunnel = new Tunnel();
+        tunnel.setTcpListenAddr("::");
+        tunnel.setUdpListenAddr("fe80::1%eth0");
+        for (String protocol : List.of("tcp", "udp")) {
+            JSONObject service = ReflectionTestUtils.invokeMethod(GostUtil.class, "createServiceConfig",
+                    "test", 8000, null, "192.0.2.3:9000", protocol, 1, tunnel, null, null, null, null, null, null);
+            assertEquals("tcp".equals(protocol) ? "[::]:8000" : "[fe80::1%eth0]:8000", service.getString("addr"));
+        }
     }
 }

@@ -2,7 +2,7 @@ import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
 import { CopyOutlined, DisconnectOutlined, EditFilled, InboxOutlined, InfoCircleOutlined, PlusOutlined, SettingOutlined } from "@/components/ant-icons";
 import { JsonEditor } from "@/components/json-editor";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { ToolbarAddIcon, ToolbarDeleteIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
@@ -21,13 +21,14 @@ import { DEFAULT_PORT_END, DEFAULT_PORT_STA, parsePortRange, PORT_RANGE_ERROR } 
 
 import {
   createDeviceGroup,
+  createDeviceGroupWithNode,
   getDeviceGroupList,
   updateDeviceGroup,
+  updateDeviceGroupWithNode,
   deleteDeviceGroup,
   batchDeleteDeviceGroups,
   reorderDeviceGroups,
   getNodeList,
-  createNode,
   updateNode,
   deleteNode,
   getUserGroupList,
@@ -340,6 +341,7 @@ const HIDE_OPTIONS = [
 export default function DeviceGroupPage() {
   const [loading, setLoading] = useState(true);
   const [groups, setGroups] = useState<DeviceGroupItem[]>([]);
+  const savingGroupOrder = useRef(false);
   const [nodes, setNodes] = useState<NodeItem[]>([]);
   const [orphanNodes, setOrphanNodes] = useState<NodeItem[]>([]);
   const [userGroups, setUserGroups] = useState<UserGroupItem[]>([]);
@@ -517,7 +519,7 @@ export default function DeviceGroupPage() {
   };
 
   /**
-   * 把表单保存到后端：链式出口只保存设备组；其它类型先创建 / 更新设备（节点），再保存设备组。
+   * 链式出口只保存设备组；其它类型在同一个请求保存节点及设备组。
    * 编辑弹窗和高级编辑共用，返回接口结果，提示由调用方显示
    */
   const persistGroupForm = async (f: DeviceGroupForm, editing: boolean): Promise<{ code: number; msg?: string }> => {
@@ -536,30 +538,16 @@ export default function DeviceGroupPage() {
       return editing ? updateDeviceGroup(groupData) : createDeviceGroup(groupData);
     }
 
-    let nodeId = f.nodeId;
-    // 连接地址留空时默认使用服务器地址
-    const joinedEntryIp = joinEntryIps(f.entryIps) || f.serverIp.trim();
-    const nodeData = { name: f.name, ip: joinedEntryIp, serverIp: f.serverIp, portSta: f.portSta, portEnd: f.portEnd, nodeGroupIds: f.nodeGroupIds };
-    if (nodeId) {
-      // 编辑已有设备组，或补全一个已存在但尚未建立设备组的节点，都是更新同一个节点记录
-      const nodeRes = await updateNode({ id: nodeId, ...nodeData });
-      if (nodeRes.code !== 0) return { code: nodeRes.code, msg: nodeRes.msg || '更新设备失败' };
-    } else {
-      const nodeRes = await createNode(nodeData);
-      if (nodeRes.code !== 0) return { code: nodeRes.code, msg: nodeRes.msg || '创建设备失败' };
-      nodeId = nodeRes.data?.id ?? null;
-      // 兼容旧版后端：创建成功时只返回“节点创建成功”字串。
-      if (!nodeId) {
-        const listRes = await getNodeList();
-        if (listRes.code === 0) {
-          const candidates = (listRes.data || []).filter((node: NodeItem) => node.name === f.name && node.ip === joinedEntryIp && node.serverIp === f.serverIp);
-          nodeId = candidates.sort((a: NodeItem, b: NodeItem) => b.id - a.id)[0]?.id ?? null;
-        }
-      }
-      if (!nodeId) return { code: -1, msg: '设备已创建，但无法识别其 ID；请刷新后在“未配置设备”中补全配置' };
-    }
-    const groupData = { ...f, nodeId };
-    return editing ? updateDeviceGroup(groupData) : createDeviceGroup(groupData);
+    const node = {
+      name: f.name,
+      ip: joinEntryIps(f.entryIps) || f.serverIp.trim(),
+      serverIp: f.serverIp,
+      portSta: f.portSta,
+      portEnd: f.portEnd,
+      nodeGroupIds: f.nodeGroupIds,
+    };
+    const groupData = { ...f, node };
+    return editing ? updateDeviceGroupWithNode(groupData) : createDeviceGroupWithNode(groupData);
   };
 
   const handleSubmit = async () => {
@@ -569,7 +557,7 @@ export default function DeviceGroupPage() {
     try {
       const res = await persistGroupForm(form, isEdit);
       if (res.code === 0) {
-        toast.success(isEdit ? '修改成功' : '创建成功');
+        toast.success(res.msg && res.msg !== '操作成功' ? res.msg : isEdit ? '修改成功' : '创建成功');
         setModalOpen(false);
         loadData();
       } else {
@@ -681,7 +669,7 @@ export default function DeviceGroupPage() {
         setJsonError(res.msg || '保存失败');
         return;
       }
-      toast.success('保存成功');
+      toast.success(res.msg && res.msg !== '操作成功' ? res.msg : '保存成功');
       setJsonTarget(null);
       loadData(false);
     } catch (error) {
@@ -712,7 +700,7 @@ export default function DeviceGroupPage() {
         ...advancedForm
       });
       if (res.code === 0) {
-        toast.success('高级配置已保存');
+        toast.success(res.msg && res.msg !== '操作成功' ? res.msg : '高级配置已保存');
         setAdvancedModalOpen(false);
         loadData();
       } else {
@@ -822,7 +810,7 @@ export default function DeviceGroupPage() {
   );
 
   const handleGroupRowDrop = async (draggedId: number, targetId: number) => {
-    if (draggedId === targetId) return;
+    if (savingGroupOrder.current || draggedId === targetId) return;
 
     const fromIndex = groups.findIndex(g => g.id === draggedId);
     const toIndex = groups.findIndex(g => g.id === targetId);
@@ -831,6 +819,7 @@ export default function DeviceGroupPage() {
     const reordered = [...groups];
     const [moved] = reordered.splice(fromIndex, 1);
     reordered.splice(toIndex, 0, moved);
+    savingGroupOrder.current = true;
     setGroups(reordered);
 
     try {
@@ -838,10 +827,14 @@ export default function DeviceGroupPage() {
       if (res.code !== 0) {
         setGroups(groups);
         toast.error(res.msg || '排序保存失败');
+        await loadData(false);
       }
     } catch (error) {
       setGroups(groups);
       toast.error('排序保存失败');
+      await loadData(false);
+    } finally {
+      savingGroupOrder.current = false;
     }
   };
 
@@ -1064,7 +1057,7 @@ export default function DeviceGroupPage() {
                       {(form.direction === 'outbound' || form.direction === 'both') && (
                         <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
                           size="sm"
-                          label={<HelpTooltip content="该出口设备组作为隧道转发出口节点时使用的传输协议；不选择时按 TLS 处理">协议</HelpTooltip>}
+                          label={<HelpTooltip content="隧道转发使用的传输协议，留空时使用 TLS。保存后会自动同步使用该出口的规则。">协议</HelpTooltip>}
                           selectedKeys={form.protocol ? [form.protocol] : []}
                           onSelectionChange={(keys) => {
                             const selectedKey = Array.from(keys)[0] as string | undefined;
@@ -1091,7 +1084,7 @@ export default function DeviceGroupPage() {
                   {typeChosen && (form.direction === 'outbound' || form.direction === 'both') && (
                     <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
                       size="sm"
-                      label={<HelpTooltip content="新规则会使用此故障转移组。已有规则需重新保存，才会采用新的备用出口。">故障转移组</HelpTooltip>}
+                      label={<HelpTooltip content="保存后会自动同步使用该出口的转发规则，相关节点离线时会在上线后重试。">故障转移组</HelpTooltip>}
                       disallowEmptySelection
                       selectedKeys={[(form.failoverGroupId || 0).toString()]}
                       onSelectionChange={(keys) => {
@@ -1112,7 +1105,7 @@ export default function DeviceGroupPage() {
                   {typeChosen && (form.direction === 'inbound' || form.direction === 'both') && (
                     <div className="flex items-center gap-3">
                       <span className="whitespace-nowrap text-sm font-semibold text-foreground">
-                        <HelpTooltip content="直接转发 / 入口直出策略无需出口节点，不使用隧道，而是由入口直接转发。适用于入口机器可以直接访问国际互联网的情景。禁止：转发规则必须选择出口；可选：出口可选可不选（默认）；强制：只能直接转发，不能选择出口。修改后不影响已创建的转发规则，编辑这些规则时才会按新策略校验">直接转发 / 入口直出策略</HelpTooltip>
+                        <HelpTooltip content="保存后自动同步既有规则。禁止：暂停未选出口的规则，选好出口后可恢复。可选：保留规则当前的转发路径。强制：清除原出口并改为入口直出，原本暂停的规则保持暂停。目标不符合入口限制时会暂停。入口离线时等待同步，旧出口上线后自动清理。">直接转发 / 入口直出策略</HelpTooltip>
                       </span>
                       <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
                         size="sm"
@@ -1136,7 +1129,7 @@ export default function DeviceGroupPage() {
                   {typeChosen && (form.direction === 'inbound' || form.direction === 'both') && (
                     <div className="flex items-center gap-3">
                       <span className="whitespace-nowrap text-sm font-semibold text-foreground">
-                        <HelpTooltip content="监听入口节点的多个本机 IP，让 UDP 回包使用收到数据包的本机 IP。仅对设备组模式的 UDP 通配监听生效，需要节点版本 1.2.7 及以上。修改后，请重新保存已有转发规则，将配置下发到节点。">UDP 智能绑定 (源进源出)</HelpTooltip>
+                        <HelpTooltip content="监听入口节点的多个本机 IP，让 UDP 回包使用收到数据包的本机 IP。仅对设备组模式的 UDP 通配监听生效，需要节点版本 1.2.7 及以上。保存后会自动同步运行中的转发规则。">UDP 智能绑定 (源进源出)</HelpTooltip>
                       </span>
                       <Switch size="sm" aria-label="UDP 智能绑定 (源进源出)" isSelected={form.udpSourceInOut} onValueChange={(v) => setForm(prev => ({ ...prev, udpSourceInOut: v }))} />
                     </div>
@@ -1177,10 +1170,10 @@ export default function DeviceGroupPage() {
                   {typeChosen && form.direction === 'chain' && (chainPanelOpen || form.chainHops.length > 0 || !!errors.chainHops ? (
                     <div className="rounded-small border-1 border-foreground/80">
                       <div className="border-b-1 border-default-200 px-3 py-2 text-sm font-semibold text-foreground">
-                        <HelpTooltip content="新规则会使用此链路。已有规则需重新保存，才会采用更新后的跳配置。">链式出口配置</HelpTooltip>
+                        <HelpTooltip content="保存后会自动同步使用该链式出口的转发规则，相关节点离线时会在上线后重试。">链式出口配置</HelpTooltip>
                       </div>
                       <div className="space-y-3 p-3">
-                        <p className="text-xs text-default-500">流量依次经过每一跳，最后一跳连到目标地址；修改跳数后，已在使用的转发规则重新保存才会按新配置部署。</p>
+                        <p className="text-xs text-default-500">流量依次经过每一跳，最后一跳连到目标地址。</p>
                         {errors.chainHops && <p className="text-xs text-danger">{errors.chainHops}</p>}
                         {form.chainHops.length === 0 && (
                           <p className="text-sm text-default-600">当前没有配置任何出口链，请点击“添加跳数”按钮。</p>

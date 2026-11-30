@@ -41,6 +41,8 @@ public interface TaskQueueService extends IService<TaskQueue> {
      */
     void retryByNodeId(Long nodeId);
 
+    List<String> pendingForwardPayloads(Long nodeId, String keyPrefix);
+
     /**
      * 定时兜底扫描：重试所有还没超过自动重试次数上限的队列项
      */

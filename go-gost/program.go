@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/go-gost/core/auth"
 	"github.com/go-gost/core/logger"
 	"github.com/go-gost/core/service"
@@ -179,8 +180,20 @@ func (p *program) Stop() error {
 		p.cancel()
 	}
 
+	var stopErr error
 	for name, srv := range registry.ServiceRegistry().GetAll() {
-		srv.Close()
+		var err error
+		if retiring, ok := srv.(interface{ Retire() error }); ok {
+			err = retiring.Retire()
+			if err != nil {
+				err = errors.Join(err, srv.Close())
+			}
+		} else {
+			err = srv.Close()
+		}
+		if err != nil {
+			stopErr = errors.Join(stopErr, fmt.Errorf("service %s: %w", name, err))
+		}
 		logger.Default().Debugf("service %s shutdown", name)
 	}
 
@@ -197,7 +210,7 @@ func (p *program) Stop() error {
 		logger.Default().Debug("service @profiling shutdown")
 	}
 
-	return nil
+	return stopErr
 }
 
 func (p *program) reload(ctx context.Context) {

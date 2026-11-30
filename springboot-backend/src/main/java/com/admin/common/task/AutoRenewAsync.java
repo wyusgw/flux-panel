@@ -10,7 +10,9 @@ import com.admin.service.PackagePlanService;
 import com.admin.service.UserService;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 
@@ -39,7 +41,8 @@ public class AutoRenewAsync {
     @Resource
     PackagePlanService packagePlanService;
 
-    @Scheduled(cron = "0 30 23 * * ?")
+    @Scheduled(cron = "0 */5 * * * ?")
+    @EventListener(ApplicationReadyEvent.class)
     public void autoRenew() {
         long now = System.currentTimeMillis();
         queueRenewals(renewableUsers().isNotNull("exp_time")
@@ -50,8 +53,9 @@ public class AutoRenewAsync {
 
     @Scheduled(cron = "35 * * * * ?")
     public void renewExhaustedTraffic() {
-        queueRenewals(renewableUsers().gt("flow", 0).lt("flow", User.UNLIMITED_TRAFFIC_GB)
-                .apply("COALESCE(in_flow, 0) + COALESCE(out_flow, 0) >= flow * {0}", User.BYTES_PER_GB), true);
+        queueRenewals(renewableUsers().gt("flow", 0).ne("flow", User.UNLIMITED_TRAFFIC_GB)
+                .apply("CAST(COALESCE(in_flow, 0) AS DECIMAL(30,0)) + COALESCE(out_flow, 0) >= CAST(flow AS DECIMAL(30,0)) * {0}",
+                        User.BYTES_PER_GB), true);
     }
 
     private QueryWrapper<User> renewableUsers() {
@@ -76,12 +80,12 @@ public class AutoRenewAsync {
     }
 
     private void queueRenewal(User user, boolean exhaustedTraffic) {
-        String dedupKey = exhaustedTraffic ? user.getId() + ":traffic" : user.getId() + ":" + user.getExpTime();
+        String dedupKey = user.getId() + ":" + user.getPackageId() + ":"
+                + (exhaustedTraffic ? "traffic" : user.getExpTime());
         QueryWrapper<TaskQueue> taskQuery = new QueryWrapper<TaskQueue>()
-                .eq("task_type", OrderRenewTaskHandler.TASK_TYPE).eq("dedup_key", dedupKey);
+                .eq("task_type", OrderRenewTaskHandler.TASK_TYPE).eq("dedup_key", dedupKey).eq("status", "PENDING");
         if (exhaustedTraffic) {
             // 每个用户保留一个流量续费任务。成功后再次用尽流量可以重新登记。
-            taskQuery.eq("status", "PENDING");
             TaskQueue pending = taskQueueService.getOne(taskQuery);
             if (pending != null) {
                 if (pending.getUpdatedTime() != null && System.currentTimeMillis() - pending.getUpdatedTime() >= RENEW_WINDOW_MS) {
@@ -92,6 +96,8 @@ public class AutoRenewAsync {
         } else if (taskQueueService.count(taskQuery) > 0) {
             return;
         }
+        // A completed row can represent a skip while auto-renew was disabled. A real renewal
+        // changes the expiry under the account lock, so the old task still cannot charge twice.
 
         PackagePlan plan = packagePlanService.getById(user.getPackageId());
         JSONObject payload = new JSONObject();

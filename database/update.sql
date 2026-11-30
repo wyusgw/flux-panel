@@ -2037,15 +2037,23 @@ DEALLOCATE PREPARE stmt;
 UPDATE `user` SET `last_flow_reset_at` = UNIX_TIMESTAMP() * 1000 WHERE `last_flow_reset_at` = 0;
 UPDATE `user_tunnel` SET `last_flow_reset_at` = UNIX_TIMESTAMP() * 1000 WHERE `last_flow_reset_at` = 0;
 
-SET @sql = (
-    SELECT IF(NOT EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = DATABASE() AND table_name = 'node' AND column_name = 'settings_revision'
-    ), 'ALTER TABLE `node` ADD COLUMN `settings_revision` BIGINT NOT NULL DEFAULT 0', 'SELECT 1')
-);
-PREPARE stmt FROM @sql;
-EXECUTE stmt;
-DEALLOCATE PREPARE stmt;
+
+CREATE TABLE IF NOT EXISTS `flow_report_cursor` (
+    `node_id` bigint(20) NOT NULL,
+    `stream_id` char(20) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `last_sequence` bigint(20) NOT NULL,
+    PRIMARY KEY (`node_id`, `stream_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `hourly_billed_flow` (
+    `user_id` int(10) NOT NULL,
+    `bucket_start` bigint(20) NOT NULL,
+    `time` varchar(5) NOT NULL,
+    `flow` bigint(20) NOT NULL,
+    `total_flow` bigint(20) NOT NULL,
+    PRIMARY KEY (`user_id`, `bucket_start`),
+    KEY `idx_hourly_flow_bucket` (`bucket_start`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 SET @sql = (
     SELECT IF(NOT EXISTS (
@@ -2056,3 +2064,95 @@ SET @sql = (
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
+
+SET @sql = (
+    SELECT IF(NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = DATABASE() AND table_name = 'forward' AND column_name = 'last_flow_reset_at'
+    ), 'ALTER TABLE `forward` ADD COLUMN `last_flow_reset_at` BIGINT NOT NULL DEFAULT 0', 'SELECT 1')
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+CREATE TABLE IF NOT EXISTS `flow_billing_history` (
+    `source_type` varchar(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `source_id` bigint(20) NOT NULL,
+    `effective_at` bigint(20) NOT NULL,
+    `single_direction` tinyint(1) NOT NULL,
+    `multiplier` decimal(16,6) NOT NULL,
+    PRIMARY KEY (`source_type`, `source_id`, `effective_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+SET @sql = (
+    SELECT IF(NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = DATABASE() AND table_name = 'node' AND column_name = 'settings_revision'
+    ), 'ALTER TABLE `node` ADD COLUMN `settings_revision` BIGINT NOT NULL DEFAULT 0', 'SELECT 1')
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+CREATE TABLE IF NOT EXISTS `forward_flow_route` (
+    `forward_id` bigint(20) NOT NULL,
+    `effective_at` bigint(20) NOT NULL,
+    `tunnel_id` int NULL,
+    `in_device_group_id` bigint(20) NULL,
+    `entry_node_id` bigint(20) NULL,
+    `single_direction` tinyint(1) NOT NULL,
+    `multiplier` decimal(16,6) NOT NULL,
+    PRIMARY KEY (`forward_id`, `effective_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `device_group_flow_entry` (
+    `device_group_id` bigint(20) NOT NULL,
+    `effective_at` bigint(20) NOT NULL,
+    `entry_node_id` bigint(20) NULL,
+    PRIMARY KEY (`device_group_id`, `effective_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `deleted_forward_flow` (
+    `forward_id` bigint(20) NOT NULL,
+    `user_id` int(10) NOT NULL,
+    `tunnel_id` int NULL,
+    `in_device_group_id` bigint(20) NULL,
+    `entry_node_id` bigint(20) NULL,
+    `single_direction` tinyint(1) NOT NULL,
+    `multiplier` decimal(16,6) NOT NULL,
+    `deleted_at` bigint(20) NOT NULL,
+    PRIMARY KEY (`forward_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `node_traffic_spool_alias` (
+    `node_id` bigint(20) NOT NULL,
+    `spool_id` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    PRIMARY KEY (`node_id`, `spool_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+SET @sql = (
+    SELECT IF(NOT EXISTS (
+        SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE table_schema = DATABASE() AND table_name = 'forward' AND column_name = 'exit_protocol'
+    ), 'ALTER TABLE `forward` ADD COLUMN `exit_protocol` varchar(20) DEFAULT NULL', 'SELECT 1')
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- Reconcile previously installed device rules before recording their applied protocol.
+SET @sql = (
+    SELECT IF(NOT EXISTS (
+        SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE table_schema = DATABASE() AND table_name = 'forward' AND column_name = 'device_config_synced'
+    ), 'ALTER TABLE `forward` ADD COLUMN `device_config_synced` tinyint(1) NOT NULL DEFAULT 0', 'SELECT 1')
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+CREATE TABLE IF NOT EXISTS `node_traffic_spool_token` (
+    `node_id` bigint(20) NOT NULL,
+    `token_fingerprint` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    PRIMARY KEY (`node_id`, `token_fingerprint`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

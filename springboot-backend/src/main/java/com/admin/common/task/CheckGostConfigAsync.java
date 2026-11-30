@@ -83,10 +83,10 @@ public class CheckGostConfigAsync {
 
 
                         if (Objects.equals(type, "tls")) {
-                            Forward forward = forwardService.getById(forwardId);
-                            if (forward == null) {
-                                log.info("删除孤立的服务: {} (节点: {})", service.getName(), node.getId());
-                                GostUtil.DeleteRemoteService(node.getId(), forwardId+"_"+userId+"_"+userTunnelId);
+                            var result = forwardService.cleanReportedRelay(node.getId(), Long.valueOf(forwardId),
+                                    forwardId + "_" + userId + "_" + userTunnelId);
+                            if (result.getCode() != 0) {
+                                log.warn("检查节点 {} 的中继 {} 失败: {}", node.getId(), service.getName(), result.getMsg());
                             }
                         }
 

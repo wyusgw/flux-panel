@@ -14,6 +14,7 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.HashMap;
 import java.util.List;
@@ -40,6 +41,9 @@ public class SingleTunnelGroupServiceImpl extends ServiceImpl<SingleTunnelGroupM
     @Autowired
     @Lazy
     private DeviceGroupService deviceGroupService;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     private SingleTunnelGroup findOwnedGroupOrNull(Integer userId, Long groupId) {
         SingleTunnelGroup group = this.getById(groupId);
@@ -104,19 +108,24 @@ public class SingleTunnelGroupServiceImpl extends ServiceImpl<SingleTunnelGroupM
 
     @Override
     public R deleteMyGroup(Integer userId, Long id) {
-        SingleTunnelGroup group = findOwnedGroupOrNull(userId, id);
-        if (group == null) {
-            return R.err(ERROR_GROUP_NOT_FOUND);
-        }
-
-        // 删除后设备变回未分组，转发规则的分组也是这样处理
-        deviceGroupService.update(new UpdateWrapper<DeviceGroup>()
-                .eq("single_tunnel_group_id", id)
-                .eq("owner_user_id", userId)
-                .set("single_tunnel_group_id", null));
-
-        boolean result = this.removeById(id);
-        return result ? R.ok(SUCCESS_DELETE_MSG) : R.err("单端组删除失败");
+        return transactionTemplate.execute(status -> {
+            if (!isOwnedByUser(id, userId)) {
+                return R.err(ERROR_GROUP_NOT_FOUND);
+            }
+            boolean detached = deviceGroupService.update(new UpdateWrapper<DeviceGroup>()
+                    .eq("single_tunnel_group_id", id).eq("owner_user_id", userId)
+                    .set("single_tunnel_group_id", null));
+            if (!detached && deviceGroupService.count(new QueryWrapper<DeviceGroup>()
+                    .eq("single_tunnel_group_id", id).eq("owner_user_id", userId)) > 0) {
+                status.setRollbackOnly();
+                return R.err("解除单端组设备关联失败");
+            }
+            if (!this.removeById(id)) {
+                status.setRollbackOnly();
+                return R.err("单端组删除失败");
+            }
+            return R.ok(SUCCESS_DELETE_MSG);
+        });
     }
 
     @Override
@@ -124,7 +133,8 @@ public class SingleTunnelGroupServiceImpl extends ServiceImpl<SingleTunnelGroupM
         if (groupId == null || userId == null) {
             return false;
         }
-        SingleTunnelGroup group = this.getById(groupId);
-        return group != null && group.getOwnerUserId() != null && group.getOwnerUserId().equals(userId.longValue());
+        // 分配设备和删除分组持有同一行锁，防止在清除关联后又写入已删除的分组 ID。
+        return this.getOne(new QueryWrapper<SingleTunnelGroup>().select("id")
+                .eq("id", groupId).eq("owner_user_id", userId).last("FOR UPDATE")) != null;
     }
 }

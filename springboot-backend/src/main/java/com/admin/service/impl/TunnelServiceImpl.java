@@ -15,6 +15,7 @@ import com.admin.entity.User;
 import com.admin.entity.UserTunnel;
 import com.admin.mapper.TunnelMapper;
 import com.admin.mapper.UserTunnelMapper;
+import com.admin.service.FlowBillingHistory;
 import com.admin.service.ForwardService;
 import com.admin.service.NodeService;
 import com.admin.service.TunnelService;
@@ -27,9 +28,11 @@ import lombok.Data;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.Resource;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -83,6 +86,9 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
     // ========== 依赖注入 ==========
     
     @Resource
+    FlowBillingHistory flowBillingHistory;
+
+    @Resource
     UserTunnelMapper userTunnelMapper;
 
     @Resource
@@ -127,6 +133,12 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
 
         // 4. 构建隧道实体
         Tunnel tunnel = buildTunnelEntity(tunnelDto, inNode);
+        try {
+            tunnel.setTcpListenAddr(GostUtil.normalizeListenHost(StringUtils.defaultIfBlank(tunnelDto.getTcpListenAddr(), "0.0.0.0")));
+            tunnel.setUdpListenAddr(GostUtil.normalizeListenHost(StringUtils.defaultIfBlank(tunnelDto.getUdpListenAddr(), "0.0.0.0")));
+        } catch (IllegalArgumentException e) {
+            return R.err(e.getMessage());
+        }
 
         // 5. 根据隧道类型设置出口参数
         R outNodeSetupResult = setupOutNodeParameters(tunnel, tunnelDto, inNode.getServerIp());
@@ -178,9 +190,10 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
      * @return 更新结果响应
      */
     @Override
+    @Transactional
     public R updateTunnel(TunnelUpdateDto tunnelUpdateDto) {
         // 1. 验证隧道是否存在
-        Tunnel existingTunnel = this.getById(tunnelUpdateDto.getId());
+        Tunnel existingTunnel = this.getOne(new QueryWrapper<Tunnel>().eq("id", tunnelUpdateDto.getId()).last("FOR UPDATE"));
         if (existingTunnel == null) {
             return R.err(ERROR_TUNNEL_NOT_FOUND);
         }
@@ -191,16 +204,27 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
             return nameValidationResult;
         }
         String interfaceName = StringUtils.defaultString(tunnelUpdateDto.getInterfaceName()).trim();
-        boolean configurationChanged = !Objects.equals(existingTunnel.getTcpListenAddr(), tunnelUpdateDto.getTcpListenAddr())
-                || !Objects.equals(existingTunnel.getUdpListenAddr(), tunnelUpdateDto.getUdpListenAddr())
+        String tcpListenAddr;
+        String udpListenAddr;
+        try {
+            tcpListenAddr = GostUtil.normalizeListenHost(tunnelUpdateDto.getTcpListenAddr());
+            udpListenAddr = GostUtil.normalizeListenHost(tunnelUpdateDto.getUdpListenAddr());
+        } catch (IllegalArgumentException e) {
+            return R.err(e.getMessage());
+        }
+        boolean configurationChanged = !Objects.equals(existingTunnel.getTcpListenAddr(), tcpListenAddr)
+                || !Objects.equals(existingTunnel.getUdpListenAddr(), udpListenAddr)
                 || !Objects.equals(existingTunnel.getProtocol(), tunnelUpdateDto.getProtocol())
                 || !StringUtils.defaultString(existingTunnel.getInterfaceName()).equals(interfaceName);
 
+        FlowBillingHistory.Rate previousRate = FlowBillingHistory.Rate.of(existingTunnel.getFlow(), existingTunnel.getTrafficRatio());
         existingTunnel.setName(tunnelUpdateDto.getName());
         existingTunnel.setFlow(tunnelUpdateDto.getFlow());
-        existingTunnel.setTcpListenAddr(tunnelUpdateDto.getTcpListenAddr());
-        existingTunnel.setUdpListenAddr(tunnelUpdateDto.getUdpListenAddr());
-        existingTunnel.setTrafficRatio(tunnelUpdateDto.getTrafficRatio());
+        existingTunnel.setTcpListenAddr(tcpListenAddr);
+        existingTunnel.setUdpListenAddr(udpListenAddr);
+        if (tunnelUpdateDto.getTrafficRatio() != null) {
+            existingTunnel.setTrafficRatio(tunnelUpdateDto.getTrafficRatio().setScale(1, RoundingMode.HALF_UP));
+        }
         existingTunnel.setProtocol(tunnelUpdateDto.getProtocol());
         existingTunnel.setInterfaceName(interfaceName);
         existingTunnel.setUpdatedTime(System.currentTimeMillis());
@@ -208,17 +232,19 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
             return R.err("隧道更新失败");
         }
 
-        int pending = 0;
-        Integer tunnelId = existingTunnel.getId().intValue();
-        List<Forward> forwards = forwardService.list(new QueryWrapper<Forward>().eq("tunnel_id", tunnelId));
-        for (Forward forward : forwards) {
-            R result = forwardService.syncForwardForTunnel(forward.getId(), tunnelId, configurationChanged);
-            if (result.getCode() != 0) {
-                pending++;
-            }
+        flowBillingHistory.recordChange(FlowBillingHistory.Source.TUNNEL, existingTunnel.getId(), previousRate,
+                FlowBillingHistory.Rate.of(existingTunnel.getFlow(), existingTunnel.getTrafficRatio()),
+                existingTunnel.getUpdatedTime());
+        if (!configurationChanged) {
+            return R.ok("隧道更新成功");
         }
-        return R.ok(pending == 0 ? "隧道更新成功"
-                : "隧道已保存，" + pending + " 条转发等待同步");
+
+        List<Forward> forwards = forwardService.list(new QueryWrapper<Forward>().eq("tunnel_id", existingTunnel.getId()));
+        for (Forward forward : forwards) {
+            forwardService.queueTunnelForwardSync(forward, existingTunnel);
+        }
+        return R.ok(forwards.isEmpty() ? "隧道更新成功"
+                : "隧道已保存，" + forwards.size() + " 条转发已加入同步队列");
     }
 
     /**
@@ -359,12 +385,6 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
             // 端口转发时，协议类型为null
             tunnel.setProtocol(null);
         }
-        
-        // 设置TCP和UDP监听地址
-        tunnel.setTcpListenAddr(StrUtil.isNotBlank(tunnelDto.getTcpListenAddr()) ? 
-                               tunnelDto.getTcpListenAddr() : "0.0.0.0");
-        tunnel.setUdpListenAddr(StrUtil.isNotBlank(tunnelDto.getUdpListenAddr()) ? 
-                               tunnelDto.getUdpListenAddr() : "0.0.0.0");
         
         return tunnel;
     }
@@ -608,6 +628,11 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
      */
     @Override
     public R diagnoseTunnel(Long tunnelId) {
+        return diagnoseTunnel(tunnelId, null);
+    }
+
+    @Override
+    public R diagnoseTunnel(Long tunnelId, Integer probeIndex) {
         // 1. 验证隧道、入口出口节点；任一不满足直接返回原因
         DiagnosisContext context = loadDiagnosisContext(tunnelId);
         if (context.error != null) {
@@ -617,13 +642,13 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
 
         // 2. 按隧道类型生成要诊断的目标，按「站点设置·诊断连接次数」逐个执行（与转发规则诊断共用同一套 TCP ping 实现，
         // 见 TcpPingDiagnosisUtil：次数、超时、逐次连接尝试明细的展示方式保持一致）
-        List<TcpPingDiagnosisResult> results = new ArrayList<>();
-        for (TcpPingDiagnosisUtil.Probe probe : context.probes) {
-            results.add(TcpPingDiagnosisUtil.run(probe));
+        if (probeIndex != null && (probeIndex < 0 || (probeIndex >= context.probes.size()
+                && !(probeIndex == 0 && context.probes.isEmpty())))) {
+            return R.err("诊断段已变更，请重新诊断");
         }
-
-        // 3. 构建诊断报告
-        // 面板反馈按连接尝试统计：入口端反馈与出口端反馈的连接明细合计
+        List<TcpPingDiagnosisResult> results = (probeIndex == null || context.probes.isEmpty())
+                ? context.probes.stream().map(TcpPingDiagnosisUtil::run).toList()
+                : List.of(TcpPingDiagnosisUtil.run(context.probes.get(probeIndex)));
         Map<String, Object> dispatchStats = TcpPingDiagnosisUtil.buildDispatchStats(results);
 
         Map<String, Object> diagnosisReport = new HashMap<>();
@@ -631,6 +656,8 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
         diagnosisReport.put("tunnelName", tunnel.getName());
         diagnosisReport.put("tunnelType", tunnel.getType() == TUNNEL_TYPE_PORT_FORWARD ? "端口转发" : "隧道转发");
         diagnosisReport.put("results", results);
+        diagnosisReport.put("probeCount", context.probes.size());
+        diagnosisReport.put("probePlanVersion", TcpPingDiagnosisUtil.planVersion(context.probes));
         diagnosisReport.put("dispatchStats", dispatchStats);
         diagnosisReport.put("timestamp", System.currentTimeMillis());
 

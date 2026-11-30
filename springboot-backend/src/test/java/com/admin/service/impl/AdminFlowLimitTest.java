@@ -5,22 +5,47 @@ import com.admin.common.dto.ForwardUpdateDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.JwtUtil;
 import com.admin.common.utils.TunnelResolver;
+import com.admin.common.utils.WebSocketServer;
+import com.admin.controller.FlowController;
 import com.admin.entity.Forward;
+import com.admin.entity.Node;
 import com.admin.entity.Tunnel;
 import com.admin.entity.User;
+import com.admin.service.DeviceGroupService;
+import com.admin.service.NodeService;
+import com.admin.service.TaskQueueService;
+import com.admin.service.TunnelService;
 import com.admin.service.UserService;
+import com.alibaba.fastjson.JSONObject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -94,6 +119,7 @@ class AdminFlowLimitTest {
     void flowRules() {
         long now = System.currentTimeMillis();
         assertNull(ForwardServiceImpl.adminBlockReason(admin(99999, 0, 0), now));
+        assertNull(ForwardServiceImpl.adminBlockReason(admin(User.UNLIMITED_TRAFFIC_GB, 99_999 * GB, GB), now));
         assertNull(ForwardServiceImpl.adminBlockReason(admin(10, 5 * GB, 5 * GB - 1), now));
         assertEquals("用户流量已用完", ForwardServiceImpl.adminBlockReason(admin(0, 0, 0), now));
         assertEquals("用户流量已用完", ForwardServiceImpl.adminBlockReason(admin(10, 6 * GB, 4 * GB), now));
@@ -132,6 +158,83 @@ class AdminFlowLimitTest {
 
         // 通过了流量校验，停在后面的「请指定隧道」
         assertEquals(-1, service.createForward(new ForwardDto()).getCode());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @SuppressWarnings("unchecked")
+    void trafficFromInitialListenerIsRetriedUntilTheForwardTransactionFinishes(boolean created) throws Exception {
+        loginAs(admin(99999, 0, 0));
+        long entryId = 8100L;
+        Node entry = new Node();
+        entry.setId(entryId);
+        entry.setPortSta(15000);
+        entry.setPortEnd(16000);
+        Tunnel tunnel = new Tunnel();
+        tunnel.setStatus(1);
+        tunnel.setType(1);
+        tunnel.setInNodeId(entryId);
+        var resolver = mock(TunnelResolver.class);
+        when(resolver.resolveTunnel(3, null, null)).thenReturn(tunnel);
+        ReflectionTestUtils.setField(service, "tunnelResolver", resolver);
+        var nodes = mock(NodeService.class);
+        when(nodes.getNodeById(entryId)).thenReturn(entry);
+        when(nodes.getOne(any())).thenReturn(entry);
+        ReflectionTestUtils.setField(service, "nodeService", nodes);
+        ReflectionTestUtils.setField(service, "deviceGroupService", mock(DeviceGroupService.class));
+        ReflectionTestUtils.setField(service, "tunnelService", mock(TunnelService.class));
+        doReturn(List.of()).when(service).list(any());
+        var controller = new FlowController();
+        ReflectionTestUtils.setField(controller, "nodeService", nodes);
+        ReflectionTestUtils.setField(controller, "forwardService", service);
+
+        var database = new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2).generateUniqueName(true).build();
+        var sessions = (Map<Long, WebSocketSession>) ReflectionTestUtils.getField(WebSocketServer.class, "nodeSessions");
+        var locks = (Map<String, Object>) ReflectionTestUtils.getField(WebSocketServer.class, "sessionLocks");
+        var session = mock(WebSocketSession.class);
+        when(session.getId()).thenReturn("initial-forward-listener");
+        when(session.isOpen()).thenReturn(true);
+        when(session.getAttributes()).thenReturn(Map.of());
+        var reportResponse = new AtomicReference<String>();
+        doAnswer(call -> {
+            TextMessage message = call.getArgument(0);
+            JSONObject command = JSONObject.parseObject(message.getPayload());
+            JSONObject reply = new JSONObject();
+            reply.put("message", "OK");
+            if ("AddService".equals(command.getString("type"))) {
+                reportResponse.set(controller.uploadFlowData("{\"n\":\"7_5_0_tcp\",\"u\":2,\"d\":3}", "test"));
+                if (!created) {
+                    reply.put("message", "listener failed");
+                }
+            }
+            ReflectionTestUtils.invokeMethod(new WebSocketServer(), "completeNodeCommand", command.getString("requestId"), reply);
+            return null;
+        }).when(session).sendMessage(any());
+        sessions.put(entryId, session);
+        try {
+            var jdbc = new JdbcTemplate(database);
+            jdbc.execute("CREATE TABLE pending_forward (id BIGINT PRIMARY KEY)");
+            ReflectionTestUtils.setField(service, "transactionTemplate", new TransactionTemplate(new DataSourceTransactionManager(database)));
+            doAnswer(call -> {
+                Forward forward = call.getArgument(0);
+                forward.setId(7L);
+                return jdbc.update("INSERT INTO pending_forward(id) VALUES (?)", forward.getId()) == 1;
+            }).when(service).save(any(Forward.class));
+            var requested = new ForwardDto();
+            requested.setTunnelId(3);
+            requested.setName("initial rule");
+            requested.setRemoteAddr("192.0.2.20:8080");
+            requested.setInPort(15000);
+
+            assertEquals(created, service.createForward(requested).getCode() == 0);
+            assertEquals("retry", reportResponse.get());
+            assertFalse(service.hasPendingDeploymentEntry(7L, entryId));
+            assertEquals(created ? 1 : 0, jdbc.queryForObject("SELECT COUNT(*) FROM pending_forward", Integer.class));
+        } finally {
+            sessions.remove(entryId, session);
+            locks.remove(session.getId());
+            database.shutdown();
+        }
     }
 
     @Test
@@ -176,10 +279,22 @@ class AdminFlowLimitTest {
         assertEquals(403, service.resumeForward(7L).getCode());
 
         // 管理员恢复别人的规则不受自己的流量限制；节点不存在时规则记为运行中并登记同步任务，不再报错
+        User owner = admin(99999, 0, 0);
+        owner.setId(99L);
+        when(users.getById(99)).thenReturn(owner);
         doReturn(true).when(service).update(org.mockito.ArgumentMatchers.isNull(), any());
-        ReflectionTestUtils.setField(service, "taskQueueService", mock(com.admin.service.TaskQueueService.class));
-        rule(99);
-        assertNotEquals(403, service.resumeForward(7L).getCode());
+        TaskQueueService queue = mock(TaskQueueService.class);
+        when(queue.enqueue(anyString(), anyString(), anyString(), any(), anyString())).thenReturn(1L);
+        ReflectionTestUtils.setField(service, "taskQueueService", queue);
+        EmbeddedDatabase database = new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2).generateUniqueName(true).build();
+        try {
+            ReflectionTestUtils.setField(service, "transactionTemplate",
+                    new TransactionTemplate(new DataSourceTransactionManager(database)));
+            rule(99);
+            assertEquals(0, service.resumeForward(7L).getCode());
+        } finally {
+            database.shutdown();
+        }
     }
 
     private TunnelResolver enabledTunnelResolver() {

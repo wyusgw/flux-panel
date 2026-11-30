@@ -1,20 +1,41 @@
 package stats
 
 import (
+	"slices"
+	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/go-gost/core/observer"
 	"github.com/go-gost/core/observer/stats"
 )
 
 type Stats struct {
-	updated      atomic.Bool
-	totalConns   atomic.Uint64
-	currentConns atomic.Uint64
-	inputBytes   atomic.Uint64
-	outputBytes  atomic.Uint64
-	totalErrs    atomic.Uint64
-	resetTraffic bool
+	updated             atomic.Bool
+	totalConns          atomic.Uint64
+	currentConns        atomic.Uint64
+	inputBytes          atomic.Uint64
+	outputBytes         atomic.Uint64
+	totalErrs           atomic.Uint64
+	observerInputBytes  atomic.Uint64
+	observerOutputBytes atomic.Uint64
+	resetTraffic        bool
+	trackTraffic        atomic.Bool
+	trafficMu           sync.Mutex
+	trafficSamples      []TrafficSample
+	trafficGeneration   uint64
+}
+
+type TrafficSample struct {
+	AtMs   int64
+	Input  uint64
+	Output uint64
+}
+
+type TrafficSnapshot struct {
+	Input, Output uint64
+	Samples       []TrafficSample
+	generation    uint64
 }
 
 func NewStats(resetTraffic bool) stats.Stats {
@@ -35,15 +56,74 @@ func (s *Stats) Add(kind stats.Kind, n int64) {
 	case stats.KindCurrentConns:
 		s.currentConns.Add(uint64(n))
 	case stats.KindInputBytes:
-		s.inputBytes.Add(uint64(n))
+		s.addTraffic(uint64(n), true)
+		s.observerInputBytes.Add(uint64(n))
 	case stats.KindOutputBytes:
-		s.outputBytes.Add(uint64(n))
+		s.addTraffic(uint64(n), false)
+		s.observerOutputBytes.Add(uint64(n))
 	case stats.KindTotalErrs:
 		if n > 0 {
 			s.totalErrs.Add(uint64(n))
 		}
 	}
 	s.updated.Store(true)
+}
+
+func (s *Stats) EnableTrafficSamples() {
+	s.trackTraffic.Store(true)
+}
+
+func (s *Stats) addTraffic(bytes uint64, input bool) {
+	if s.trackTraffic.Load() && bytes != 0 {
+		s.trafficMu.Lock()
+		defer s.trafficMu.Unlock()
+
+		at := time.Now().UnixMilli()
+		if len(s.trafficSamples) == 0 || at > s.trafficSamples[len(s.trafficSamples)-1].AtMs {
+			s.trafficSamples = append(s.trafficSamples, TrafficSample{AtMs: at})
+		}
+		sample := &s.trafficSamples[len(s.trafficSamples)-1]
+		if input {
+			sample.Input += bytes
+		} else {
+			sample.Output += bytes
+		}
+	}
+	if input {
+		s.inputBytes.Add(bytes)
+	} else {
+		s.outputBytes.Add(bytes)
+	}
+}
+
+func (s *Stats) SnapshotTraffic() TrafficSnapshot {
+	s.trafficMu.Lock()
+	defer s.trafficMu.Unlock()
+	return TrafficSnapshot{
+		Input: s.inputBytes.Load(), Output: s.outputBytes.Load(),
+		Samples: slices.Clone(s.trafficSamples), generation: s.trafficGeneration,
+	}
+}
+
+func (s *Stats) AcknowledgeSnapshot(snapshot TrafficSnapshot) {
+	s.trafficMu.Lock()
+	defer s.trafficMu.Unlock()
+	if snapshot.generation != s.trafficGeneration {
+		return
+	}
+	s.AcknowledgeTraffic(snapshot.Input, snapshot.Output)
+	if n := len(snapshot.Samples); n != 0 {
+		last := &s.trafficSamples[n-1]
+		last.Input -= snapshot.Samples[n-1].Input
+		last.Output -= snapshot.Samples[n-1].Output
+		if last.Input != 0 || last.Output != 0 {
+			n--
+		}
+		s.trafficSamples = s.trafficSamples[n:]
+		if len(s.trafficSamples) == 0 {
+			s.trafficSamples = nil
+		}
+	}
 }
 
 func (s *Stats) Get(kind stats.Kind) uint64 {
@@ -66,17 +146,31 @@ func (s *Stats) Get(kind stats.Kind) uint64 {
 	return 0
 }
 
-func (s *Stats) ResetTraffic(reportedInputBytes, reportedOutputBytes uint64) {
-	s.inputBytes.Store(reportedInputBytes)
-	s.outputBytes.Store(reportedOutputBytes)
+func (s *Stats) AcknowledgeTraffic(inputBytes, outputBytes uint64) {
+	s.inputBytes.Add(-inputBytes)
+	s.outputBytes.Add(-outputBytes)
+}
+
+// ObserverTraffic is independent of the counters acknowledged by the panel reporter.
+func (s *Stats) ObserverTraffic() (inputBytes, outputBytes uint64) {
+	if s.resetTraffic {
+		return s.observerInputBytes.Swap(0), s.observerOutputBytes.Swap(0)
+	}
+	return s.observerInputBytes.Load(), s.observerOutputBytes.Load()
 }
 
 func (s *Stats) Reset() {
+	s.trafficMu.Lock()
+	defer s.trafficMu.Unlock()
+	s.trafficSamples = nil
+	s.trafficGeneration++
 	s.updated.Store(false)
 	s.totalConns.Store(0)
 	s.currentConns.Store(0)
 	s.inputBytes.Store(0)
 	s.outputBytes.Store(0)
+	s.observerInputBytes.Store(0)
+	s.observerOutputBytes.Store(0)
 	s.totalErrs.Store(0)
 }
 

@@ -25,13 +25,20 @@ public class User extends BaseEntity {
     public static final long BYTES_PER_GB = 1024L * 1024 * 1024;
 
     public boolean hasExhaustedRenewableTraffic() {
-        if (flow == null || flow <= 0 || flow >= UNLIMITED_TRAFFIC_GB) {
-            return false;
-        }
-        long quota = flow * BYTES_PER_GB;
-        long inbound = inFlow == null ? 0L : inFlow;
-        long outbound = outFlow == null ? 0L : outFlow;
-        return inbound >= quota || outbound >= quota - inbound;
+        return flow != null && flow > 0 && hasExhaustedTraffic();
+    }
+
+    public boolean hasExhaustedTraffic() {
+        return quotaExhausted(flow, inFlow, outFlow);
+    }
+
+    public static boolean quotaExhausted(Long quotaGiB, Long inFlow, Long outFlow) {
+        if (quotaGiB == null || quotaGiB <= 0) return true;
+        if (quotaGiB == UNLIMITED_TRAFFIC_GB) return false;
+        long inbound = inFlow == null ? 0L : Math.max(0L, inFlow);
+        long outbound = outFlow == null ? 0L : Math.max(0L, outFlow);
+        return inbound / BYTES_PER_GB + outbound / BYTES_PER_GB
+                + (inbound % BYTES_PER_GB + outbound % BYTES_PER_GB) / BYTES_PER_GB >= quotaGiB;
     }
 
     /**

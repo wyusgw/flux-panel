@@ -1,5 +1,8 @@
 package com.admin.service.impl;
 
+import com.admin.common.interceptor.ReadOnlyInterceptor;
+import com.admin.common.utils.WebSocketServer;
+
 import com.admin.common.dto.PackagePlanDto;
 import com.admin.common.dto.PackagePlanUpdateDto;
 import com.admin.common.lang.R;
@@ -187,6 +190,7 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
     private static final long UNLIMITED_QUOTA = 99999L;
 
     @Override
+    @Transactional
     public R pushPackagePlanToUsers(Long id, boolean flow, boolean group, boolean rules, boolean limits) {
         PackagePlan plan = id == null ? null : this.getById(id);
         if (plan == null) {
@@ -228,6 +232,10 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
         }
         if (limits) {
             forwardService.refreshLimitsAfterCommit(userIds);
+        }
+        if (group) {
+            forwardService.queueUserGroupScopeSync(plan.getGroupId(), ReadOnlyInterceptor.demoActor());
+            WebSocketServer.broadcastProbeVisibilityAfterCommit();
         }
         // 返回推送到的用户数，前端据此提示
         return R.ok(affected);

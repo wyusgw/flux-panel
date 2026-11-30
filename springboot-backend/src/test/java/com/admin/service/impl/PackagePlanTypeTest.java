@@ -19,6 +19,7 @@ import java.time.ZoneId;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
@@ -90,6 +91,7 @@ class PackagePlanTypeTest {
 
     private User purchase(PackagePlan plan, User current) {
         when(plans.lockPlan(7L)).thenReturn(plan);
+        when(plans.getById(2L)).thenReturn(plan(PackagePlan.TYPE_MONTHLY, 1, 100));
         when(users.getOne(any(Wrapper.class))).thenReturn(current);
         assertEquals(0, orders.purchasePackageForUser(current, 7L, null).getCode());
         ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
@@ -173,9 +175,17 @@ class PackagePlanTypeTest {
     }
 
     @Test
-    void stackTrafficLeavesUnlimitedUsersUnchanged() {
-        User saved = purchase(plan(PackagePlan.TYPE_TRAFFIC_STACK, 0, 50), user(2L, 99999L, System.currentTimeMillis() + DAY));
-        assertNull(saved.getFlow());
+    void stackTrafficDoesNotChargeWithoutAnEligibleBasePlan() {
+        long exp = System.currentTimeMillis() + DAY;
+        when(plans.lockPlan(7L)).thenReturn(plan(PackagePlan.TYPE_TRAFFIC_STACK, 0, 50));
+        when(plans.getById(2L)).thenReturn(plan(PackagePlan.TYPE_MONTHLY, 1, 100));
+        for (User current : new User[]{user(null, 0L, exp), user(2L, User.UNLIMITED_TRAFFIC_GB, exp),
+                user(2L, 50L, exp - 2 * DAY), user(4L, 50L, exp)}) {
+            when(users.getOne(any(Wrapper.class))).thenReturn(current);
+            assertNotEquals(0, orders.purchasePackageForUser(current, 7L, null).getCode());
+        }
+        verify(users, never()).update(eq(null), any(Wrapper.class));
+        verify(orders, never()).save(any(Order.class));
     }
 
     @Test

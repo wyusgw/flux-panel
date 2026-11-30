@@ -102,6 +102,35 @@ class ExitFailoverTest {
         assertFalse(direct.containsKey("retries"));
     }
 
+    @Test
+    void tcpOnlyProxyModesDoNotSendHeadersOnUdp() {
+        for (int version : List.of(1, 2)) {
+            JSONObject tcp = GostUtil.createHandler("tcp", "rule", 1, version, 0);
+            assertEquals(version, tcp.getJSONObject("metadata").getIntValue("proxyProtocol"));
+            assertFalse(GostUtil.createHandler("udp", "rule", 1, version, 0).containsKey("metadata"));
+        }
+        for (String protocol : List.of("tcp", "udp")) {
+            JSONObject handler = GostUtil.createHandler(protocol, "rule", 1, 3, 0);
+            assertEquals(2, handler.getJSONObject("metadata").getIntValue("proxyProtocol"));
+        }
+    }
+
+    @Test
+    void detailUsesTheSelectedNodeWhenExitsShareATarget() {
+        Node primary = new Node();
+        primary.setId(1L);
+        Node backup = new Node();
+        backup.setId(2L);
+        var first = new TcpPingDiagnosisUtil.Probe(primary, "example.test", 443, "主出口", "outbound", null);
+        var second = new TcpPingDiagnosisUtil.Probe(backup, "example.test", 443, "备用出口", "outbound", null);
+        var probes = List.of(first, second);
+
+        assertEquals(second, TcpPingDiagnosisUtil.findProbe(probes, "outbound", "example.test", 443, 2L));
+        assertNull(TcpPingDiagnosisUtil.findProbe(probes, "outbound", "example.test", 443, 3L));
+        assertNull(TcpPingDiagnosisUtil.findProbe(probes, "outbound", "example.test", 443));
+        assertEquals(first, TcpPingDiagnosisUtil.findProbe(List.of(first), "outbound", "example.test", 443));
+    }
+
     // ---------- 备用出口解析 ----------
 
     private DeviceGroup group(Long id, String direction, Long nodeId, Long failover) {

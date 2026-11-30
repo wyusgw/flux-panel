@@ -1,13 +1,105 @@
 package com.admin.service.impl;
 
+import com.admin.common.dto.NodeSettingsSnapshot;
+import com.admin.common.dto.NodeUpdateDto;
+import com.admin.common.utils.AESCrypto;
+import com.admin.entity.Node;
+import com.admin.entity.ViteConfig;
+import com.admin.service.TaskQueueService;
+import com.admin.service.TrafficSpoolAliases;
+import com.admin.service.ViteConfigService;
+import com.admin.service.impl.task.NodeSettingsSyncTaskHandler;
+import com.alibaba.fastjson.JSONObject;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.List;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NodeProxyTest {
+
+    @Test
+    void revisedNodeSettingsSaveBeforeDispatchWithoutWaitingForAReply() {
+        NodeServiceImpl service = spy(new NodeServiceImpl());
+        Node node = new Node();
+        node.setId(8L);
+        node.setStatus(1);
+        node.setVersion("1.2.9");
+        node.setHttp(0);
+        node.setIp("node.invalid");
+        node.setServerIp("node.invalid");
+        node.setSettingsRevision(100L);
+        doReturn(node).when(service).getOne(any());
+        doReturn(true).when(service).updateById(any(Node.class));
+        TaskQueueService tasks = mock(TaskQueueService.class);
+        when(tasks.enqueue(eq("NODE_SETTINGS_SYNC"), eq("8"), anyString(), eq(List.of(8L)), isNull())).thenReturn(9L);
+        NodeSettingsSyncTaskHandler sync = new NodeSettingsSyncTaskHandler();
+        ReflectionTestUtils.setField(sync, "taskQueueService", tasks);
+        ReflectionTestUtils.setField(service, "nodeSettingsSyncTaskHandler", sync);
+
+        NodeUpdateDto update = new NodeUpdateDto();
+        update.setId(8L);
+        update.setName("node");
+        update.setServerIp("node.invalid");
+        update.setPortSta(1000);
+        update.setPortEnd(2000);
+        update.setHttp(1);
+
+        var result = service.updateNode(update);
+
+        assertEquals(0, result.getCode());
+        assertTrue(result.getMsg().contains("等待节点确认"));
+        var order = inOrder(service, tasks);
+        var desired = ArgumentCaptor.forClass(Node.class);
+        order.verify(service).updateById(desired.capture());
+        order.verify(tasks).removeByTypeAndKey("NODE_SETTINGS_SYNC", "8");
+        order.verify(tasks).enqueue(eq("NODE_SETTINGS_SYNC"), eq("8"), anyString(), eq(List.of(8L)), isNull());
+        order.verify(tasks).dispatch(9L);
+        assertEquals(1, desired.getValue().getHttp());
+        assertTrue(desired.getValue().getSettingsRevision() > 100L);
+    }
+
+    @Test
+    void fetchingInstallCommandsAfterRotationKeepsTheCredentialFingerprints() {
+        NodeServiceImpl service = spy(new NodeServiceImpl());
+        Node node = new Node();
+        node.setId(8L);
+        node.setSecret("current-secret");
+        doReturn(node).when(service).getById(8L);
+        ViteConfig address = new ViteConfig();
+        address.setValue("new-panel.invalid:8443");
+        ViteConfigService configuration = mock(ViteConfigService.class);
+        when(configuration.getOne(any())).thenReturn(address);
+        TrafficSpoolAliases aliases = mock(TrafficSpoolAliases.class);
+        List<String> previous = List.of(TrafficSpoolAliases.fingerprint("previous-secret"),
+                TrafficSpoolAliases.fingerprint("first-secret"));
+        when(aliases.previousTokens(8L)).thenReturn(previous);
+        ReflectionTestUtils.setField(service, "viteConfigService", configuration);
+        ReflectionTestUtils.setField(service, "trafficSpoolAliases", aliases);
+
+        JSONObject commands = (JSONObject) service.getInstallCommand(8L).getData();
+        for (String key : List.of("commandAuto", "commandOverseas", "offlineCommand")) {
+            String command = commands.getString(key);
+            assertTrue(command.contains(" -r " + String.join(",", previous)));
+            assertFalse(command.contains("previous-secret"));
+        }
+    }
 
     @Test
     void onlyNodesFromVersion126SupportSetProxy() {
@@ -21,6 +113,21 @@ class NodeProxyTest {
     void emptyProxyMeansDirect() {
         assertNull(NodeServiceImpl.validateProxy(null));
         assertNull(NodeServiceImpl.validateProxy(""));
+    }
+
+    @Test
+    void reconnectSnapshotKeepsRevisionAndAllowsExplicitDirectConnection() {
+        String secret = "node-settings-test-fixture";
+        String header = AESCrypto.create(secret).encrypt("""
+                {"revision":1700000000000,"proxy":"","http":1,"tls":1,"socks":0,"ss":0}
+                """);
+
+        NodeSettingsSnapshot snapshot = NodeSettingsSnapshot.decode(header, secret);
+        assertNotNull(snapshot);
+        assertEquals(1700000000000L, snapshot.revision());
+        assertEquals("", snapshot.proxy());
+        assertEquals(1, snapshot.tls());
+        assertNull(NodeSettingsSnapshot.decode(null, secret));
     }
 
     @Test

@@ -5,10 +5,17 @@ import com.admin.common.lang.R;
 import com.admin.common.utils.TunnelResolver;
 import com.admin.entity.Forward;
 import com.admin.entity.Node;
+import com.admin.entity.PackagePlan;
 import com.admin.entity.Tunnel;
+import com.admin.entity.User;
+import com.admin.entity.UserTunnel;
 import com.admin.service.NodeService;
+import com.admin.service.PackagePlanService;
+import com.admin.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -16,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
@@ -47,7 +55,6 @@ class ForwardRetryPausedTest {
         tunnel.setInNodeId(10L);
         tunnel.setOutNodeId(20L);
         tunnel.setOutIp("203.0.113.1");
-        doNothing().when(service).restorePausedStatus(anyLong());
     }
 
     private GostDto gost(String msg) {
@@ -61,7 +68,7 @@ class ForwardRetryPausedTest {
         doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
         doReturn(gost("OK")).when(service).pauseRemoteOnNode(anyLong(), anyString());
 
-        R result = service.keepPausedAfterPush(forward, tunnel, NAME, R.ok());
+        R result = service.pauseOnNodes(tunnel, NAME);
 
         assertEquals(0, result.getCode());
         var order = inOrder(service);
@@ -74,7 +81,7 @@ class ForwardRetryPausedTest {
         tunnel.setType(1);
         doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
 
-        assertEquals(0, service.keepPausedAfterPush(forward, tunnel, NAME, R.ok()).getCode());
+        assertEquals(0, service.pauseOnNodes(tunnel, NAME).getCode());
 
         verify(service, never()).pauseRemoteOnNode(any(), anyString());
     }
@@ -82,23 +89,11 @@ class ForwardRetryPausedTest {
     @Test
     void pauseFailureIsReportedSoTheQueueRetries() {
         doReturn(gost("节点不在线")).when(service).pauseOnNode(anyLong(), anyString());
-        assertNotEquals(0, service.keepPausedAfterPush(forward, tunnel, NAME, R.ok()).getCode());
+        assertNotEquals(0, service.pauseOnNodes(tunnel, NAME).getCode());
 
         doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
         doReturn(gost("节点不在线")).when(service).pauseRemoteOnNode(anyLong(), anyString());
-        assertNotEquals(0, service.keepPausedAfterPush(forward, tunnel, NAME, R.ok()).getCode());
-    }
-
-    @Test
-    void failedPushKeepsTheRulePausedAndSendsNoPause() {
-        forward.setStatus(-1); // 模拟 updateGostServices 失败时改成的异常状态
-
-        R result = service.keepPausedAfterPush(forward, tunnel, NAME, R.err("节点不在线"));
-
-        assertEquals("节点不在线", result.getMsg());
-        assertEquals(0, forward.getStatus());
-        verify(service).restorePausedStatus(7L);
-        verify(service, never()).pauseOnNode(any(), anyString());
+        assertNotEquals(0, service.pauseOnNodes(tunnel, NAME).getCode());
     }
 
     /** 走真实的 retrySyncForward，节点会话未连接 */
@@ -136,10 +131,48 @@ class ForwardRetryPausedTest {
         R result = retryWithOfflineNodes();
 
         assertNotEquals(0, result.getCode());
-        verify(service, never()).restorePausedStatus(anyLong());
         verify(service, never()).pauseOnNode(any(), anyString());
         // 节点只是离线：运行中的规则不能停留在异常，改回运行中（页面显示未同步），等节点上线再推送
         assertEquals(1, forward.getStatus());
         verify(service).restoreActiveStatus(7L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void retryPausesTheRuleIfAccountOrGrantQuotaIsExhausted(boolean grantExhausted) {
+        forward.setStatus(1);
+        forward.setTunnelId(3);
+        tunnel.setType(1);
+        User owner = new User();
+        owner.setRoleId(1);
+        owner.setStatus(1);
+        owner.setPackageId(2L);
+        owner.setFlow(1L);
+        owner.setInFlow(grantExhausted ? 0L : User.BYTES_PER_GB);
+        UserTunnel grant = new UserTunnel();
+        grant.setId(77);
+        grant.setStatus(1);
+        grant.setFlow(1L);
+        grant.setInFlow(grantExhausted ? User.BYTES_PER_GB : 0L);
+        TunnelResolver resolver = mock(TunnelResolver.class);
+        UserService users = mock(UserService.class);
+        PackagePlanService plans = mock(PackagePlanService.class);
+        NodeService nodes = mock(NodeService.class);
+        when(resolver.resolveTunnel(forward)).thenReturn(tunnel);
+        when(resolver.resolveUserTunnel(5, forward)).thenReturn(grant);
+        when(users.getById(5)).thenReturn(owner);
+        when(plans.getById(2L)).thenReturn(new PackagePlan());
+        ReflectionTestUtils.setField(service, "tunnelResolver", resolver);
+        ReflectionTestUtils.setField(service, "nodeService", nodes);
+        ReflectionTestUtils.setField(service, "userService", users);
+        ReflectionTestUtils.setField(service, "packagePlanService", plans);
+        doReturn(forward).when(service).getById(7L);
+        doReturn(true).when(service).update(isNull(), any());
+        doReturn(gost("OK")).when(service).pauseOnNode(10L, "7_5_77");
+
+        assertEquals(0, service.retrySyncForward(7L).getCode());
+
+        verify(service).pauseOnNode(10L, "7_5_77");
+        verify(nodes, never()).getNodeById(any());
     }
 }

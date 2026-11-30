@@ -1,8 +1,12 @@
 package com.admin.common.task;
 
+import com.admin.service.ForwardService;
 import com.admin.service.TaskQueueService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 
@@ -19,6 +23,20 @@ public class TaskQueueAsync {
 
     @Resource
     private TaskQueueService taskQueueService;
+
+    @Resource
+    @Lazy
+    private ForwardService forwardService;
+
+    @Scheduled(cron = "15 */5 * * * ?")
+    @EventListener(ApplicationReadyEvent.class)
+    public void queueLegacyDeviceRules() {
+        try {
+            forwardService.queueLegacyDeviceSync();
+        } catch (Exception e) {
+            log.warn("登记旧版设备组规则同步失败，下次扫描时重试", e);
+        }
+    }
 
     @Scheduled(cron = "0 */5 * * * ?")
     public void retryPending() {

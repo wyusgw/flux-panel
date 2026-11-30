@@ -40,7 +40,7 @@ class DemoChangeServiceTest {
                 + " UNIQUE (`user_id`,`table_name`,`row_id`))");
         jdbc.update("INSERT INTO `config` VALUES (1, 'app_name', 'flux', 100), (2, 'site_announcement', NULL, 100)");
         jdbc.update("INSERT INTO `user` VALUES (7, 1, '03:00', NULL), (8, 1, NULL, 5), (9, 0, NULL, 5), (10, 0, NULL, 6)");
-        service = new DemoChangeService(jdbc, new DataSourceTransactionManager(dataSource));
+        service = new DemoChangeService(jdbc, new DataSourceTransactionManager(dataSource), new FlowBillingHistory(jdbc));
     }
 
     private void demoEdit(long userId, String sql, Object... args) {

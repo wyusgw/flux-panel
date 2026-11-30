@@ -257,7 +257,7 @@ class WalletConsistencyTest {
         order.setUserId(1L);
         order.setAmount(new BigDecimal("10.00"));
 
-        Boolean credited = ReflectionTestUtils.invokeMethod(recharge, "creditWallet", order, 1000L);
+        Boolean credited = ReflectionTestUtils.invokeMethod(recharge, "creditWallet", fresh, order, 1000L);
 
         assertTrue(credited);
         assertTrue(lastWalletSql().contains("wallet_balance = wallet_balance + 10.00"));

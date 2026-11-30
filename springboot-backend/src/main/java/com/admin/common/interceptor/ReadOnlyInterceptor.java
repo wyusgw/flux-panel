@@ -8,6 +8,8 @@ import com.admin.mapper.UserMapper;
 import com.admin.service.DemoChangeService;
 import com.admin.common.utils.DemoArea;
 import com.admin.common.utils.MenuPermission;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.HandlerMapping;
 
@@ -129,6 +131,11 @@ public class ReadOnlyInterceptor implements HandlerInterceptor {
         addRoutes("deviceGroup", DemoArea.DEVICE_GROUP,
                 Arrays.asList("device_group", "device_group_chain_hop", "device_group_user_group_relation"),
                 "create", "update", "delete", "batchDelete");
+        EditRoute deviceWithNode = new EditRoute(List.of(DemoArea.DEVICE_GROUP.getCode(), DemoArea.NODE.getCode()),
+                List.of("device_group", "device_group_chain_hop", "device_group_user_group_relation",
+                        "node", "node_group_relation", "tunnel"), true);
+        EDIT_ROUTES.put(PREFIX + "deviceGroup/createWithNode", deviceWithNode);
+        EDIT_ROUTES.put(PREFIX + "deviceGroup/updateWithNode", deviceWithNode);
         addRoutes("speedLimit", DemoArea.SPEED_LIMIT, Collections.singletonList("speed_limit"),
                 "create", "update", "delete");
         addRoutes("user", DemoArea.USER, Arrays.asList("user", "user_tunnel", "forward"),
@@ -147,10 +154,16 @@ public class ReadOnlyInterceptor implements HandlerInterceptor {
     private static final class EditRoute {
         private final List<String> areas;
         private final List<String> tables;
+        private final boolean requireAll;
 
         private EditRoute(List<String> areas, List<String> tables) {
+            this(areas, tables, false);
+        }
+
+        private EditRoute(List<String> areas, List<String> tables, boolean requireAll) {
             this.areas = areas;
             this.tables = tables;
+            this.requireAll = requireAll;
         }
     }
 
@@ -168,6 +181,15 @@ public class ReadOnlyInterceptor implements HandlerInterceptor {
 
     /** 请求属性：当前请求来自演示账号，响应需要打码 */
     public static final String DEMO_ATTRIBUTE = "demoSession";
+
+    public static Long demoActor() {
+        RequestAttributes request = RequestContextHolder.getRequestAttributes();
+        if (request == null || !Boolean.TRUE.equals(request.getAttribute(DEMO_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST))) {
+            return null;
+        }
+        Integer userId = JwtUtil.getUserIdFromToken();
+        return userId == null ? null : userId.longValue();
+    }
 
     private static final int USER_STATUS_BANNED = 0;
     private static final int ADMIN_ROLE = 0;
@@ -255,7 +277,9 @@ public class ReadOnlyInterceptor implements HandlerInterceptor {
     private void beginEdit(HttpServletRequest request, User user) {
         EditRoute route = EDIT_ROUTES.get(request.getRequestURI());
         Set<String> areas = DemoArea.parse(user.getDemoAreas());
-        if (route == null || route.areas.stream().noneMatch(area -> areas.contains(area) && !demoChangeService.isAreaDisabled(area))) {
+        java.util.function.Predicate<String> canEdit = area -> areas.contains(area) && !demoChangeService.isAreaDisabled(area);
+        if (route == null || (route.requireAll ? !route.areas.stream().allMatch(canEdit)
+                : route.areas.stream().noneMatch(canEdit))) {
             throw new ReadOnlyException("禁止编辑");
         }
         request.setAttribute(DEMO_AREAS_ATTRIBUTE, areas);

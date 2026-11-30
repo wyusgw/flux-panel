@@ -51,6 +51,8 @@ public class Forward extends BaseEntity{
 
     private Long outFlow;
 
+    private Long lastFlowResetAt;
+
     private Integer inx;
 
     /**
@@ -107,6 +109,12 @@ public class Forward extends BaseEntity{
      */
     @TableField(updateStrategy = FieldStrategy.IGNORED)
     private String chainHops;
+
+    /** 普通出口实际部署的协议，用于切换失败时恢复旧路径。 */
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
+    private String exitProtocol;
+
+    private Boolean deviceConfigSynced;
 
     /**
      * 规则限速（Mbps，0 为不限速；与套餐用户限速、管理员指派的限速取较严格值）

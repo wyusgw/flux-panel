@@ -3,7 +3,9 @@ package socket
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
+	"sync"
 
 	"github.com/go-gost/core/service"
 	"github.com/go-gost/x/config"
@@ -24,8 +26,16 @@ func createServices(req createServicesRequest) error {
 		service service.Service
 	}
 
+	reg := registry.ServiceRegistry()
 	var registeredServices []string
+	committed := false
 	defer func() {
+		if committed {
+			return
+		}
+		for _, name := range registeredServices {
+			reg.Unregister(name)
+		}
 		for _, parsed := range parsedServices[len(registeredServices):] {
 			parsed.service.Close()
 		}
@@ -38,7 +48,7 @@ func createServices(req createServicesRequest) error {
 		}
 		serviceConfig.Name = name
 
-		if registry.ServiceRegistry().IsRegistered(name) {
+		if reg.IsRegistered(name) {
 			return errors.New("service " + name + " already exists")
 		}
 
@@ -55,30 +65,31 @@ func createServices(req createServicesRequest) error {
 
 	// 第二阶段：注册所有服务
 	for _, ps := range parsedServices {
-		if err := registry.ServiceRegistry().Register(ps.config.Name, ps.service); err != nil {
-			// 如果注册失败，回滚已注册的服务
-			for _, regName := range registeredServices {
-				registry.ServiceRegistry().Unregister(regName)
-			}
+		if err := reg.Register(ps.config.Name, ps.service); err != nil {
 			return errors.New("service " + ps.config.Name + " already exists")
 		}
 		registeredServices = append(registeredServices, ps.config.Name)
 	}
 
-	// 第三阶段：启动所有服务
-	for _, ps := range parsedServices {
-		if svc := registry.ServiceRegistry().Get(ps.config.Name); svc != nil {
-			go svc.Serve()
+	// 持久化成功后再启动服务；写入失败时释放解析阶段已经绑定的端口。
+	if err := config.OnUpdate(func(c *config.Config) error {
+		next := *c
+		next.Services = append([]*config.ServiceConfig(nil), c.Services...)
+		for i := range parsedServices {
+			next.Services = append(next.Services, &parsedServices[i].config)
 		}
-	}
-
-	// 第四阶段：更新配置
-	config.OnUpdate(func(c *config.Config) error {
-		for _, ps := range parsedServices {
-			c.Services = append(c.Services, &ps.config)
+		if err := writeConfig(&next); err != nil {
+			return err
 		}
+		c.Services = next.Services
 		return nil
-	})
+	}); err != nil {
+		return fmt.Errorf("save services failed: %w", err)
+	}
+	committed = true
+	for _, ps := range parsedServices {
+		go ps.service.Serve()
+	}
 
 	return nil
 }
@@ -112,6 +123,21 @@ func updateServices(req updateServicesRequest) error {
 		return nil
 	})
 
+	existing := make(map[string]service.Service, len(req.Data))
+	for _, entry := range req.Data {
+		if svc := reg.Get(entry.Name); svc != nil {
+			if previous[entry.Name] == nil {
+				return fmt.Errorf("running service %s has no configuration to restore", entry.Name)
+			}
+			existing[entry.Name] = svc
+		}
+	}
+	prepared, err := prepareServiceRetirements(existing)
+	if err != nil {
+		return err
+	}
+	defer abortServiceRetirements(prepared)
+
 	registered := make(map[string]service.Service, len(req.Data))
 	stopped := make([]string, 0, len(req.Data))
 	rollback := func(updateErr error) error {
@@ -119,6 +145,13 @@ func updateServices(req updateServicesRequest) error {
 			reg.Unregister(name)
 		}
 		for _, name := range stopped {
+			if previous[name].Metadata["paused"] == true {
+				// 暂停状态的旧服务已释放端口，只恢复登记。
+				if err := reg.Register(name, existing[name]); err != nil {
+					updateErr = errors.Join(updateErr, fmt.Errorf("restore paused service %s failed: %w", name, err))
+				}
+				continue
+			}
 			svc, err := parser.ParseService(previous[name])
 			if err == nil {
 				err = reg.Register(name, svc)
@@ -138,12 +171,17 @@ func updateServices(req updateServicesRequest) error {
 	for i := range req.Data {
 		entry := &req.Data[i]
 		name := entry.Name
-		if reg.IsRegistered(name) {
-			if previous[name] == nil {
-				return rollback(fmt.Errorf("running service %s has no configuration to restore", name))
+		if existing[name] != nil {
+			var closeErr error
+			if finish := prepared[name]; finish != nil {
+				delete(prepared, name)
+				closeErr = finish(true)
 			}
 			reg.Unregister(name)
 			stopped = append(stopped, name)
+			if closeErr != nil {
+				return rollback(fmt.Errorf("close service %s failed: %w", name, closeErr))
+			}
 		}
 
 		// The same request may replace a listener and install its missing TCP/UDP counterpart.
@@ -157,7 +195,7 @@ func updateServices(req updateServicesRequest) error {
 		}
 		registered[name] = svc
 	}
-	err := config.OnUpdate(func(c *config.Config) error {
+	err = config.OnUpdate(func(c *config.Config) error {
 		next := *c
 		next.Services = make([]*config.ServiceConfig, 0, len(c.Services)+len(req.Data))
 		for _, entry := range c.Services {
@@ -188,13 +226,29 @@ func updateServices(req updateServicesRequest) error {
 	return nil
 }
 
+var serviceLifecycleMu sync.Mutex
+
+var ErrDeleteServiceNotFound = errors.New("not found")
+
 func deleteServices(req deleteServicesRequest) error {
-	if len(req.Services) == 0 {
+	return deleteConfiguredServices(req.Services, writeConfig, false)
+}
+
+// DeleteServices removes registered services from the node management API's running configuration.
+func DeleteServices(requested []string) error {
+	return deleteConfiguredServices(requested, nil, true)
+}
+
+func deleteConfiguredServices(requested []string, save func(*config.Config) error, requireExisting bool) error {
+	if len(requested) == 0 {
 		return errors.New("services list cannot be empty")
 	}
 
-	names := make(map[string]struct{}, len(req.Services))
-	for _, serviceName := range req.Services {
+	serviceLifecycleMu.Lock()
+	defer serviceLifecycleMu.Unlock()
+
+	names := make(map[string]struct{}, len(requested))
+	for _, serviceName := range requested {
 		name := strings.TrimSpace(serviceName)
 		if name == "" {
 			return errors.New("service name is required")
@@ -202,21 +256,88 @@ func deleteServices(req deleteServicesRequest) error {
 		names[name] = struct{}{}
 	}
 
+	reg := registry.ServiceRegistry()
+	existing := make(map[string]service.Service, len(names))
 	for name := range names {
-		registry.ServiceRegistry().Unregister(name)
+		existing[name] = reg.Get(name)
+		if requireExisting && existing[name] == nil {
+			return fmt.Errorf("service %s %w", name, ErrDeleteServiceNotFound)
+		}
 	}
+	prepared, err := prepareServiceRetirements(existing)
+	if err != nil {
+		return err
+	}
+	defer abortServiceRetirements(prepared)
 
-	return config.OnUpdate(func(c *config.Config) error {
-		services := c.Services[:0]
-		for _, s := range c.Services {
-			if _, deleted := names[s.Name]; !deleted {
-				services = append(services, s)
+	if requireExisting {
+		for name, svc := range existing {
+			if prepared[name] == nil {
+				if err := svc.Close(); err != nil {
+					return fmt.Errorf("stop service %s: %w", name, err)
+				}
 			}
 		}
-		clear(c.Services[len(services):])
-		c.Services = services
+	}
+
+	if err := config.OnUpdate(func(c *config.Config) error {
+		next := *c
+		next.Services = make([]*config.ServiceConfig, 0, len(c.Services))
+		for _, s := range c.Services {
+			if _, deleted := names[s.Name]; !deleted {
+				next.Services = append(next.Services, s)
+			}
+		}
+		if save != nil {
+			if err := save(&next); err != nil {
+				return err
+			}
+		}
+		c.Services = next.Services
 		return nil
-	})
+	}); err != nil {
+		return fmt.Errorf("保存服务删除失败: %w", err)
+	}
+	for name, finish := range prepared {
+		delete(prepared, name)
+		if err := finish(true); err != nil {
+			fmt.Printf("服务已删除，关闭监听器时发生错误: %v\n", err)
+		}
+	}
+	for name := range names {
+		reg.Unregister(name)
+	}
+	return nil
+}
+
+func prepareServiceRetirements(services map[string]service.Service) (map[string]func(bool) error, error) {
+	names := make([]string, 0, len(services))
+	for name := range services {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	prepared := make(map[string]func(bool) error, len(names))
+	for _, name := range names {
+		svc, ok := services[name].(interface {
+			PrepareRetire() (func(bool) error, error)
+		})
+		if !ok {
+			continue
+		}
+		finish, err := svc.PrepareRetire()
+		if err != nil {
+			abortServiceRetirements(prepared)
+			return nil, fmt.Errorf("停止服务 %s 失败: %w", name, err)
+		}
+		prepared[name] = finish
+	}
+	return prepared, nil
+}
+
+func abortServiceRetirements(prepared map[string]func(bool) error) {
+	for _, finish := range prepared {
+		_ = finish(false)
+	}
 }
 
 func pauseServices(req pauseServicesRequest) error {

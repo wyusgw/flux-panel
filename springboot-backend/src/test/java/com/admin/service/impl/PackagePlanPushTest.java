@@ -128,6 +128,19 @@ class PackagePlanPushTest {
     }
 
     @Test
+    void aGroupOnlyPushAlsoRechecksTheExistingRules() {
+        doReturn(plan(PackagePlan.TYPE_MONTHLY, 10, 8)).when(service).getById(7L);
+        when(users.list(any(Wrapper.class))).thenReturn(Collections.singletonList(user(1)));
+        when(userMapper.update(eq(null), any(Wrapper.class))).thenReturn(1);
+
+        assertEquals(0, service.pushPackagePlanToUsers(7L, false, true, false, false).getCode());
+
+        assertTrue(pushedSql().contains("group_id="));
+        verify(forwards).queueUserGroupScopeSync(3L, null);
+        verify(forwards, never()).refreshLimitsAfterCommit(any());
+    }
+
+    @Test
     void reportsNoWriteAsFailureAndCountsOnlyUpdatedHolders() {
         doReturn(plan(PackagePlan.TYPE_MONTHLY, 10, 8)).when(service).getById(7L);
         when(users.list(any(Wrapper.class))).thenReturn(Arrays.asList(user(1), user(2)));

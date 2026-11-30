@@ -5,6 +5,9 @@ import com.admin.entity.Forward;
 import com.admin.entity.Tunnel;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -31,6 +34,24 @@ class FlowReportTrustTest {
         flow.setU(up);
         flow.setD(down);
         return flow;
+    }
+
+    @Test
+    void billsOnlyUploadForSingleDirectionAndBothDirectionsForDual() {
+        Tunnel tunnel = tunnel(OUT_NODE);
+        tunnel.setFlow(1);
+        tunnel.setTrafficRatio(new BigDecimal("1.25"));
+        FlowDto original = flow(100L, 48L);
+
+        FlowDto single = FlowController.bill(original, tunnel);
+        assertEquals(125L, single.getU());
+        assertEquals(0L, single.getD());
+
+        tunnel.setFlow(2);
+        FlowDto dual = FlowController.bill(original, tunnel);
+        assertEquals(125L, dual.getU());
+        assertEquals(60L, dual.getD());
+        assertEquals(48L, original.getD());
     }
 
     @Test

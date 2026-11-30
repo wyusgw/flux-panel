@@ -5,7 +5,10 @@ import cn.hutool.core.util.StrUtil;
 import com.admin.common.dto.GostDto;
 import com.admin.common.dto.NodeDto;
 import com.admin.common.dto.NodeUpdateDto;
+import com.admin.common.interceptor.ReadOnlyInterceptor;
 import com.admin.common.lang.R;
+import com.admin.common.utils.ChainExit;
+import com.admin.common.utils.ExitFailover;
 import com.admin.common.utils.JwtUtil;
 import com.admin.common.utils.NodeGroupScope;
 import com.admin.common.utils.OfflineRetainPolicy;
@@ -28,6 +31,7 @@ import com.admin.mapper.UserMapper;
 import com.admin.service.ForwardService;
 import com.admin.service.NodeService;
 import com.admin.service.TunnelService;
+import com.admin.service.TrafficSpoolAliases;
 import com.admin.service.ViteConfigService;
 import com.admin.service.impl.task.NodeSettingsSyncTaskHandler;
 import com.alibaba.fastjson.JSONObject;
@@ -40,11 +44,14 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -103,6 +110,9 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
 
     @Resource
     private TunnelMapper tunnelMapper;
+
+    @Resource
+    private TrafficSpoolAliases trafficSpoolAliases;
 
     @Resource
     @Lazy
@@ -242,6 +252,11 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
         attachNodeGroupIds(nodeList);
         hideNodeSecrets(nodeList);
+        for (Node node : nodeList) {
+            if (Integer.valueOf(1).equals(node.getStatus()) && !WebSocketServer.hasReportedOnlineNode(node.getId())) {
+                node.setStatus(0);
+            }
+        }
         attachRetainedInfo(nodeList);
         return R.ok(nodeList);
     }
@@ -359,7 +374,15 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
 
         Long nodeId = node.getId();
         if (nodeUpdateDto.getNodeGroupIds() != null) {
-            syncNodeGroupRelations(nodeId, nodeUpdateDto.getNodeGroupIds());
+            Set<Long> previousGroups = nodeGroupRelationMapper.selectList(new QueryWrapper<NodeGroupRelation>()
+                            .select("node_group_id").eq("node_id", nodeId))
+                    .stream().map(NodeGroupRelation::getNodeGroupId).collect(Collectors.toSet());
+            Set<Long> nextGroups = new LinkedHashSet<>(nodeUpdateDto.getNodeGroupIds());
+            if (!previousGroups.equals(nextGroups)) {
+                syncNodeGroupRelations(nodeId, nodeUpdateDto.getNodeGroupIds());
+                forwardService.queueNodeScopeSync(nodeId, ReadOnlyInterceptor.demoActor());
+                WebSocketServer.broadcastProbeVisibilityAfterCommit();
+            }
         }
         if (updateNode.getIp() != null && !Objects.equals(node.getIp(), updateNode.getIp())) {
             updateTunnelAddress(nodeId, "in_node_id", "in_ip", updateNode.getIp());
@@ -657,8 +680,19 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
             return inNodeCheckResult;
         }
 
-        // 检查出口节点使用情况
-        return checkOutNodeUsage(nodeId);
+        R outNodeCheckResult = checkOutNodeUsage(nodeId);
+        if (outNodeCheckResult.getCode() != 0) {
+            return outNodeCheckResult;
+        }
+
+        // Keep the old relay reachable until queued route changes have released its listeners.
+        List<Forward> deployedRoutes = forwardMapper.selectList(new QueryWrapper<Forward>()
+                .select("backup_out_node_ids", "chain_hops").isNull("tunnel_id")
+                .and(route -> route.isNotNull("backup_out_node_ids").or().isNotNull("chain_hops")));
+        boolean isDeployedRelay = deployedRoutes.stream().anyMatch(rule ->
+                ExitFailover.parse(rule.getBackupOutNodeIds()).contains(nodeId)
+                        || ChainExit.nodeIds(ChainExit.parse(rule.getChainHops())).contains(nodeId));
+        return isDeployedRelay ? R.err("节点仍被已部署的备用出口或链式转发使用，请等待路径同步完成") : R.ok();
     }
 
     /**
@@ -726,6 +760,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
      * @return 包含新安装命令的响应对象
      */
     @Override
+    @Transactional
     public R resetSecret(Long id) {
         Node node = this.getById(id);
         if (node == null) {
@@ -734,7 +769,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
 
         String previousSecret = node.getSecret();
         node.setSecret(IdUtil.simpleUUID());
-        R installCommand = buildInstallCommand(node);
+        R installCommand = buildInstallCommand(node, previousSecret);
         if (installCommand.getCode() != 0) {
             return installCommand;
         }
@@ -744,7 +779,15 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
             return R.err("节点 Token 重置失败，请重试");
         }
 
-        webSocketServer.revokeNodeSession(id, previousSecret);
+        JSONObject connection = (JSONObject) installCommand.getData();
+        trafficSpoolAliases.remember(id, connection.getString("addr"), previousSecret);
+        trafficSpoolAliases.rememberPreviousToken(id, previousSecret);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                webSocketServer.revokeNodeSession(id, previousSecret);
+            }
+        });
         return installCommand;
     }
 
@@ -760,6 +803,10 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
      * @return 格式化的安装命令
      */
     private R buildInstallCommand(Node node) {
+        return buildInstallCommand(node, null);
+    }
+
+    private R buildInstallCommand(Node node, String previousSecret) {
         // 面板后端地址：站点设置里手动填写了就用填写的（面板套了 CDN 或节点需要走其他地址时用）；
         // 没填则自动识别为管理员当前访问面板的地址
         ViteConfig viteConfig = viteConfigService.getOne(new QueryWrapper<ViteConfig>().eq("name", "ip"));
@@ -788,6 +835,12 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         String chmodAndRun = verifyScript + "chmod +x ./install.sh && ./install.sh"
                 + " -a " + processedServerAddr   // 服务器地址
                 + " -s " + node.getSecret();     // 节点密钥
+        Set<String> previousTokens = new LinkedHashSet<>(trafficSpoolAliases.previousTokens(node.getId()));
+        if (previousSecret != null) {
+            previousTokens.add(TrafficSpoolAliases.fingerprint(previousSecret));
+        }
+        String rotation = previousTokens.isEmpty() ? "" : " -r " + String.join(",", previousTokens);
+        chmodAndRun += rotation;
         boolean hasProxy = StrUtil.isNotBlank(node.getProxy()) && validateProxy(node.getProxy().trim()) == null;
         if (hasProxy) {
             chmodAndRun += " -p \"" + node.getProxy().trim() + "\"";   // 节点连接面板的 SOCKS5 代理
@@ -818,7 +871,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         String offlineDir = "/tmp/flux-panel-offline";
         result.put("offlineCommand", "unzip -o offline.zip -d " + offlineDir
                 + " && bash " + offlineDir + "/offline.sh -a \"" + processedServerAddr + "\" -s \"" + node.getSecret() + "\""
-                + (hasProxy ? " -p \"" + node.getProxy().trim() + "\"" : ""));
+                + rotation + (hasProxy ? " -p \"" + node.getProxy().trim() + "\"" : ""));
 
         return R.ok(result);
     }
@@ -948,6 +1001,10 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     }
 
     public static boolean supportsSettingsRevision(String version) {
+        return versionAtLeast(version, 1, 2, 9);
+    }
+
+    static boolean supportsUdpProxyProtocol(String version) {
         return versionAtLeast(version, 1, 2, 9);
     }
 

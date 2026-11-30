@@ -2,6 +2,7 @@ package com.admin.common.dto;
 
 
 import lombok.Data;
+import lombok.ToString;
 
 @Data
 public class FlowDto {
@@ -13,4 +14,15 @@ public class FlowDto {
 
     // 下载流量
     private Long d;
+
+    private String streamId;
+
+    private Long sequence;
+
+    private Long sampledAtMs;
+
+    private Long sampleStartMs;
+
+    @ToString.Exclude
+    private String trafficSamples;
 }

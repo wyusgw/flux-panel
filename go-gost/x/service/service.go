@@ -7,12 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-gost/core/admission"
@@ -45,35 +45,33 @@ type options struct {
 	logger         logger.Logger
 }
 
-var isTls = 0
+const (
+	blockHTTP uint32 = 1 << iota
+	blockTLS
+	blockSOCKS
+	blockSS
+)
 
-var isHttp = 0
+var blockedProtocols atomic.Uint32
 
-var isSocks = 0
-
-var isSs = 0
-
-var needWrap = false
-
-// SetProtocolBlock sets protocol blocking switches and recomputes wrapper need
 func SetProtocolBlock(httpOn int, tlsOn int, socksOn int, ssOn int) {
-    isHttp = httpOn
-    isTls = tlsOn
-    isSocks = socksOn
-    isSs = ssOn
-    needWrap = isTls+isSocks+isHttp+isSs > 0
+	var flags uint32
+	if httpOn == 1 {
+		flags |= blockHTTP
+	}
+	if tlsOn == 1 {
+		flags |= blockTLS
+	}
+	if socksOn == 1 {
+		flags |= blockSOCKS
+	}
+	if ssOn == 1 {
+		flags |= blockSS
+	}
+	blockedProtocols.Store(flags)
 }
 
 type Option func(opts *options)
-
-func init() {
-	_, err := LoadConfig("config.json")
-	fmt.Println("config.json loaded")
-	if err != nil {
-		log.Fatal(err)
-	}
-	needWrap = isTls+isSocks+isHttp+isSs > 0
-}
 
 func AdmissionOption(admission admission.Admission) Option {
 	return func(opts *options) {
@@ -136,17 +134,33 @@ func LoggerOption(logger logger.Logger) Option {
 }
 
 type defaultService struct {
-	name     string
-	listener listener.Listener
-	handler  handler.Handler
-	status   *Status
-	options  options
+	name                          string
+	listener                      listener.Listener
+	handler                       handler.Handler
+	status                        *Status
+	options                       options
+	trafficMu                     sync.Mutex
+	trafficStream                 string
+	trafficSequence               uint64
+	trafficSampleStart            int64
+	trafficCheckpointFailed       bool
+	lastTrafficIn, lastTrafficOut uint64
+	connectionMu                  sync.Mutex
+	retireMu                      sync.Mutex
+	connections                   map[*net.Conn]context.CancelFunc
+	retiring                      bool
+	drained                       chan struct{}
+	closeOnce                     sync.Once
+	listenerCloseErr              error
 }
 
 func NewService(name string, ln listener.Listener, h handler.Handler, opts ...Option) service.Service {
 	var options options
 	for _, opt := range opts {
 		opt(&options)
+	}
+	if counters, ok := options.stats.(*xstats.Stats); ok && options.observer != nil {
+		counters.EnableTrafficSamples()
 	}
 	s := &defaultService{
 		name:     name,
@@ -179,11 +193,18 @@ func (s *defaultService) Serve() error {
 		Message: fmt.Sprintf("service %s is listening on %s", s.name, s.listener.Addr()),
 	})
 
+	s.trafficMu.Lock()
+	if s.trafficSampleStart == 0 {
+		s.trafficSampleStart = time.Now().UnixMilli()
+	}
+	s.trafficMu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	if s.status.Stats() != nil {
-		go s.observeStats(ctx)
+		statsCtx, stopStats := context.WithCancel(context.Background())
+		defer stopStats()
+		go s.observeStats(statsCtx)
 	}
 
 	if v := xmetrics.GetGauge(
@@ -267,10 +288,18 @@ func (s *defaultService) Serve() error {
 			continue
 		}
 
+		connCtx, cancelConn := context.WithCancel(ctx)
+		if !s.trackConnection(&conn, cancelConn) {
+			cancelConn()
+			conn.Close()
+			continue
+		}
 		wg.Add(1)
 
-		go func() {
+		go func(original *net.Conn, conn net.Conn) {
 			defer wg.Done()
+			defer s.releaseConnection(original)
+			defer cancelConn()
 
 			if v := xmetrics.GetCounter(xmetrics.MetricServiceRequestsCounter,
 				metrics.Labels{"service": s.name, "client": clientIP}); v != nil {
@@ -291,11 +320,11 @@ func (s *defaultService) Serve() error {
 				}()
 			}
 
-			if needWrap {
+			if blockedProtocols.Load() != 0 {
 				conn = wrapConnPDetection(conn, protodetect.IsRelayHandler(s.handler))
 			}
 
-			if err := s.handler.Handle(ctx, conn); err != nil {
+			if err := s.handler.Handle(connCtx, conn); err != nil {
 				log.Error(err)
 				if v := xmetrics.GetCounter(xmetrics.MetricServiceHandlerErrorsCounter,
 					metrics.Labels{"service": s.name, "client": clientIP}); v != nil {
@@ -305,8 +334,130 @@ func (s *defaultService) Serve() error {
 					sts.Add(stats.KindTotalErrs, 1)
 				}
 			}
-		}()
+		}(&conn, conn)
 	}
+}
+
+func (s *defaultService) trackConnection(conn *net.Conn, cancel context.CancelFunc) bool {
+	s.connectionMu.Lock()
+	defer s.connectionMu.Unlock()
+	if s.retiring {
+		return false
+	}
+	if s.connections == nil {
+		s.connections = make(map[*net.Conn]context.CancelFunc)
+	}
+	s.connections[conn] = cancel
+	return true
+}
+
+func (s *defaultService) releaseConnection(conn *net.Conn) {
+	s.connectionMu.Lock()
+	defer s.connectionMu.Unlock()
+	delete(s.connections, conn)
+	if s.drained != nil && len(s.connections) == 0 {
+		close(s.drained)
+		s.drained = nil
+	}
+}
+
+// Retire stops a deployment and commits its final traffic checkpoint before it can be removed.
+func (s *defaultService) Retire() error {
+	finish, err := s.PrepareRetire()
+	if err != nil {
+		return err
+	}
+	return finish(true)
+}
+
+// PrepareRetire drains active connections and saves their counters while keeping the listener open for rollback.
+func (s *defaultService) PrepareRetire() (func(bool) error, error) {
+	s.retireMu.Lock()
+	if err := s.checkpointTraffic(); err != nil {
+		s.retireMu.Unlock()
+		return nil, err
+	}
+	finish := func(commit bool) error {
+		defer s.retireMu.Unlock()
+		if commit {
+			return s.closeResources()
+		}
+		s.connectionMu.Lock()
+		s.retiring = false
+		s.connectionMu.Unlock()
+		return nil
+	}
+	if err := s.drainConnections(); err != nil {
+		_ = finish(false)
+		return nil, err
+	}
+	if err := s.checkpointTraffic(); err != nil {
+		_ = finish(false)
+		return nil, err
+	}
+	return finish, nil
+}
+
+// PreparePause checks storage while established connections can still run. The
+// caller commits the paused configuration before invoking the returned function.
+func (s *defaultService) PreparePause() (func(bool) error, error) {
+	s.retireMu.Lock()
+	if err := s.checkpointTraffic(); err != nil {
+		s.retireMu.Unlock()
+		return nil, err
+	}
+	if outbox := trafficReports; outbox != nil && s.status.Stats() != nil && s.options.observer != nil {
+		if err := outbox.checkWritable(); err != nil {
+			s.retireMu.Unlock()
+			return nil, fmt.Errorf("检查流量补送目录失败: %w", err)
+		}
+	}
+	return func(commit bool) error {
+		defer s.retireMu.Unlock()
+		if !commit {
+			return nil
+		}
+		return errors.Join(s.drainConnections(), s.closeResources(), s.checkpointTraffic())
+	}, nil
+}
+
+// FlushPausedTraffic retries a failed final checkpoint on the paused instance.
+func (s *defaultService) FlushPausedTraffic() error {
+	s.retireMu.Lock()
+	defer s.retireMu.Unlock()
+	if err := s.drainConnections(); err != nil {
+		return err
+	}
+	return s.checkpointTraffic()
+}
+
+func (s *defaultService) drainConnections() error {
+	s.connectionMu.Lock()
+	s.retiring = true
+	connections := make([]net.Conn, 0, len(s.connections))
+	for conn, cancel := range s.connections {
+		cancel()
+		connections = append(connections, *conn)
+	}
+	if len(connections) > 0 && s.drained == nil {
+		s.drained = make(chan struct{})
+	}
+	drained := s.drained
+	s.connectionMu.Unlock()
+	for _, conn := range connections {
+		conn.Close()
+	}
+
+	if drained != nil {
+		timer := time.NewTimer(2 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-drained:
+		case <-timer.C:
+			return errors.New("等待转发连接停止超时")
+		}
+	}
+	return nil
 }
 
 func (s *defaultService) Status() *Status {
@@ -314,13 +465,22 @@ func (s *defaultService) Status() *Status {
 }
 
 func (s *defaultService) Close() error {
-	s.execCmds("pre-down", s.options.preDown)
-	defer s.execCmds("post-down", s.options.postDown)
+	return errors.Join(s.closeResources(), s.checkpointTraffic())
+}
 
-	if closer, ok := s.handler.(io.Closer); ok {
-		closer.Close()
-	}
-	return s.listener.Close()
+func (s *defaultService) closeResources() error {
+	s.closeOnce.Do(func() {
+		s.execCmds("pre-down", s.options.preDown)
+		defer s.execCmds("post-down", s.options.postDown)
+
+		if closer, ok := s.handler.(io.Closer); ok {
+			closer.Close()
+		}
+		if err := s.listener.Close(); !errors.Is(err, net.ErrClosed) {
+			s.listenerCloseErr = err
+		}
+	})
+	return s.listenerCloseErr
 }
 
 func (s *defaultService) execCmds(phase string, cmds []string) {
@@ -356,6 +516,60 @@ func (s *defaultService) setState(state State) {
 	}
 }
 
+func (s *defaultService) checkpointTraffic() error {
+	st := s.status.Stats()
+	if st == nil || s.options.observer == nil || trafficReports == nil {
+		return nil
+	}
+	s.trafficMu.Lock()
+	defer s.trafficMu.Unlock()
+
+	counters, canAcknowledge := st.(*xstats.Stats)
+	var snapshot xstats.TrafficSnapshot
+	var in, out, nextIn, nextOut uint64
+	if canAcknowledge {
+		snapshot = counters.SnapshotTraffic()
+		in, out = snapshot.Input, snapshot.Output
+	} else {
+		nextIn, nextOut = st.Get(stats.KindInputBytes), st.Get(stats.KindOutputBytes)
+		in, out = nextIn, nextOut
+		// Other Stats implementations expose cumulative counters without an acknowledgement method.
+		if in >= s.lastTrafficIn {
+			in -= s.lastTrafficIn
+		}
+		if out >= s.lastTrafficOut {
+			out -= s.lastTrafficOut
+		}
+	}
+	sampledAt := time.Now().UnixMilli()
+	if in == 0 && out == 0 {
+		s.trafficSampleStart = sampledAt
+		return nil
+	}
+	if s.trafficStream == "" {
+		s.trafficStream = xid.New().String()
+	}
+	report := TrafficReportItem{N: s.name, U: int64(out), D: int64(in), StreamID: s.trafficStream,
+		Sequence: s.trafficSequence + 1, SampledAtMs: sampledAt, SampleStartMs: s.trafficSampleStart}
+	report.setTrafficSamples(snapshot.Samples)
+	if err := trafficReports.save(report); err != nil {
+		if s.options.logger != nil && !s.trafficCheckpointFailed {
+			s.options.logger.Warnf("无法保存待上报流量，保留在服务计数器中: %v", err)
+		}
+		s.trafficCheckpointFailed = true
+		return err
+	}
+	s.trafficCheckpointFailed = false
+	s.trafficSequence++
+	s.trafficSampleStart = sampledAt
+	if canAcknowledge {
+		counters.AcknowledgeSnapshot(snapshot)
+	} else {
+		s.lastTrafficIn, s.lastTrafficOut = nextIn, nextOut
+	}
+	return nil
+}
+
 func (s *defaultService) observeStats(ctx context.Context) {
 	if s.options.observer == nil {
 		return
@@ -370,6 +584,7 @@ func (s *defaultService) observeStats(ctx context.Context) {
 	}
 
 	var events []observer.Event
+	defer func() { _ = s.checkpointTraffic() }()
 
 	ticker := time.NewTicker(d)
 	defer ticker.Stop()
@@ -377,6 +592,8 @@ func (s *defaultService) observeStats(ctx context.Context) {
 	for {
 		select {
 		case <-ticker.C:
+			_ = s.checkpointTraffic()
+			st := s.status.Stats()
 
 			// First, try to send any pending events
 			if len(events) > 0 {
@@ -386,7 +603,6 @@ func (s *defaultService) observeStats(ctx context.Context) {
 				continue
 			}
 
-			st := s.status.Stats()
 			if st == nil {
 				continue
 			}
@@ -395,6 +611,9 @@ func (s *defaultService) observeStats(ctx context.Context) {
 			if isUpdated {
 				inputBytes := st.Get(stats.KindInputBytes)
 				outputBytes := st.Get(stats.KindOutputBytes)
+				if counters, ok := st.(*xstats.Stats); ok {
+					inputBytes, outputBytes = counters.ObserverTraffic()
+				}
 
 				evs := []observer.Event{
 					xstats.StatsEvent{
@@ -407,22 +626,6 @@ func (s *defaultService) observeStats(ctx context.Context) {
 						TotalErrs:    st.Get(stats.KindTotalErrs),
 					},
 				}
-				if outputBytes > 0 || inputBytes > 0 {
-					reportItems := TrafficReportItem{
-						N: s.name,
-						U: int64(outputBytes),
-						D: int64(inputBytes),
-					}
-					success, err := sendTrafficReport(ctx, reportItems)
-					if err != nil {
-						fmt.Printf("发送流量报告失败: %v", err)
-					} else if success {
-						if xstats, ok := st.(*xstats.Stats); ok {
-							xstats.ResetTraffic(st.Get(stats.KindInputBytes)-inputBytes, st.Get(stats.KindOutputBytes)-outputBytes)
-						}
-					}
-				}
-
 				if err := s.options.observer.Observe(ctx, evs); err != nil {
 					fmt.Printf("发送观察器事件失败: %v", err)
 					events = evs
@@ -471,7 +674,7 @@ func (c *detectConn) Read(b []byte) (int, error) {
 		}
 	}
 	// 隧道的 relay 报文不按全加密判断；用户流量已经在隧道入口的转发服务上检查过了
-	if n > 0 && isSs == 1 && !c.relay && !isUDPConn(c.Conn) && c.ss.Feed(b[:n]) {
+	if n > 0 && blockedProtocols.Load()&blockSS != 0 && !c.relay && !isUDPConn(c.Conn) && c.ss.Feed(b[:n]) {
 		c.Conn.Close()
 		return 0, fmt.Errorf("connection blocked")
 	}
@@ -489,17 +692,18 @@ func detectProtocol(data []byte, conn net.Conn) (blocked bool) {
 		return false
 	}
 
-	if isHttp == 1 && detectHTTP(data) {
+	flags := blockedProtocols.Load()
+	if flags&blockHTTP != 0 && detectHTTP(data) {
 		conn.Close()
 		return true
 	}
 
-	if isTls == 1 && detectTLS(data) {
+	if flags&blockTLS != 0 && detectTLS(data) {
 		conn.Close()
 		return true
 	}
 
-	if isSocks == 1 && detectSOCKS(data) {
+	if flags&blockSOCKS != 0 && detectSOCKS(data) {
 		conn.Close()
 		return true
 	}
@@ -604,10 +808,7 @@ func LoadConfig(configPath string) (string, error) {
 		return "", fmt.Errorf("解析配置文件失败: %v", err)
 	}
 
-	isTls = config.Tls
-	isSocks = config.Socks
-	isHttp = config.Http
-	isSs = config.Ss
+	SetProtocolBlock(config.Http, config.Tls, config.Socks, config.Ss)
 
 	return "", nil
 

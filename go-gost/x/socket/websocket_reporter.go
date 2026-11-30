@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -26,7 +28,6 @@ import (
 	"github.com/shirou/gopsutil/v3/host"
 	"github.com/shirou/gopsutil/v3/mem"
 	psnet "github.com/shirou/gopsutil/v3/net"
-	"os"
 )
 
 // SystemInfo 系统信息结构体
@@ -263,13 +264,14 @@ func (w *WebSocketReporter) connect() error {
 
 	// 重新读取 config.json 获取最新的协议配置
 	type LocalConfig struct {
-		Addr   string `json:"addr"`
-		Secret string `json:"secret"`
-		Http   int    `json:"http"`
-		Tls    int    `json:"tls"`
-		Socks  int    `json:"socks"`
-		Ss     int    `json:"ss"`
-		Proxy  string `json:"proxy"`
+		Addr             string `json:"addr"`
+		Secret           string `json:"secret"`
+		Http             int    `json:"http"`
+		Tls              int    `json:"tls"`
+		Socks            int    `json:"socks"`
+		Ss               int    `json:"ss"`
+		Proxy            string `json:"proxy"`
+		SettingsRevision int64  `json:"settingsRevision"`
 	}
 
 	var cfg LocalConfig
@@ -299,7 +301,22 @@ func (w *WebSocketReporter) connect() error {
 		dialer.NetDialContext = dialContext
 	}
 
-	conn, _, err := dialer.Dial(u.String(), nil)
+	headers := make(http.Header)
+	if w.aesCrypto != nil {
+		snapshot, err := json.Marshal(map[string]interface{}{
+			"proxy": cfg.Proxy, "http": cfg.Http, "tls": cfg.Tls, "socks": cfg.Socks, "ss": cfg.Ss,
+			"revision": cfg.SettingsRevision,
+		})
+		if err != nil {
+			return err
+		}
+		encrypted, err := w.aesCrypto.Encrypt(snapshot)
+		if err != nil {
+			return fmt.Errorf("无法加密节点配置确认: %w", err)
+		}
+		headers.Set("X-Node-Settings", encrypted)
+	}
+	conn, _, err := dialer.Dial(u.String(), headers)
 	if err != nil {
 		return fmt.Errorf("连接WebSocket失败: %v", err)
 	}
@@ -634,15 +651,42 @@ func (w *WebSocketReporter) handleReceivedMessage(messageType int, message []byt
 	}
 }
 
-// routeCommand 路由命令到对应的处理函数
+var diagnosticSlots = make(chan struct{}, 4)
+
+// Diagnostics can wait on network I/O without blocking the stream of management commands.
 func (w *WebSocketReporter) routeCommand(cmd CommandMessage) {
+	switch cmd.Type {
+	case "TcpPing", "Traceroute", "Mtr", "DnsQuery", "IcmpPing":
+		w.connMutex.Lock()
+		conn := w.conn
+		w.connMutex.Unlock()
+		select {
+		case diagnosticSlots <- struct{}{}:
+			go func() {
+				defer func() { <-diagnosticSlots }()
+				w.runCommand(cmd, conn)
+			}()
+		default:
+			w.sendCommandResponse(CommandResponse{Type: cmd.Type + "Response", RequestId: cmd.RequestId,
+				Message: "节点正在处理其他诊断，请稍后重试"}, conn)
+		}
+	default:
+		w.runCommand(cmd, nil)
+	}
+}
+
+func (w *WebSocketReporter) runCommand(cmd CommandMessage, replyConn *websocket.Conn) {
 	jsonBytes, errs := json.Marshal(cmd)
 	if errs != nil {
 		fmt.Println("Error marshaling JSON:", errs)
 		return
 	}
 
-	fmt.Println("收到命令: ", string(jsonBytes))
+	if cmd.Type == "SetProxy" || cmd.Type == "SetNodeSettings" {
+		fmt.Println("收到命令: ", cmd.Type)
+	} else {
+		fmt.Println("收到命令: ", string(jsonBytes))
+	}
 	var err error
 	var response CommandResponse
 	persistConfig := true
@@ -653,6 +697,7 @@ func (w *WebSocketReporter) routeCommand(cmd CommandMessage) {
 	switch cmd.Type {
 	// Service 相关命令
 	case "AddService":
+		persistConfig = false
 		err = w.handleAddService(cmd.Data)
 		response.Type = "AddServiceResponse"
 	case "UpdateService":
@@ -660,6 +705,7 @@ func (w *WebSocketReporter) routeCommand(cmd CommandMessage) {
 		err = w.handleUpdateService(cmd.Data)
 		response.Type = "UpdateServiceResponse"
 	case "DeleteService":
+		persistConfig = false
 		err = w.handleDeleteService(cmd.Data)
 		response.Type = "DeleteServiceResponse"
 	case "PauseService":
@@ -736,17 +782,10 @@ func (w *WebSocketReporter) routeCommand(cmd CommandMessage) {
 		response.Type = "IcmpPingResponse"
 		response.Data = icmpResult
 
-	// Protocol blocking switches
-	case "SetProtocol":
+	case "SetProtocol", "SetProxy", "SetNodeSettings":
 		persistConfig = false
-		err = w.handleSetProtocol(cmd.Data)
-		response.Type = "SetProtocolResponse"
-
-	// 节点连接面板使用的代理
-	case "SetProxy":
-		persistConfig = false
-		err = w.handleSetProxy(cmd.Data)
-		response.Type = "SetProxyResponse"
+		err = w.handleNodeSettings(cmd.Type, cmd.Data)
+		response.Type = cmd.Type + "Response"
 
 	default:
 		persistConfig = false
@@ -772,7 +811,7 @@ func (w *WebSocketReporter) routeCommand(cmd CommandMessage) {
 		response.Message = "OK"
 	}
 
-	w.sendResponse(response)
+	w.sendCommandResponse(response, replyConn)
 }
 
 // Service 命令处理函数
@@ -1055,167 +1094,170 @@ func (w *WebSocketReporter) handleDeleteLimiter(data interface{}) error {
 	return deleteLimiter(deleteReq)
 }
 
-// handleSetProtocol 处理设置屏蔽协议的命令
-func (w *WebSocketReporter) handleSetProtocol(data interface{}) error {
-	jsonData, err := json.Marshal(data)
-	if err != nil {
-		return fmt.Errorf("序列化协议设置失败: %v", err)
-	}
-
-	// 支持 {"http":0/1, "tls":0/1, "socks":0/1, "ss":0/1}
-	var req struct {
-		HTTP  *int `json:"http"`
-		TLS   *int `json:"tls"`
-		SOCKS *int `json:"socks"`
-		SS    *int `json:"ss"`
-	}
-	if err := json.Unmarshal(jsonData, &req); err != nil {
-		return fmt.Errorf("解析协议设置失败: %v", err)
-	}
-
-	// 读取当前值作为默认
-	httpVal, tlsVal, socksVal, ssVal := 0, 0, 0, 0
-
-	if req.HTTP != nil {
-		if *req.HTTP != 0 && *req.HTTP != 1 {
-			return fmt.Errorf("http 取值必须为0或1")
-		}
-		httpVal = *req.HTTP
-	}
-	if req.TLS != nil {
-		if *req.TLS != 0 && *req.TLS != 1 {
-			return fmt.Errorf("tls 取值必须为0或1")
-		}
-		tlsVal = *req.TLS
-	}
-	if req.SOCKS != nil {
-		if *req.SOCKS != 0 && *req.SOCKS != 1 {
-			return fmt.Errorf("socks 取值必须为0或1")
-		}
-		socksVal = *req.SOCKS
-	}
-	if req.SS != nil {
-		if *req.SS != 0 && *req.SS != 1 {
-			return fmt.Errorf("ss 取值必须为0或1")
-		}
-		ssVal = *req.SS
-	}
-
-	// 设置至 service，全量传递（未提供的值沿用0）
-	service.SetProtocolBlock(httpVal, tlsVal, socksVal, ssVal)
-
-	// 同步写入本地 config.json
-	if err := updateLocalConfigJSON(httpVal, tlsVal, socksVal, ssVal); err != nil {
-		return fmt.Errorf("写入config.json失败: %v", err)
-	}
-	return nil
+type nodeSettingsRequest struct {
+	HTTP     *int    `json:"http"`
+	TLS      *int    `json:"tls"`
+	SOCKS    *int    `json:"socks"`
+	SS       *int    `json:"ss"`
+	Proxy    *string `json:"proxy"`
+	Revision *int64  `json:"revision"`
 }
 
-// handleSetProxy 设置节点连接面板使用的 SOCKS5 代理，空字符串表示直连。
-// 先通过新代理试连一次面板，连得上才保存，避免配错后节点再也连不上面板。
-func (w *WebSocketReporter) handleSetProxy(data interface{}) error {
-	jsonData, err := json.Marshal(data)
-	if err != nil {
-		return fmt.Errorf("序列化代理设置失败: %v", err)
-	}
-	var req struct {
-		Proxy string `json:"proxy"`
-	}
-	if err := json.Unmarshal(jsonData, &req); err != nil {
-		return fmt.Errorf("解析代理设置失败: %v", err)
-	}
-	req.Proxy = strings.TrimSpace(req.Proxy)
+var nodeSettingsMu sync.Mutex
 
-	// 用独立的拨号器试连，不影响当前正在使用的连接
-	testDialer, err := panelproxy.New(req.Proxy)
+func (w *WebSocketReporter) handleNodeSettings(command string, input interface{}) error {
+	body, err := json.Marshal(input)
 	if err != nil {
 		return err
 	}
-	if testDialer != nil {
-		defer testDialer.Close()
+	var request nodeSettingsRequest
+	if err := json.Unmarshal(body, &request); err != nil {
+		return fmt.Errorf("解析节点设置失败: %w", err)
+	}
+	if command == "SetProtocol" {
+		request.Proxy = nil
+	} else if command == "SetProxy" {
+		if request.Proxy == nil {
+			return fmt.Errorf("缺少代理设置")
+		}
+		request = nodeSettingsRequest{Proxy: request.Proxy, Revision: request.Revision}
+	}
+
+	nodeSettingsMu.Lock()
+	defer nodeSettingsMu.Unlock()
+
+	path := "config.json"
+	existing, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(existing, &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return fmt.Errorf("config.json 必须为 JSON 对象")
+	}
+
+	if request.Revision != nil {
+		var current int64
+		if old := fields["settingsRevision"]; old != nil {
+			if err := json.Unmarshal(old, &current); err != nil {
+				return fmt.Errorf("解析节点设置版本失败: %w", err)
+			}
+		}
+		if *request.Revision <= current {
+			return fmt.Errorf("节点设置版本已更新，请重新连接后再保存")
+		}
+		fields["settingsRevision"] = json.RawMessage(strconv.FormatInt(*request.Revision, 10))
+	}
+
+	protocolChanges := []struct {
+		key   string
+		value *int
+	}{
+		{"http", request.HTTP},
+		{"tls", request.TLS},
+		{"socks", request.SOCKS},
+		{"ss", request.SS},
+	}
+	flags := make([]int, len(protocolChanges))
+	protocolChanged := false
+	for i, change := range protocolChanges {
+		if change.value != nil {
+			value := *change.value
+			if value != 0 && value != 1 {
+				return fmt.Errorf("%s 取值必须为0或1", change.key)
+			}
+			fields[change.key] = json.RawMessage(strconv.Itoa(value))
+			protocolChanged = true
+		}
+		if old := fields[change.key]; old != nil {
+			if err := json.Unmarshal(old, &flags[i]); err != nil {
+				return fmt.Errorf("解析 %s 设置失败: %w", change.key, err)
+			}
+		}
+	}
+
+	var proxy string
+	proxyChanged := false
+	if request.Proxy != nil {
+		proxy = strings.TrimSpace(*request.Proxy)
+		var previousProxy string
+		if old := fields["proxy"]; old != nil {
+			if err := json.Unmarshal(old, &previousProxy); err != nil {
+				return fmt.Errorf("解析现有代理设置失败: %w", err)
+			}
+		}
+		proxyChanged = proxy != strings.TrimSpace(previousProxy)
+	}
+	if proxyChanged {
+		testDialer, err := panelproxy.New(proxy)
+		if err != nil {
+			return err
+		}
+		dial := (&net.Dialer{}).DialContext
+		if testDialer != nil {
+			defer testDialer.Close()
+			dial = testDialer.DialContext
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		conn, err := testDialer.DialContext(ctx, "tcp", w.addr)
+		conn, err := dial(ctx, "tcp", w.addr)
 		if err != nil {
-			return fmt.Errorf("通过代理连接面板失败: %v", err)
+			return fmt.Errorf("使用新设置连接面板失败: %w", err)
 		}
 		conn.Close()
+		if proxy == "" {
+			delete(fields, "proxy")
+		} else {
+			fields["proxy"], _ = json.Marshal(proxy)
+		}
 	}
 
-	if err := updateLocalConfigProxy(req.Proxy); err != nil {
-		return fmt.Errorf("写入config.json失败: %v", err)
+	if err := saveNodeSettings(path, fields); err != nil {
+		return fmt.Errorf("写入config.json失败: %w", err)
 	}
-	if err := service.SetReportProxy(req.Proxy); err != nil {
-		return err
+	if protocolChanged {
+		service.SetProtocolBlock(flags[0], flags[1], flags[2], flags[3])
 	}
-
-	// 稍后断开当前连接，让节点按新代理重新连接面板；先让本次响应发出去
-	go func() {
-		time.Sleep(time.Second)
+	if proxyChanged {
+		if err := service.SetReportProxy(proxy); err != nil {
+			return err
+		}
+	}
+	if proxyChanged || request.Revision != nil {
+		// Reconnection confirms the saved settings even if the command reply did not arrive.
 		w.connMutex.Lock()
 		conn := w.conn
 		w.connMutex.Unlock()
 		if conn != nil {
-			conn.Close()
+			time.AfterFunc(time.Second, func() { conn.Close() })
 		}
-	}()
+	}
 	return nil
 }
 
-// updateLocalConfigProxy 只更新 config.json 里的 proxy，其余字段原样保留
-func updateLocalConfigProxy(proxy string) error {
-	path := "config.json"
-	b, err := os.ReadFile(path)
+func saveNodeSettings(path string, fields map[string]json.RawMessage) error {
+	file, err := os.CreateTemp(".", ".node-settings-*")
 	if err != nil {
 		return err
 	}
-	var raw map[string]interface{}
-	if err := json.Unmarshal(b, &raw); err != nil {
+	defer os.Remove(file.Name())
+	defer file.Close()
+
+	encoder := json.NewEncoder(file)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(fields); err != nil {
 		return err
 	}
-	if proxy == "" {
-		delete(raw, "proxy")
-	} else {
-		raw["proxy"] = proxy
-	}
-	data, err := json.MarshalIndent(raw, "", "  ")
-	if err != nil {
+	if err := file.Sync(); err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0644)
-}
-
-// updateLocalConfigJSON 将 http/tls/socks/ss 写入工作目录下的 config.json
-func updateLocalConfigJSON(httpVal int, tlsVal int, socksVal int, ssVal int) error {
-	path := "config.json"
-
-	// 读取现有配置
-	type LocalConfig struct {
-		Addr   string `json:"addr"`
-		Secret string `json:"secret"`
-		Http   int    `json:"http"`
-		Tls    int    `json:"tls"`
-		Socks  int    `json:"socks"`
-		Ss     int    `json:"ss"`
-		Proxy  string `json:"proxy"`
-	}
-
-	var cfg LocalConfig
-	if b, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(b, &cfg)
-	}
-
-	cfg.Http = httpVal
-	cfg.Tls = tlsVal
-	cfg.Socks = socksVal
-	cfg.Ss = ssVal
-
-	// 写回
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
+	if err := file.Close(); err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0644)
+	return os.Rename(file.Name(), path)
 }
 
 // handleCall 处理服务端的call回调消息
@@ -1257,10 +1299,14 @@ func (w *WebSocketReporter) handleCall(data interface{}) error {
 
 // sendResponse 发送响应消息到服务端
 func (w *WebSocketReporter) sendResponse(response CommandResponse) {
+	w.sendCommandResponse(response, nil)
+}
+
+func (w *WebSocketReporter) sendCommandResponse(response CommandResponse, replyConn *websocket.Conn) {
 	w.connMutex.Lock()
 	defer w.connMutex.Unlock()
 
-	if w.conn == nil || !w.connected {
+	if w.conn == nil || !w.connected || (replyConn != nil && w.conn != replyConn) {
 		fmt.Printf("无法发送响应：连接未建立\n")
 		return
 	}
@@ -1643,8 +1689,9 @@ func (w *WebSocketReporter) runDiagnosisCommand(
 			response.ErrorMessage = notInstalledMsg
 			return response, nil
 		}
-		// 部分工具（如 traceroute/ping 个别探测超时）即使以非0退出码结束通常仍有有效输出，
-		// 这里不当作失败处理，原样把输出显示给用户自行判断
+		// Keep partial output available, while reporting the command's failed exit status.
+		response.ErrorMessage = fmt.Sprintf("诊断命令执行失败：%v", runErr)
+		return response, nil
 	}
 
 	response.Success = true
@@ -1732,7 +1779,9 @@ func tcpPingHost(ip string, port int, count int, timeoutMs int) (float64, float6
 		fmt.Printf("检测到域名，正在解析DNS...\n")
 		dnsStart := time.Now()
 
-		addrs, err := net.LookupHost(ip)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		addrs, err := net.DefaultResolver.LookupHost(ctx, ip)
+		cancel()
 		dnsDuration := time.Since(dnsStart)
 
 		if err != nil {

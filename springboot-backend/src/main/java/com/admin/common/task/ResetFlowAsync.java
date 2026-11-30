@@ -1,7 +1,5 @@
 package com.admin.common.task;
 
-import com.admin.common.lang.R;
-import com.admin.entity.Forward;
 import com.admin.entity.User;
 import com.admin.entity.UserTunnel;
 import com.admin.service.ForwardService;
@@ -50,11 +48,7 @@ public class ResetFlowAsync {
             List<User> users = userService.list(new QueryWrapper<User>().select("id", "flow_reset_time",
                     "flow_reset_clock", "last_flow_reset_at").gt("flow_reset_time", 0));
             for (User user : users) {
-                long due = latestDue(now, user.getFlowResetTime(), resetClock(user.getFlowResetClock()));
-                if (due > user.getLastFlowResetAt()) {
-                    userService.update(null, ResetFlowAsync.<User>resetFlowUpdate(user.getId(), user.getFlowResetTime(), due)
-                            .eq("flow_reset_clock", user.getFlowResetClock()));
-                }
+                advanceUserCycle(user, now);
             }
         } catch (Exception e) {
             log.warn("重置用户流量失败，下次检查时重试", e);
@@ -66,19 +60,47 @@ public class ResetFlowAsync {
             List<UserTunnel> grants = userTunnelService.list(new QueryWrapper<UserTunnel>()
                     .select("id", "flow_reset_time", "last_flow_reset_at").gt("flow_reset_time", 0));
             for (UserTunnel grant : grants) {
-                long due = latestDue(now, grant.getFlowResetTime(), LocalTime.MIDNIGHT);
-                if (due > grant.getLastFlowResetAt()) {
-                    userTunnelService.update(null, resetFlowUpdate(grant.getId(), grant.getFlowResetTime(), due));
-                }
+                advanceGrantCycle(grant, now);
             }
         } catch (Exception e) {
             log.warn("重置用户隧道流量失败，下次检查时重试", e);
         }
     }
 
+    // The upload transaction calls this while holding the account row lock, before adding any bytes.
+    public boolean advanceUserCycle(User user, ZonedDateTime now) {
+        long due = userCycleBoundary(user, now);
+        return due <= resetAt(user.getLastFlowResetAt())
+                || userService.update(null, ResetFlowAsync.<User>resetFlowUpdate(user.getId(), user.getFlowResetTime(), due)
+                        .eq(user.getFlowResetClock() != null, "flow_reset_clock", user.getFlowResetClock())
+                        .isNull(user.getFlowResetClock() == null, "flow_reset_clock"));
+    }
+
+    public boolean advanceGrantCycle(UserTunnel grant, ZonedDateTime now) {
+        long due = grantCycleBoundary(grant, now);
+        return due <= resetAt(grant.getLastFlowResetAt())
+                || userTunnelService.update(null, resetFlowUpdate(grant.getId(), grant.getFlowResetTime(), due));
+    }
+
+    public static long userCycleBoundary(User user, ZonedDateTime now) {
+        return cycleBoundary(user.getLastFlowResetAt(), user.getFlowResetTime(), resetClock(user.getFlowResetClock()), now);
+    }
+
+    public static long grantCycleBoundary(UserTunnel grant, ZonedDateTime now) {
+        return cycleBoundary(grant.getLastFlowResetAt(), grant.getFlowResetTime(), LocalTime.MIDNIGHT, now);
+    }
+
+    private static long cycleBoundary(Long lastReset, Long day, LocalTime clock, ZonedDateTime now) {
+        return day == null || day <= 0 ? resetAt(lastReset) : Math.max(resetAt(lastReset), latestDue(now, day, clock));
+    }
+
+    private static long resetAt(Long value) {
+        return value == null ? 0L : value;
+    }
+
     private static <T> UpdateWrapper<T> resetFlowUpdate(Number id, Long day, long due) {
         return new UpdateWrapper<T>().eq("id", id).eq("flow_reset_time", day)
-                .lt("last_flow_reset_at", due)
+                .and(reset -> reset.isNull("last_flow_reset_at").or().lt("last_flow_reset_at", due))
                 .set("in_flow", 0L).set("out_flow", 0L).set("last_flow_reset_at", due);
     }
 
@@ -113,11 +135,7 @@ public class ResetFlowAsync {
         List<User> expiredUsers = userService.list(new QueryWrapper<User>()
                 .ne("role_id", 0).eq("status", 1).le("exp_time", System.currentTimeMillis()));
         for (User user : expiredUsers) {
-            if (pauseAllForwards(new QueryWrapper<Forward>().eq("user_id", user.getId()))) {
-                userService.update(null, new UpdateWrapper<User>().eq("id", user.getId())
-                        .eq("status", 1).eq("exp_time", user.getExpTime())
-                        .set("status", 0).set("disable_reason", User.DISABLE_REASON_EXPIRED));
-            }
+            pauseExpired(user.getId(), user.getExpTime(), false);
         }
     }
 
@@ -125,23 +143,15 @@ public class ResetFlowAsync {
         List<UserTunnel> expiredGrants = userTunnelService.list(new QueryWrapper<UserTunnel>()
                 .eq("status", 1).le("exp_time", System.currentTimeMillis()));
         for (UserTunnel grant : expiredGrants) {
-            if (pauseAllForwards(new QueryWrapper<Forward>()
-                    .eq("user_id", grant.getUserId()).eq("tunnel_id", grant.getTunnelId()))) {
-                userTunnelService.update(null, new UpdateWrapper<UserTunnel>().eq("id", grant.getId())
-                        .eq("status", 1).eq("exp_time", grant.getExpTime()).set("status", 0));
-            }
+            pauseExpired(grant.getId().longValue(), grant.getExpTime(), true);
         }
     }
 
-    private boolean pauseAllForwards(QueryWrapper<Forward> query) {
-        boolean saved = true;
-        for (Forward forward : forwardService.list(query)) {
-            R result = forwardService.pauseForwardForPolicy(forward.getId(), null);
-            if (result.getCode() != 0) {
-                saved = false;
-                log.warn("到期规则 {} 暂停失败: {}", forward.getId(), result.getMsg());
-            }
+    private void pauseExpired(Long id, Long expiry, boolean tunnelGrant) {
+        try {
+            forwardService.pauseExpiredForwards(id, expiry, tunnelGrant);
+        } catch (RuntimeException e) {
+            log.warn("暂停到期转发失败，记录 {}，隧道授权 {}", id, tunnelGrant, e);
         }
-        return saved;
     }
 }

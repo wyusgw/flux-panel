@@ -78,6 +78,18 @@ const IconHelp = () => <QuestionCircleOutlined />;
 const IconCopy = () => <CopyOutlined />;
 const IconDragHandle = () => <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><circle cx="7" cy="5" r="1.3" /><circle cx="13" cy="5" r="1.3" /><circle cx="7" cy="10" r="1.3" /><circle cx="13" cy="10" r="1.3" /><circle cx="7" cy="15" r="1.3" /><circle cx="13" cy="15" r="1.3" /></svg>;
 
+function isBracketedIpv6Target(address: string): boolean {
+  const match = /^\[([0-9a-f:.]+)\]:\d+$/i.exec(address);
+  if (!match) return false;
+
+  try {
+    new URL(`http://[${match[1]}]`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // 右侧浮动工具列上的一个图示按钮：图示 + 文字标签
 const RailButton = ({ icon, label, onPress, disabled, danger, loading }: { icon: React.ReactNode; label: string; onPress: () => void; disabled?: boolean; danger?: boolean; loading?: boolean }) => (
   <button
@@ -676,12 +688,11 @@ export default function ForwardPage() {
       // 验证地址格式
       const addresses = form.remoteAddr.split('\n').map(addr => addr.trim()).filter(addr => addr);
       const ipv4Pattern = /^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?):\d+$/;
-      const ipv6FullPattern = /^\[((([0-9a-fA-F]{1,4}:){7}([0-9a-fA-F]{1,4}|:))|(([0-9a-fA-F]{1,4}:){6}(:[0-9a-fA-F]{1,4}|((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:))|(([0-9a-fA-F]{1,4}:){5}(((:[0-9a-fA-F]{1,4}){1,2})|:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:))|(([0-9a-fA-F]{1,4}:){4}(((:[0-9a-fA-F]{1,4}){1,3})|((:[0-9a-fA-F]{1,4})?:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9a-fA-F]{1,4}:){3}(((:[0-9a-fA-F]{1,4}){1,4})|((:[0-9a-fA-F]{1,4}){0,2}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9a-fA-F]{1,4}:){2}(((:[0-9a-fA-F]{1,4}){1,5})|((:[0-9a-fA-F]{1,4}){0,3}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9a-fA-F]{1,4}:){1}(((:[0-9a-fA-F]{1,4}){1,6})|((:[0-9a-fA-F]{1,4}){0,4}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(:(((:[0-9a-fA-F]{1,4}){1,7})|((:[0-9a-fA-F]{1,4}){0,5}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:)))\]:\d+$/;
       const domainPattern = /^[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)*:\d+$/;
       
       for (let i = 0; i < addresses.length; i++) {
         const addr = addresses[i];
-        if (!ipv4Pattern.test(addr) && !ipv6FullPattern.test(addr) && !domainPattern.test(addr)) {
+        if (!ipv4Pattern.test(addr) && !isBracketedIpv6Target(addr) && !domainPattern.test(addr)) {
           newErrors.remoteAddr = `第${i + 1}行地址格式错误`;
           break;
         }
@@ -1044,11 +1055,9 @@ export default function ForwardPage() {
       }
       
       if (res.code === 0) {
-        // 成功时不弹提示，列表里的状态（正常 / 已暂停 / 未同步）随之变化即可
-        // 更新转发状态
         setForwards(prev => prev.map(f => 
           f.id === forward.id 
-            ? { ...f, status: targetState ? 1 : 0 }
+            ? { ...f, status: targetState ? 1 : 0, syncPending: res.data?.syncPending === true }
             : f
         ));
       } else {
@@ -1079,6 +1088,7 @@ export default function ForwardPage() {
     try {
       const response = await diagnoseForwardDetail({
         forwardId: currentDiagnosisForward.id,
+        nodeId: result.nodeId,
         leg: result.leg,
         targetIp: result.targetIp,
         targetPort: result.targetPort
@@ -1381,13 +1391,16 @@ export default function ForwardPage() {
         // 验证远程地址格式 - 支持单个地址或多个地址用逗号分隔
         const addresses = remoteAddr.trim().split(',');
         const addressPattern = /^[^:]+:\d+$/;
-        const isValidFormat = addresses.every(addr => addressPattern.test(addr.trim()));
+        const isValidFormat = addresses.every(addr => {
+          const address = addr.trim();
+          return addressPattern.test(address) || isBracketedIpv6Target(address);
+        });
         
         if (!isValidFormat) {
           setImportResults(prev => [{
             line,
             success: false,
-            message: '目标地址格式错误，应为 地址:端口 格式，多个地址用逗号分隔'
+            message: '目标地址格式错误，应为 地址:端口 格式，IPv6 地址需加方括号，多个地址用逗号分隔'
           }, ...prev]);
           continue;
         }
@@ -1661,7 +1674,8 @@ export default function ForwardPage() {
         return f?.serviceRunning ? pauseForwardService(id) : resumeForwardService(id);
       }));
       const failed = results.filter(r => r.code !== 0).length;
-      toast[failed > 0 ? 'error' : 'success'](failed > 0 ? `${failed} 条操作失败` : '批量切换成功');
+      const pending = results.filter(r => r.code === 0 && r.data?.syncPending === true).length;
+      toast[failed > 0 ? 'error' : 'success'](failed > 0 ? `${failed} 条操作失败` : pending > 0 ? `${pending} 条等待节点同步` : '批量切换成功');
       loadData();
     } finally {
       setBatchLoading(false);
@@ -1676,7 +1690,8 @@ export default function ForwardPage() {
     try {
       const results = await Promise.all(ids.map(id => running ? resumeForwardService(id) : pauseForwardService(id)));
       const failed = results.filter(r => r.code !== 0).length;
-      toast[failed > 0 ? 'error' : 'success'](failed > 0 ? `${failed} 条操作失败` : (running ? '已批量启动' : '已批量暂停'));
+      const pending = results.filter(r => r.code === 0 && r.data?.syncPending === true).length;
+      toast[failed > 0 ? 'error' : 'success'](failed > 0 ? `${failed} 条操作失败` : pending > 0 ? `${pending} 条等待节点同步` : (running ? '已批量启动' : '已批量暂停'));
       loadData();
     } finally {
       setBatchLoading(false);
@@ -2128,7 +2143,7 @@ export default function ForwardPage() {
 
                           {/* 先选择入口后才显示出口选择 */}
                           {form.inDeviceGroupId && entryDirectMode === 2 && form.outDeviceGroupId != null && (
-                            <p className="text-sm text-default-600">此入口已设为强制直接转发，保存后将从入口直出。</p>
+                            <p className="text-sm text-default-600">此入口已设为强制直接转发，规则同步后将从入口直出。</p>
                           )}
                           {form.inDeviceGroupId && entryDirectMode !== 2 && (
                           <Select
@@ -2299,7 +2314,7 @@ export default function ForwardPage() {
                         <Select
                           size="sm"
                           labelPlacement="outside-top"
-                          label={<HelpTooltip content="如果打开，转发目标必须支持读取 Proxy 头，否则连接将失败。">发送 Proxy Protocol</HelpTooltip>}
+                          label={<HelpTooltip content="转发目标必须支持读取 Proxy 头。v2 (TCP+UDP) 还要求入口节点版本为 1.2.9 或以上。">发送 Proxy Protocol</HelpTooltip>}
                           selectedKeys={[String(form.sendProxyProtocol)]}
                           onSelectionChange={(keys) => {
                             const selectedKey = Array.from(keys)[0] as string;

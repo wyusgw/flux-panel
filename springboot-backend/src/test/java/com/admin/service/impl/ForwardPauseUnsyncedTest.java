@@ -4,21 +4,32 @@ import com.admin.common.lang.R;
 import com.admin.entity.Forward;
 import com.admin.entity.Tunnel;
 import com.admin.service.TaskQueueService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Arrays;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * 未同步的规则（没有设备、节点离线、服务还没推到节点）点暂停 / 恢复：规则记为目标状态，并登记转发同步任务，
@@ -30,12 +41,18 @@ class ForwardPauseUnsyncedTest {
     private TaskQueueService queue;
     private Forward forward;
     private Tunnel tunnel;
+    private EmbeddedDatabase database;
+    private TransactionTemplate transactionTemplate;
 
     @BeforeEach
     void setUp() {
         service = spy(new ForwardServiceImpl());
         queue = mock(TaskQueueService.class);
         ReflectionTestUtils.setField(service, "taskQueueService", queue);
+        database = new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2).generateUniqueName(true).build();
+        transactionTemplate = new TransactionTemplate(new DataSourceTransactionManager(database));
+        ReflectionTestUtils.setField(service, "transactionTemplate", transactionTemplate);
+        when(queue.enqueue(anyString(), anyString(), anyString(), any(), anyString())).thenReturn(8L);
         forward = new Forward();
         forward.setId(63L);
         forward.setUserId(5);
@@ -47,6 +64,11 @@ class ForwardPauseUnsyncedTest {
         tunnel.setOutNodeId(20L);
     }
 
+    @AfterEach
+    void tearDown() {
+        database.shutdown();
+    }
+
     @Test
     void unreachableNodeStillPausesAndQueuesSync() {
         doReturn(true).when(service).update(eq(null), any());
@@ -54,7 +76,8 @@ class ForwardPauseUnsyncedTest {
         R result = service.saveStatusPendingSync(forward, tunnel, 0, "节点 10 不在线");
 
         assertEquals(0, result.getCode());
-        assertEquals("服务已暂停", result.getMsg());
+        assertEquals("已记录暂停状态，等待节点同步", result.getMsg());
+        assertEquals(Map.of("syncPending", true), result.getData());
         verify(service).update(eq(null), any());
         verify(queue).enqueue(eq("FORWARD_SYNC"), eq("63"), anyString(), eq(Arrays.asList(10L, 20L)), eq("节点 10 不在线"));
     }
@@ -78,7 +101,7 @@ class ForwardPauseUnsyncedTest {
         R result = service.saveStatusPendingSync(forward, tunnel, 1, "节点 10 不在线");
 
         assertEquals(0, result.getCode());
-        assertEquals("服务已恢复", result.getMsg());
+        assertEquals("已记录恢复状态，等待节点同步", result.getMsg());
         verify(service).update(eq(null), any());
         verify(queue).enqueue(eq("FORWARD_SYNC"), eq("63"), anyString(), eq(Arrays.asList(10L, 20L)), eq("节点 10 不在线"));
     }
@@ -137,5 +160,34 @@ class ForwardPauseUnsyncedTest {
 
         assertEquals("更新状态失败", service.saveStatusPendingSync(forward, tunnel, 0, "x").getMsg());
         verify(queue, never()).enqueue(anyString(), anyString(), anyString(), any(), anyString());
+    }
+
+    @Test
+    void failedQueueRegistrationRollsBackStatusAndKeepsExistingTask() {
+        JdbcTemplate jdbc = new JdbcTemplate(database);
+        jdbc.execute("CREATE TABLE forwarding (status INT)");
+        jdbc.execute("INSERT INTO forwarding VALUES (1)");
+        jdbc.execute("CREATE TABLE retry_task (dedup_key VARCHAR(32))");
+        jdbc.update("INSERT INTO retry_task VALUES (?)", "63");
+        jdbc.execute("CREATE TABLE another_forwarding (status INT)");
+        jdbc.execute("INSERT INTO another_forwarding VALUES (1)");
+        doAnswer(call -> jdbc.update("UPDATE forwarding SET status = 0") == 1)
+                .when(service).update(eq(null), any());
+        doAnswer(call -> jdbc.update("DELETE FROM retry_task WHERE dedup_key = ?", call.getArgument(1, String.class)))
+                .when(queue).removeByTypeAndKey("FORWARD_SYNC", "63");
+        when(queue.enqueue(anyString(), anyString(), anyString(), any(), anyString()))
+                .thenReturn(null).thenThrow(new IllegalStateException("任务节点关联写入失败"));
+
+        transactionTemplate.executeWithoutResult(status -> {
+            jdbc.update("UPDATE another_forwarding SET status = 0");
+            assertNotEquals(0, service.saveStatusPendingSync(forward, tunnel, 0, "节点 10 不在线").getCode());
+        });
+        assertEquals(0, jdbc.queryForObject("SELECT status FROM another_forwarding", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT status FROM forwarding", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM retry_task", Integer.class));
+
+        assertNotEquals(0, service.saveStatusPendingSync(forward, tunnel, 0, "节点 10 不在线").getCode());
+        assertEquals(1, jdbc.queryForObject("SELECT status FROM forwarding", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM retry_task", Integer.class));
     }
 }

@@ -3,23 +3,27 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-gost/core/observer/stats"
 	"github.com/go-gost/x/config"
 	"github.com/go-gost/x/internal/util/crypto"
 	"github.com/go-gost/x/internal/util/panelproxy"
+	xstats "github.com/go-gost/x/observer/stats"
 	"github.com/go-gost/x/registry"
 )
 
 var httpReportURL string
 var configReportURL string
-var httpAESCrypto *crypto.AESCrypto   // 新增：HTTP上报加密器
-var reportTransport http.RoundTripper // 通过 SOCKS5 代理上报时使用，nil 表示直连
+var httpAESCrypto *crypto.AESCrypto                // 新增：HTTP上报加密器
+var reportTransport atomic.Pointer[http.Transport] // nil 表示直连
 
 // SetReportProxy 设置面板上报使用的 SOCKS5 代理，空字符串表示直连
 func SetReportProxy(raw string) error {
@@ -27,24 +31,56 @@ func SetReportProxy(raw string) error {
 	if err != nil {
 		return err
 	}
-	if dialContext == nil {
-		reportTransport = nil
-		return nil
+	var transport *http.Transport
+	if dialContext != nil {
+		transport = &http.Transport{
+			DialContext:         dialContext,
+			MaxIdleConns:        2,
+			IdleConnTimeout:     30 * time.Second,
+			TLSHandshakeTimeout: 10 * time.Second,
+		}
 	}
-	reportTransport = &http.Transport{
-		DialContext:         dialContext,
-		MaxIdleConns:        2,
-		IdleConnTimeout:     30 * time.Second,
-		TLSHandshakeTimeout: 10 * time.Second,
+	if previous := reportTransport.Swap(transport); previous != nil {
+		previous.CloseIdleConnections()
+	}
+	return nil
+}
+
+func currentReportTransport() http.RoundTripper {
+	if transport := reportTransport.Load(); transport != nil {
+		return transport
 	}
 	return nil
 }
 
 // TrafficReportItem 流量报告项（压缩格式）
 type TrafficReportItem struct {
-	N string `json:"n"` // 服务名（name缩写）
-	U int64  `json:"u"` // 上行流量（up缩写）
-	D int64  `json:"d"` // 下行流量（down缩写）
+	N              string `json:"n"` // 服务名（name缩写）
+	U              int64  `json:"u"` // 上行流量（up缩写）
+	D              int64  `json:"d"` // 下行流量（down缩写）
+	StreamID       string `json:"streamId"`
+	Sequence       uint64 `json:"sequence"`
+	SampledAtMs    int64  `json:"sampledAtMs"`
+	SampleStartMs  int64  `json:"sampleStartMs,omitempty"`
+	TrafficSamples string `json:"trafficSamples,omitempty"`
+}
+
+// Each sample is encoded as three unsigned varints: elapsed milliseconds, upload bytes, download bytes.
+func (report *TrafficReportItem) setTrafficSamples(samples []xstats.TrafficSample) {
+	if len(samples) == 0 {
+		return
+	}
+	report.SampleStartMs = samples[0].AtMs
+	report.SampledAtMs = max(report.SampledAtMs, samples[len(samples)-1].AtMs)
+	encoded := make([]byte, 0, len(samples)*5)
+	at := report.SampleStartMs
+	for _, sample := range samples {
+		encoded = binary.AppendUvarint(encoded, uint64(sample.AtMs-at))
+		encoded = binary.AppendUvarint(encoded, sample.Output)
+		encoded = binary.AppendUvarint(encoded, sample.Input)
+		at = sample.AtMs
+	}
+	report.TrafficSamples = base64.StdEncoding.EncodeToString(encoded)
 }
 
 func SetHTTPReportURL(addr string, secret string) {
@@ -104,7 +140,7 @@ func sendTrafficReport(ctx context.Context, reportItems TrafficReportItem) (bool
 
 	client := &http.Client{
 		Timeout:   5 * time.Second,
-		Transport: reportTransport,
+		Transport: currentReportTransport(),
 	}
 
 	resp, err := client.Do(req)
@@ -181,7 +217,7 @@ func sendConfigReport(ctx context.Context) (bool, error) {
 
 	client := &http.Client{
 		Timeout:   10 * time.Second, // 配置上报可以稍长一些
-		Transport: reportTransport,
+		Transport: currentReportTransport(),
 	}
 
 	resp, err := client.Do(req)

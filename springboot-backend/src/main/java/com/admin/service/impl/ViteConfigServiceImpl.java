@@ -15,6 +15,7 @@ import com.admin.entity.User;
 import com.admin.common.utils.TelegramBotUtil;
 import com.admin.common.utils.WebSocketServer;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -124,6 +125,7 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
                 if (configMap.containsKey(paymentKey)) {
                     R payment = validatePaymentChannelChanges(configText(configMap.get(paymentKey)));
                     if (payment.getCode() != 0) {
+                        status.setRollbackOnly();
                         return payment;
                     }
                 }
@@ -181,6 +183,11 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
                 return R.err("支付渠道「" + before.getString("name")
                         + "」仍有待付款订单。可以先停用该渠道，待订单处理完毕后再删除或修改验证资料。");
             }
+            // Older cancelled orders can still receive a valid late callback after the channel is retired.
+            orderMapper.update(null, new UpdateWrapper<Order>()
+                    .eq("channel_id", id).eq("type", RechargeServiceImpl.ORDER_TYPE_RECHARGE)
+                    .eq("order_status", RechargeServiceImpl.ORDER_STATUS_CANCELLED).isNull("payment_verification")
+                    .set("payment_verification", RechargeServiceImpl.paymentVerification(before)));
         }
         return R.ok();
     }

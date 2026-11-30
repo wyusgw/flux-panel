@@ -280,6 +280,20 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         }
 
         Long packageId = packagePlan.getId();
+        boolean stackTraffic = PackagePlan.TYPE_TRAFFIC_STACK.equals(packagePlan.effectiveType());
+        if (stackTraffic) {
+            PackagePlan base = user.getPackageId() == null ? null : packagePlanService.getById(user.getPackageId());
+            if (base == null || PackagePlan.TYPE_TRAFFIC_STACK.equals(base.effectiveType()) || User.disabledByExpiry(user)
+                    || (user.getExpTime() != null && user.getExpTime() <= System.currentTimeMillis())) {
+                return R.err("请先购买或续费主套餐，再加购流量");
+            }
+            if (Objects.equals(user.getFlow(), UNLIMITED_FLOW)) {
+                return R.err("当前套餐不限流量，无需加购");
+            }
+            if (packagePlan.getTraffic() == null || packagePlan.getTraffic() <= 0) {
+                return R.err("加购套餐的流量配置无效");
+            }
+        }
         BigDecimal price = packagePlan.getPrice() != null ? packagePlan.getPrice() : BigDecimal.ZERO;
 
         // 校验兑换码（此阶段仅校验，不消耗次数，避免余额不足等后续校验失败时误耗兑换码）
@@ -315,16 +329,10 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
 
         User updateUser = new User();
         updateUser.setId(user.getId());
-        boolean stackTraffic = PackagePlan.TYPE_TRAFFIC_STACK.equals(packagePlan.effectiveType());
-
         if (stackTraffic) {
-            // 可叠加流量包：只把套餐流量加到当前流量额度上，不改用户组、套餐、到期时间、规则数和已用流量；
-            // 用户本来就是不限流量时保持不变，叠加后不超过「不限流量」的标记值
-            Long currentFlow = user.getFlow();
-            Long planTraffic = packagePlan.getTraffic();
-            if (currentFlow != null && currentFlow < UNLIMITED_FLOW && planTraffic != null && planTraffic > 0) {
-                updateUser.setFlow(Math.min(currentFlow + planTraffic, UNLIMITED_FLOW - 1));
-            }
+            long currentFlow = user.getFlow() == null ? 0L : user.getFlow();
+            long total = Math.addExact(currentFlow, packagePlan.getTraffic());
+            updateUser.setFlow(total == UNLIMITED_FLOW ? total + 1 : total);
         } else {
             // 应用套餐：分配用户组、重置流量与转发数配额、延长/设置到期时间
             updateUser.setGroupId(packagePlan.getGroupId());
@@ -362,6 +370,10 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         // 换了套餐：套餐限速随之变化，事务提交后把该用户名下运行中规则的限速刷新到节点（续费同一个套餐则不用）
         if (!stackTraffic && !Objects.equals(user.getPackageId(), packagePlan.getId())) {
             forwardService.refreshLimitsAfterCommit(Collections.singletonList(user.getId().intValue()));
+        }
+        if (!stackTraffic && packagePlan.getGroupId() != null && packagePlan.getGroupId() > 0
+                && !Objects.equals(user.getGroupId(), packagePlan.getGroupId())) {
+            forwardService.queueUserScopeSync(user.getId(), null);
         }
 
         // 记录订单

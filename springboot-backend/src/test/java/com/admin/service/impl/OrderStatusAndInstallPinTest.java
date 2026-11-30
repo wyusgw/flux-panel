@@ -2,7 +2,9 @@ package com.admin.service.impl;
 
 import com.admin.common.lang.R;
 import com.admin.entity.Order;
+import com.admin.entity.User;
 import com.admin.service.RechargeService;
+import com.admin.service.UserService;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,11 +33,14 @@ class OrderStatusAndInstallPinTest {
 
     private OrderServiceImpl orders;
     private RechargeService recharge;
+    private UserService users;
 
     @BeforeEach
     void setUp() {
         orders = spy(new OrderServiceImpl());
         recharge = mock(RechargeService.class);
+        users = mock(UserService.class);
+        ReflectionTestUtils.setField(orders, "userService", users);
         ReflectionTestUtils.setField(orders, "rechargeService", recharge);
     }
 
@@ -43,6 +48,7 @@ class OrderStatusAndInstallPinTest {
         Order order = new Order();
         order.setId(1L);
         order.setType(type);
+        order.setUserId(2L);
         order.setOrderStatus(status);
         doReturn(order).when(orders).getById(1L);
         doReturn(true).when(orders).update(any(Wrapper.class));
@@ -84,7 +90,16 @@ class OrderStatusAndInstallPinTest {
         order("recharge", PENDING);
         assertEquals(0, orders.updateOrderStatus(1L, CANCELLED).getCode());
         order("recharge", CANCELLED);
+        when(users.getOne(any(Wrapper.class))).thenReturn(new User());
         assertEquals(0, orders.updateOrderStatus(1L, PENDING).getCode());
+    }
+
+    @Test
+    void cancelledRechargeCannotReopenAfterAccountDeletion() {
+        order("recharge", CANCELLED);
+
+        assertNotEquals(0, orders.updateOrderStatus(1L, PENDING).getCode());
+        verify(orders, never()).update(any(Wrapper.class));
     }
 
     @Test

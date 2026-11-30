@@ -46,7 +46,7 @@ class InvalidCleanupFlowTest {
         ReflectionTestUtils.setField(service, "singleTunnelGroupService", singleGroups);
         ReflectionTestUtils.setField(service, "orderService", orders);
         when(orders.list(any(Wrapper.class))).thenReturn(Collections.emptyList());
-        when(users.deleteUser(anyLong())).thenReturn(R.ok());
+        when(users.deleteInvalidUser(anyLong())).thenReturn(R.ok());
         when(groups.deleteUserDeviceGroup(anyInt(), anyLong())).thenReturn(R.ok());
     }
 
@@ -83,7 +83,7 @@ class InvalidCleanupFlowTest {
         assertEquals(1, result.get("deleted"));
         assertTrue(((List<?>) result.get("failures")).isEmpty());
         InOrder order = inOrder(users, groups, singleGroups);
-        order.verify(users).deleteUser(7L);
+        order.verify(users).deleteInvalidUser(7L);
         order.verify(groups).deleteUserDeviceGroup(7, 10L);
         order.verify(singleGroups).remove(any(Wrapper.class));
     }
@@ -98,7 +98,7 @@ class InvalidCleanupFlowTest {
 
         assertEquals(0, result.get("deleted"));
         assertEquals(1, ((List<?>) result.get("failures")).size());
-        verify(users, never()).deleteUser(anyLong());
+        verify(users, never()).deleteInvalidUser(anyLong());
     }
 
     @Test
@@ -107,13 +107,13 @@ class InvalidCleanupFlowTest {
         paid.setGroupId(1L);
         when(users.list()).thenReturn(Arrays.asList(user(7, "alice"), user(8, "bob"), paid));
         when(groups.list(any(Wrapper.class))).thenReturn(Collections.emptyList());
-        when(users.deleteUser(7L)).thenReturn(R.err("boom"));
+        when(users.deleteInvalidUser(7L)).thenReturn(R.err("boom"));
 
         Map<String, Object> result = data(service.cleanInvalidUsers());
 
         assertEquals(1, result.get("deleted"));
         assertEquals(1, ((List<?>) result.get("failures")).size());
-        verify(users, never()).deleteUser(9L);
+        verify(users, never()).deleteInvalidUser(9L);
     }
 
     private void oneInvalidForward() {

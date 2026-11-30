@@ -10,6 +10,8 @@ import com.admin.service.TaskErrorLogService;
 import com.admin.service.TaskHandler;
 import com.admin.service.TaskQueueNodeService;
 import com.admin.service.TaskQueueService;
+import com.admin.service.impl.task.ForwardSyncTaskHandler;
+import com.admin.service.impl.task.OrderRenewTaskHandler;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
@@ -19,12 +21,14 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.annotation.PostConstruct;
 import javax.annotation.PreDestroy;
 import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -48,7 +52,7 @@ import java.util.stream.Collectors;
 @Service
 public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue> implements TaskQueueService {
 
-    /** 超过这个次数后，自动触发（节点上线/定时兜底）不再重试，仅保留记录供管理员手动重试或删除 */
+    /** 通用自动重试上限；到期续费由处理器在续费期限结束时收尾。 */
     private static final int MAX_AUTO_RETRY = 20;
 
     /** 需与 TaskQueueAsync 的 cron 间隔（每5分钟）一致：超过 2 倍间隔没有成功执行过扫描，视为定时任务异常 */
@@ -83,6 +87,9 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
 
     private Map<String, TaskHandler> handlerMap;
 
+    @Resource
+    private TransactionTemplate transactionTemplate;
+
     private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
 
     private final ExecutorService dispatchExecutor = Executors.newFixedThreadPool(2, r -> {
@@ -102,6 +109,7 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public Long enqueue(String taskType, String dedupKey, String payload, List<Long> nodeIds, String error) {
         if (taskType == null) {
             return null;
@@ -116,19 +124,13 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
 
         TaskQueue item;
         if (existing != null) {
-            // 之前已经成功过的任务重新失败：视为一轮新的失败，重试次数从头计
-            boolean wasSuccess = STATUS_SUCCESS.equals(existing.getStatus());
-            existing.setStatus(STATUS_PENDING);
-            existing.setPayload(payload);
-            existing.setLastError(error);
-            existing.setUpdatedTime(now);
-            if (wasSuccess) {
-                existing.setRetryCount(0);
-            }
-            this.updateById(existing);
-            if (wasSuccess) {
-                // MyBatis-Plus 默认 UPDATE 会跳过 null 字段，updateById 无法清空 completed_time，需要显式 set
-                this.update(new UpdateWrapper<TaskQueue>().eq("id", existing.getId()).set("completed_time", null));
+            // Advance the row revision even when two jobs are registered in the same millisecond.
+            if (!this.update(new UpdateWrapper<TaskQueue>().eq("id", existing.getId())
+                    .setSql("retry_count = CASE WHEN status = 'SUCCESS' THEN 0 ELSE retry_count END")
+                    .setSql("updated_time = GREATEST(COALESCE(updated_time, 0) + 1, " + now + ")")
+                    .set("status", STATUS_PENDING).set("completed_time", null)
+                    .set("payload", payload).set("last_error", error))) {
+                return null;
             }
             item = existing;
             taskQueueNodeService.remove(new QueryWrapper<TaskQueueNode>().eq("task_queue_id", item.getId()));
@@ -142,7 +144,9 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
             item.setLastError(error);
             item.setCreatedTime(now);
             item.setUpdatedTime(now);
-            this.save(item);
+            if (!this.save(item)) {
+                return null;
+            }
         }
 
         if (nodeIds != null) {
@@ -151,7 +155,9 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
                 TaskQueueNode link = new TaskQueueNode();
                 link.setTaskQueueId(item.getId());
                 link.setNodeId(nodeId);
-                taskQueueNodeService.save(link);
+                if (!taskQueueNodeService.save(link)) {
+                    throw new IllegalStateException("任务节点关联写入失败");
+                }
             }
         }
         return item.getId();
@@ -283,6 +289,9 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
         Set<Long> taskIds = links.stream().map(TaskQueueNode::getTaskQueueId).collect(Collectors.toSet());
         List<TaskQueue> items = this.listByIds(taskIds).stream()
                 .filter(item -> STATUS_PENDING.equals(item.getStatus()))
+                // Release abandoned exit ports before attempting to install any new listeners.
+                .sorted(Comparator.comparingInt(item -> item.getDedupKey() != null
+                        && item.getDedupKey().startsWith(ForwardSyncTaskHandler.INGRESS_CLEANUP_PREFIX) ? 0 : 1))
                 .collect(Collectors.toList());
         for (TaskQueue item : items) {
             execute(item);
@@ -290,10 +299,16 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
     }
 
     @Override
+    public List<String> pendingForwardPayloads(Long nodeId, String keyPrefix) {
+        return baseMapper.pendingForwardPayloads(nodeId, keyPrefix);
+    }
+
+    @Override
     public void retryAllPending() {
         long now = System.currentTimeMillis();
         List<TaskQueue> items = this.list(new QueryWrapper<TaskQueue>()
-                .eq("status", STATUS_PENDING).lt("retry_count", MAX_AUTO_RETRY));
+                .eq("status", STATUS_PENDING)
+                .and(TaskQueueServiceImpl::autoRetryCondition));
         for (TaskQueue item : items) {
             if (!isDue(item, now)) {
                 continue;
@@ -301,6 +316,17 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
             // 交给执行线程池异步处理：单个任务（如 Telegram 网络超时）卡住不会拖住整轮扫描和定时线程
             dispatchExecutor.submit(() -> execute(item));
         }
+    }
+
+    private static void autoRetryCondition(QueryWrapper<TaskQueue> query) {
+        query.lt("retry_count", MAX_AUTO_RETRY).or(expiryRenewal ->
+                expiryRenewal.eq("task_type", OrderRenewTaskHandler.TASK_TYPE)
+                        .apply("dedup_key NOT LIKE {0}", "%:traffic"));
+    }
+
+    private static boolean isExpiryRenewal(TaskQueue item) {
+        return OrderRenewTaskHandler.TASK_TYPE.equals(item.getTaskType())
+                && item.getDedupKey() != null && !item.getDedupKey().endsWith(":traffic");
     }
 
     /** 从未失败过的任务立即可执行；失败过的任务要等退避时间过去 */
@@ -315,6 +341,7 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public void purgeExpiredSuccess() {
         long now = System.currentTimeMillis();
         for (TaskHandler handler : taskHandlers) {
@@ -325,9 +352,12 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
             if (expired.isEmpty()) {
                 continue;
             }
-            List<Long> ids = expired.stream().map(TaskQueue::getId).collect(Collectors.toList());
-            this.removeByIds(ids);
-            taskQueueNodeService.remove(new QueryWrapper<TaskQueueNode>().in("task_queue_id", ids));
+            for (TaskQueue item : expired) {
+                if (this.remove(new QueryWrapper<TaskQueue>().eq("id", item.getId())
+                        .eq("status", STATUS_SUCCESS).lt("completed_time", cutoff))) {
+                    taskQueueNodeService.remove(new QueryWrapper<TaskQueueNode>().eq("task_queue_id", item.getId()));
+                }
+            }
         }
     }
 
@@ -351,9 +381,12 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
         // queued=尚未失败过的排队任务，retrying=失败过、等待自动重试，exhausted=失败且已达自动重试上限，
         // successLastHour=近一小时内真正执行成功的任务数
         long queued = this.count(new QueryWrapper<TaskQueue>().eq("status", STATUS_PENDING).eq("retry_count", 0));
-        long exhausted = this.count(new QueryWrapper<TaskQueue>().eq("status", STATUS_PENDING).ge("retry_count", MAX_AUTO_RETRY));
+        long exhausted = this.count(new QueryWrapper<TaskQueue>().eq("status", STATUS_PENDING)
+                .ge("retry_count", MAX_AUTO_RETRY)
+                .and(query -> query.ne("task_type", OrderRenewTaskHandler.TASK_TYPE).or()
+                        .isNull("dedup_key").or().apply("dedup_key LIKE {0}", "%:traffic")));
         long retrying = this.count(new QueryWrapper<TaskQueue>().eq("status", STATUS_PENDING)
-                .gt("retry_count", 0).lt("retry_count", MAX_AUTO_RETRY));
+                .gt("retry_count", 0).and(TaskQueueServiceImpl::autoRetryCondition));
         long successLastHour = this.count(new QueryWrapper<TaskQueue>().eq("status", STATUS_SUCCESS)
                 .ge("completed_time", now - 60 * 60 * 1000L));
         result.put("queuedCount", queued);
@@ -404,7 +437,7 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
                 if (item.getCreatedTime() != null && (oldestPendingCreated == null || item.getCreatedTime() < oldestPendingCreated)) {
                     oldestPendingCreated = item.getCreatedTime();
                 }
-                if (failures >= MAX_AUTO_RETRY) {
+                if (failures >= MAX_AUTO_RETRY && !isExpiryRenewal(item)) {
                     exhausted++;
                 } else if (failures > 0) {
                     retrying++;
@@ -460,7 +493,8 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
             // 定时扫描等调用方拿到的是之前查出来的记录，排队期间任务可能已被别的线程处理过。
             // 必须重新确认：重复执行购买会多扣一次钱。失败的任务状态仍是 PENDING，所以还要比较重试次数
             TaskQueue latest = this.getById(item.getId());
-            if (latest == null || STATUS_SUCCESS.equals(latest.getStatus())
+            if (latest == null || !STATUS_PENDING.equals(latest.getStatus())
+                    || !Objects.equals(latest.getUpdatedTime(), item.getUpdatedTime())
                     || !Objects.equals(latest.getRetryCount(), item.getRetryCount())) {
                 return R.ok("该任务已被处理");
             }
@@ -470,15 +504,26 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
             }
             R result;
             try {
-                result = handler.handle(item);
+                result = handler.requiresAtomicCompletion()
+                        ? transactionTemplate.execute(status -> {
+                            R handled = handler.handle(latest);
+                            if (handled == null || handled.getCode() != 0 || !markSuccess(latest)) {
+                                status.setRollbackOnly();
+                                return handled != null && handled.getCode() != 0 ? handled : R.err("任务完成状态未写入");
+                            }
+                            return handled;
+                        })
+                        : handler.handle(latest);
             } catch (Throwable e) {
                 log.warn("任务处理器抛出异常，队列ID: {}", item.getId(), e);
                 result = R.err("处理异常: " + e.getMessage());
             }
             if (result != null && result.getCode() == 0) {
-                markSuccess(item);
+                if (!handler.requiresAtomicCompletion() && !markSuccess(latest)) {
+                    return R.err("任务已被替换或移除");
+                }
             } else {
-                markFailed(item, result != null ? result.getMsg() : null, handler.isRetryable());
+                markFailed(latest, result != null ? result.getMsg() : null, handler.isRetryable());
             }
             return result != null ? result : R.err("未知错误");
         } finally {
@@ -486,12 +531,18 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
         }
     }
 
-    private void markSuccess(TaskQueue item) {
+    private UpdateWrapper<TaskQueue> pendingRevision(TaskQueue item) {
+        return new UpdateWrapper<TaskQueue>().eq("id", item.getId()).eq("status", STATUS_PENDING)
+                .eq(item.getUpdatedTime() != null, "updated_time", item.getUpdatedTime())
+                .isNull(item.getUpdatedTime() == null, "updated_time");
+    }
+
+    private boolean markSuccess(TaskQueue item) {
         long now = System.currentTimeMillis();
         // MyBatis-Plus 的 updateById 会跳过 null 字段，无法清空 last_error，这里统一用 UpdateWrapper
-        this.update(new UpdateWrapper<TaskQueue>().eq("id", item.getId())
+        return this.update(pendingRevision(item)
                 .set("status", STATUS_SUCCESS)
-                .set("updated_time", now)
+                .setSql("updated_time = GREATEST(COALESCE(updated_time, 0) + 1, " + now + ")")
                 .set("completed_time", now)
                 .set("last_error", null));
     }
@@ -499,11 +550,13 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
     private void markFailed(TaskQueue item, String msg, boolean retryable) {
         String error = (msg == null || msg.isEmpty()) ? "未知错误" : msg;
         int failures = (item.getRetryCount() == null ? 0 : item.getRetryCount()) + 1;
-        this.update(new UpdateWrapper<TaskQueue>().eq("id", item.getId())
+        boolean updated = this.update(pendingRevision(item)
                 // 不允许自动重试的任务直接记到重试上限，之后不会再被自动触发
                 .set("retry_count", retryable ? failures : Math.max(failures, MAX_AUTO_RETRY))
                 .set("last_error", error)
-                .set("updated_time", System.currentTimeMillis()));
-        taskErrorLogService.record(item.getTaskType(), error);
+                .setSql("updated_time = GREATEST(COALESCE(updated_time, 0) + 1, " + System.currentTimeMillis() + ")"));
+        if (updated) {
+            taskErrorLogService.record(item.getTaskType(), error);
+        }
     }
 }

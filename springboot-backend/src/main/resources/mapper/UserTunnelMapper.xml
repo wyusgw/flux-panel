@@ -22,7 +22,7 @@
                     SELECT 1
                     FROM `forward` f
                     JOIN task_queue q ON q.task_type = 'FORWARD_SYNC'
-                        AND q.dedup_key = CONCAT('', f.id) AND q.status = 'PENDING'
+                        AND q.dedup_key IN (CONCAT('', f.id), CONCAT('deployment:', f.id)) AND q.status = 'PENDING'
                     WHERE f.user_id = ut.user_id AND f.tunnel_id = ut.tunnel_id
                 )
             ) AS unsynced,

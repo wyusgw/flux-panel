@@ -78,6 +78,9 @@ public class TunnelResolver {
         // 不随出口设备组之后的故障转移组设置变化
         if (tunnel != null && forward.getTunnelId() == null && tunnel.getOutNodeId() != null) {
             applyBackups(tunnel, ExitFailover.parse(forward.getBackupOutNodeIds()));
+            if (forward.getExitProtocol() != null) {
+                tunnel.setProtocol(forward.getExitProtocol());
+            }
         }
         return tunnel;
     }
@@ -128,21 +131,36 @@ public class TunnelResolver {
         tunnel.setOutIp(outNode != null ? outNode.getServerIp() : inNode.getServerIp());
         tunnel.setType(outGroup != null ? 2 : 1); // 2-隧道转发，1-端口转发
         // 协议由出口设备组自身配置决定（未配置或未选择时默认 tls）；仅端口转发（无出口组）时该值不会被实际用到
-        tunnel.setProtocol(outGroup != null && outGroup.getProtocol() != null && !outGroup.getProtocol().trim().isEmpty() ? outGroup.getProtocol() : "tls");
-        tunnel.setTcpListenAddr("0.0.0.0");
-        tunnel.setUdpListenAddr("0.0.0.0");
+        tunnel.setProtocol(effectiveExitProtocol(outGroup == null ? null : outGroup.getProtocol()));
+        // An empty host generates :port so GOST can listen on both address families.
+        tunnel.setTcpListenAddr("");
+        tunnel.setUdpListenAddr("");
         tunnel.setUdpSourceInOut(inGroup.getUdpSourceInOut() != null && inGroup.getUdpSourceInOut() == 1);
         tunnel.setFlow(2);
         tunnel.setTrafficRatio(inGroup.getRatio() != null ? inGroup.getRatio() : BigDecimal.ONE);
-        tunnel.setStatus(1);
+        tunnel.setStatus(supportsIngress(inGroup) && (outGroup == null || supportsEgress(outGroup)) ? 1 : 0);
         if (outGroup != null) {
             applyBackups(tunnel, resolveBackupNodeIds(outGroup, inGroup.getNodeId(), outGroup.getNodeId()));
         }
         return tunnel;
     }
 
+    public static String effectiveExitProtocol(String protocol) {
+        return protocol == null || protocol.isBlank() ? "tls" : protocol.trim();
+    }
+
     static boolean isChainGroup(DeviceGroup group) {
         return group != null && "chain".equals(group.getDirection());
+    }
+
+    public static boolean supportsIngress(DeviceGroup group) {
+        String direction = group.getDirection();
+        return direction == null || "inbound".equals(direction) || "both".equals(direction);
+    }
+
+    public static boolean supportsEgress(DeviceGroup group) {
+        String direction = group.getDirection();
+        return "outbound".equals(direction) || "both".equals(direction) || "chain".equals(direction);
     }
 
     /**
@@ -232,12 +250,12 @@ public class TunnelResolver {
         tunnel.setOutIp(first.getIp());
         tunnel.setType(2);
         tunnel.setProtocol(first.getProtocol());
-        tunnel.setTcpListenAddr("0.0.0.0");
-        tunnel.setUdpListenAddr("0.0.0.0");
+        tunnel.setTcpListenAddr("");
+        tunnel.setUdpListenAddr("");
         tunnel.setUdpSourceInOut(inGroup.getUdpSourceInOut() != null && inGroup.getUdpSourceInOut() == 1);
         tunnel.setFlow(2);
         tunnel.setTrafficRatio(inGroup.getRatio() != null ? inGroup.getRatio() : BigDecimal.ONE);
-        tunnel.setStatus(1);
+        tunnel.setStatus(supportsIngress(inGroup) ? 1 : 0);
         tunnel.setBackupOutNodeIds(new ArrayList<>());
         tunnel.setBackupOutIps(new ArrayList<>());
         tunnel.setChainHops(hops);

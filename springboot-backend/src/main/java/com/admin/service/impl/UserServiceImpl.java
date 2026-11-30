@@ -6,6 +6,7 @@ import cn.hutool.core.map.MapUtil;
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import com.admin.common.dto.*;
+import com.admin.common.interceptor.ReadOnlyInterceptor;
 import com.admin.common.lang.R;
 import com.admin.common.utils.CaptchaProviderUtil;
 import com.admin.common.utils.HttpContextUtils;
@@ -17,6 +18,8 @@ import com.admin.common.utils.NotificationUtil;
 import com.admin.common.utils.WebSocketServer;
 import com.admin.entity.*;
 import com.admin.mapper.UserMapper;
+import com.admin.mapper.StatisticsFlowMapper;
+import com.admin.mapper.OrderMapper;
 import com.admin.mapper.UserTunnelMapper;
 import com.admin.service.*;
 import com.alibaba.fastjson.JSON;
@@ -131,6 +134,12 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
     @Resource
     StatisticsFlowService statisticsFlowService;
+
+    @Resource
+    StatisticsFlowMapper statisticsFlowMapper;
+
+    @Resource
+    OrderMapper orderMapper;
 
     @Resource
     private ImageCaptchaApplication application;
@@ -391,11 +400,26 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         updateUser.setDisableReason(User.resolveDisableReason(beforeUpdate.getStatus(), beforeUpdate.getDisableReason(), newStatus));
         boolean clearGroup = userUpdateDto.isGroupIdSpecified() && userUpdateDto.getGroupId() == null;
         boolean clearPackage = userUpdateDto.isPackageIdSpecified() && userUpdateDto.getPackageId() == null;
-        R saved = writeWithPackage(updateUser.getPackageId(), () -> clearGroup || clearPackage
-                ? this.update(updateUser, new UpdateWrapper<User>().eq("id", userUpdateDto.getId())
+        Long nextGroup = userUpdateDto.isGroupIdSpecified() ? userUpdateDto.getGroupId() : beforeUpdate.getGroupId();
+        boolean scopeChanged = nextGroup != null && nextGroup > 0 && newRoleId != ADMIN_ROLE_ID
+                && (userUpdateDto.isGroupIdSpecified() || !Objects.equals(beforeUpdate.getRoleId(), newRoleId));
+        BooleanSupplier write = () -> {
+            boolean updated = clearGroup || clearPackage
+                    ? this.update(updateUser, new UpdateWrapper<User>().eq("id", userUpdateDto.getId())
                         .set(clearGroup, "group_id", null)
                         .set(clearPackage, "package_id", null))
-                : this.updateById(updateUser), ERROR_UPDATE_FAILED);
+                    : this.updateById(updateUser);
+            if (updated && scopeChanged) {
+                forwardService.queueUserScopeSync(userUpdateDto.getId(), ReadOnlyInterceptor.demoActor());
+            }
+            if (updated && (scopeChanged || clearGroup)) {
+                WebSocketServer.broadcastProbeVisibilityAfterCommit();
+            }
+            return updated;
+        };
+        R saved = scopeChanged && updateUser.getPackageId() == null
+                ? transactionTemplate.execute(status -> writeWithPackage(null, write, ERROR_UPDATE_FAILED))
+                : writeWithPackage(updateUser.getPackageId(), write, ERROR_UPDATE_FAILED);
         boolean result = saved.getCode() == 0;
 
         // 角色变了：两种角色能分配的页面不同，旧设置不再有意义，恢复为新角色的全部页面
@@ -478,6 +502,15 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
      */
     @Override
     public R deleteUser(Long id) {
+        return deleteUser(id, false);
+    }
+
+    @Override
+    public R deleteInvalidUser(Long id) {
+        return deleteUser(id, true);
+    }
+
+    private R deleteUser(Long id, boolean invalidOnly) {
         // 1. 验证删除条件
         User deleteTarget = this.getById(id);
         if (deleteTarget != null && Integer.valueOf(ADMIN_ROLE_ID).equals(deleteTarget.getRoleId()) && !isCurrentFullAdmin()) {
@@ -489,15 +522,25 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         }
 
         try {
-            // 删除演示账号前先撤销它还没恢复的改动
-            demoChangeService.restore(id);
             // 先停用账号。节点未确认删除时保留账号和部署记录，便于重试。
-            boolean disabled = this.update(null, new UpdateWrapper<User>().eq("id", id)
-                    .set("status", USER_STATUS_DISABLED).set("disable_reason", User.DISABLE_REASON_MANUAL)
-                    .set("updated_time", System.currentTimeMillis()));
-            if (!disabled && !User.disabledByAdmin(this.getById(id))) {
-                return R.err("账号停用失败");
+            R disabled = transactionTemplate.execute(status -> {
+                User locked = this.getOne(new QueryWrapper<User>().eq("id", id).last("FOR UPDATE"));
+                if (locked == null) {
+                    return R.err(ERROR_USER_NOT_FOUND);
+                }
+                R blocker = deletionBlocker(locked, invalidOnly);
+                if (blocker != null) {
+                    return blocker;
+                }
+                boolean updated = this.update(null, new UpdateWrapper<User>().eq("id", id)
+                        .set("status", USER_STATUS_DISABLED).set("disable_reason", User.DISABLE_REASON_MANUAL)
+                        .set("updated_time", System.currentTimeMillis()));
+                return updated || User.disabledByAdmin(locked) ? R.ok() : R.err("账号停用失败");
+            });
+            if (disabled.getCode() != 0) {
+                return disabled;
             }
+            demoChangeService.restore(id);
             R cleanup = forwardService.deleteForwardsForUser(id);
             if (cleanup.getCode() != 0) {
                 return R.err("账号已停用，仍有转发未能删除：" + cleanup.getMsg());
@@ -510,11 +553,16 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 if (!User.disabledByAdmin(locked)) {
                     return R.err("账号已重新启用，删除已取消");
                 }
+                R blocker = deletionBlocker(locked, invalidOnly);
+                if (blocker != null) {
+                    return blocker;
+                }
                 if (forwardService.count(new QueryWrapper<Forward>().eq("user_id", id)) > 0) {
                     return R.err("账号已停用，仍有转发未能删除");
                 }
                 deleteUserTunnelPermissions(id);
                 statisticsFlowService.remove(new QueryWrapper<StatisticsFlow>().eq("user_id", id));
+                statisticsFlowMapper.deleteHourlyFlow(id);
                 if (!this.removeById(id)) {
                     status.setRollbackOnly();
                     return R.err(ERROR_DELETE_FAILED);
@@ -559,6 +607,16 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         String token = newSubscriptionToken();
         boolean updated = this.update(null, new UpdateWrapper<User>().eq("id", userId).set("sub_token", token));
         return updated ? R.ok(Collections.singletonMap("token", token)) : R.err("订阅地址重置失败");
+    }
+
+    private R deletionBlocker(User user, boolean invalidOnly) {
+        boolean protectedByOrder = orderMapper.selectCount(InvalidCleanupService.protectingOrders(
+                new QueryWrapper<Order>().eq("user_id", user.getId()), invalidOnly)) > 0;
+        if (invalidOnly) {
+            return InvalidCleanupService.isInvalidUser(user, protectedByOrder ? java.util.Set.of(user.getId()) : java.util.Set.of())
+                    ? null : R.err("账号已不符合无效账号清理条件");
+        }
+        return protectedByOrder ? R.err("账号仍有关联的待付款或本地取消充值订单，暂不能删除") : null;
     }
 
     /** 128 位随机数的十六进制（32 位），猜不出来，也不含账号信息 */
@@ -608,7 +666,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 return R.err(403, ERROR_NEED_FULL_ADMIN);
             }
             boolean updated = this.update(null, new UpdateWrapper<User>().eq("id", user.getId())
-                    .set("in_flow", 0L).set("out_flow", 0L));
+                    .set("in_flow", 0L).set("out_flow", 0L).set("last_flow_reset_at", System.currentTimeMillis()));
             return updated ? R.ok() : R.err("账号流量重置失败");
         }
         if (Integer.valueOf(2).equals(resetFlowDto.getType())) {
@@ -619,7 +677,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 return R.err(403, ERROR_NEED_FULL_ADMIN);
             }
             boolean updated = userTunnelService.update(null, new UpdateWrapper<UserTunnel>().eq("id", tunnel.getId())
-                    .set("in_flow", 0L).set("out_flow", 0L));
+                    .set("in_flow", 0L).set("out_flow", 0L).set("last_flow_reset_at", System.currentTimeMillis()));
             return updated ? R.ok() : R.err("隧道流量重置失败");
         }
         return R.err("流量重置类型无效");
@@ -1185,16 +1243,28 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 .truncatedTo(java.time.temporal.ChronoUnit.HOURS);
         long start = currentHour.minusHours(23).toInstant().toEpochMilli();
         long end = currentHour.plusHours(1).toInstant().toEpochMilli();
+        // Legacy snapshots used the end of the hour, while billed rows use its start.
+        long legacyStart = currentHour.minusHours(22).toInstant().toEpochMilli();
+        long legacyEnd = currentHour.plusHours(2).toInstant().toEpochMilli();
         List<StatisticsFlow> recent = statisticsFlowService.list(new QueryWrapper<StatisticsFlow>()
-                .eq("user_id", userId).ge("created_time", start).lt("created_time", end)
+                .eq("user_id", userId).ge("created_time", legacyStart).lt("created_time", legacyEnd)
                 .orderByDesc("created_time", "id"));
         Map<Long, StatisticsFlow> byHour = new HashMap<>();
         for (StatisticsFlow row : recent) {
             long hour = java.time.Instant.ofEpochMilli(row.getCreatedTime()).atZone(zone)
-                    .truncatedTo(java.time.temporal.ChronoUnit.HOURS).toInstant().toEpochMilli();
+                    .truncatedTo(java.time.temporal.ChronoUnit.HOURS).minusHours(1).toInstant().toEpochMilli();
             byHour.putIfAbsent(hour, row);
         }
 
+        for (StatisticsFlow row : statisticsFlowMapper.listHourlyFlow(userId, start, end)) {
+            StatisticsFlow legacy = byHour.get(row.getCreatedTime());
+            if (legacy != null) {
+                long previousBytes = Objects.requireNonNullElse(legacy.getFlow(), 0L);
+                long billedBytes = Objects.requireNonNullElse(row.getFlow(), 0L);
+                row.setFlow(previousBytes + Math.min(billedBytes, Long.MAX_VALUE - previousBytes));
+            }
+            byHour.put(row.getCreatedTime(), row);
+        }
         List<StatisticsFlow> result = new ArrayList<>(24);
         for (int i = 0; i < 24; i++) {
             java.time.ZonedDateTime hour = currentHour.minusHours(i);
@@ -1205,8 +1275,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 row.setUserId(userId);
                 row.setFlow(0L);
                 row.setTotalFlow(0L);
-                row.setTime(hour.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")));
             }
+            row.setTime(hour.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")));
             row.setCreatedTime(timestamp);
             result.add(row);
         }

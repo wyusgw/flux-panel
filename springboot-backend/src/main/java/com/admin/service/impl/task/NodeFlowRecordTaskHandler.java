@@ -43,6 +43,11 @@ public class NodeFlowRecordTaskHandler implements TaskHandler {
     }
 
     @Override
+    public boolean requiresAtomicCompletion() {
+        return true;
+    }
+
+    @Override
     public R handle(TaskQueue task) {
         JSONObject payload = JSONObject.parseObject(task.getPayload());
         Long nodeId = payload != null ? payload.getLong("nodeId") : null;

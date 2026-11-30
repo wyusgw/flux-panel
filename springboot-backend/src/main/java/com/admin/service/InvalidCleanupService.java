@@ -32,7 +32,9 @@ import java.util.stream.Collectors;
 public class InvalidCleanupService {
 
     private static final int ADMIN_ROLE = 0;
+    private static final int ORDER_PENDING = 0;
     private static final int ORDER_PAID = 1;
+    private static final int ORDER_CANCELLED = 2;
 
     @Resource
     private UserService userService;
@@ -51,14 +53,14 @@ public class InvalidCleanupService {
      * 无效用户：用户组和余额都为 0，即从未付费。
      * 下面这些都算付过费或正在使用，不删：管理员和演示账号、绑定了套餐、有已支付的订单
      */
-    static boolean isInvalidUser(User user, Set<Long> paidUserIds) {
+    public static boolean isInvalidUser(User user, Set<Long> usersWithOrders) {
         if (user.getRoleId() == null || user.getRoleId() == ADMIN_ROLE || Integer.valueOf(1).equals(user.getDemoMode())) {
             return false;
         }
         boolean noGroup = user.getGroupId() == null || user.getGroupId() == 0;
         boolean noBalance = user.getWalletBalance() == null || user.getWalletBalance().compareTo(BigDecimal.ZERO) == 0;
         boolean noPackage = user.getPackageId() == null || user.getPackageId() == 0;
-        return noGroup && noBalance && noPackage && !paidUserIds.contains(user.getId());
+        return noGroup && noBalance && noPackage && !usersWithOrders.contains(user.getId());
     }
 
     /**
@@ -78,10 +80,22 @@ public class InvalidCleanupService {
         return forward.getOutDeviceGroupId() != null && !deviceGroupIds.contains(forward.getOutDeviceGroupId());
     }
 
+    public static QueryWrapper<Order> protectingOrders(QueryWrapper<Order> query, boolean automaticCleanup) {
+        return query.and(protectedOrder -> {
+            if (automaticCleanup) {
+                protectedOrder.in("order_status", ORDER_PENDING, ORDER_PAID);
+            } else {
+                protectedOrder.eq("type", "recharge").eq("order_status", ORDER_PENDING);
+            }
+            // A local cancellation does not close a payment already initiated at the provider.
+            protectedOrder.or(cancelled -> cancelled.eq("type", "recharge").eq("order_status", ORDER_CANCELLED));
+        });
+    }
+
     private List<User> findInvalidUsers() {
-        Set<Long> paid = orderService.list(new QueryWrapper<Order>().select("user_id").eq("order_status", ORDER_PAID))
+        Set<Long> usersWithOrders = orderService.list(protectingOrders(new QueryWrapper<Order>().select("user_id"), true))
                 .stream().map(Order::getUserId).collect(Collectors.toSet());
-        return userService.list().stream().filter(user -> isInvalidUser(user, paid)).collect(Collectors.toList());
+        return userService.list().stream().filter(user -> isInvalidUser(user, usersWithOrders)).collect(Collectors.toList());
     }
 
     private List<Forward> findInvalidForwards() {
@@ -124,7 +138,7 @@ public class InvalidCleanupService {
                     failures.add(user.getUser() + "：设备正被其他用户的规则使用");
                     continue;
                 }
-                R result = userService.deleteUser(user.getId());
+                R result = userService.deleteInvalidUser(user.getId());
                 if (result.getCode() != 0) {
                     failures.add(user.getUser() + "：" + result.getMsg());
                     continue;

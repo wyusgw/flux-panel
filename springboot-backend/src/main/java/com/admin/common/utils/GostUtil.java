@@ -8,6 +8,8 @@ import com.alibaba.fastjson.JSONObject;
 import org.apache.commons.lang3.StringUtils;
 import org.aspectj.apache.bcel.generic.RET;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -15,12 +17,12 @@ import java.util.Objects;
 public class GostUtil {
 
 
-    public static GostDto AddLimiters(Long node_id, Long name, String speed) {
-        return AddLimiters(node_id, name.toString(), speed);
+    public static GostDto AddLimiters(Long node_id, Long name, int speedMbps) {
+        return AddLimiters(node_id, name.toString(), speedMbps);
     }
 
-    public static GostDto UpdateLimiters(Long node_id, Long name, String speed) {
-        return UpdateLimiters(node_id, name.toString(), speed);
+    public static GostDto UpdateLimiters(Long node_id, Long name, int speedMbps) {
+        return UpdateLimiters(node_id, name.toString(), speedMbps);
     }
 
     public static GostDto DeleteLimiters(Long node_id, Long name) {
@@ -31,13 +33,13 @@ public class GostUtil {
      * 以字符串命名的限速器（用于转发规则/套餐限速自动派生出的限速器，名称形如 "fwd_{forwardId}"，
      * 与 SpeedLimit 的纯数字ID命名空间区分，避免互相冲突）
      */
-    public static GostDto AddLimiters(Long node_id, String name, String speed) {
-        JSONObject data = createLimiterData(name, speed);
+    public static GostDto AddLimiters(Long node_id, String name, int speedMbps) {
+        JSONObject data = createLimiterData(name, speedMbps);
         return WebSocketServer.send_msg(node_id, data, "AddLimiters");
     }
 
-    public static GostDto UpdateLimiters(Long node_id, String name, String speed) {
-        JSONObject data = createLimiterData(name, speed);
+    public static GostDto UpdateLimiters(Long node_id, String name, int speedMbps) {
+        JSONObject data = createLimiterData(name, speedMbps);
         JSONObject req = new JSONObject();
         req.put("limiter", name);
         req.put("data", data);
@@ -337,11 +339,13 @@ public class GostUtil {
         return WebSocketServer.send_msg(node_id, data, "DeleteChains");
     }
 
-    private static JSONObject createLimiterData(String name, String speed) {
+    static JSONObject createLimiterData(String name, int speedMbps) {
         JSONObject data = new JSONObject();
         data.put("name", name);
+        // Use explicit bytes per second: Mbps is decimal, while GOST interprets MB as a binary unit.
+        String rate = (speedMbps * 125_000L) + "B";
         JSONArray limits = new JSONArray();
-        limits.add("$ " + speed + "MB " + speed + "MB");
+        limits.add("$ " + rate + " " + rate);
         data.put("limits", limits);
         return data;
     }
@@ -364,14 +368,35 @@ public class GostUtil {
         return data;
     }
 
+    public static String normalizeListenHost(String address) {
+        String host = StringUtils.trimToEmpty(address);
+        if (host.isEmpty()) {
+            return host;
+        }
+        if (host.startsWith("[") && host.endsWith("]")) {
+            host = host.substring(1, host.length() - 1);
+        }
+        if (host.matches("[A-Za-z0-9_.-]+")) {
+            return host;
+        }
+
+        String literal = host.split("%", 2)[0];
+        if (literal.contains(":") && host.matches("[0-9A-Fa-f:.]+(%[A-Za-z0-9_.-]+)?")) {
+            try {
+                InetAddress.getByName(literal);
+                return "[" + host + "]";
+            } catch (UnknownHostException ignored) {
+                // A colon is required above, so only an IPv6 literal is parsed here.
+            }
+        }
+        throw new IllegalArgumentException("监听地址格式不正确，请填写主机地址，不要附加端口");
+    }
+
     private static JSONObject createServiceConfig(String name, Integer in_port, String limiter, String remoteAddr, String protocol, Integer fow_type, Tunnel tunnel, String strategy, String weights, String interfaceName, Long climiter, Integer acceptProxyProtocol, Integer sendProxyProtocol) {
         JSONObject service = new JSONObject();
         service.put("name", name + "_" + protocol);
-        if (Objects.equals(protocol, "tcp")){
-            service.put("addr", tunnel.getTcpListenAddr() + ":" + in_port);
-        }else {
-            service.put("addr", tunnel.getUdpListenAddr() + ":" + in_port);
-        }
+        String listenHost = Objects.equals(protocol, "tcp") ? tunnel.getTcpListenAddr() : tunnel.getUdpListenAddr();
+        service.put("addr", normalizeListenHost(listenHost) + ":" + in_port);
 
         JSONObject metadata = null;
         if (StringUtils.isNotBlank(interfaceName)) {
@@ -379,7 +404,7 @@ public class GostUtil {
             metadata.put("interface", interfaceName);
         }
         // 接受 Proxy Protocol 需配置在 service 顶层 metadata，gost 只从这里读取，配置在 listener.metadata 下不会生效
-        if (acceptProxyProtocol != null && acceptProxyProtocol > 0) {
+        if ("tcp".equals(protocol) && acceptProxyProtocol != null && acceptProxyProtocol > 0) {
             if (metadata == null) {
                 metadata = new JSONObject();
             }
@@ -430,10 +455,16 @@ public class GostUtil {
             }
         }
 
-        // 发送 Proxy Protocol（连接目标地址时携带 PP 头）
-        if (sendProxyProtocol != null && sendProxyProtocol > 0) {
+        // 面板的 3 表示 TCP 和 UDP 都使用 v2，它不是协议版本号。
+        boolean tcp = "tcp".equals(protocol);
+        int proxyVersion = sendProxyProtocol == null ? 0 : switch (sendProxyProtocol) {
+            case 1, 2 -> tcp ? sendProxyProtocol : 0;
+            case 3 -> 2;
+            default -> 0;
+        };
+        if (proxyVersion > 0) {
             JSONObject metadata = new JSONObject();
-            metadata.put("proxyProtocol", sendProxyProtocol);
+            metadata.put("proxyProtocol", proxyVersion);
             handler.put("metadata", metadata);
         }
 

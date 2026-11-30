@@ -33,7 +33,16 @@ public class DeviceGroupController extends BaseController {
     @RequireRole
     @PostMapping("/create")
     public R create(@Validated @RequestBody DeviceGroupDto deviceGroupDto) {
-        return deviceGroupService.createDeviceGroup(deviceGroupDto);
+        return deviceGroupDto.getNode() == null ? deviceGroupService.createDeviceGroup(deviceGroupDto)
+                : R.err("请通过设备与设备组联合保存接口提交节点配置");
+    }
+
+    @LogAnnotation
+    @RequireRole
+    @PostMapping("/createWithNode")
+    public R createWithNode(@Validated @RequestBody DeviceGroupDto deviceGroupDto) {
+        return deviceGroupDto.getNode() != null ? deviceGroupService.createDeviceGroup(deviceGroupDto)
+                : R.err("节点配置不能为空");
     }
 
     @LogAnnotation
@@ -47,7 +56,16 @@ public class DeviceGroupController extends BaseController {
     @RequireRole
     @PostMapping("/update")
     public R update(@Validated @RequestBody DeviceGroupUpdateDto deviceGroupUpdateDto) {
-        return deviceGroupService.updateDeviceGroup(deviceGroupUpdateDto);
+        return deviceGroupUpdateDto.getNode() == null ? deviceGroupService.updateDeviceGroup(deviceGroupUpdateDto)
+                : R.err("请通过设备与设备组联合保存接口提交节点配置");
+    }
+
+    @LogAnnotation
+    @RequireRole
+    @PostMapping("/updateWithNode")
+    public R updateWithNode(@Validated @RequestBody DeviceGroupUpdateDto deviceGroupUpdateDto) {
+        return deviceGroupUpdateDto.getNode() != null ? deviceGroupService.updateDeviceGroup(deviceGroupUpdateDto)
+                : R.err("节点配置不能为空");
     }
 
     @LogAnnotation

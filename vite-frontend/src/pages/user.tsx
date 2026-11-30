@@ -599,6 +599,10 @@ export default function UserPage() {
       toast.error('请填写完整信息');
       return;
     }
+    if (!Number.isSafeInteger(userForm.flow) || userForm.flow < 0) {
+      toast.error('可用流量必须是有效的非负整数');
+      return;
+    }
 
     setUserFormLoading(true);
     try {
@@ -1288,18 +1292,17 @@ export default function UserPage() {
               )}
 
               <div>
-                <FieldLabel tip="0 为无配额，用户需要购买套餐后才能使用转发功能">可用流量</FieldLabel>
+                <FieldLabel tip="0 为无配额，99999 表示不限流量。其他数值按 GiB 计。">可用流量</FieldLabel>
                 <UnitField unit="GiB">
                   <Input
                     aria-label="可用流量" autoComplete="off" variant="bordered" type="number"
                     classNames={{ inputWrapper: "rounded-r-none" }}
                     value={userForm.flow.toString()}
                     onChange={(e) => {
-                      const value = Math.min(Math.max(Number(e.target.value) || 0, 0), 99999);
-                      setUserForm(prev => ({ ...prev, flow: value }));
+                      setUserForm(prev => ({ ...prev, flow: Number(e.target.value) }));
                     }}
                     min="0"
-                    max="99999"
+                    step="1"
                   />
                 </UnitField>
               </div>
@@ -1611,7 +1614,9 @@ export default function UserPage() {
                 <Checkbox size="sm" isSelected={applyFlow} onValueChange={setApplyFlow}>更新流量</Checkbox>
                 <Checkbox size="sm" isSelected={applyGroup} onValueChange={setApplyGroup}>更新用户组</Checkbox>
                 <Checkbox size="sm" isSelected={applyRules} onValueChange={setApplyRules}>更新最大规则数</Checkbox>
-                <Checkbox size="sm" isSelected={applyLimits} onValueChange={setApplyLimits}>更新限速</Checkbox>
+                {packageSelection && (packageSelection === String(packageTarget?.packageId)
+                  ? <Checkbox size="sm" isSelected={applyLimits} onValueChange={setApplyLimits}>重新下发当前套餐限速</Checkbox>
+                  : <p className="text-xs text-default-500">更换套餐后会自动下发新套餐的限速。</p>)}
                 <Checkbox size="sm" isSelected={applyExpire} onValueChange={setApplyExpire}>更新到期时间</Checkbox>
               </div>
             </div>

@@ -2,6 +2,8 @@ package com.admin.common.utils;
 
 
 import com.admin.common.dto.GostDto;
+import com.admin.common.dto.NodeSettingsSnapshot;
+import com.admin.common.lang.R;
 import com.admin.entity.DeviceGroup;
 import com.admin.entity.Node;
 import com.admin.entity.NodeTrafficCycle;
@@ -11,6 +13,7 @@ import com.admin.service.TaskQueueService;
 import com.admin.service.NodeService;
 import com.admin.service.NodeTrafficCycleService;
 import com.admin.service.ViteConfigService;
+import com.admin.service.impl.task.NodeSettingsSyncTaskHandler;
 import com.admin.entity.User;
 import com.admin.mapper.UserMapper;
 import com.alibaba.fastjson.JSON;
@@ -65,6 +68,9 @@ public class WebSocketServer extends TextWebSocketHandler {
 
     @Resource
     TaskQueueService taskQueueService;
+
+    @Resource
+    NodeSettingsSyncTaskHandler nodeSettingsSyncTaskHandler;
 
     @Resource
     NodeTrafficCycleService nodeTrafficCycleService;
@@ -293,6 +299,7 @@ public class WebSocketServer extends TextWebSocketHandler {
 
             Long nodeId = Long.valueOf(session.getAttributes().get("id").toString());
             String secret = (String) session.getAttributes().get("nodeSecret");
+            NodeSettingsSnapshot settings = (NodeSettingsSnapshot) session.getAttributes().get("nodeSettings");
             Node node;
             WebSocketSession previous;
             boolean wasOffline;
@@ -307,13 +314,19 @@ public class WebSocketServer extends TextWebSocketHandler {
                 update.setId(nodeId);
                 update.setStatus(1);
                 update.setVersion((String) session.getAttributes().get("nodeVersion"));
-                update.setHttp(protocolSetting(session, "http"));
-                update.setTls(protocolSetting(session, "tls"));
-                update.setSocks(protocolSetting(session, "socks"));
-                update.setSs(protocolSetting(session, "ss"));
                 if (!nodeService.update(update, new UpdateWrapper<Node>().eq("id", nodeId).eq("secret", secret))) {
                     session.close(CloseStatus.POLICY_VIOLATION);
                     return;
+                }
+                if (settings != null) {
+                    nodeService.update(null, new UpdateWrapper<Node>().eq("id", nodeId).eq("secret", secret)
+                            .lt(settings.revision() > 0, "settings_revision", settings.revision())
+                            .eq(settings.revision() == 0, "settings_revision", 0L)
+                            .set("proxy", settings.proxy()).set("http", settings.http()).set("tls", settings.tls())
+                            .set("socks", settings.socks()).set("ss", settings.ss())
+                            .set("settings_revision", settings.revision()));
+                } else {
+                    importLegacyProtocolSettings(nodeId, secret, session);
                 }
                 previous = nodeSessions.put(nodeId, session);
                 pendingOffline.remove(nodeId);
@@ -325,6 +338,9 @@ public class WebSocketServer extends TextWebSocketHandler {
             }
             if (nodeSessions.get(nodeId) != session) {
                 return;
+            }
+            if (settings != null) {
+                CompletableFuture.runAsync(() -> reconcileNodeSettings(nodeId, session, settings.revision()));
             }
 
             node.setStatus(1);
@@ -349,9 +365,48 @@ public class WebSocketServer extends TextWebSocketHandler {
         }
     }
 
+    private void importLegacyProtocolSettings(Long nodeId, String secret, WebSocketSession session) {
+        Node reported = new Node();
+        reported.setHttp(protocolSetting(session, "http"));
+        reported.setTls(protocolSetting(session, "tls"));
+        reported.setSocks(protocolSetting(session, "socks"));
+        reported.setSs(protocolSetting(session, "ss"));
+        if (reported.getHttp() == null && reported.getTls() == null && reported.getSocks() == null && reported.getSs() == null) {
+            return;
+        }
+        // An unversioned reconnect must not replace the desired settings of a pending restore.
+        nodeService.update(reported, new UpdateWrapper<Node>().eq("id", nodeId).eq("secret", secret)
+                .notExists("SELECT 1 FROM task_queue q WHERE q.task_type = '" + NodeSettingsSyncTaskHandler.TASK_TYPE
+                        + "' AND q.dedup_key = CONCAT('', node.id) AND q.status = 'PENDING'"));
+    }
+
     private Integer protocolSetting(WebSocketSession session, String name) {
         String value = (String) session.getAttributes().get(name);
         return value == null ? null : Integer.valueOf(value);
+    }
+
+    private void reconcileNodeSettings(Long nodeId, WebSocketSession session, long reportedRevision) {
+        try {
+            Node node = nodeService.getById(nodeId);
+            if (node == null || nodeSessions.get(nodeId) != session) {
+                return;
+            }
+            NodeSettingsSnapshot desired = NodeSettingsSnapshot.from(node);
+            if (desired.revision() > reportedRevision) {
+                nodeSettingsSyncTaskHandler.queue(nodeId);
+            }
+        } catch (RuntimeException e) {
+            log.warn("节点 {} 重连后同步设置失败", nodeId, e);
+        }
+    }
+
+    public static R pushNodeSettings(Long nodeId, NodeSettingsSnapshot settings) {
+        WebSocketSession session = nodeSessions.get(nodeId);
+        if (session != null && session.isOpen() && settings.equals(session.getAttributes().get("nodeSettings"))) {
+            return R.ok();
+        }
+        GostDto result = send_msg(nodeId, settings.commandPayload(), "SetNodeSettings", 15);
+        return "OK".equals(result.getMsg()) ? R.ok() : R.err(Objects.toString(result.getMsg(), "节点未返回设置同步结果"));
     }
 
     @Override

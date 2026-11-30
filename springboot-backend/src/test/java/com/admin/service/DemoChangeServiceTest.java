@@ -2,6 +2,8 @@ package com.admin.service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
@@ -62,6 +64,26 @@ class DemoChangeServiceTest {
         service.restore(DEMO_A);
         assertEquals("flux", appName());
         assertEquals(0, pending(DEMO_A));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1.2.7", "1.2.9"})
+    void restoringOfflineNodeSettingsCreatesANewerRevisionAndQueuesTheRestore(String version) {
+        var settingsSync = org.mockito.Mockito.mock(com.admin.service.impl.task.NodeSettingsSyncTaskHandler.class);
+        service.setNodeSettingsSyncTaskHandler(settingsSync);
+        jdbc.execute("CREATE TABLE `node` (id BIGINT PRIMARY KEY, version VARCHAR(10), status INT, "
+                + " proxy VARCHAR(100), http INT, tls INT, socks INT, ss INT, settings_revision BIGINT)");
+        jdbc.update("INSERT INTO `node` VALUES (1, ?, 1, NULL, 0, 0, 0, 0, 100)", version);
+        var snapshot = service.begin(List.of("node"));
+        jdbc.update("UPDATE `node` SET proxy = 'socks5://127.0.0.1:1080', http = 1, settings_revision = 200 WHERE id = 1");
+        service.finish(DEMO_A, snapshot);
+        jdbc.update("UPDATE `node` SET status = 0 WHERE id = 1");
+
+        service.restore(DEMO_A);
+
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM `node` WHERE proxy IS NULL AND http = 0 AND status = 0", Integer.class));
+        assertTrue(jdbc.queryForObject("SELECT settings_revision FROM `node` WHERE id = 1", Long.class) > 200L);
+        org.mockito.Mockito.verify(settingsSync).queueRestore(1L, true);
     }
 
     @Test

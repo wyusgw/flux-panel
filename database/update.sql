@@ -2036,3 +2036,13 @@ DEALLOCATE PREPARE stmt;
 -- Existing rows have no checkpoint, so begin tracking at upgrade time without clearing existing balances.
 UPDATE `user` SET `last_flow_reset_at` = UNIX_TIMESTAMP() * 1000 WHERE `last_flow_reset_at` = 0;
 UPDATE `user_tunnel` SET `last_flow_reset_at` = UNIX_TIMESTAMP() * 1000 WHERE `last_flow_reset_at` = 0;
+
+SET @sql = (
+    SELECT IF(NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = DATABASE() AND table_name = 'node' AND column_name = 'settings_revision'
+    ), 'ALTER TABLE `node` ADD COLUMN `settings_revision` BIGINT NOT NULL DEFAULT 0', 'SELECT 1')
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;

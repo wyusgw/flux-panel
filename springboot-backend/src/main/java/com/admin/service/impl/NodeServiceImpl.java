@@ -29,6 +29,7 @@ import com.admin.service.ForwardService;
 import com.admin.service.NodeService;
 import com.admin.service.TunnelService;
 import com.admin.service.ViteConfigService;
+import com.admin.service.impl.task.NodeSettingsSyncTaskHandler;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
@@ -38,6 +39,7 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 import javax.annotation.Resource;
 import java.util.ArrayList;
@@ -101,6 +103,10 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
 
     @Resource
     private TunnelMapper tunnelMapper;
+
+    @Resource
+    @Lazy
+    private NodeSettingsSyncTaskHandler nodeSettingsSyncTaskHandler;
 
     @Resource
     private DeviceGroupMapper deviceGroupMapper;
@@ -285,7 +291,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     @Transactional
     public R updateNode(NodeUpdateDto nodeUpdateDto) {
         // 1. 验证节点是否存在
-        Node node = this.getById(nodeUpdateDto.getId());
+        Node node = this.getOne(new QueryWrapper<Node>().eq("id", nodeUpdateDto.getId()).last("FOR UPDATE"));
         if (node == null) {
             return R.err(ERROR_NODE_NOT_FOUND);
         }
@@ -310,6 +316,11 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         boolean tlsChanged = newTls != null && !newTls.equals(node.getTls());
         boolean socksChanged = newSocks != null && !newSocks.equals(node.getSocks());
         Integer newSs = nodeUpdateDto.getSs();
+        for (Integer value : new Integer[]{newHttp, newTls, newSocks, newSs}) {
+            if (value != null && value != 0 && value != 1) {
+                return R.err("协议屏蔽设置只能为 0 或 1");
+            }
+        }
         boolean ssChanged = newSs != null && !newSs.equals(node.getSs());
 
         // 代理：null 表示不修改；空字符串表示改为直连
@@ -329,35 +340,19 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         if (ssChanged && newSs == 1 && !supportsSsBlock(node.getVersion())) {
             return R.err("节点版本过低，请先更新节点后再开启屏蔽 Shadowsocks");
         }
-        if (proxyChanged) {
-            if (!supportsProxy(node.getVersion())) {
-                return R.err("节点版本过低，请先更新节点后再设置代理");
-            }
-            // 节点会先通过新代理试连面板，连不上不会保存，也不会断开现有连接
-            JSONObject proxyReq = new JSONObject();
-            proxyReq.put("proxy", newProxy);
-            GostDto proxyResult = WebSocketServer.send_msg(node.getId(), proxyReq, "SetProxy");
-            if (!Objects.equals(proxyResult.getMsg(), "OK")) {
-                return R.err(proxyResult.getMsg());
-            }
+        if (proxyChanged && !supportsProxy(node.getVersion())) {
+            return R.err("节点版本过低，请先更新节点后再设置代理");
         }
-
-        if (protocolChanged) {
-            JSONObject req = new JSONObject();
-            // 节点按全量设置，没传时沿用现有值，否则会被关掉
-            req.put("http", newHttp != null ? newHttp : node.getHttp());
-            req.put("tls", newTls != null ? newTls : node.getTls());
-            req.put("socks", newSocks != null ? newSocks : node.getSocks());
-            req.put("ss", newSs != null ? newSs : node.getSs());
-
-            GostDto gostResult = WebSocketServer.send_msg(node.getId(), req, "SetProtocol");
-            if (!Objects.equals(gostResult.getMsg(), "OK")){
-                return R.err(gostResult.getMsg());
-            }
+        if (proxyChanged && protocolChanged && !versionAtLeast(node.getVersion(), 1, 2, 8)) {
+            return R.err("同时修改代理和协议屏蔽需要节点 1.2.8 或以上版本");
         }
-
 
         Node updateNode = buildUpdateNode(nodeUpdateDto);
+        boolean queueSettings = (protocolChanged || proxyChanged) && supportsSettingsRevision(node.getVersion());
+        if (queueSettings) {
+            updateNode.setSettingsRevision(Math.max(System.currentTimeMillis(),
+                    node.getSettingsRevision() == null ? 1L : node.getSettingsRevision() + 1));
+        }
         if (!this.updateById(updateNode)) {
             return R.err(ERROR_UPDATE_MSG);
         }
@@ -372,6 +367,34 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         if (updateNode.getServerIp() != null && !Objects.equals(node.getServerIp(), updateNode.getServerIp())) {
             List<Long> tunnelIds = updateTunnelAddress(nodeId, "out_node_id", "out_ip", updateNode.getServerIp());
             forwardService.syncForNodeAddressChange(nodeId, tunnelIds);
+        }
+
+        if (queueSettings) {
+            // Save the desired revision and its retry task together before sending anything to the node.
+            nodeSettingsSyncTaskHandler.queueUpdatedSettings(nodeId);
+            R response = R.ok();
+            response.setMsg("高级配置已保存，等待节点确认同步");
+            return response;
+        }
+
+        if (protocolChanged || proxyChanged) {
+            JSONObject request = new JSONObject();
+            if (proxyChanged) {
+                request.put("proxy", newProxy);
+            }
+            if (protocolChanged) {
+                request.put("http", newHttp != null ? newHttp : node.getHttp());
+                request.put("tls", newTls != null ? newTls : node.getTls());
+                request.put("socks", newSocks != null ? newSocks : node.getSocks());
+                request.put("ss", newSs != null ? newSs : node.getSs());
+            }
+            String command = proxyChanged && protocolChanged ? "SetNodeSettings"
+                    : proxyChanged ? "SetProxy" : "SetProtocol";
+            GostDto result = WebSocketServer.send_msg(nodeId, request, command, proxyChanged ? 15 : 10);
+            if (!"OK".equals(result.getMsg())) {
+                TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+                return R.err(result.getMsg());
+            }
         }
 
         return R.ok(SUCCESS_UPDATE_MSG);
@@ -924,8 +947,12 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         return versionAtLeast(version, 1, 2, 6);
     }
 
+    public static boolean supportsSettingsRevision(String version) {
+        return versionAtLeast(version, 1, 2, 9);
+    }
+
     /** 代理地址会拼进管理员复制执行的 shell 命令，只允许 socks5 和 ssh 且字符严格受限；返回错误信息，合法（含空）返回 null */
-    static String validateProxy(String proxy) {
+    public static String validateProxy(String proxy) {
         if (proxy == null || proxy.isEmpty()) {
             return null;
         }

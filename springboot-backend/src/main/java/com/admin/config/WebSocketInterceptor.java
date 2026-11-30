@@ -1,6 +1,7 @@
 package com.admin.config;
 
 
+import com.admin.common.dto.NodeSettingsSnapshot;
 import com.admin.common.utils.IpUtils;
 import com.admin.common.utils.JwtUtil;
 import com.admin.common.utils.WebSocketServer;
@@ -58,6 +59,10 @@ public class WebSocketInterceptor extends HttpSessionHandshakeInterceptor {
             attributes.put("id", node.getId());
             attributes.put("nodeSecret", secret);
             attributes.put("nodeVersion", version);
+            NodeSettingsSnapshot settings = NodeSettingsSnapshot.decode(request.getHeaders().getFirst("X-Node-Settings"), secret);
+            if (settings != null) {
+                attributes.put("nodeSettings", settings);
+            }
             attributes.put("http",http);
             attributes.put("tls",tls);
             attributes.put("socks",socks);

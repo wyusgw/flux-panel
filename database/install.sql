@@ -220,6 +220,7 @@ CREATE TABLE `node` (
   `socks` int(10) NOT NULL DEFAULT '0',
   `ss` int(10) NOT NULL DEFAULT '0',
   `proxy` varchar(500) DEFAULT NULL,
+  `settings_revision` bigint(20) NOT NULL DEFAULT 0,
   `last_info` text DEFAULT NULL COMMENT '离线前最后一次上报的状态（JSON）',
   `offline_time` bigint(20) DEFAULT NULL COMMENT '最近一次被标记为离线的时间（毫秒）',
   `created_time` bigint(20) NOT NULL,

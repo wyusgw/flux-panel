@@ -4,6 +4,7 @@ import com.admin.common.dto.SpeedLimitUpdateDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.DemoArea;
 import com.admin.common.utils.WebSocketServer;
+import com.admin.service.impl.task.NodeSettingsSyncTaskHandler;
 import com.alibaba.fastjson.JSONObject;
 import com.alibaba.fastjson2.JSON;
 import lombok.extern.slf4j.Slf4j;
@@ -52,6 +53,7 @@ public class DemoChangeService {
 
     private ForwardService forwardService;
     private SpeedLimitService speedLimitService;
+    private NodeSettingsSyncTaskHandler nodeSettingsSyncTaskHandler;
 
     /** 由系统持续改写的列：比较时忽略，恢复时也不写回。否则流量一变，就会误判为被别人改过而还原不了 */
     private static final Map<String, Set<String>> VOLATILE_COLUMNS = new HashMap<>();
@@ -61,7 +63,7 @@ public class DemoChangeService {
         VOLATILE_COLUMNS.put("user", new HashSet<>(Arrays.asList("in_flow", "out_flow", "updated_time",
                 "telegram_last_expiry_reminder_date", "telegram_last_flow_reminder_date", "last_flow_reset_at", "session_version")));
         VOLATILE_COLUMNS.put("user_tunnel", new HashSet<>(Arrays.asList("in_flow", "out_flow", "last_flow_reset_at")));
-        VOLATILE_COLUMNS.put("node", new HashSet<>(Arrays.asList("status", "version", "updated_time")));
+        VOLATILE_COLUMNS.put("node", new HashSet<>(Arrays.asList("status", "version", "updated_time", "offline_time", "last_info", "settings_revision")));
         VOLATILE_COLUMNS.put("tunnel", Collections.singleton("updated_time"));
     }
 
@@ -78,6 +80,11 @@ public class DemoChangeService {
     @Autowired
     public void setSpeedLimitService(@Lazy SpeedLimitService speedLimitService) {
         this.speedLimitService = speedLimitService;
+    }
+
+    @Autowired
+    public void setNodeSettingsSyncTaskHandler(@Lazy NodeSettingsSyncTaskHandler nodeSettingsSyncTaskHandler) {
+        this.nodeSettingsSyncTaskHandler = nodeSettingsSyncTaskHandler;
     }
 
     /** 修改前调用：加锁并记下相关表的当前内容。之后必须调用 finish */
@@ -150,8 +157,13 @@ public class DemoChangeService {
             String id = (String) entry.get("row_id");
             String before = (String) entry.get("before_json");
             String after = (String) entry.get("after_json");
-            if (sameContent(table, readRow(table, id), after)) {
+            boolean node = "node".equals(table);
+            String current = readRow(table, id, node);
+            if (sameContent(table, current, after)) {
                 writeRow(table, id, before, after);
+                if (node && before != null && after != null) {
+                    queueRestoredNodeSettings(id, JSON.parseObject(current), JSON.parseObject(before));
+                }
                 if (before != null) {
                     restored.add(table + ":" + id);
                 }
@@ -211,9 +223,6 @@ public class DemoChangeService {
                     case "speed_limit":
                         syncSpeedLimit(id);
                         break;
-                    case "node":
-                        syncNodeProtocol(id);
-                        break;
                     default:
                         break;
                 }
@@ -250,17 +259,16 @@ public class DemoChangeService {
         speedLimitService.updateSpeedLimit(dto);
     }
 
-    private void syncNodeProtocol(String id) {
-        Map<String, Object> row = jdbc.queryForMap("SELECT http, tls, socks, ss, status FROM `node` WHERE id = ?", id);
-        if (!Integer.valueOf(1).equals(((Number) row.get("status")).intValue())) {
+    private void queueRestoredNodeSettings(String id, com.alibaba.fastjson2.JSONObject current,
+                                           com.alibaba.fastjson2.JSONObject restored) {
+        boolean proxyChanged = !Objects.equals(current.getString("proxy"), restored.getString("proxy"));
+        if (!proxyChanged && List.of("http", "tls", "socks", "ss").stream()
+                .allMatch(flag -> Objects.equals(current.getInteger(flag), restored.getInteger(flag)))) {
             return;
         }
-        JSONObject request = new JSONObject();
-        request.put("http", row.get("http"));
-        request.put("tls", row.get("tls"));
-        request.put("socks", row.get("socks"));
-        request.put("ss", row.get("ss"));
-        WebSocketServer.send_msg(Long.valueOf(id), request, "SetProtocol");
+        jdbc.update("UPDATE `node` SET settings_revision = GREATEST(COALESCE(settings_revision, 0) + 1, ?) WHERE id = ?",
+                System.currentTimeMillis(), id);
+        nodeSettingsSyncTaskHandler.queueRestore(Long.valueOf(id), proxyChanged);
     }
 
     /** 比较两行内容，忽略系统持续改写的列 */
@@ -408,8 +416,9 @@ public class DemoChangeService {
         return rows;
     }
 
-    private String readRow(String table, String id) {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM `" + table + "` WHERE id = ?", id);
+    private String readRow(String table, String id, boolean lockRow) {
+        String sql = "SELECT * FROM `" + table + "` WHERE id = ?" + (lockRow ? " FOR UPDATE" : "");
+        List<Map<String, Object>> rows = jdbc.queryForList(sql, id);
         return rows.isEmpty() ? null : canonical(rows.get(0));
     }
 

@@ -46,20 +46,19 @@ function isTokenExpired(response: ApiResponse) {
 
 // 后端出错时 HTTP 状态码不再是 200（400、401、403、500 等），但响应体仍是 { code, msg, data }，
 // axios 会把它当异常抛出，这里取回响应体，页面照旧读 code / msg。没有响应体（断网、超时、网关错误页）才用通用提示
-function responseFromError<T>(error: any, label: string): ApiResponse<T> | null {
+function responseFromError<T>(error: any, label: string): ApiResponse<T> {
   console.error(`${label}请求错误:`, error);
   const body = error?.response?.data;
   if (body && typeof body === 'object' && typeof body.code === 'number') {
     if (isTokenExpired(body)) {
       handleTokenExpired();
-      return null;
     }
     return body as ApiResponse<T>;
   }
   // 旧版后端的 401 没有响应体也按登录失效处理
   if (error?.response?.status === 401) {
     handleTokenExpired();
-    return null;
+    return { code: 401, msg: '未登录或token已过期', data: null as T };
   }
   return { code: -1, msg: error?.message || '网络请求失败', data: null as T };
 }
@@ -79,15 +78,11 @@ const Network = {
           // 检查是否token失效
           if (isTokenExpired(response.data)) {
             handleTokenExpired();
-            return;
           }
           resolve(response.data);
         })
         .catch(function(error: any) {
-          const result = responseFromError<T>(error, 'GET');
-          if (result) {
-            resolve(result);
-          }
+          resolve(responseFromError<T>(error, 'GET'));
         });
     });
   },
@@ -106,15 +101,11 @@ const Network = {
           // 检查是否token失效
           if (isTokenExpired(response.data)) {
             handleTokenExpired();
-            return;
           }
           resolve(response.data);
         })
         .catch(function(error: any) {
-          const result = responseFromError<T>(error, 'POST');
-          if (result) {
-            resolve(result);
-          }
+          resolve(responseFromError<T>(error, 'POST'));
         });
     });
   }

@@ -16,7 +16,7 @@ const downloads = [
 
 interface OfflineDeploymentDownloadsProps {
   urls?: OfflineDownloadUrls;
-  onCopy: (command: string, successMessage: string) => void;
+  onCopy: (command: string, successMessage: string) => Promise<boolean>;
 }
 
 export function OfflineDeploymentDownloads({ urls, onCopy }: OfflineDeploymentDownloadsProps) {

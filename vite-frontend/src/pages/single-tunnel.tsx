@@ -268,8 +268,10 @@ export default function SingleTunnelPage() {
       } else {
         toast.error('复制失败，请手动复制');
       }
+      return success;
     } catch (error) {
       toast.error('复制失败，请手动复制');
+      return false;
     }
   };
 

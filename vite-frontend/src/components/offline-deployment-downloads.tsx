@@ -33,6 +33,7 @@ export function OfflineDeploymentDownloads({ urls, onCopy }: OfflineDeploymentDo
                 {filename}（{architecture}）
               </a>
               <CopyableCommand
+                label="下载命令"
                 command={command}
                 copyLabel={`复制 ${architecture} 下载命令`}
                 onCopy={text => onCopy(text, `已复制 ${architecture} 下载命令`)}

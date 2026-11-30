@@ -678,9 +678,9 @@ export default function SingleTunnelPage() {
                 <div className="space-y-4 text-sm">
                   <OfflineDeploymentDownloads urls={offlineInfo?.downloadUrls} onCopy={copyToClipboard} />
 
-                  <div className="space-y-2 pt-1 border-t border-default-100">
-                    <div className="text-default-600 pt-3">『{offlineTitle}』的离线对接命令：</div>
+                  <div className="border-t border-default-100 pt-3">
                     <CopyableCommand
+                      label={`『${offlineTitle}』的离线对接命令`}
                       command={offlineInfo?.offlineCommand}
                       onCopy={command => copyToClipboard(command, '已复制离线对接命令')}
                     />

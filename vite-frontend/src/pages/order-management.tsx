@@ -441,7 +441,6 @@ export default function OrderManagementPage() {
           ) : null
         }
         confirmText="确定"
-        confirmColor="primary"
         onConfirm={confirmStatusChange}
         loading={statusChangeLoading}
       />

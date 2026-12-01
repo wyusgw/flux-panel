@@ -605,28 +605,24 @@ export default function PackagePlanPage() {
         loading={deleteLoading}
       />
 
-      <Modal isOpen={pushTarget !== null} onOpenChange={(open) => { if (!open) setPushTarget(null); }} size="sm" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "max-w-[416px]" }}>
-        <ModalContent>
-          {(onClose) => (
-            <>
-              <ModalHeader>推送套餐更新: {pushTarget?.name} (#{pushTarget?.id})</ModalHeader>
-              <ModalBody className="py-0">
-                <p className="text-sm text-foreground">将套餐的以下属性，推送给持有此套餐的用户？</p>
-                <div className="flex flex-col gap-3 pt-2">
-                  <Checkbox size="sm" isSelected={pushOptions.flow} onValueChange={(v) => setPushOptions(prev => ({ ...prev, flow: v }))}>更新可用流量</Checkbox>
-                  <Checkbox size="sm" isSelected={pushOptions.group} onValueChange={(v) => setPushOptions(prev => ({ ...prev, group: v }))}>更新用户组</Checkbox>
-                  <Checkbox size="sm" isSelected={pushOptions.rules} onValueChange={(v) => setPushOptions(prev => ({ ...prev, rules: v }))}>更新最大规则数</Checkbox>
-                  <Checkbox size="sm" isSelected={pushOptions.limits} onValueChange={(v) => setPushOptions(prev => ({ ...prev, limits: v }))}>更新限速</Checkbox>
-                </div>
-              </ModalBody>
-              <ModalFooter>
-                <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={confirmPush} isLoading={pushLoading}>确定</Button>
-              </ModalFooter>
-            </>
-          )}
-        </ModalContent>
-      </Modal>
+      <ConfirmDialog
+        isOpen={pushTarget !== null}
+        onOpenChange={(open) => { if (!open) setPushTarget(null); }}
+        title={pushTarget ? `推送套餐更新: ${pushTarget.name} (#${pushTarget.id})` : '推送套餐更新'}
+        message={(
+          <>
+            <p>将套餐的以下属性，推送给持有此套餐的用户？</p>
+            <div className="flex flex-col gap-3 pt-2">
+              <Checkbox size="sm" isSelected={pushOptions.flow} onValueChange={(v) => setPushOptions(prev => ({ ...prev, flow: v }))}>更新可用流量</Checkbox>
+              <Checkbox size="sm" isSelected={pushOptions.group} onValueChange={(v) => setPushOptions(prev => ({ ...prev, group: v }))}>更新用户组</Checkbox>
+              <Checkbox size="sm" isSelected={pushOptions.rules} onValueChange={(v) => setPushOptions(prev => ({ ...prev, rules: v }))}>更新最大规则数</Checkbox>
+              <Checkbox size="sm" isSelected={pushOptions.limits} onValueChange={(v) => setPushOptions(prev => ({ ...prev, limits: v }))}>更新限速</Checkbox>
+            </div>
+          </>
+        )}
+        onConfirm={confirmPush}
+        loading={pushLoading}
+      />
 
       <ConfirmDialog
         isOpen={batchDeleteModalOpen}

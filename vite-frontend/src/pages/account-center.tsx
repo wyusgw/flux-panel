@@ -15,7 +15,7 @@ import { Collapse } from '@/components/collapse';
 import { EmptyState } from '@/components/empty-state';
 import { showInfoDialog } from '@/components/error-dialog';
 import { HelpTooltip } from '@/components/help-tooltip';
-import { PopConfirm } from '@/components/pop-confirm';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import { getCachedConfigs } from '@/config/site';
 import { copyText } from '@/utils/clipboard';
 import { safeLogout } from '@/utils/logout';
@@ -232,6 +232,7 @@ export default function AccountCenterPage() {
 
   const [autoRenewLoading, setAutoRenewLoading] = useState(false);
   const [renewLoading, setRenewLoading] = useState(false);
+  const [confirmation, setConfirmation] = useState<'bind' | 'unbind' | 'resetSubscription' | null>(null);
 
   // 重置密码
   const [newUsername, setNewUsername] = useState('');
@@ -619,13 +620,11 @@ export default function AccountCenterPage() {
             value={userInfo.telegramBound ? '已绑定' : '未绑定'}
             action={
               userInfo.telegramBound ? (
-                <PopConfirm title="取消绑定 Telegram 帐号" onConfirm={handleUnbind}>
-                  <Button size="sm" variant="bordered" className={DANGER_OUTLINE_BUTTON} startContent={<UnlinkIcon />} isLoading={unbindLoading}>取消绑定</Button>
-                </PopConfirm>
+                <Button size="sm" variant="bordered" className={DANGER_OUTLINE_BUTTON} startContent={<UnlinkIcon />}
+                  isLoading={unbindLoading} onPress={() => setConfirmation('unbind')}>取消绑定</Button>
               ) : (
-                <PopConfirm title="关联 Telegram 帐号" onConfirm={handleOpenBind}>
-                  <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<LinkIcon />} isLoading={bindLoading}>关联</Button>
-                </PopConfirm>
+                <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<LinkIcon />}
+                  isLoading={bindLoading} onPress={() => setConfirmation('bind')}>关联</Button>
               )
             }
           />
@@ -646,16 +645,30 @@ export default function AccountCenterPage() {
                 <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<CopyOutlined />} onPress={handleCopySubscriptionUrl}>
                   复制地址
                 </Button>
-                <PopConfirm title="重置后原来的订阅地址立即失效，确定重置？" onConfirm={handleResetSubscriptionToken}>
-                  <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<SyncOutlined />} isLoading={subTokenResetting}>
-                    重置
-                  </Button>
-                </PopConfirm>
+                <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<SyncOutlined />}
+                  isLoading={subTokenResetting} onPress={() => setConfirmation('resetSubscription')}>
+                  重置
+                </Button>
               </>
             }
           />
         </CardBody>
       </Card>
+
+      <ConfirmDialog
+        isOpen={confirmation !== null}
+        onOpenChange={(open) => { if (!open) setConfirmation(null); }}
+        title={confirmation === 'resetSubscription' ? '重置订阅地址' : confirmation === 'unbind' ? '取消绑定 Telegram' : '关联 Telegram'}
+        message={confirmation === 'resetSubscription'
+          ? '重置后，原来的订阅地址会立即失效。'
+          : confirmation === 'unbind' ? '确定要取消绑定 Telegram 帐号吗？' : '确定要关联 Telegram 帐号吗？'}
+        onConfirm={() => {
+          setConfirmation(null);
+          if (confirmation === 'bind') void handleOpenBind();
+          if (confirmation === 'unbind') void handleUnbind();
+          if (confirmation === 'resetSubscription') void handleResetSubscriptionToken();
+        }}
+      />
 
       <Card className="management-table-card">
         <CardHeader className="p-4 border-b border-default-100">

@@ -688,7 +688,6 @@ export default function SingleTunnelPage() {
         title="重置 Token"
         message={<>确定要重置设备 {resetTarget?.name} 的 Token 吗？重置后原有 Token 将立即失效，需要重新在设备上执行安装命令，才能恢复连接。</>}
         confirmText="确定"
-        confirmColor="danger"
         onConfirm={confirmResetSecret}
         loading={resetLoading}
       />

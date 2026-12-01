@@ -8,7 +8,7 @@ interface ConfirmDialogProps {
   title: string;
   message: ReactNode;
   confirmText?: string;
-  confirmColor?: "primary" | "danger" | "warning";
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   loading?: boolean;
 }
@@ -19,21 +19,22 @@ export const ConfirmDialog = ({
   title,
   message,
   confirmText = "确定",
-  confirmColor = "primary",
+  confirmDisabled,
   onConfirm,
   loading
 }: ConfirmDialogProps) => (
-  <Modal isOpen={isOpen} onOpenChange={onOpenChange} size="sm" placement="center" backdrop="opaque" hideCloseButton classNames={{ base: "max-w-[416px]" }}>
+  <Modal isOpen={isOpen} onOpenChange={onOpenChange} size="sm" placement="center" backdrop="opaque" scrollBehavior="inside" hideCloseButton
+    classNames={{ base: "w-[calc(100%_-_2rem)] max-w-[416px]", backdrop: "bg-black/50" }}>
     <ModalContent>
       {(onClose) => (
         <>
-          <ModalHeader>{title}</ModalHeader>
-          <ModalBody className="py-0">
-            <div className="text-sm text-foreground space-y-3">{message}</div>
+          <ModalHeader className="[overflow-wrap:anywhere]">{title}</ModalHeader>
+          <ModalBody className="py-2.5">
+            <div className="space-y-3 break-words text-sm leading-[22px] text-foreground">{message}</div>
           </ModalBody>
           <ModalFooter>
             <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
-            <Button size="sm" color={confirmColor} className="dialog-btn" onPress={onConfirm} isLoading={loading}>{confirmText}</Button>
+            <Button size="sm" color="primary" className="dialog-btn" onPress={onConfirm} isLoading={loading} isDisabled={confirmDisabled}>{confirmText}</Button>
           </ModalFooter>
         </>
       )}

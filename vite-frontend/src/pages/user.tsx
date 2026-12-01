@@ -1470,36 +1470,31 @@ export default function UserPage() {
         </ModalContent>
       </Modal>
 
-      {/* 删除确认对话框 */}
-      {/* 编辑用户套餐：选择套餐，并勾选要把套餐里的哪些内容更新到该用户 */}
-      <Modal isOpen={cleanupTarget !== null} onClose={() => setCleanupTarget(null)} size="sm" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "max-w-[416px]" }}>
-        <ModalContent>
-          <ModalHeader>
-            <h2 className="text-base font-semibold">{cleanupTarget === 'users' ? '清理无效用户' : '清理无效规则'}</h2>
-          </ModalHeader>
-          <ModalBody>
-            <div className="space-y-4 text-sm text-foreground">
-              <p>
-                {cleanupTarget === 'users'
-                  ? '用户组与余额均为 0 的用户，即从未付费的用户，将被删除，且不可恢复。同时这些用户的规则、单端设备等将被删除。绑定了套餐或有已支付订单的用户，以及管理员，不会被清理。'
-                  : '清理用户或入口或出口已被删除的规则。'}
-              </p>
-              {cleanupItems.length === 0 ? (
-                <p className="font-semibold">{cleanupTarget === 'users' ? '没有发现需要清理的用户。' : '没有发现需要清理的规则。'}</p>
-              ) : (
-                <div>
-                  <p className="font-semibold">{`将清理 ${cleanupItems.length} ${cleanupTarget === 'users' ? '个用户' : '条规则'}：`}</p>
-                  <p className="mt-1 max-h-32 overflow-y-auto break-words text-default-600">{cleanupItems.join('、')}</p>
-                </div>
-              )}
-            </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button size="sm" variant="bordered" className="border-1 border-default-300 text-sm font-normal" onPress={() => setCleanupTarget(null)}>取 消</Button>
-            <Button size="sm" color={cleanupItems.length === 0 ? 'default' : 'danger'} className="text-sm font-normal" isDisabled={cleanupItems.length === 0} isLoading={cleanupLoading} onPress={handleConfirmCleanup}>确 定</Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
+      <ConfirmDialog
+        isOpen={cleanupTarget !== null}
+        onOpenChange={(open) => { if (!open) setCleanupTarget(null); }}
+        title={cleanupTarget === 'users' ? '清理无效用户' : '清理无效规则'}
+        message={(
+          <>
+            <p>
+              {cleanupTarget === 'users'
+                ? '用户组与余额均为 0 的用户，即从未付费的用户，将被删除，且不可恢复。同时这些用户的规则、单端设备等将被删除。绑定了套餐或有已支付订单的用户，以及管理员，不会被清理。'
+                : '清理用户或入口或出口已被删除的规则。'}
+            </p>
+            {cleanupItems.length === 0 ? (
+              <p className="font-semibold">{cleanupTarget === 'users' ? '没有发现需要清理的用户。' : '没有发现需要清理的规则。'}</p>
+            ) : (
+              <div>
+                <p className="font-semibold">{`将清理 ${cleanupItems.length} ${cleanupTarget === 'users' ? '个用户' : '条规则'}：`}</p>
+                <p className="mt-1 max-h-32 overflow-y-auto break-words text-default-600">{cleanupItems.join('、')}</p>
+              </div>
+            )}
+          </>
+        )}
+        confirmDisabled={cleanupItems.length === 0}
+        loading={cleanupLoading}
+        onConfirm={handleConfirmCleanup}
+      />
 
       <Modal isOpen={isMenuPermissionOpen} onClose={onMenuPermissionClose} size="sm" classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }} scrollBehavior="outside" hideCloseButton backdrop="opaque" placement="center">
         <ModalContent>
@@ -1647,16 +1642,14 @@ export default function UserPage() {
         onConfirm={handleConfirmRemoveTunnel}
       />
 
-      <ResetFlowDialog
+      <ConfirmDialog
         title="重置账号流量"
-        usage={userToReset}
         isOpen={isResetFlowModalOpen}
-        onClose={onResetFlowModalClose}
+        onOpenChange={(open) => { if (!open) onResetFlowModalClose(); }}
+        message={<>你确定要重置用户 <strong>{userToReset?.user}</strong> 的账号已用流量吗？</>}
         onConfirm={handleConfirmResetFlow}
         loading={resetFlowLoading}
-      >
-        仅重置用户 <strong>{userToReset?.user}</strong> 的账号已用流量。
-      </ResetFlowDialog>
+      />
       <ResetFlowDialog
         title="重置隧道流量"
         usage={tunnelToReset}

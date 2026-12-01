@@ -7,7 +7,6 @@ import { CloseOutlined } from "@/components/ant-icons";
 import { EmptyState } from "@/components/empty-state";
 import { FieldLabel } from "@/components/form-field";
 import { DeleteIcon, EditIcon } from "@/components/icons";
-import { PopConfirm } from "@/components/pop-confirm";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
 interface GroupManageDrawerProps<T extends { id: number; name: string }> {
@@ -43,12 +42,16 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
 }: GroupManageDrawerProps<T>) {
   // 删除分组：弹出与其它删除确认同样样式的确认框
   const [groupToDelete, setGroupToDelete] = useState<T | null>(null);
+  const [submitConfirmOpen, setSubmitConfirmOpen] = useState(false);
 
   return (
     <>
     <Modal
       isOpen={isOpen}
-      onOpenChange={onOpenChange}
+      onOpenChange={(open) => {
+        if (!open) setSubmitConfirmOpen(false);
+        onOpenChange(open);
+      }}
       hideCloseButton
       scrollBehavior="inside"
       backdrop="opaque"
@@ -112,11 +115,9 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
                   onChange={(e) => onNameInputChange(e.target.value)}
                 />
                 <div className="mt-3 flex items-center gap-2">
-                  <PopConfirm title={editing ? '确定更新?' : '确定添加?'} onConfirm={onSubmit}>
-                    <Button size="sm" color="primary" isLoading={submitting}>
-                      {editing ? '更 新' : '添 加'}
-                    </Button>
-                  </PopConfirm>
+                  <Button size="sm" color="primary" isLoading={submitting} onPress={() => setSubmitConfirmOpen(true)}>
+                    {editing ? '更 新' : '添 加'}
+                  </Button>
                   {editing && (
                     <Button size="sm" variant="light" onPress={onCancelEdit}>
                       取消
@@ -133,6 +134,14 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
         )}
       </ModalContent>
     </Modal>
+
+    <ConfirmDialog
+      isOpen={isOpen && submitConfirmOpen}
+      onOpenChange={setSubmitConfirmOpen}
+      title={editing ? '更新分组' : '添加分组'}
+      message={editing ? '确定要更新此分组吗？' : '确定要添加此分组吗？'}
+      onConfirm={() => { setSubmitConfirmOpen(false); onSubmit(); }}
+    />
 
     <ConfirmDialog
       isOpen={groupToDelete !== null}

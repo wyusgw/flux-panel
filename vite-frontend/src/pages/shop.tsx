@@ -1,5 +1,5 @@
 import { TagsOutlined } from "@/components/ant-icons";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
@@ -29,6 +29,13 @@ interface PaymentChannel {
   name: string;
   type: 'epay' | 'epusdt' | 'tokenpay' | 'cryptomus' | 'alipayf2f' | 'wechatnative';
   enabled: boolean;
+}
+
+interface QrPayment {
+  orderNo: string;
+  code: string;
+  payAmount: number;
+  wechat: boolean;
 }
 
 const SUPPORTED_CHANNEL_TYPES: string[] = ['epay', 'epusdt', 'tokenpay', 'cryptomus', 'alipayf2f', 'wechatnative'];
@@ -93,51 +100,13 @@ export default function ShopPage() {
   const [purchaseLoading, setPurchaseLoading] = useState(false);
   const [successModalOpen, setSuccessModalOpen] = useState(false);
   // 支付宝当面付：展示收款码并轮询订单状态
-  const [qrPay, setQrPay] = useState<{ orderNo: string; code: string; payAmount: number; wechat: boolean } | null>(null);
+  const [qrPay, setQrPay] = useState<QrPayment | null>(null);
   const [qrPaid, setQrPaid] = useState(false);
-  const qrPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const stopQrPoll = () => {
-    if (qrPollRef.current) {
-      clearInterval(qrPollRef.current);
-      qrPollRef.current = null;
-    }
-  };
-
-  useEffect(() => stopQrPoll, []);
-
-  useEffect(() => {
-    stopQrPoll();
-    if (!qrPay || qrPaid) return;
-    const startedAt = Date.now();
-    qrPollRef.current = setInterval(async () => {
-      // 支付宝收款码默认 2 小时内有效，超过 30 分钟不再自动查询，用户可手动刷新
-      if (Date.now() - startedAt > 30 * 60 * 1000) {
-        stopQrPoll();
-        return;
-      }
-      try {
-        const res = await getRechargeOrderStatus(qrPay.orderNo);
-        if (res.code === 0 && res.data?.orderStatus === 1) {
-          stopQrPoll();
-          setQrPaid(true);
-          toast.success('充值成功');
-          loadData();
-        }
-      } catch (error) {
-        // 网络抖动时下次再查
-      }
-    }, 3000);
-    return stopQrPoll;
-  }, [qrPay, qrPaid]);
+  const activeQrPayment = useRef<QrPayment | null>(null);
   const [purchasedPlanName, setPurchasedPlanName] = useState('');
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
     try {
       const [plansRes, userRes, configs] = await Promise.all([
         getPackagePlanList(),
@@ -169,9 +138,50 @@ export default function ShopPage() {
       console.error('加载数据失败:', error);
       toast.error('加载数据失败');
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+    return () => { activeQrPayment.current = null; };
+  }, [loadData]);
+
+  const checkQrPayment = useCallback(async (payment: QrPayment, manual = false) => {
+    if (activeQrPayment.current !== payment) return;
+    try {
+      const res = await getRechargeOrderStatus(payment.orderNo);
+      if (activeQrPayment.current !== payment) return;
+      if (res.code === 0 && res.data?.orderStatus === 1) {
+        activeQrPayment.current = null;
+        setQrPaid(true);
+        if (!manual) toast.success('充值成功');
+        void loadData(false);
+      } else if (manual) {
+        if (res.code === 0) toast('尚未收到付款，请完成支付后再试');
+        else toast.error(res.msg || '查询充值状态失败，请重试');
+      }
+    } catch {
+      if (manual && activeQrPayment.current === payment) toast.error('查询充值状态失败，请重试');
+    }
+  }, [loadData]);
+
+  useEffect(() => {
+    if (!qrPay || qrPaid) return;
+    const deadline = Date.now() + 30 * 60 * 1000;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      if (Date.now() >= deadline || cancelled || activeQrPayment.current !== qrPay) return;
+      await checkQrPayment(qrPay);
+      if (!cancelled && activeQrPayment.current === qrPay) timer = setTimeout(poll, 3000);
+    };
+    timer = setTimeout(poll, 3000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [checkQrPayment, qrPay, qrPaid]);
 
   const handleRecharge = async (channel: PaymentChannel) => {
     const amount = parseFloat(rechargeAmount);
@@ -188,8 +198,15 @@ export default function ShopPage() {
     try {
       const res = await createRechargeOrder(amount, channel.id);
       if (res.code === 0 && res.data?.payUrl && res.data?.qrCode) {
+        const payment: QrPayment = {
+          orderNo: res.data.orderNo,
+          code: res.data.payUrl,
+          payAmount: Number(res.data.payAmount ?? amount),
+          wechat: channel.type === 'wechatnative',
+        };
+        activeQrPayment.current = payment;
         setQrPaid(false);
-        setQrPay({ orderNo: res.data.orderNo, code: res.data.payUrl, payAmount: Number(res.data.payAmount ?? amount), wechat: channel.type === 'wechatnative' });
+        setQrPay(payment);
       } else if (res.code === 0 && res.data?.payUrl) {
         window.location.href = res.data.payUrl;
       } else {
@@ -391,7 +408,12 @@ export default function ShopPage() {
         loading={purchaseLoading}
       />
 
-      <Modal isOpen={qrPay !== null} onOpenChange={(open) => { if (!open) { stopQrPoll(); setQrPay(null); } }}
+      <Modal isOpen={qrPay !== null} onOpenChange={(open) => {
+        if (!open) {
+          activeQrPayment.current = null;
+          setQrPay(null);
+        }
+      }}
         size="sm" placement="center" backdrop="opaque" scrollBehavior="inside" isDismissable={false} hideCloseButton
         classNames={{ base: "max-w-[416px]", backdrop: "bg-black/50" }}>
         <ModalContent>
@@ -419,17 +441,9 @@ export default function ShopPage() {
                 )}
               </ModalBody>
               <ModalFooter>
-                {!qrPaid && (
-                  <Button size="sm" variant="bordered" className="dialog-btn" onPress={async () => {
-                    if (!qrPay) return;
-                    const res = await getRechargeOrderStatus(qrPay.orderNo);
-                    if (res.code === 0 && res.data?.orderStatus === 1) {
-                      setQrPaid(true);
-                      loadData();
-                    } else {
-                      toast('尚未收到付款，请完成支付后再试');
-                    }
-                  }}>我已支付</Button>
+                {!qrPaid && qrPay && (
+                  <Button size="sm" variant="bordered" className="dialog-btn"
+                    onPress={() => checkQrPayment(qrPay, true)}>我已支付</Button>
                 )}
                 <Button size="sm" color="primary" className="dialog-btn" onPress={onClose}>{qrPaid ? '知道了' : '关闭'}</Button>
               </ModalFooter>

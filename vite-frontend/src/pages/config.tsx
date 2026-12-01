@@ -3,7 +3,7 @@ import { Collapse } from "@/components/collapse";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { arrayMove } from '@dnd-kit/sortable';
-import { useState, useEffect, useId, useRef } from 'react';
+import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -18,7 +18,7 @@ import { showApiFailure } from '@/components/error-dialog';
 import { updateConfigs } from '@/api';
 
 import { isAdmin } from '@/utils/auth';
-import { getCachedConfigs, getCachedConfigSync, clearConfigCache, updateSiteConfig } from '@/config/site';
+import { fetchSiteConfigs, clearConfigCache, updateSiteConfig } from '@/config/site';
 import { HelpTooltip } from '@/components/help-tooltip';
 import { FieldLabel, UnitField } from '@/components/form-field';
 import { DayOfMonthPicker } from '@/components/day-of-month-picker';
@@ -438,35 +438,15 @@ const CONFIG_ITEMS: ConfigItem[] = [
   },
 ];
 
-// 初始化时从缓存读取配置，避免闪烁
-const getInitialConfigs = (): Record<string, string> => {
-  if (typeof window === 'undefined') return {};
-  
-  const configKeys = CONFIG_ITEMS.map(item => item.key);
-  const initialConfigs: Record<string, string> = {};
-  
-  try {
-    configKeys.forEach(key => {
-      const cachedValue = getCachedConfigSync(key);
-      if (cachedValue) {
-        initialConfigs[key] = cachedValue;
-      }
-    });
-  } catch (error) {
-  }
-  
-  return initialConfigs;
-};
-
 export default function ConfigPage() {
   const navigate = useNavigate();
-  const initialConfigs = getInitialConfigs();
-  const hasCompleteInitialConfigs = CONFIG_ITEMS.every(item => initialConfigs[item.key] !== undefined);
-  const [configs, setConfigs] = useState<Record<string, string>>(initialConfigs);
-  const [loading, setLoading] = useState(!hasCompleteInitialConfigs); // 只有完整缓存可直接显示，避免缺项的开关先闪成默认值
+  const [configs, setConfigs] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadRequest = useRef(0);
   // 正在保存的分区：只让被点击的保存按钮转圈，其他分区的按钮在此期间仅禁用
   const [savingSection, setSavingSection] = useState<ConfigItem['section'] | null>(null);
-  const [originalConfigs, setOriginalConfigs] = useState<Record<string, string>>(initialConfigs);
+  const [originalConfigs, setOriginalConfigs] = useState<Record<string, string>>({});
   const [paymentChannels, setPaymentChannels] = useState<PaymentChannel[]>([]);
   const [channelToDelete, setChannelToDelete] = useState<PaymentChannel | null>(null);
   const { isOpen: isChannelConfigOpen, onOpen: onChannelConfigOpen, onClose: onChannelConfigClose } = useDisclosure();
@@ -486,23 +466,14 @@ export default function ConfigPage() {
     }
   }, [navigate]);
 
-  // 加载配置数据（优先从缓存）
-  const loadConfigs = async (currentConfigs?: Record<string, string>) => {
-    const configsToCompare = currentConfigs || configs;
-    const hasInitialData = Object.keys(configsToCompare).length > 0;
-    
-    // 如果已有缓存数据，不显示loading，静默更新
-    if (!hasInitialData) {
-      setLoading(true);
-    }
-    
+  const loadConfigs = useCallback(async () => {
+    const request = ++loadRequest.current;
+    setLoading(true);
+    setLoadFailed(false);
     try {
-      const configData = await getCachedConfigs();
+      const configData = await fetchSiteConfigs();
+      if (request !== loadRequest.current) return;
 
-      // 支付渠道列表要每次都同步，不能只在 configs 整体有变化时才解析——
-      // 否则页面刷新后，若缓存值恰好与服务器一致（最常见的情况），
-      // paymentChannels 会一直停留在初始的空数组，表格就会显示"暂无支付渠道"，
-      // 即使 payment_config_json 里其实是有数据的。
       try {
         const parsedChannels = JSON.parse(configData.payment_config_json || '[]');
         setPaymentChannels(Array.isArray(parsedChannels)
@@ -513,30 +484,19 @@ export default function ConfigPage() {
         setPaymentChannels([]);
       }
 
-      // 只有在数据有变化时才更新
-      const hasDataChanged = JSON.stringify(configData) !== JSON.stringify(configsToCompare);
-      if (hasDataChanged) {
-        setConfigs(configData);
-        setOriginalConfigs({ ...configData });
-      }
-    } catch (error) {
-      // 只有在没有缓存数据时才显示错误
-      if (!hasInitialData) {
-        toast.error('加载配置出错，请重试');
-      }
+      setConfigs(configData);
+      setOriginalConfigs(configData);
+    } catch {
+      if (request === loadRequest.current) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (request === loadRequest.current) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    // 延迟加载，避免阻塞初始渲染
-    const timer = setTimeout(() => {
-      loadConfigs(initialConfigs);
-    }, 100);
-
-    return () => clearTimeout(timer);
-  }, []); // 只在组件挂载时执行一次
+    void loadConfigs();
+    return () => { ++loadRequest.current; };
+  }, [loadConfigs]);
 
   // 处理配置项变更
   const handleConfigChange = (key: string, value: string) => {
@@ -683,6 +643,7 @@ export default function ConfigPage() {
 
   // 保存配置
   const handleSave = async (section: ConfigItem['section']) => {
+    if (loading || loadFailed) return;
     const sectionKeys = CONFIG_ITEMS
       .filter(item => item.section === section && item.type !== 'readonly')
       .map(item => item.key);
@@ -904,6 +865,15 @@ export default function ConfigPage() {
           <Spinner size="lg" label="加载配置中..." />
         </div>
       
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <div className="flex min-h-[400px] flex-col items-center justify-center gap-3 p-4">
+        <p role="alert" className="text-sm text-foreground">无法加载站点设置，请重新加载后再编辑。</p>
+        <Button size="sm" variant="bordered" onPress={loadConfigs}>重新加载</Button>
+      </div>
     );
   }
 

@@ -102,42 +102,25 @@ export const getCachedConfig = async (key: string): Promise<string | null> => {
   return null;
 };
 
-// 获取所有配置（优先从缓存）
-export const getCachedConfigs = async (): Promise<Record<string, string>> => {
-  // 尝试从缓存获取所有配置
-  const configKeys = ['app_name'];
-  const cachedConfigs: Record<string, string> = {};
-  let hasCachedData = false;
-
-  configKeys.forEach(key => {
-    const cachedValue = getCachedConfigSync(key);
-    if (cachedValue !== null) {
-      cachedConfigs[key] = cachedValue;
-      hasCachedData = true;
-    }
-  });
-
-
-
-  // 从API获取最新配置
-  try {
-    const response = await getConfigs();
-    if (response.code === 0 && response.data) {
-      const configs = response.data;
-      // 将所有配置存入缓存
-      Object.entries(configs).forEach(([key, value]) => {
-        configCache.set(key, value as string);
-      });
-      return configs;
-    }
-  } catch (error) {
-    // API失败时返回缓存的数据
-    if (hasCachedData) {
-      return cachedConfigs;
-    }
+// 编辑页面须以服务器返回的配置为准，加载失败时不能把缓存当成完整配置。
+export const fetchSiteConfigs = async (): Promise<Record<string, string>> => {
+  const response = await getConfigs();
+  if (response.code !== 0 || !response.data
+    || typeof response.data !== 'object' || Array.isArray(response.data)) {
+    throw new Error(response.msg || '加载配置失败');
   }
+  const configs: Record<string, string> = response.data;
+  Object.entries(configs).forEach(([key, value]) => configCache.set(key, value));
+  return configs;
+};
 
-  return {};
+export const getCachedConfigs = async (): Promise<Record<string, string>> => {
+  try {
+    return await fetchSiteConfigs();
+  } catch {
+    const appName = getCachedConfigSync('app_name');
+    return appName === null ? {} : { app_name: appName };
+  }
 };
 
 // 动态更新网站配置

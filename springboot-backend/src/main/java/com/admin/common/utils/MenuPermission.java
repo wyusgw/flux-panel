@@ -68,6 +68,19 @@ public final class MenuPermission {
 
     private static final String PREFIX = "/api/v1/";
     private static final Map<String, Set<String>> ENDPOINT_PAGES = new HashMap<>();
+    private static final Set<String> SITE_CONFIG_KEYS = Set.of(
+            "ip", "app_name", "allow_register", "user_device_group_enabled", "invite_register_policy",
+            "captcha_enabled", "captcha_provider", "captcha_type", "captcha_google_site_key", "captcha_google_secret_key",
+            "captcha_cloudflare_site_key", "captcha_cloudflare_secret_key", "allow_looking_glass",
+            "allow_private_forward_target", "looking_glass_hide_ip", "theme_policy", "transparent_theme_landscape_url",
+            "transparent_theme_portrait_url", "error_log_retention_days", "node_traffic_reset_day", "node_traffic_reset_time",
+            "diagnosis_ping_count", "diagnosis_detail_ping_count", "site_announcement", "payment_min_amount", "payment_config_json");
+    private static final Set<String> NOTIFICATION_CONFIG_KEYS = Set.of(
+            "device_offline_grace_enabled", "device_offline_grace_seconds", "device_offline_retain_enabled",
+            "device_offline_retain_seconds", "telegram_enabled", "telegram_bot_token", "telegram_bot_username",
+            "telegram_webhook_url", "telegram_expiry_reminder_days", "telegram_flow_reminder_percent", "telegram_reminder_hour",
+            "telegram_tpl_device_offline", "telegram_tpl_device_online", "telegram_tpl_expiry_reminder",
+            "telegram_tpl_flow_reminder", "telegram_tpl_payment_success", "telegram_tpl_renew_failed", "telegram_tpl_renew_success");
 
     static {
         gate(new String[]{"forward", "user"}, "forward/create", "forward/delete", "forward/diagnose", "forward/diagnoseDetail",
@@ -132,6 +145,19 @@ public final class MenuPermission {
 
     public static boolean isGated(String uri) {
         return ENDPOINT_PAGES.containsKey(uri);
+    }
+
+    /** 两个页面共用配置接口，受限管理员只管理其页面对应的配置项。 */
+    public static boolean allowsConfigKey(String menuPermissions, String key) {
+        if (menuPermissions == null) {
+            return true;
+        }
+        if (key == null) {
+            return false;
+        }
+        Set<String> pages = parse(menuPermissions);
+        return (pages.contains(Page.CONFIG.code) && SITE_CONFIG_KEYS.contains(key))
+                || (pages.contains(Page.PUSH_NOTIFICATION.code) && NOTIFICATION_CONFIG_KEYS.contains(key));
     }
 
     public static Set<String> parse(String menuPermissions) {

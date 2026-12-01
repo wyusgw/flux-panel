@@ -2,9 +2,10 @@ import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { OfflineDeploymentDialog } from "@/components/offline-deployment-dialog";
 import type { OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
 import { TipButton } from "@/components/tip-button";
+import { Collapse } from "@/components/collapse";
 import { CopyOutlined, DisconnectOutlined, EditFilled, InboxOutlined, InfoCircleOutlined, PlusOutlined, SettingOutlined } from "@/components/ant-icons";
 import { JsonEditor } from "@/components/json-editor";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import { ToolbarAddIcon, ToolbarDeleteIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
@@ -354,6 +355,7 @@ export default function DeviceGroupPage() {
   const [jsonError, setJsonError] = useState('');
   const [jsonLoading, setJsonLoading] = useState(false);
   const [chainPanelOpen, setChainPanelOpen] = useState(false);
+  const chainPanelId = useId();
   // 端口范围用单个输入框「起始-结束」填写，这里保存输入框里的原始文字
   const [portRangeText, setPortRangeText] = useState('');
   const [submitLoading, setSubmitLoading] = useState(false);
@@ -366,6 +368,9 @@ export default function DeviceGroupPage() {
 
   const [form, setForm] = useState<DeviceGroupForm>(DEFAULT_FORM);
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
+  const showChainPanel = chainPanelOpen || form.chainHops.length > 0 || Boolean(errors.chainHops);
+  const showInboundOptions = typeChosen && (form.direction === 'inbound' || form.direction === 'both');
+  const showOutboundOptions = typeChosen && (form.direction === 'outbound' || form.direction === 'both');
 
   const [dockLoadingNodeId, setDockLoadingNodeId] = useState<number | null>(null);
   // 对接安装信息按节点缓存：点击对接图标时提前拉取，让后续在下拉菜单里点“复制”能在
@@ -915,127 +920,125 @@ export default function DeviceGroupPage() {
                     variant="bordered"
                   />
 
-                  <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
-                    size="sm"
-                    selectionMode="multiple"
-                    label={<HelpTooltip content="仅所选用户组的用户可在添加转发规则时看到此设备组；一个设备组可以同时对多个用户组可见">用户组</HelpTooltip>}
-                    placeholder="留空表示所有用户可见"
-                    selectedKeys={new Set(form.userGroupIds.map(String))}
-                    onSelectionChange={(keys) => {
-                      const ids = Array.from(keys as Set<string>).map(Number);
-                      setForm(prev => ({ ...prev, userGroupIds: ids }));
-                    }}
-                    variant="bordered"
-                  >
-                    {userGroups.map(group => (
-                      <SelectItem key={group.id.toString()}>{group.name || `#${group.id}`}</SelectItem>
-                    ))}
-                  </Select>
-
-                  {typeChosen && form.direction !== 'monitor' && (
-                    <Input labelPlacement="outside-top"
-                      size="sm" autoComplete="off"
-                      label="倍率"
-                      type="number"
-                      value={form.ratio.toString()}
-                      onChange={(e) => setForm(prev => ({ ...prev, ratio: parseFloat(e.target.value) || 0 }))}
-                      isInvalid={!!errors.ratio}
-                      errorMessage={errors.ratio}
-                      variant="bordered"
-                      classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
-                      endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground">倍</span>}
-                    />
-                  )}
-
-                  <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
-                    size="sm"
-                    label={<HelpTooltip content="监控设备仅用于观测；入口＋出口可同时用于两种转发角色；链式出口不绑定自己的物理设备，而是把多个已有的出口设备组串成一条多跳链路">类型</HelpTooltip>}
-                    isInvalid={!!errors.direction}
-                    errorMessage={errors.direction}
-                    selectedKeys={typeChosen ? [form.direction] : []}
-                    onSelectionChange={(keys) => {
-                      const selectedKey = Array.from(keys)[0] as DeviceGroupForm['direction'];
-                      if (!selectedKey) return;
-                      setTypeChosen(true);
-                      setForm(prev => ({ ...prev, direction: selectedKey }));
-                    }}
-                    variant="bordered"
-                  >
-                    <SelectItem key="monitor">仅监控</SelectItem>
-                    <SelectItem key="inbound">入口</SelectItem>
-                    <SelectItem key="outbound">出口</SelectItem>
-                    <SelectItem key="both">入口＋出口</SelectItem>
-                    <SelectItem key="chain">链式出口</SelectItem>
-                  </Select>
-
-                  {typeChosen && (form.direction === 'inbound' || form.direction === 'both') && (
+                  <div>
                     <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
                       size="sm"
                       selectionMode="multiple"
-                      label={<HelpTooltip content="选填，允许使用的「出口」设备组。设置后，用户选择本入口时，未允许使用的出口将不会出现在出口选项中；留空表示不限制">限制出口</HelpTooltip>}
-                      placeholder="留空则不限制"
-                      selectedKeys={new Set(idListToKeys(form.allowedOutGroupIds, groups, g => (g.direction === 'outbound' || g.direction === 'both' || g.direction === 'chain') && g.id !== form.id))}
-                      onSelectionChange={(keys) => setForm(prev => ({ ...prev, allowedOutGroupIds: Array.from(keys as Set<string>).join(',') }))}
+                      label={<HelpTooltip content="仅所选用户组的用户可在添加转发规则时看到此设备组；一个设备组可以同时对多个用户组可见">用户组</HelpTooltip>}
+                      placeholder="留空表示所有用户可见"
+                      selectedKeys={new Set(form.userGroupIds.map(String))}
+                      onSelectionChange={(keys) => {
+                        const ids = Array.from(keys as Set<string>).map(Number);
+                        setForm(prev => ({ ...prev, userGroupIds: ids }));
+                      }}
                       variant="bordered"
                     >
-                      {groups.filter(g => (g.direction === 'outbound' || g.direction === 'both' || g.direction === 'chain') && g.id !== form.id).map(g => (
-                        <SelectItem key={g.id.toString()} textValue={`${g.name} (#${g.id})`}>{`${g.name} (#${g.id})`}</SelectItem>
+                      {userGroups.map(group => (
+                        <SelectItem key={group.id.toString()}>{group.name || `#${group.id}`}</SelectItem>
                       ))}
                     </Select>
-                  )}
 
-                  {typeChosen && (form.direction === 'outbound' || form.direction === 'both') && (
-                    <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
-                      size="sm"
-                      selectionMode="multiple"
-                      label={<HelpTooltip content="选填，允许使用的「入口」设备组。设置后，用户选择某个入口时，若本出口不允许使用，则不会出现在出口选项中；留空表示不限制">限制入口</HelpTooltip>}
-                      placeholder="留空则不限制"
-                      selectedKeys={new Set(idListToKeys(form.allowedInGroupIds, groups, g => (g.direction === 'inbound' || g.direction === 'both') && g.id !== form.id))}
-                      onSelectionChange={(keys) => setForm(prev => ({ ...prev, allowedInGroupIds: Array.from(keys as Set<string>).join(',') }))}
-                      variant="bordered"
-                    >
-                      {groups.filter(g => (g.direction === 'inbound' || g.direction === 'both') && g.id !== form.id).map(g => (
-                        <SelectItem key={g.id.toString()} textValue={`${g.name} (#${g.id})`}>{`${g.name} (#${g.id})`}</SelectItem>
-                      ))}
-                    </Select>
-                  )}
-
-                  {/* 选择类型之后才显示该类型对应的选项 */}
-                  {typeChosen && (
-                    <>
-                  {form.direction !== 'chain' && (
-                    <>
-                      {form.direction !== 'monitor' && (
-                        <>
-                      <Input labelPlacement="outside-top" size="sm" autoComplete="off" label="服务器 IP / 域名" placeholder="例如：203.0.113.10 或 node.example.com" value={form.serverIp} onChange={(e) => setForm(prev => ({ ...prev, serverIp: e.target.value }))} isInvalid={!!errors.serverIp} errorMessage={errors.serverIp} variant="bordered" />
-
-                      <Textarea labelPlacement="outside-top" size="sm" autoComplete="off" variant="bordered" disableAutosize rows={3}
-                        label={<HelpTooltip content="用户连接使用的 IP 或域名，一行一个，数量不限；留空时默认使用服务器 IP / 域名">连接地址</HelpTooltip>}
-                        placeholder="留空默认使用服务器 IP / 域名"
-                        value={form.entryIps.join('\n')}
-                        onChange={(e) => setForm(prev => ({ ...prev, entryIps: e.target.value.split('\n') }))}
-                        classNames={{ inputWrapper: 'p-0', input: 'h-[4.5rem] min-h-[calc(2rem-2px)] resize-y px-2 py-1' }}
-                      />
-
-                      <Input
-                        labelPlacement="outside-top" size="sm" autoComplete="off"
-                        label={<HelpTooltip content="该设备可分配给转发规则使用的监听端口范围，用 - 连接起止端口，例如 2000-65535；留空时使用默认的 1000-65535">端口范围</HelpTooltip>}
-                        placeholder="1000-65535"
-                        value={portRangeText}
-                        onChange={(e) => {
-                          const text = e.target.value;
-                          setPortRangeText(text);
-                          // 输入形如「起始-结束」时同步到表单；格式不对时保留文字，提交校验时再提示
-                          const parsed = parsePortRange(text);
-                          if (parsed) setForm(prev => ({ ...prev, portSta: parsed[0], portEnd: parsed[1] }));
-                          else if (!text.trim()) setForm(prev => ({ ...prev, portSta: DEFAULT_FORM.portSta, portEnd: DEFAULT_FORM.portEnd }));
-                        }}
-                        isInvalid={!!errors.portRange}
-                        errorMessage={errors.portRange}
+                    <Collapse isOpen={typeChosen && form.direction !== 'monitor'} contentClassName="pt-3">
+                      <Input labelPlacement="outside-top"
+                        size="sm" autoComplete="off"
+                        label="倍率"
+                        type="number"
+                        value={form.ratio.toString()}
+                        onChange={(e) => setForm(prev => ({ ...prev, ratio: parseFloat(e.target.value) || 0 }))}
+                        isInvalid={!!errors.ratio}
+                        errorMessage={errors.ratio}
                         variant="bordered"
+                        classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
+                        endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground">倍</span>}
                       />
-                        </>
-                      )}
+                    </Collapse>
+                  </div>
+
+                  <div>
+                    <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
+                      size="sm"
+                      label={<HelpTooltip content="监控设备仅用于观测；入口＋出口可同时用于两种转发角色；链式出口不绑定自己的物理设备，而是把多个已有的出口设备组串成一条多跳链路">类型</HelpTooltip>}
+                      isInvalid={!!errors.direction}
+                      errorMessage={errors.direction}
+                      selectedKeys={typeChosen ? [form.direction] : []}
+                      onSelectionChange={(keys) => {
+                        const selectedKey = Array.from(keys)[0] as DeviceGroupForm['direction'];
+                        if (!selectedKey) return;
+                        setTypeChosen(true);
+                        setForm(prev => ({ ...prev, direction: selectedKey }));
+                      }}
+                      variant="bordered"
+                    >
+                      <SelectItem key="monitor">仅监控</SelectItem>
+                      <SelectItem key="inbound">入口</SelectItem>
+                      <SelectItem key="outbound">出口</SelectItem>
+                      <SelectItem key="both">入口＋出口</SelectItem>
+                      <SelectItem key="chain">链式出口</SelectItem>
+                    </Select>
+
+                    <Collapse isOpen={showInboundOptions} contentClassName="pt-3">
+                      <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
+                        size="sm"
+                        selectionMode="multiple"
+                        label={<HelpTooltip content="选填，允许使用的「出口」设备组。设置后，用户选择本入口时，未允许使用的出口将不会出现在出口选项中；留空表示不限制">限制出口</HelpTooltip>}
+                        placeholder="留空则不限制"
+                        selectedKeys={new Set(idListToKeys(form.allowedOutGroupIds, groups, g => (g.direction === 'outbound' || g.direction === 'both' || g.direction === 'chain') && g.id !== form.id))}
+                        onSelectionChange={(keys) => setForm(prev => ({ ...prev, allowedOutGroupIds: Array.from(keys as Set<string>).join(',') }))}
+                        variant="bordered"
+                      >
+                        {groups.filter(g => (g.direction === 'outbound' || g.direction === 'both' || g.direction === 'chain') && g.id !== form.id).map(g => (
+                          <SelectItem key={g.id.toString()} textValue={`${g.name} (#${g.id})`}>{`${g.name} (#${g.id})`}</SelectItem>
+                        ))}
+                      </Select>
+                    </Collapse>
+
+                    <Collapse isOpen={showOutboundOptions} contentClassName="pt-3">
+                      <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
+                        size="sm"
+                        selectionMode="multiple"
+                        label={<HelpTooltip content="选填，允许使用的「入口」设备组。设置后，用户选择某个入口时，若本出口不允许使用，则不会出现在出口选项中；留空表示不限制">限制入口</HelpTooltip>}
+                        placeholder="留空则不限制"
+                        selectedKeys={new Set(idListToKeys(form.allowedInGroupIds, groups, g => (g.direction === 'inbound' || g.direction === 'both') && g.id !== form.id))}
+                        onSelectionChange={(keys) => setForm(prev => ({ ...prev, allowedInGroupIds: Array.from(keys as Set<string>).join(',') }))}
+                        variant="bordered"
+                      >
+                        {groups.filter(g => (g.direction === 'inbound' || g.direction === 'both') && g.id !== form.id).map(g => (
+                          <SelectItem key={g.id.toString()} textValue={`${g.name} (#${g.id})`}>{`${g.name} (#${g.id})`}</SelectItem>
+                        ))}
+                      </Select>
+                    </Collapse>
+
+                    {/* 选择类型之后才显示该类型对应的选项 */}
+                    <Collapse isOpen={typeChosen && form.direction !== 'chain'} contentClassName="pt-3">
+                      <Collapse isOpen={form.direction !== 'monitor'} contentClassName="space-y-3 pb-3">
+                        <Input labelPlacement="outside-top" size="sm" autoComplete="off" label="服务器 IP / 域名" placeholder="例如：203.0.113.10 或 node.example.com" value={form.serverIp} onChange={(e) => setForm(prev => ({ ...prev, serverIp: e.target.value }))} isInvalid={!!errors.serverIp} errorMessage={errors.serverIp} variant="bordered" />
+
+                        <Textarea labelPlacement="outside-top" size="sm" autoComplete="off" variant="bordered" disableAutosize rows={3}
+                          label={<HelpTooltip content="用户连接使用的 IP 或域名，一行一个，数量不限；留空时默认使用服务器 IP / 域名">连接地址</HelpTooltip>}
+                          placeholder="留空默认使用服务器 IP / 域名"
+                          value={form.entryIps.join('\n')}
+                          onChange={(e) => setForm(prev => ({ ...prev, entryIps: e.target.value.split('\n') }))}
+                          classNames={{ inputWrapper: 'p-0', input: 'h-[4.5rem] min-h-[calc(2rem-2px)] resize-y px-2 py-1' }}
+                        />
+
+                        <Input
+                          labelPlacement="outside-top" size="sm" autoComplete="off"
+                          label={<HelpTooltip content="该设备可分配给转发规则使用的监听端口范围，用 - 连接起止端口，例如 2000-65535；留空时使用默认的 1000-65535">端口范围</HelpTooltip>}
+                          placeholder="1000-65535"
+                          value={portRangeText}
+                          onChange={(e) => {
+                            const text = e.target.value;
+                            setPortRangeText(text);
+                            // 输入形如「起始-结束」时同步到表单；格式不对时保留文字，提交校验时再提示
+                            const parsed = parsePortRange(text);
+                            if (parsed) setForm(prev => ({ ...prev, portSta: parsed[0], portEnd: parsed[1] }));
+                            else if (!text.trim()) setForm(prev => ({ ...prev, portSta: DEFAULT_FORM.portSta, portEnd: DEFAULT_FORM.portEnd }));
+                          }}
+                          isInvalid={!!errors.portRange}
+                          errorMessage={errors.portRange}
+                          variant="bordered"
+                        />
+                      </Collapse>
 
                       <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
                         size="sm"
@@ -1054,7 +1057,7 @@ export default function DeviceGroupPage() {
                         ))}
                       </Select>
 
-                      {(form.direction === 'outbound' || form.direction === 'both') && (
+                      <Collapse isOpen={showOutboundOptions} contentClassName="pt-3">
                         <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
                           size="sm"
                           label={<HelpTooltip content="隧道转发使用的传输协议，留空时使用 TLS。保存后会自动同步使用该出口的规则。">协议</HelpTooltip>}
@@ -1072,160 +1075,160 @@ export default function DeviceGroupPage() {
                           <SelectItem key="mwss">MWSS</SelectItem>
                           <SelectItem key="mtcp">MTCP</SelectItem>
                         </Select>
-                      )}
-                    </>
-                  )}
+                      </Collapse>
+                    </Collapse>
 
-                    </>
-                  )}
-
-
-
-                  {typeChosen && (form.direction === 'outbound' || form.direction === 'both') && (
-                    <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
-                      size="sm"
-                      label={<HelpTooltip content="保存后会自动同步使用该出口的转发规则，相关节点离线时会在上线后重试。">故障转移组</HelpTooltip>}
-                      disallowEmptySelection
-                      selectedKeys={[(form.failoverGroupId || 0).toString()]}
-                      onSelectionChange={(keys) => {
-                        const selectedKey = Array.from(keys)[0] as string;
-                        if (selectedKey !== undefined) setForm(prev => ({ ...prev, failoverGroupId: parseInt(selectedKey) || 0 }));
-                      }}
-                      variant="bordered"
-                    >
-                      {[
-                        <SelectItem key="0" textValue="无 (#0)">无 (#0)</SelectItem>,
-                        ...groups
-                          .filter(g => (g.direction === 'outbound' || g.direction === 'both') && g.id !== form.id)
-                          .map(g => <SelectItem key={g.id.toString()} textValue={`${g.name} (#${g.id})`}>{`${g.name} (#${g.id})`}</SelectItem>)
-                      ]}
-                    </Select>
-                  )}
-
-                  {typeChosen && (form.direction === 'inbound' || form.direction === 'both') && (
-                    <div className="flex items-center gap-3">
-                      <span className="whitespace-nowrap text-sm font-semibold text-foreground">
-                        <HelpTooltip content="保存后自动同步既有规则。禁止：暂停未选出口的规则，选好出口后可恢复。可选：保留规则当前的转发路径。强制：清除原出口并改为入口直出，原本暂停的规则保持暂停。目标不符合入口限制时会暂停。入口离线时等待同步，旧出口上线后自动清理。">直接转发 / 入口直出策略</HelpTooltip>
-                      </span>
-                      <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
+                    <Collapse isOpen={showOutboundOptions} contentClassName="pt-3">
+                      <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
                         size="sm"
-                        aria-label="直接转发 / 入口直出策略"
-                        className="flex-1"
+                        label={<HelpTooltip content="保存后会自动同步使用该出口的转发规则，相关节点离线时会在上线后重试。">故障转移组</HelpTooltip>}
                         disallowEmptySelection
-                        selectedKeys={[form.directForwardMode.toString()]}
+                        selectedKeys={[(form.failoverGroupId || 0).toString()]}
                         onSelectionChange={(keys) => {
                           const selectedKey = Array.from(keys)[0] as string;
-                          if (selectedKey) setForm(prev => ({ ...prev, directForwardMode: parseInt(selectedKey) }));
+                          if (selectedKey !== undefined) setForm(prev => ({ ...prev, failoverGroupId: parseInt(selectedKey) || 0 }));
                         }}
                         variant="bordered"
                       >
-                        <SelectItem key="0">禁止直接转发</SelectItem>
-                        <SelectItem key="1">可选直接转发</SelectItem>
-                        <SelectItem key="2">强制直接转发</SelectItem>
+                        {[
+                          <SelectItem key="0" textValue="无 (#0)">无 (#0)</SelectItem>,
+                          ...groups
+                            .filter(g => (g.direction === 'outbound' || g.direction === 'both') && g.id !== form.id)
+                            .map(g => <SelectItem key={g.id.toString()} textValue={`${g.name} (#${g.id})`}>{`${g.name} (#${g.id})`}</SelectItem>)
+                        ]}
                       </Select>
-                    </div>
-                  )}
+                    </Collapse>
 
-                  {typeChosen && (form.direction === 'inbound' || form.direction === 'both') && (
-                    <div className="flex items-center gap-3">
-                      <span className="whitespace-nowrap text-sm font-semibold text-foreground">
-                        <HelpTooltip content="监听入口节点的多个本机 IP，让 UDP 回包使用收到数据包的本机 IP。仅对设备组模式的 UDP 通配监听生效，需要节点版本 1.2.7 及以上。保存后会自动同步运行中的转发规则。">UDP 智能绑定 (源进源出)</HelpTooltip>
-                      </span>
-                      <Switch size="sm" aria-label="UDP 智能绑定 (源进源出)" isSelected={form.udpSourceInOut} onValueChange={(v) => setForm(prev => ({ ...prev, udpSourceInOut: v }))} />
-                    </div>
-                  )}
-
-                  {form.direction !== 'chain' && (
-                    <div className="flex items-center gap-3">
-                      <span className="whitespace-nowrap text-sm font-semibold text-foreground">在探针中隐藏</span>
-                  <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
-                    size="sm"
-                    aria-label="在探针中隐藏"
-                    className="flex-1"
-                    selectedKeys={[form.hideInProbe.toString()]}
-                    onSelectionChange={(keys) => {
-                      const selectedKey = Array.from(keys)[0] as string;
-                      setForm(prev => ({ ...prev, hideInProbe: parseInt(selectedKey) }));
-                    }}
-                    variant="bordered"
-                  >
-                    {HIDE_OPTIONS.map(opt => (
-                      <SelectItem key={opt.key}>{opt.label}</SelectItem>
-                    ))}
-                  </Select>
-                    </div>
-                  )}
-
-                  <Textarea labelPlacement="outside-top"
-                    size="sm" autoComplete="off"
-                    label="备注 (仅管理员可见)"
-                    value={form.remark}
-                    onChange={(e) => setForm(prev => ({ ...prev, remark: e.target.value }))}
-                    variant="bordered"
-                    disableAutosize
-                    rows={3}
-                    classNames={{ inputWrapper: 'p-0', input: 'h-[4.5rem] min-h-[calc(2rem-2px)] resize-y px-2 py-1' }}
-                  />
-
-                  {typeChosen && form.direction === 'chain' && (chainPanelOpen || form.chainHops.length > 0 || !!errors.chainHops ? (
-                    <div className="rounded-small border-1 border-foreground/80">
-                      <div className="border-b-1 border-default-200 px-3 py-2 text-sm font-semibold text-foreground">
-                        <HelpTooltip content="保存后会自动同步使用该链式出口的转发规则，相关节点离线时会在上线后重试。">链式出口配置</HelpTooltip>
-                      </div>
-                      <div className="space-y-3 p-3">
-                        <p className="text-xs text-default-500">流量依次经过每一跳，最后一跳连到目标地址。</p>
-                        {errors.chainHops && <p className="text-xs text-danger">{errors.chainHops}</p>}
-                        {form.chainHops.length === 0 && (
-                          <p className="text-sm text-default-600">当前没有配置任何出口链，请点击“添加跳数”按钮。</p>
-                        )}
-                        {form.chainHops.map((hop, index) => (
-                          <div key={index} className="space-y-2 pb-3 border-b border-dashed border-default-200 last:border-b-0 last:pb-0">
-                            <div className="flex items-center justify-between">
-                              <span className="text-sm font-medium text-foreground">
-                                第 {index + 1} 跳：
-                                {index < form.chainHops.length - 1 ? ` ${index + 1} → ${index + 2}` : '（最后一跳）'}
-                              </span>
-                              <div className="flex items-center gap-3">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-xs text-default-500">Mux</span>
-                                  <Switch size="sm" isSelected={hop.mux} onValueChange={(v) => setForm(prev => ({ ...prev, chainHops: prev.chainHops.map((h, i) => i === index ? { ...h, mux: v } : h) }))} />
-                                </div>
-                                <TipButton isIconOnly size="sm" variant="light" onPress={() => setForm(prev => ({ ...prev, chainHops: prev.chainHops.filter((_, i) => i !== index) }))} title="删除这一跳">
-                                  <DeleteIcon />
-                                </TipButton>
-                              </div>
-                            </div>
-                            <Select listboxProps={{ emptyContent: <EmptyState compact /> }} size="sm" aria-label={`第 ${index + 1} 跳出口`} placeholder="请选择出口" variant="bordered"
-                              selectedKeys={hop.targetDeviceGroupId ? [hop.targetDeviceGroupId.toString()] : []}
-                              onSelectionChange={(keys) => {
-                                const selectedKey = Array.from(keys)[0] as string;
-                                setForm(prev => ({ ...prev, chainHops: prev.chainHops.map((h, i) => i === index ? { ...h, targetDeviceGroupId: selectedKey ? parseInt(selectedKey) : null } : h) }));
-                              }}
-                              renderValue={(items) => items.map((item) => <div key={item.key}>{item.rendered}</div>)}
-                            >
-                              {/* 每个出口后面显示它的设备是否在线（与添加规则的出口下拉一致），方便避开离线的设备 */}
-                              {groups.filter(g => g.direction === 'outbound').map(g => (
-                                <SelectItem key={g.id.toString()} textValue={g.name}>
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="truncate">{g.name}</span>
-                                    <DeviceStatusTag group={g} />
-                                  </div>
-                                </SelectItem>
-                              ))}
-                            </Select>
-                          </div>
-                        ))}
-                        <Button size="sm" variant="bordered" startContent={<PlusOutlined />} className="w-full border-1 border-dashed border-default-300 text-sm font-normal"
-                          isDisabled={form.chainHops.length >= MAX_CHAIN_HOPS}
-                          onPress={() => setForm(prev => ({ ...prev, chainHops: [...prev.chainHops, { targetDeviceGroupId: null, mux: false }] }))}
+                    <Collapse isOpen={showInboundOptions} contentClassName="space-y-3 pt-3">
+                      <div className="flex items-center gap-3">
+                        <span className="whitespace-nowrap text-sm font-semibold text-foreground">
+                          <HelpTooltip content="保存后自动同步既有规则。禁止：暂停未选出口的规则，选好出口后可恢复。可选：保留规则当前的转发路径。强制：清除原出口并改为入口直出，原本暂停的规则保持暂停。目标不符合入口限制时会暂停。入口离线时等待同步，旧出口上线后自动清理。">直接转发 / 入口直出策略</HelpTooltip>
+                        </span>
+                        <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
+                          size="sm"
+                          aria-label="直接转发 / 入口直出策略"
+                          className="flex-1"
+                          disallowEmptySelection
+                          selectedKeys={[form.directForwardMode.toString()]}
+                          onSelectionChange={(keys) => {
+                            const selectedKey = Array.from(keys)[0] as string;
+                            if (selectedKey) setForm(prev => ({ ...prev, directForwardMode: parseInt(selectedKey) }));
+                          }}
+                          variant="bordered"
                         >
-                          添加跳数 ({form.chainHops.length} / {MAX_CHAIN_HOPS})
-                        </Button>
+                          <SelectItem key="0">禁止直接转发</SelectItem>
+                          <SelectItem key="1">可选直接转发</SelectItem>
+                          <SelectItem key="2">强制直接转发</SelectItem>
+                        </Select>
                       </div>
-                    </div>
-                  ) : (
-                    <Button size="sm" variant="bordered" className="border-1 border-default-300 text-sm font-normal" onPress={() => setChainPanelOpen(true)}>打开链式出口配置</Button>
-                  ))}
+                      <div className="flex items-center gap-3">
+                        <span className="whitespace-nowrap text-sm font-semibold text-foreground">
+                          <HelpTooltip content="监听入口节点的多个本机 IP，让 UDP 回包使用收到数据包的本机 IP。仅对设备组模式的 UDP 通配监听生效，需要节点版本 1.2.7 及以上。保存后会自动同步运行中的转发规则。">UDP 智能绑定 (源进源出)</HelpTooltip>
+                        </span>
+                        <Switch size="sm" aria-label="UDP 智能绑定 (源进源出)" isSelected={form.udpSourceInOut} onValueChange={(v) => setForm(prev => ({ ...prev, udpSourceInOut: v }))} />
+                      </div>
+                    </Collapse>
+
+                    <Collapse isOpen={form.direction !== 'chain'} contentClassName="pt-3">
+                      <div className="flex items-center gap-3">
+                        <span className="whitespace-nowrap text-sm font-semibold text-foreground">在探针中隐藏</span>
+                        <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
+                          size="sm"
+                          aria-label="在探针中隐藏"
+                          className="flex-1"
+                          selectedKeys={[form.hideInProbe.toString()]}
+                          onSelectionChange={(keys) => {
+                            const selectedKey = Array.from(keys)[0] as string;
+                            setForm(prev => ({ ...prev, hideInProbe: parseInt(selectedKey) }));
+                          }}
+                          variant="bordered"
+                        >
+                          {HIDE_OPTIONS.map(opt => (
+                            <SelectItem key={opt.key}>{opt.label}</SelectItem>
+                          ))}
+                        </Select>
+                      </div>
+                    </Collapse>
+                  </div>
+
+                  <div>
+                    <Textarea labelPlacement="outside-top"
+                      size="sm" autoComplete="off"
+                      label="备注 (仅管理员可见)"
+                      value={form.remark}
+                      onChange={(e) => setForm(prev => ({ ...prev, remark: e.target.value }))}
+                      variant="bordered"
+                      disableAutosize
+                      rows={3}
+                      classNames={{ inputWrapper: 'p-0', input: 'h-[4.5rem] min-h-[calc(2rem-2px)] resize-y px-2 py-1' }}
+                    />
+
+                    <Collapse isOpen={typeChosen && form.direction === 'chain'} contentClassName="pt-3">
+                      <Collapse isOpen={!showChainPanel}>
+                        <Button size="sm" variant="bordered" className="border-1 border-default-300 text-sm font-normal"
+                          aria-controls={chainPanelId} aria-expanded={showChainPanel} onPress={() => setChainPanelOpen(true)}>
+                          打开链式出口配置
+                        </Button>
+                      </Collapse>
+                      <Collapse id={chainPanelId} isOpen={showChainPanel}>
+                        <div className="rounded-small border-1 border-foreground/80">
+                          <div className="border-b-1 border-default-200 px-3 py-2 text-sm font-semibold text-foreground">
+                            <HelpTooltip content="保存后会自动同步使用该链式出口的转发规则，相关节点离线时会在上线后重试。">链式出口配置</HelpTooltip>
+                          </div>
+                          <div className="space-y-3 p-3">
+                            <p className="text-xs text-default-500">流量依次经过每一跳，最后一跳连到目标地址。</p>
+                            {errors.chainHops && <p className="text-xs text-danger">{errors.chainHops}</p>}
+                            {form.chainHops.length === 0 && (
+                              <p className="text-sm text-default-600">当前没有配置任何出口链，请点击“添加跳数”按钮。</p>
+                            )}
+                            {form.chainHops.map((hop, index) => (
+                              <div key={index} className="space-y-2 pb-3 border-b border-dashed border-default-200 last:border-b-0 last:pb-0">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-sm font-medium text-foreground">
+                                    第 {index + 1} 跳：
+                                    {index < form.chainHops.length - 1 ? ` ${index + 1} → ${index + 2}` : '（最后一跳）'}
+                                  </span>
+                                  <div className="flex items-center gap-3">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="text-xs text-default-500">Mux</span>
+                                      <Switch size="sm" isSelected={hop.mux} onValueChange={(v) => setForm(prev => ({ ...prev, chainHops: prev.chainHops.map((h, i) => i === index ? { ...h, mux: v } : h) }))} />
+                                    </div>
+                                    <TipButton isIconOnly size="sm" variant="light" onPress={() => setForm(prev => ({ ...prev, chainHops: prev.chainHops.filter((_, i) => i !== index) }))} title="删除这一跳">
+                                      <DeleteIcon />
+                                    </TipButton>
+                                  </div>
+                                </div>
+                                <Select listboxProps={{ emptyContent: <EmptyState compact /> }} size="sm" aria-label={`第 ${index + 1} 跳出口`} placeholder="请选择出口" variant="bordered"
+                                  selectedKeys={hop.targetDeviceGroupId ? [hop.targetDeviceGroupId.toString()] : []}
+                                  onSelectionChange={(keys) => {
+                                    const selectedKey = Array.from(keys)[0] as string;
+                                    setForm(prev => ({ ...prev, chainHops: prev.chainHops.map((h, i) => i === index ? { ...h, targetDeviceGroupId: selectedKey ? parseInt(selectedKey) : null } : h) }));
+                                  }}
+                                  renderValue={(items) => items.map((item) => <div key={item.key}>{item.rendered}</div>)}
+                                >
+                                  {/* 每个出口后面显示它的设备是否在线（与添加规则的出口下拉一致），方便避开离线的设备 */}
+                                  {groups.filter(g => g.direction === 'outbound').map(g => (
+                                    <SelectItem key={g.id.toString()} textValue={g.name}>
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="truncate">{g.name}</span>
+                                        <DeviceStatusTag group={g} />
+                                      </div>
+                                    </SelectItem>
+                                  ))}
+                                </Select>
+                              </div>
+                            ))}
+                            <Button size="sm" variant="bordered" startContent={<PlusOutlined />} className="w-full border-1 border-dashed border-default-300 text-sm font-normal"
+                              isDisabled={form.chainHops.length >= MAX_CHAIN_HOPS}
+                              onPress={() => setForm(prev => ({ ...prev, chainHops: [...prev.chainHops, { targetDeviceGroupId: null, mux: false }] }))}
+                            >
+                              添加跳数 ({form.chainHops.length} / {MAX_CHAIN_HOPS})
+                            </Button>
+                          </div>
+                        </div>
+                      </Collapse>
+                    </Collapse>
+                  </div>
                 </div>
               </ModalBody>
               <ModalFooter>

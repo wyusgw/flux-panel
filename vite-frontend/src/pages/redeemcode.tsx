@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { Collapse } from "@/components/collapse";
 import { ToolbarAddIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
@@ -307,73 +308,75 @@ export default function RedeemCodePage() {
               </ModalHeader>
               <ModalBody className="py-0">
                 <div className="dialog-form space-y-3">
-                  <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
-                    size="sm"
-                    label="兑换类型"
-                    selectedKeys={[form.type]}
-                    onSelectionChange={(keys) => {
-                      const selectedKey = Array.from(keys)[0] as RedeemType;
-                      if (selectedKey) setForm(prev => ({ ...prev, type: selectedKey }));
-                    }}
-                    variant="bordered"
-                    disallowEmptySelection
-                  >
-                    {TYPE_OPTIONS.map(opt => (
-                      <SelectItem key={opt.key}>{opt.label}</SelectItem>
-                    ))}
-                  </Select>
-
-                  {form.type !== 'balance' && (
+                  <div>
                     <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                       size="sm"
-                      label="套餐"
-                      placeholder="请选择兑换码对应的套餐"
-                      selectedKeys={form.packageId ? [form.packageId.toString()] : []}
+                      label="兑换类型"
+                      selectedKeys={[form.type]}
                       onSelectionChange={(keys) => {
-                        const selectedKey = Array.from(keys)[0] as string;
-                        setForm(prev => ({ ...prev, packageId: selectedKey ? parseInt(selectedKey) : null }));
+                        const selectedKey = Array.from(keys)[0] as RedeemType;
+                        if (selectedKey) setForm(prev => ({ ...prev, type: selectedKey }));
                       }}
-                      isInvalid={!!errors.packageId}
-                      errorMessage={errors.packageId}
                       variant="bordered"
+                      disallowEmptySelection
                     >
-                      {plans.map(plan => (
-                        <SelectItem key={plan.id.toString()}>{plan.name}</SelectItem>
+                      {TYPE_OPTIONS.map(opt => (
+                        <SelectItem key={opt.key}>{opt.label}</SelectItem>
                       ))}
                     </Select>
-                  )}
 
-                  {form.type === 'discount' && (
-                    <Input labelPlacement="outside-top" autoComplete="off"
-                      size="sm"
-                      label={<HelpTooltip content="兑换后按该比例支付套餐原价，如 80 表示支付原价的 80%（8折）">折扣比例</HelpTooltip>}
-                      type="number"
-                      value={form.discountRatio.toString()}
-                      onChange={(e) => setForm(prev => ({ ...prev, discountRatio: parseInt(e.target.value) || 0 }))}
-                      isInvalid={!!errors.discountRatio}
-                      errorMessage={errors.discountRatio}
-                      variant="bordered"
-                      endContent={<span className="px-2 py-0.5 -mr-1 rounded-md bg-default-100 dark:bg-default-50/10 text-default-500 text-xs font-medium">%</span>}
-                    />
-                  )}
+                    <Collapse isOpen={form.type !== 'balance'} contentClassName="pt-3">
+                      <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
+                        size="sm"
+                        label="套餐"
+                        placeholder="请选择兑换码对应的套餐"
+                        selectedKeys={form.packageId ? [form.packageId.toString()] : []}
+                        onSelectionChange={(keys) => {
+                          const selectedKey = Array.from(keys)[0] as string;
+                          setForm(prev => ({ ...prev, packageId: selectedKey ? parseInt(selectedKey) : null }));
+                        }}
+                        isInvalid={!!errors.packageId}
+                        errorMessage={errors.packageId}
+                        variant="bordered"
+                      >
+                        {plans.map(plan => (
+                          <SelectItem key={plan.id.toString()}>{plan.name}</SelectItem>
+                        ))}
+                      </Select>
+                    </Collapse>
 
-                  {form.type === 'package' && (
-                    <p className="text-xs text-default-500 -mt-2">兑换后直接免费获得所选套餐，不扣减钱包余额。</p>
-                  )}
+                    <Collapse isOpen={form.type === 'discount'} contentClassName="pt-3">
+                      <Input labelPlacement="outside-top" autoComplete="off"
+                        size="sm"
+                        label={<HelpTooltip content="兑换后按该比例支付套餐原价，如 80 表示支付原价的 80%（8折）">折扣比例</HelpTooltip>}
+                        type="number"
+                        value={form.discountRatio.toString()}
+                        onChange={(e) => setForm(prev => ({ ...prev, discountRatio: parseInt(e.target.value) || 0 }))}
+                        isInvalid={!!errors.discountRatio}
+                        errorMessage={errors.discountRatio}
+                        variant="bordered"
+                        endContent={<span className="px-2 py-0.5 -mr-1 rounded-md bg-default-100 dark:bg-default-50/10 text-default-500 text-xs font-medium">%</span>}
+                      />
+                    </Collapse>
 
-                  {form.type === 'balance' && (
-                    <Input labelPlacement="outside-top" autoComplete="off"
-                      size="sm"
-                      label={<HelpTooltip content="兑换后直接为用户钱包余额加值该金额">到账金额</HelpTooltip>}
-                      type="number"
-                      value={form.amount}
-                      onChange={(e) => setForm(prev => ({ ...prev, amount: e.target.value }))}
-                      isInvalid={!!errors.amount}
-                      errorMessage={errors.amount}
-                      variant="bordered"
-                      endContent={<span className="px-2 py-0.5 -mr-1 rounded-md bg-default-100 dark:bg-default-50/10 text-default-500 text-xs font-medium">元</span>}
-                    />
-                  )}
+                    <Collapse isOpen={form.type === 'package'} contentClassName="pt-1">
+                      <p className="text-xs text-default-500">兑换后直接免费获得所选套餐，不扣减钱包余额。</p>
+                    </Collapse>
+
+                    <Collapse isOpen={form.type === 'balance'} contentClassName="pt-3">
+                      <Input labelPlacement="outside-top" autoComplete="off"
+                        size="sm"
+                        label={<HelpTooltip content="兑换后直接为用户钱包余额加值该金额">到账金额</HelpTooltip>}
+                        type="number"
+                        value={form.amount}
+                        onChange={(e) => setForm(prev => ({ ...prev, amount: e.target.value }))}
+                        isInvalid={!!errors.amount}
+                        errorMessage={errors.amount}
+                        variant="bordered"
+                        endContent={<span className="px-2 py-0.5 -mr-1 rounded-md bg-default-100 dark:bg-default-50/10 text-default-500 text-xs font-medium">元</span>}
+                      />
+                    </Collapse>
+                  </div>
 
                   <Input labelPlacement="outside-top" autoComplete="off"
                     size="sm"

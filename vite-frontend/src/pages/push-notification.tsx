@@ -1,4 +1,5 @@
 import { HEADER_COLUMN_CLASS, HEADER_TABLE_CLASS_NAMES } from "@/components/table-header-filter";
+import { Collapse } from "@/components/collapse";
 import { InfoCircleFilled } from "@/components/ant-icons";
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -365,41 +366,43 @@ export default function PushNotificationPage() {
             </label>
             <Input size="sm" autoComplete="off" isReadOnly placeholder="保存 Bot Token 后自动填充" value={telegramUsername} variant="bordered" className="w-full max-w-2xl lg:justify-self-end" />
           </div>
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-start">
-            <label className="text-sm font-medium text-foreground pt-2 inline-flex items-center gap-1 leading-none">
-              <HelpTooltip content="可选。不填则使用长轮询（Poller）模式拉取消息；填写后 Telegram 会改为主动推送到此地址，保存时自动向 Telegram 注册/取消注册">Webhook URL</HelpTooltip>
-            </label>
-            <Input
-              size="sm"
-              autoComplete="off"
-              placeholder="留空则使用 Poller 模式"
-              value={telegramWebhookUrl}
-              onChange={(e) => setTelegramWebhookUrl(e.target.value)}
-              variant="bordered"
-              className="w-full max-w-2xl lg:justify-self-end"
-              endContent={
-                <button
-                  type="button"
-                  className="text-xs font-medium text-default-600 hover:text-foreground flex-shrink-0 disabled:text-default-300 disabled:cursor-not-allowed"
-                  disabled={!telegramToken}
-                  onClick={() => setTelegramWebhookUrl(`${window.location.origin}/api/v1/telegram/webhook/${telegramToken}`)}
-                >
-                  自动填充
-                </button>
-              }
-            />
-          </div>
-          {telegramEnabled && telegramToken && (
-            <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-center pt-3 border-t border-default-100">
-              <div>
-                <p className="text-sm font-medium text-foreground">发送测试消息</p>
-                <p className="mt-1 text-xs text-default-500 max-w-md">向当前管理员账号已绑定的 Telegram 发送一条测试消息（需先在个人中心绑定 Telegram）</p>
-              </div>
-              <div className="w-full max-w-2xl lg:justify-self-end">
-                <Button size="sm" variant="bordered" isLoading={telegramTesting} onPress={handleTestTelegram}>发送测试消息</Button>
-              </div>
+          <div>
+            <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-start">
+              <label className="text-sm font-medium text-foreground pt-2 inline-flex items-center gap-1 leading-none">
+                <HelpTooltip content="可选。不填则使用长轮询（Poller）模式拉取消息；填写后 Telegram 会改为主动推送到此地址，保存时自动向 Telegram 注册/取消注册">Webhook URL</HelpTooltip>
+              </label>
+              <Input
+                size="sm"
+                autoComplete="off"
+                placeholder="留空则使用 Poller 模式"
+                value={telegramWebhookUrl}
+                onChange={(e) => setTelegramWebhookUrl(e.target.value)}
+                variant="bordered"
+                className="w-full max-w-2xl lg:justify-self-end"
+                endContent={
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-default-600 hover:text-foreground flex-shrink-0 disabled:text-default-300 disabled:cursor-not-allowed"
+                    disabled={!telegramToken}
+                    onClick={() => setTelegramWebhookUrl(`${window.location.origin}/api/v1/telegram/webhook/${telegramToken}`)}
+                  >
+                    自动填充
+                  </button>
+                }
+              />
             </div>
-          )}
+            <Collapse isOpen={telegramEnabled && Boolean(telegramToken)} contentClassName="pt-4">
+              <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-center pt-3 border-t border-default-100">
+                <div>
+                  <p className="text-sm font-medium text-foreground">发送测试消息</p>
+                  <p className="mt-1 text-xs text-default-500 max-w-md">向当前管理员账号已绑定的 Telegram 发送一条测试消息（需先在个人中心绑定 Telegram）</p>
+                </div>
+                <div className="w-full max-w-2xl lg:justify-self-end">
+                  <Button size="sm" variant="bordered" isLoading={telegramTesting} onPress={handleTestTelegram}>发送测试消息</Button>
+                </div>
+              </div>
+            </Collapse>
+          </div>
         </CardBody>
       </Card>
 

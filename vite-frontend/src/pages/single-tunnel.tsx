@@ -1,4 +1,5 @@
 import { ResetFlowDialog } from "@/components/reset-flow-dialog";
+import { Collapse } from "@/components/collapse";
 import { OfflineDeploymentDialog } from "@/components/offline-deployment-dialog";
 import type { OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
 import { formatFlow } from "@/utils/format-flow";
@@ -595,45 +596,47 @@ export default function SingleTunnelPage() {
                     classNames={{ inputWrapper: 'p-0', input: 'h-[4.5rem] min-h-[calc(2rem-2px)] resize-y px-2 py-1' }}
                   />
 
-                  <Input
-                    labelPlacement="outside-top" size="sm" autoComplete="off"
-                    label={<HelpTooltip content="该设备可分配给转发规则使用的监听端口范围，用 - 连接起止端口，例如 2000-65535；留空时使用默认的 1000-65535">端口范围</HelpTooltip>}
-                    placeholder="1000-65535"
-                    value={portRangeText}
-                    onChange={(e) => {
-                      const text = e.target.value;
-                      setPortRangeText(text);
-                      // 输入形如「起始-结束」时同步到表单；格式不对时保留文字，提交校验时再提示
-                      const parsed = parsePortRange(text);
-                      if (parsed) setForm(prev => ({ ...prev, portSta: parsed[0], portEnd: parsed[1] }));
-                      else if (!text.trim()) setForm(prev => ({ ...prev, portSta: DEFAULT_PORT_STA, portEnd: DEFAULT_PORT_END }));
-                    }}
-                    isInvalid={!!errors.portRange}
-                    errorMessage={errors.portRange}
-                    variant="bordered"
-                  />
-
-                  {form.direction === 'outbound' && (
-                    <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
-                      size="sm"
-                      label={<HelpTooltip content="该设备作为隧道转发出口节点时使用的传输协议">协议</HelpTooltip>}
-                      selectedKeys={[form.protocol]}
-                      onSelectionChange={(keys) => {
-                        const selectedKey = Array.from(keys)[0] as string;
-                        if (selectedKey) {
-                          setForm(prev => ({ ...prev, protocol: selectedKey }));
-                        }
+                  <div>
+                    <Input
+                      labelPlacement="outside-top" size="sm" autoComplete="off"
+                      label={<HelpTooltip content="该设备可分配给转发规则使用的监听端口范围，用 - 连接起止端口，例如 2000-65535；留空时使用默认的 1000-65535">端口范围</HelpTooltip>}
+                      placeholder="1000-65535"
+                      value={portRangeText}
+                      onChange={(e) => {
+                        const text = e.target.value;
+                        setPortRangeText(text);
+                        // 输入形如「起始-结束」时同步到表单；格式不对时保留文字，提交校验时再提示
+                        const parsed = parsePortRange(text);
+                        if (parsed) setForm(prev => ({ ...prev, portSta: parsed[0], portEnd: parsed[1] }));
+                        else if (!text.trim()) setForm(prev => ({ ...prev, portSta: DEFAULT_PORT_STA, portEnd: DEFAULT_PORT_END }));
                       }}
+                      isInvalid={!!errors.portRange}
+                      errorMessage={errors.portRange}
                       variant="bordered"
-                    >
-                      <SelectItem key="tls">TLS</SelectItem>
-                      <SelectItem key="wss">WSS</SelectItem>
-                      <SelectItem key="tcp">TCP</SelectItem>
-                      <SelectItem key="mtls">MTLS</SelectItem>
-                      <SelectItem key="mwss">MWSS</SelectItem>
-                      <SelectItem key="mtcp">MTCP</SelectItem>
-                    </Select>
-                  )}
+                    />
+
+                    <Collapse isOpen={form.direction === 'outbound'} contentClassName="pt-3">
+                      <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
+                        size="sm"
+                        label={<HelpTooltip content="该设备作为隧道转发出口节点时使用的传输协议">协议</HelpTooltip>}
+                        selectedKeys={[form.protocol]}
+                        onSelectionChange={(keys) => {
+                          const selectedKey = Array.from(keys)[0] as string;
+                          if (selectedKey) {
+                            setForm(prev => ({ ...prev, protocol: selectedKey }));
+                          }
+                        }}
+                        variant="bordered"
+                      >
+                        <SelectItem key="tls">TLS</SelectItem>
+                        <SelectItem key="wss">WSS</SelectItem>
+                        <SelectItem key="tcp">TCP</SelectItem>
+                        <SelectItem key="mtls">MTLS</SelectItem>
+                        <SelectItem key="mwss">MWSS</SelectItem>
+                        <SelectItem key="mtcp">MTCP</SelectItem>
+                      </Select>
+                    </Collapse>
+                  </div>
 
                   <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                     size="sm"

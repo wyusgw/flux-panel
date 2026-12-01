@@ -1,10 +1,11 @@
 import { ResetFlowDialog } from "@/components/reset-flow-dialog";
 import { formatFlow } from "@/utils/format-flow";
 import { TipButton } from "@/components/tip-button";
+import { Collapse } from "@/components/collapse";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch, RuleSearchFilters } from "@/components/rule-search-modal";
 import { getDeviceGroupList, getForwardList } from "@/api";
-import { ControlOutlined, DeleteOutlined, DisconnectOutlined, FireOutlined, PaperClipOutlined, SafetyCertificateOutlined, SettingOutlined, ShoppingOutlined, UserAddOutlined } from "@/components/ant-icons";
-import React, { useState, useEffect, useMemo } from 'react';
+import { ControlOutlined, DeleteOutlined, DisconnectOutlined, FireOutlined, PaperClipOutlined, RightOutlined, SafetyCertificateOutlined, SettingOutlined, ShoppingOutlined, UserAddOutlined } from "@/components/ant-icons";
+import React, { useState, useEffect, useId, useMemo } from 'react';
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Input } from "@heroui/input";
@@ -199,6 +200,8 @@ export default function UserPage() {
   // 用户表单相关状态
   const { isOpen: isUserModalOpen, onOpen: onUserModalOpen, onClose: onUserModalClose } = useDisclosure();
   const [isEdit, setIsEdit] = useState(false);
+  const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
+  const accountSettingsId = useId();
   // 流量重置日期是否选了「自定义」（仅界面状态：自定义时额外显示重置日期与重置时刻输入）
   const [customReset, setCustomReset] = useState(false);
   const [userForm, setUserForm] = useState<UserForm>({
@@ -254,6 +257,7 @@ export default function UserPage() {
   const { isOpen: isPackageModalOpen, onOpen: onPackageModalOpen, onClose: onPackageModalClose } = useDisclosure();
   const [packageTarget, setPackageTarget] = useState<User | null>(null);
   const [packageSelection, setPackageSelection] = useState<string>('');
+  const currentPackageSelected = packageSelection !== '' && packageSelection === String(packageTarget?.packageId);
   // 选中套餐后要把套餐里的哪些内容更新到用户身上（默认都不勾选，只更换绑定的套餐）
   const [applyFlow, setApplyFlow] = useState(false);
   const [applyGroup, setApplyGroup] = useState(false);
@@ -449,6 +453,7 @@ export default function UserPage() {
 
   const handleEdit = (user: User) => {
     setIsEdit(true);
+    setAccountSettingsOpen(false);
     setUserForm({
       id: user.id,
       name: user.name,
@@ -1008,11 +1013,9 @@ export default function UserPage() {
   };
 
   const editingUser = isEdit ? users.find(user => user.id === userForm.id) : undefined;
-  const AccountSettingsContainer = isEdit ? 'details' : 'div';
 
   const accountSettings = (
-    <AccountSettingsContainer className="space-y-4">
-      {isEdit && <summary className="cursor-pointer rounded text-sm font-semibold">账号与套餐设置</summary>}
+    <div className="space-y-4">
       <div>
         <FieldLabel required>用户名</FieldLabel>
         <Input
@@ -1080,27 +1083,27 @@ export default function UserPage() {
           ))}
           </>
         </Select>
+        <Collapse isOpen={customReset}>
+          <div className="space-y-4 pt-4">
+            <div>
+              <FieldLabel>自定义重置日期</FieldLabel>
+              <DayOfMonthPicker
+                value={String(userForm.flowResetTime)}
+                onChange={(value) => setUserForm(prev => ({ ...prev, flowResetTime: Number(value) }))}
+              />
+            </div>
+            <div>
+              <FieldLabel>自定义重置时刻</FieldLabel>
+              <Input
+                aria-label="自定义重置时刻" variant="bordered" type="time"
+                value={userForm.flowResetClock}
+                onChange={(e) => setUserForm(prev => ({ ...prev, flowResetClock: e.target.value || '00:00' }))}
+              />
+            </div>
+          </div>
+        </Collapse>
       </div>
-      {customReset && (
-        <>
-          <div>
-            <FieldLabel>自定义重置日期</FieldLabel>
-            <DayOfMonthPicker
-              value={String(userForm.flowResetTime)}
-              onChange={(value) => setUserForm(prev => ({ ...prev, flowResetTime: Number(value) }))}
-            />
-          </div>
-          <div>
-            <FieldLabel>自定义重置时刻</FieldLabel>
-            <Input
-              aria-label="自定义重置时刻" variant="bordered" type="time"
-              value={userForm.flowResetClock}
-              onChange={(e) => setUserForm(prev => ({ ...prev, flowResetClock: e.target.value || '00:00' }))}
-            />
-          </div>
-        </>
-      )}
-    </AccountSettingsContainer>
+    </div>
   );
 
   return (
@@ -1237,29 +1240,30 @@ export default function UserPage() {
                 />
               </div>
 
-              <div className="flex items-center justify-between">
-                <FieldLabel tip="开启后该账号可以进入后台，拥有和其他管理员相同的全部权限，包括查看密钥、修改配置、编辑其他管理员。开启后可以再打开演示模式，成为只读的演示管理员。开启后需要重新登录；取消后旧登录立即失效，演示模式也一起关闭。不能取消自己的管理员权限，至少要保留一名可用的管理员">管理员</FieldLabel>
-                <Switch
-                  classNames={ACCOUNT_SWITCH_CLASSES}
-                  size="sm"
-                  aria-label="管理员"
-                  isSelected={userForm.admin === true}
-                  onValueChange={(checked) => setUserForm(prev => ({ ...prev, admin: checked, demoMode: checked ? prev.demoMode : 0 }))}
-                />
-              </div>
-
-              {userForm.admin === true && (
+              <div>
                 <div className="flex items-center justify-between">
-                  <FieldLabel tip="开启后该账号是演示管理员：能看到完整后台，但只读，修改时提示禁止编辑，密钥、IP、用户名等敏感信息会被隐藏，可在演示权限分配里开放部分配置。需要重新登录才生效。注意：关闭演示模式时如果管理员开关开着，该账号会成为拥有全部权限的真管理员">演示模式</FieldLabel>
+                  <FieldLabel tip="开启后该账号可以进入后台，拥有和其他管理员相同的全部权限，包括查看密钥、修改配置、编辑其他管理员。开启后可以再打开演示模式，成为只读的演示管理员。开启后需要重新登录；取消后旧登录立即失效，演示模式也一起关闭。不能取消自己的管理员权限，至少要保留一名可用的管理员">管理员</FieldLabel>
                   <Switch
                     classNames={ACCOUNT_SWITCH_CLASSES}
                     size="sm"
-                    aria-label="演示模式"
-                    isSelected={userForm.demoMode === 1}
-                    onValueChange={(checked) => setUserForm(prev => ({ ...prev, demoMode: checked ? 1 : 0 }))}
+                    aria-label="管理员"
+                    isSelected={userForm.admin === true}
+                    onValueChange={(checked) => setUserForm(prev => ({ ...prev, admin: checked, demoMode: checked ? prev.demoMode : 0 }))}
                   />
                 </div>
-              )}
+                <Collapse isOpen={userForm.admin === true}>
+                  <div className="flex items-center justify-between pt-4">
+                    <FieldLabel tip="开启后该账号是演示管理员：能看到完整后台，但只读，修改时提示禁止编辑，密钥、IP、用户名等敏感信息会被隐藏，可在演示权限分配里开放部分配置。需要重新登录才生效。注意：关闭演示模式时如果管理员开关开着，该账号会成为拥有全部权限的真管理员">演示模式</FieldLabel>
+                    <Switch
+                      classNames={ACCOUNT_SWITCH_CLASSES}
+                      size="sm"
+                      aria-label="演示模式"
+                      isSelected={userForm.demoMode === 1}
+                      onValueChange={(checked) => setUserForm(prev => ({ ...prev, demoMode: checked ? 1 : 0 }))}
+                    />
+                  </div>
+                </Collapse>
+              </div>
 
               <div>
                 <FieldLabel>用户组</FieldLabel>
@@ -1352,7 +1356,23 @@ export default function UserPage() {
                 />
               </div>
 
-              {isEdit && accountSettings}
+              {isEdit && (
+                <div>
+                  <button
+                    type="button"
+                    aria-expanded={accountSettingsOpen}
+                    aria-controls={accountSettingsId}
+                    onClick={() => setAccountSettingsOpen(open => !open)}
+                    className="flex w-full cursor-pointer items-center gap-2 rounded text-left text-sm font-semibold focus-visible:outline-offset-2"
+                  >
+                    <RightOutlined aria-hidden="true" className="collapse-chevron size-3 shrink-0" />
+                    账号与套餐设置
+                  </button>
+                  <Collapse id={accountSettingsId} isOpen={accountSettingsOpen}>
+                    <div className="pt-4">{accountSettings}</div>
+                  </Collapse>
+                </div>
+              )}
             </div>
           </ModalBody>
           <ModalFooter>
@@ -1563,11 +1583,15 @@ export default function UserPage() {
                     onValueChange={(checked) => setPermissionRestoreTime(checked ? '00:00' : null)}
                   />
                 </div>
-                {permissionRestoreTime !== null && (
+                <Collapse isOpen={permissionRestoreTime !== null}>
                   <div className="pt-2">
-                    <TimeWheelPicker ariaLabel="恢复时刻" value={permissionRestoreTime} onChange={setPermissionRestoreTime} />
+                    <TimeWheelPicker
+                      ariaLabel="恢复时刻"
+                      value={permissionRestoreTime ?? '00:00'}
+                      onChange={value => setPermissionRestoreTime(current => current === null ? null : value)}
+                    />
                   </div>
-                )}
+                </Collapse>
               </div>
               <div className="text-sm text-default-600">
                 <p>待恢复的改动：{permissionPending} 项</p>
@@ -1608,10 +1632,17 @@ export default function UserPage() {
               <div className="flex flex-col gap-3 pt-1">
                 <Checkbox size="sm" isSelected={applyFlow} onValueChange={setApplyFlow}>更新流量</Checkbox>
                 <Checkbox size="sm" isSelected={applyGroup} onValueChange={setApplyGroup}>更新用户组</Checkbox>
-                <Checkbox size="sm" isSelected={applyRules} onValueChange={setApplyRules}>更新最大规则数</Checkbox>
-                {packageSelection && (packageSelection === String(packageTarget?.packageId)
-                  ? <Checkbox size="sm" isSelected={applyLimits} onValueChange={setApplyLimits}>重新下发当前套餐限速</Checkbox>
-                  : <p className="text-xs text-default-500">更换套餐后会自动下发新套餐的限速。</p>)}
+                <div>
+                  <Checkbox size="sm" isSelected={applyRules} onValueChange={setApplyRules}>更新最大规则数</Checkbox>
+                  <Collapse isOpen={currentPackageSelected}>
+                    <div className="pt-3">
+                      <Checkbox size="sm" isSelected={applyLimits} onValueChange={setApplyLimits}>重新下发当前套餐限速</Checkbox>
+                    </div>
+                  </Collapse>
+                  <Collapse isOpen={packageSelection !== '' && !currentPackageSelected}>
+                    <p className="pt-3 text-xs text-default-500">更换套餐后会自动下发新套餐的限速。</p>
+                  </Collapse>
+                </div>
                 <Checkbox size="sm" isSelected={applyExpire} onValueChange={setApplyExpire}>更新到期时间</Checkbox>
               </div>
             </div>

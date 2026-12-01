@@ -494,6 +494,30 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
+-- 创建 config 表（如果不存在）
+CREATE TABLE IF NOT EXISTS `config` (
+  `id` int(10) NOT NULL AUTO_INCREMENT,
+  `name` varchar(200) NOT NULL,
+  `value` longtext NOT NULL,
+  `time` bigint(20) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `unique_name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 支付渠道等配置保存完整 JSON，在合并旧表之前先扩容。
+SET @sql = (
+  SELECT IF(EXISTS (
+    SELECT 1 FROM information_schema.COLUMNS
+    WHERE table_schema = DATABASE()
+      AND table_name = 'config'
+      AND column_name = 'value'
+      AND data_type <> 'longtext'
+  ), 'ALTER TABLE `config` MODIFY COLUMN `value` LONGTEXT NOT NULL', 'SELECT 1')
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
 SET @sql = IF(@old_config_exists = 1 AND @new_config_exists = 1,
   'INSERT INTO `config` (`name`, `value`, `time`) SELECT `name`, `value`, `time` FROM `vite_config` ON DUPLICATE KEY UPDATE `value` = VALUES(`value`), `time` = VALUES(`time`)',
   'SELECT "Table `vite_config` merge skipped"');
@@ -507,16 +531,6 @@ SET @sql = IF(@old_config_exists = 1 AND @new_config_exists = 1,
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
-
--- 创建 config 表（如果不存在）
-CREATE TABLE IF NOT EXISTS `config` (
-  `id` int(10) NOT NULL AUTO_INCREMENT,
-  `name` varchar(200) NOT NULL,
-  `value` varchar(200) NOT NULL,
-  `time` bigint(20) NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `unique_name` (`name`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 创建 statistics_flow 表（如果不存在）
 CREATE TABLE IF NOT EXISTS `statistics_flow` (
@@ -852,6 +866,8 @@ CREATE TABLE IF NOT EXISTS `orders` (
   `type` varchar(50) NOT NULL DEFAULT 'package',
   `package_id` bigint(20) DEFAULT NULL,
   `redeem_code` varchar(100) DEFAULT NULL,
+  `channel_id` varchar(64) DEFAULT NULL,
+  `trade_no` varchar(64) DEFAULT NULL,
   `info` varchar(500) DEFAULT NULL,
   `amount` decimal(10,2) NOT NULL DEFAULT 0.00,
   `order_status` int(10) NOT NULL DEFAULT 1,
@@ -877,6 +893,23 @@ SET @sql = (
     'SELECT "Column `redeem_code` already exists in `orders`";'
   )
 );
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- 补齐旧版订单表中的支付渠道和网关交易号。
+SET @sql = IF(EXISTS (
+  SELECT 1 FROM information_schema.COLUMNS
+  WHERE table_schema = DATABASE() AND table_name = 'orders' AND column_name = 'channel_id'
+), 'SELECT 1', 'ALTER TABLE `orders` ADD COLUMN `channel_id` varchar(64) DEFAULT NULL');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = IF(EXISTS (
+  SELECT 1 FROM information_schema.COLUMNS
+  WHERE table_schema = DATABASE() AND table_name = 'orders' AND column_name = 'trade_no'
+), 'SELECT 1', 'ALTER TABLE `orders` ADD COLUMN `trade_no` varchar(64) DEFAULT NULL');
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;

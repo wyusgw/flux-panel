@@ -26,7 +26,6 @@ export function ResetFlowDialog({ title, usage, children, isOpen, onClose, onCon
       onOpenChange={open => { if (!open) onClose(); }}
       title={title}
       confirmText="重置"
-      confirmColor="danger"
       loading={loading}
       onConfirm={onConfirm}
       message={

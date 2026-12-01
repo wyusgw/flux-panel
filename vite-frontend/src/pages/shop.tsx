@@ -1,17 +1,17 @@
-import { ExclamationCircleFilled, InfoCircleFilled, TagsOutlined } from "@/components/ant-icons";
-import { useState, useEffect, useRef } from "react";
+import { TagsOutlined } from "@/components/ant-icons";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Spinner } from "@heroui/spinner";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@heroui/modal";
-import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
 import toast from 'react-hot-toast';
 
 import { getPackagePlanList, purchasePackage, getUserPackageInfo, redeemPackageCode, createRechargeOrder, getRechargeOrderStatus } from "@/api";
 import { getCachedConfigs } from "@/config/site";
 import { EmptyState } from "@/components/empty-state";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { effectivePackageType, isDurationType, packageTypeLabel, packageDurationLabel } from "@/utils/package-type";
 
 interface PackagePlanItem {
@@ -29,36 +29,16 @@ interface PaymentChannel {
   name: string;
   type: 'epay' | 'epusdt' | 'tokenpay' | 'cryptomus' | 'alipayf2f' | 'wechatnative';
   enabled: boolean;
-  payTypes?: string[];
-  feeRate?: string | number;
+}
+
+interface QrPayment {
+  orderNo: string;
+  code: string;
+  payAmount: number;
+  wechat: boolean;
 }
 
 const SUPPORTED_CHANNEL_TYPES: string[] = ['epay', 'epusdt', 'tokenpay', 'cryptomus', 'alipayf2f', 'wechatnative'];
-
-const PAY_TYPE_NAMES: Record<string, string> = {
-  alipay: '支付宝',
-  wxpay: '微信支付',
-  qqpay: 'QQ钱包',
-  usdt: 'USDT'
-};
-
-/** 渠道可选的付款方式；EPay 未设置时只显示一个按钮，不传 type，由易支付收银台选择 */
-const payTypesOf = (channel: PaymentChannel) => {
-  if (channel.type !== 'epay') return [''];
-  const types = (channel.payTypes ?? []).filter(type => PAY_TYPE_NAMES[type]);
-  return types.length > 0 ? types : [''];
-};
-
-const feeRateOf = (channel: PaymentChannel) => {
-  const rate = Number(channel.feeRate ?? 0);
-  return Number.isFinite(rate) && rate > 0 ? rate : 0;
-};
-
-/** 与后端一致：手续费 = 金额 × 费率%，四舍五入到分 */
-const payAmountOf = (amount: number, rate: number) => {
-  const cents = Math.round(amount * 100);
-  return (cents + Math.round(cents * rate / 100)) / 100;
-};
 
 const PAYMENT_TYPE_LABELS: Record<PaymentChannel['type'], string> = {
   epay: 'EPay',
@@ -103,14 +83,6 @@ const TagIcon = () => (
   <TagsOutlined className="w-4 h-4 text-default-600 flex-shrink-0" />
 );
 
-const WarningIcon = () => (
-  <ExclamationCircleFilled className="w-4 h-4 text-warning" />
-);
-
-const InfoIcon = () => (
-  <InfoCircleFilled className="w-5 h-5 text-primary" />
-);
-
 export default function ShopPage() {
   const [loading, setLoading] = useState(true);
   const [plans, setPlans] = useState<PackagePlanItem[]>([]);
@@ -124,56 +96,17 @@ export default function ShopPage() {
   const [redeemInput, setRedeemInput] = useState('');
   const [redeemLoading, setRedeemLoading] = useState(false);
 
-  const [openPopoverId, setOpenPopoverId] = useState<number | null>(null);
   const [planToPurchase, setPlanToPurchase] = useState<PackagePlanItem | null>(null);
   const [purchaseLoading, setPurchaseLoading] = useState(false);
   const [successModalOpen, setSuccessModalOpen] = useState(false);
   // 支付宝当面付：展示收款码并轮询订单状态
-  const [qrPay, setQrPay] = useState<{ orderNo: string; code: string; payAmount: number; wechat: boolean } | null>(null);
+  const [qrPay, setQrPay] = useState<QrPayment | null>(null);
   const [qrPaid, setQrPaid] = useState(false);
-  const qrPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const stopQrPoll = () => {
-    if (qrPollRef.current) {
-      clearInterval(qrPollRef.current);
-      qrPollRef.current = null;
-    }
-  };
-
-  useEffect(() => stopQrPoll, []);
-
-  useEffect(() => {
-    stopQrPoll();
-    if (!qrPay || qrPaid) return;
-    const startedAt = Date.now();
-    qrPollRef.current = setInterval(async () => {
-      // 支付宝收款码默认 2 小时内有效，超过 30 分钟不再自动查询，用户可手动刷新
-      if (Date.now() - startedAt > 30 * 60 * 1000) {
-        stopQrPoll();
-        return;
-      }
-      try {
-        const res = await getRechargeOrderStatus(qrPay.orderNo);
-        if (res.code === 0 && res.data?.orderStatus === 1) {
-          stopQrPoll();
-          setQrPaid(true);
-          toast.success('充值成功');
-          loadData();
-        }
-      } catch (error) {
-        // 网络抖动时下次再查
-      }
-    }, 3000);
-    return stopQrPoll;
-  }, [qrPay, qrPaid]);
+  const activeQrPayment = useRef<QrPayment | null>(null);
   const [purchasedPlanName, setPurchasedPlanName] = useState('');
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
     try {
       const [plansRes, userRes, configs] = await Promise.all([
         getPackagePlanList(),
@@ -205,11 +138,52 @@ export default function ShopPage() {
       console.error('加载数据失败:', error);
       toast.error('加载数据失败');
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
-  };
+  }, []);
 
-  const handleRecharge = async (channel: PaymentChannel, payType: string) => {
+  useEffect(() => {
+    void loadData();
+    return () => { activeQrPayment.current = null; };
+  }, [loadData]);
+
+  const checkQrPayment = useCallback(async (payment: QrPayment, manual = false) => {
+    if (activeQrPayment.current !== payment) return;
+    try {
+      const res = await getRechargeOrderStatus(payment.orderNo);
+      if (activeQrPayment.current !== payment) return;
+      if (res.code === 0 && res.data?.orderStatus === 1) {
+        activeQrPayment.current = null;
+        setQrPaid(true);
+        if (!manual) toast.success('充值成功');
+        void loadData(false);
+      } else if (manual) {
+        if (res.code === 0) toast('尚未收到付款，请完成支付后再试');
+        else toast.error(res.msg || '查询充值状态失败，请重试');
+      }
+    } catch {
+      if (manual && activeQrPayment.current === payment) toast.error('查询充值状态失败，请重试');
+    }
+  }, [loadData]);
+
+  useEffect(() => {
+    if (!qrPay || qrPaid) return;
+    const deadline = Date.now() + 30 * 60 * 1000;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      if (Date.now() >= deadline || cancelled || activeQrPayment.current !== qrPay) return;
+      await checkQrPayment(qrPay);
+      if (!cancelled && activeQrPayment.current === qrPay) timer = setTimeout(poll, 3000);
+    };
+    timer = setTimeout(poll, 3000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [checkQrPayment, qrPay, qrPaid]);
+
+  const handleRecharge = async (channel: PaymentChannel) => {
     const amount = parseFloat(rechargeAmount);
     if (!amount || amount <= 0) {
       toast.error('请输入有效的充值金额');
@@ -220,12 +194,19 @@ export default function ShopPage() {
       return;
     }
 
-    setRechargeLoadingKey(`${channel.id}:${payType}`);
+    setRechargeLoadingKey(channel.id);
     try {
-      const res = await createRechargeOrder(amount, channel.id, payType || undefined);
+      const res = await createRechargeOrder(amount, channel.id);
       if (res.code === 0 && res.data?.payUrl && res.data?.qrCode) {
+        const payment: QrPayment = {
+          orderNo: res.data.orderNo,
+          code: res.data.payUrl,
+          payAmount: Number(res.data.payAmount ?? amount),
+          wechat: channel.type === 'wechatnative',
+        };
+        activeQrPayment.current = payment;
         setQrPaid(false);
-        setQrPay({ orderNo: res.data.orderNo, code: res.data.payUrl, payAmount: Number(res.data.payAmount ?? amount), wechat: channel.type === 'wechatnative' });
+        setQrPay(payment);
       } else if (res.code === 0 && res.data?.payUrl) {
         window.location.href = res.data.payUrl;
       } else {
@@ -268,11 +249,6 @@ export default function ShopPage() {
     }
   };
 
-  const handleBuyClick = (plan: PackagePlanItem) => {
-    setPlanToPurchase(plan);
-    setOpenPopoverId(plan.id);
-  };
-
   const confirmPurchase = async () => {
     if (!planToPurchase) return;
 
@@ -281,11 +257,11 @@ export default function ShopPage() {
       const res = await purchasePackage(planToPurchase.id);
       if (res.code === 0 && res.data?.pending) {
         // 订单已提交但还在队列里处理，不能当作购买成功
-        setOpenPopoverId(null);
+        setPlanToPurchase(null);
         toast(res.msg || '订单处理中，请稍后查看');
         loadData();
       } else if (res.code === 0) {
-        setOpenPopoverId(null);
+        setPlanToPurchase(null);
         setPurchasedPlanName(planToPurchase.name);
         setSuccessModalOpen(true);
         loadData();
@@ -311,70 +287,62 @@ export default function ShopPage() {
   }
 
   return (
-    <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
-      <Card className="management-table-card mb-4">
+    <div className="management-page px-4 py-5 lg:pt-[13px]! lg:pr-2.5! lg:pl-4!">
+      <Card className="management-table-card mb-3.5">
         <CardHeader className="px-6 py-4 border-b border-default-100"><h1 className="text-base font-semibold text-foreground">我的钱包</h1></CardHeader>
-        <CardBody className="p-6 gap-6">
-          <p className="pt-2 text-xl font-semibold text-foreground">钱包余额: {Number(walletBalance)} 元</p>
+        <CardBody className="p-6 gap-6 lg:gap-9">
+          <p className="pt-2 lg:pt-4 text-xl font-semibold text-foreground">钱包余额: {Number(walletBalance)} 元</p>
 
-          <div className="rounded-medium border-1 border-default-200">
-            <div className="px-6 py-4 border-b border-default-200"><h2 className="text-base font-semibold text-foreground">钱包充值</h2></div>
+          <div className="rounded-lg border-1 border-default-200">
+            <div className="flex h-14 items-center px-6 border-b border-default-200">
+              <h2 className="text-base font-semibold text-foreground">钱包充值</h2>
+            </div>
             <div className="p-6">
-          <div className="inline-flex h-8 max-w-full items-stretch rounded-small border-1 border-default-300 text-sm">
-            <label htmlFor="recharge-amount" className="flex items-center whitespace-nowrap rounded-l-small border-r-1 border-default-300 bg-default-100 px-3 text-foreground">充值金额</label>
-            <input
-              id="recharge-amount"
-              type="number"
-              autoComplete="off"
-              value={rechargeAmount}
-              onChange={(e) => setRechargeAmount(e.target.value)}
-              className="w-44 min-w-0 bg-transparent px-3 text-foreground outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary"
-            />
-            <span className="flex items-center rounded-r-small border-l-1 border-default-300 bg-default-100 px-3 text-foreground">CNY</span>
-          </div>
-          <p className="mt-4 text-base font-semibold text-foreground">最小充值金额: {minRechargeAmount} 元</p>
+              <div className="inline-flex h-8 max-w-full items-stretch overflow-hidden rounded-md border-1 border-default-300 text-sm">
+                <label htmlFor="recharge-amount" className="flex items-center whitespace-nowrap border-r-1 border-default-300 bg-default-100 px-2.75 text-foreground">充值金额</label>
+                <input
+                  id="recharge-amount"
+                  type="number"
+                  autoComplete="off"
+                  value={rechargeAmount}
+                  onChange={(e) => setRechargeAmount(e.target.value)}
+                  className="w-44 min-w-0 bg-transparent px-3 text-foreground outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary"
+                />
+                <span className="flex items-center border-l-1 border-default-300 bg-default-100 px-2.75 text-foreground">CNY</span>
+              </div>
+              <p className="mt-4 text-base font-semibold text-foreground">最小充值金额: {minRechargeAmount} 元</p>
 
-          {paymentChannels.length > 0 ? (
-            <div className="mt-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-              {paymentChannels.flatMap((channel) => payTypesOf(channel).map((payType) => {
-                const channelName = channel.name || PAYMENT_TYPE_LABELS[channel.type];
-                const rate = feeRateOf(channel);
-                const amount = parseFloat(rechargeAmount);
-                const key = `${channel.id}:${payType}`;
-                return (
-                  <Button key={key} variant="bordered" className="h-auto min-h-10 py-1.5 flex-col gap-0" isLoading={rechargeLoadingKey === key} onPress={() => handleRecharge(channel, payType)}>
-                    <span>{payType ? `${channelName} · ${PAY_TYPE_NAMES[payType]}` : channelName}</span>
-                    {rate > 0 && (
-                      <span className="text-tiny text-default-500">
-                        手续费 {rate}%{amount > 0 ? `，实付 ${payAmountOf(amount, rate).toFixed(2)} 元` : ''}
-                      </span>
-                    )}
-                  </Button>
-                );
-              }))}
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center gap-2 pt-4">
-              <NoPaymentIcon />
-              <p className="text-sm text-foreground">站点未配置任何支付方式!</p>
-            </div>
-          )}
+              {paymentChannels.length > 0 ? (
+                <div className="mt-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                  {paymentChannels.map(channel => (
+                    <Button key={channel.id} size="sm" radius="sm" variant="bordered" isLoading={rechargeLoadingKey === channel.id}
+                      onPress={() => handleRecharge(channel)}>
+                      {channel.name || PAYMENT_TYPE_LABELS[channel.type]}
+                    </Button>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center gap-2 pt-4">
+                  <NoPaymentIcon />
+                  <p className="text-center text-sm text-foreground">站点未配置任何支付方式!</p>
+                </div>
+              )}
             </div>
           </div>
         </CardBody>
       </Card>
 
-      <Card className="management-table-card mb-4">
-        <CardHeader className="px-6 py-4 border-b border-default-100"><h2 className="text-base font-semibold text-foreground">购买套餐</h2></CardHeader>
+      <Card className="management-table-card mb-3.5">
+        <CardHeader className="h-14 px-6 py-0 border-b border-default-100"><h2 className="text-base font-semibold text-foreground">购买套餐</h2></CardHeader>
         <CardBody className="p-6">
           {plans.length > 0 ? (
             <div className="flex flex-wrap gap-4">
               {plans.map((plan) => (
-                <Card key={plan.id} className="w-full sm:w-[190px] shrink-0 shadow-none border border-default-200">
-                  <CardHeader className="pb-1.5">
-                    <h3 className="text-small font-semibold text-foreground">{plan.name}</h3>
+                <Card key={plan.id} className="w-full sm:w-[190px] shrink-0 rounded-lg border border-default-200 bg-transparent shadow-none">
+                  <CardHeader className="border-b border-default-200 px-3 py-2">
+                    <h3 className="text-sm font-semibold text-foreground">{plan.name}</h3>
                   </CardHeader>
-                  <CardBody className="pt-0">
+                  <CardBody className="p-3">
                     <div className="space-y-1.5 mb-3">
                       <div className="flex items-center gap-1.5">
                         <span className="text-tiny text-default-500">类型</span>
@@ -389,27 +357,10 @@ export default function ShopPage() {
                         <span className="text-tiny font-medium text-foreground">{plan.traffic > 0 ? `${plan.traffic.toFixed(2)} GiB` : '不限流量'}</span>
                       </div>
                     </div>
-                    <Popover isOpen={openPopoverId === plan.id} onOpenChange={(open) => setOpenPopoverId(open ? plan.id : null)} placement="bottom-start">
-                      <PopoverTrigger>
-                        <Button size="sm" variant="bordered" className="w-full" onPress={() => handleBuyClick(plan)}>
-                          {plan.price > 0 ? `点击购买 （${plan.price} 元）` : '免费领取'}
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="p-0">
-                        <div className="px-4 py-3 w-[min(18rem,calc(100vw-2rem))]">
-                          <div className="flex items-center gap-2 mb-2">
-                            <WarningIcon />
-                            <span className="font-semibold text-foreground">购买</span>
-                          </div>
-                          <p className="text-small text-default-600">{plan.price > 0 ? `从余额支付 ${plan.price} 元购买此套餐，请确保余额充足。` : '该套餐为免费套餐，确认后即可领取。'}</p>
-                          <p className="text-small text-default-600 mt-2 font-medium">购买后将覆盖当前套餐</p>
-                          <div className="flex justify-end gap-2 mt-3">
-                            <Button size="sm" variant="light" onPress={() => setOpenPopoverId(null)}>取消</Button>
-                            <Button size="sm" color="default" onPress={confirmPurchase} isLoading={purchaseLoading}>确定</Button>
-                          </div>
-                        </div>
-                      </PopoverContent>
-                    </Popover>
+                    <Button size="sm" radius="sm" variant="bordered" className="mt-auto w-full"
+                      onPress={() => setPlanToPurchase(plan)}>
+                      {plan.price > 0 ? `点击购买 （${plan.price} 元）` : '免费领取'}
+                    </Button>
                   </CardBody>
                 </Card>
               ))}
@@ -421,27 +372,50 @@ export default function ShopPage() {
       </Card>
 
       <Card className="management-table-card">
-        <CardHeader className="px-6 py-4 border-b border-default-100"><h2 className="text-base font-semibold text-foreground">兑换套餐</h2></CardHeader>
+        <CardHeader className="h-14 px-6 py-0 border-b border-default-100"><h2 className="text-base font-semibold text-foreground">兑换套餐</h2></CardHeader>
         <CardBody className="p-6">
-          <p className="mt-3 mb-7 py-0.5 pl-2.5 border-l-[3px] border-default-100 text-sm text-default-600">如果您有兑换码，则可以免费或低价购买对应的套餐。</p>
-          <div className="flex items-center gap-3.5">
+          <p className="mb-4 text-sm text-default-600">如果您有兑换码，则可以免费或低价购买对应的套餐。</p>
+          <div className="dialog-form flex items-end gap-2">
             <Input
               size="sm"
               autoComplete="off"
-              placeholder="兑换码"
+              label="兑换码"
+              labelPlacement="outside-top"
               value={redeemInput}
               onChange={(e) => setRedeemInput(e.target.value)}
               variant="bordered"
               startContent={<TagIcon />}
-              className="w-[196px]"
-              classNames={{ inputWrapper: "h-8 min-h-8 border-small border-default-300 rounded-small" }}
+              className="min-w-0 max-w-[196px] flex-1"
             />
-            <Button size="sm" color="primary" radius="sm" className="h-8 min-w-16 text-sm tracking-[0.2em]" onPress={handleRedeem} isLoading={redeemLoading}>兑换</Button>
+            <Button size="sm" color="primary" radius="sm" className="dialog-btn" onPress={handleRedeem} isLoading={redeemLoading}>兑换</Button>
           </div>
         </CardBody>
       </Card>
 
-      <Modal isOpen={qrPay !== null} onOpenChange={(open) => { if (!open) { stopQrPoll(); setQrPay(null); } }} size="sm" placement="center" backdrop="opaque" isDismissable={false}>
+      <ConfirmDialog
+        isOpen={planToPurchase !== null}
+        onOpenChange={(open) => { if (!open) setPlanToPurchase(null); }}
+        title="确认购买套餐"
+        message={planToPurchase && (
+          <>
+            <p>{planToPurchase.price > 0
+              ? `将从钱包余额扣除 ${planToPurchase.price} 元购买「${planToPurchase.name}」。`
+              : `确认后即可免费领取「${planToPurchase.name}」。`}</p>
+            <p className="text-warning">购买后将覆盖当前套餐。</p>
+          </>
+        )}
+        onConfirm={confirmPurchase}
+        loading={purchaseLoading}
+      />
+
+      <Modal isOpen={qrPay !== null} onOpenChange={(open) => {
+        if (!open) {
+          activeQrPayment.current = null;
+          setQrPay(null);
+        }
+      }}
+        size="sm" placement="center" backdrop="opaque" scrollBehavior="inside" isDismissable={false} hideCloseButton
+        classNames={{ base: "max-w-[416px]", backdrop: "bg-black/50" }}>
         <ModalContent>
           {(onClose) => (
             <>
@@ -461,44 +435,34 @@ export default function ShopPage() {
                         : '请使用支付宝扫码付款，付款后页面会自动更新'}
                     </p>
                     {!qrPay.wechat && (
-                      <Button as="a" href={qrPay.code} size="sm" variant="bordered" className="sm:hidden">打开支付宝付款</Button>
+                      <Button as="a" href={qrPay.code} size="sm" variant="bordered" className="dialog-btn sm:hidden">打开支付宝付款</Button>
                     )}
                   </>
                 )}
               </ModalBody>
               <ModalFooter>
-                {!qrPaid && (
-                  <Button size="sm" variant="bordered" onPress={async () => {
-                    if (!qrPay) return;
-                    const res = await getRechargeOrderStatus(qrPay.orderNo);
-                    if (res.code === 0 && res.data?.orderStatus === 1) {
-                      setQrPaid(true);
-                      loadData();
-                    } else {
-                      toast('尚未收到付款，请完成支付后再试');
-                    }
-                  }}>我已支付</Button>
+                {!qrPaid && qrPay && (
+                  <Button size="sm" variant="bordered" className="dialog-btn"
+                    onPress={() => checkQrPayment(qrPay, true)}>我已支付</Button>
                 )}
-                <Button size="sm" color="primary" onPress={onClose}>{qrPaid ? '知道了' : '关闭'}</Button>
+                <Button size="sm" color="primary" className="dialog-btn" onPress={onClose}>{qrPaid ? '知道了' : '关闭'}</Button>
               </ModalFooter>
             </>
           )}
         </ModalContent>
       </Modal>
 
-      <Modal isOpen={successModalOpen} onOpenChange={setSuccessModalOpen} size="sm" placement="center" backdrop="opaque">
+      <Modal isOpen={successModalOpen} onOpenChange={setSuccessModalOpen} size="sm" placement="center" backdrop="opaque"
+        scrollBehavior="inside" hideCloseButton classNames={{ base: "max-w-[416px]", backdrop: "bg-black/50" }}>
         <ModalContent>
           {(onClose) => (
             <>
-              <ModalHeader className="flex items-center gap-2">
-                <InfoIcon />
-                <span>购买 {purchasedPlanName} 成功</span>
-              </ModalHeader>
-              <ModalBody className="py-0">
-                <p className="text-small text-default-600">购买成功</p>
+              <ModalHeader>购买成功</ModalHeader>
+              <ModalBody className="py-2.5">
+                <p className="break-words text-sm leading-[22px] text-foreground">已购买「{purchasedPlanName}」。</p>
               </ModalBody>
               <ModalFooter>
-                <Button size="sm" color="primary" onPress={onClose}>知道了</Button>
+                <Button size="sm" color="primary" className="dialog-btn" onPress={onClose}>知道了</Button>
               </ModalFooter>
             </>
           )}

@@ -43,7 +43,7 @@ import java.util.concurrent.ThreadLocalRandom;
 @Service
 public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> implements RechargeService {
 
-    private static final String CONFIG_PAYMENT_MIN_AMOUNT = "payment_min_amount";
+    static final String CONFIG_PAYMENT_MIN_AMOUNT = "payment_min_amount";
     static final String CONFIG_PAYMENT_CHANNELS = "payment_config_json";
     static final String ORDER_TYPE_RECHARGE = "recharge";
     static final int ORDER_STATUS_PENDING = 0;
@@ -51,6 +51,7 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
     static final int ORDER_STATUS_CANCELLED = 2;
 
     static final String TYPE_EPAY = "epay";
+    static final int MAX_EPAY_PAY_TYPE_LENGTH = 20;
     static final String TYPE_EPUSDT = "epusdt";
     static final String TYPE_TOKENPAY = "tokenpay";
     static final String TYPE_CRYPTOMUS = "cryptomus";
@@ -59,7 +60,7 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
     static final List<String> SUPPORTED_TYPES = java.util.Arrays.asList(TYPE_EPAY, TYPE_EPUSDT, TYPE_TOKENPAY, TYPE_CRYPTOMUS,
             TYPE_ALIPAY_F2F, TYPE_WECHAT_NATIVE);
 
-    /** 易支付通用的付款方式及名称，渠道未配置 payTypes 时只允许支付宝（兼容旧配置） */
+    /** 易支付通用的付款方式及名称 */
     static final Map<String, String> PAY_TYPE_LABELS = new LinkedHashMap<>();
 
     static {
@@ -132,13 +133,12 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
 
         String payType = null;
         if (TYPE_EPAY.equals(type)) {
-            // 未设置付款方式时不传 type，由易支付收银台让用户自己选择
-            List<String> allowedPayTypes = allowedPayTypes(channel);
-            if (!allowedPayTypes.isEmpty()) {
-                payType = StringUtils.isBlank(dto.getPayType()) ? allowedPayTypes.get(0) : dto.getPayType();
-                if (!allowedPayTypes.contains(payType)) {
-                    return R.err("该支付渠道不支持此付款方式");
-                }
+            payType = configuredEpayPayType(channel);
+            if (exceedsEpayPayTypeLength(payType)) {
+                return R.err("付款方式值不能超过 " + MAX_EPAY_PAY_TYPE_LENGTH + " 个字符");
+            }
+            if (payType != null && StringUtils.isNotBlank(dto.getPayType()) && !payType.equals(dto.getPayType())) {
+                return R.err("该支付渠道不支持此付款方式");
             }
         } else if (TYPE_TOKENPAY.equals(type)) {
             payType = config.getString("currency").trim();
@@ -228,7 +228,7 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         order.setOrderStatus(ORDER_STATUS_PENDING);
         String info = "钱包充值（" + channel.getString("name");
         if (TYPE_EPAY.equals(type) && payType != null) {
-            info += " · " + PAY_TYPE_LABELS.get(payType);
+            info += " · " + PAY_TYPE_LABELS.getOrDefault(payType, payType);
         } else if (TYPE_TOKENPAY.equals(type)) {
             info += " · " + payType;
         }
@@ -238,7 +238,9 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         if (gatewayNote != null) {
             info += "，账单 " + gatewayNote;
         }
-        order.setInfo(info + "）");
+        order.setInfo(info.codePointCount(0, info.length()) >= 500
+                ? info.substring(0, info.offsetByCodePoints(0, 498)) + "…）"
+                : info + "）");
         long currentTime = System.currentTimeMillis();
         order.setCreatedTime(currentTime);
         order.setUpdatedTime(currentTime);
@@ -584,7 +586,7 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
             return null;
         }
         try {
-            return new BigDecimal(value);
+            return new BigDecimal(value.trim());
         } catch (NumberFormatException e) {
             return null;
         }
@@ -721,21 +723,29 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         return null;
     }
 
-    /** 渠道允许的付款方式：取 payTypes 中受支持的值；未配置时返回空列表，表示下单不传 type */
-    static List<String> allowedPayTypes(JSONObject channel) {
-        List<String> result = new ArrayList<>();
+    /** 单选渠道可以使用自定义值，旧多选渠道沿用第一个预设付款方式。 */
+    static String configuredEpayPayType(JSONObject channel) {
         Object raw = channel == null ? null : channel.get("payTypes");
-        if (!(raw instanceof JSONArray)) {
-            return result;
+        if (!(raw instanceof JSONArray types)) {
+            return null;
         }
-        JSONArray types = (JSONArray) raw;
-        for (int i = 0; i < types.size(); i++) {
-            String type = types.getString(i);
-            if (PAY_TYPE_LABELS.containsKey(type) && !result.contains(type)) {
-                result.add(type);
+        if (types.size() == 1 && types.get(0) instanceof String type) {
+            return StringUtils.trimToNull(type);
+        }
+        for (Object value : types) {
+            if (value instanceof String type && PAY_TYPE_LABELS.containsKey(type)) {
+                return type;
             }
         }
-        return result;
+        return null;
+    }
+
+    static boolean exceedsEpayPayTypeLength(String value) {
+        if (value == null) {
+            return false;
+        }
+        String normalized = value.trim();
+        return normalized.codePointCount(0, normalized.length()) > MAX_EPAY_PAY_TYPE_LENGTH;
     }
 
     /** 费率（百分比），留空为 0；不是 0～100 之间的数字返回 null */

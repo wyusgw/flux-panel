@@ -3,7 +3,11 @@ package com.admin.controller;
 
 import com.admin.common.annotation.RequireRole;
 import com.admin.common.aop.LogAnnotation;
+import com.admin.common.interceptor.JwtInterceptor;
+import com.admin.common.interceptor.ReadOnlyInterceptor;
 import com.admin.common.lang.R;
+import com.admin.common.utils.MenuPermission;
+import com.admin.entity.User;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.LinkedHashMap;
@@ -68,13 +72,18 @@ public class ViteConfigController extends BaseController {
     @RequireRole
     @PostMapping("/update")
     public R updateConfigs(@RequestBody Map<String, String> configMap, HttpServletRequest request) {
+        if (!(request.getAttribute(JwtInterceptor.AUTHENTICATED_USER) instanceof User admin)
+                || !Integer.valueOf(0).equals(admin.getRoleId())
+                || configMap.keySet().stream().anyMatch(key -> !MenuPermission.allowsConfigKey(admin.getMenuPermissions(), key))) {
+            return R.err(403, "没有修改所选配置的权限");
+        }
         Set<String> demoAreas = demoAreas(request);
         return demoAreas != null ? viteConfigService.updateConfigsAsDemo(configMap, demoAreas) : viteConfigService.updateConfigs(configMap);
     }
 
     @SuppressWarnings("unchecked")
     private static Set<String> demoAreas(HttpServletRequest request) {
-        return (Set<String>) request.getAttribute(com.admin.common.interceptor.ReadOnlyInterceptor.DEMO_AREAS_ATTRIBUTE);
+        return (Set<String>) request.getAttribute(ReadOnlyInterceptor.DEMO_AREAS_ATTRIBUTE);
     }
 
 }

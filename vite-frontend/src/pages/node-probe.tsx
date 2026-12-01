@@ -23,7 +23,8 @@ const DownloadIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
 );
 
 type Node = {
-  id: number; name: string; ip?: string; serverIp?: string; status?: number; version?: string; portSta?: number; portEnd?: number;
+  id: number; name: string; ip?: string; serverIp?: string; status?: number; portSta?: number; portEnd?: number;
+  liveVersion?: string;
   nodeGroupIds?: number[];
   connectionStatus?: 'online' | 'offline';
   /** 设备离线保留期：离线前最后一次上报的状态（节点列表里离线且在保留期内才有） */
@@ -37,7 +38,8 @@ type Node = {
     storageUsage: number; storageTotal?: number; storageUsed?: number; storageFree?: number;
     /** 新版节点读取网卡计数的时间（Unix 毫秒），用来算两次上报的间隔 */
     sampledAtMs?: number;
-    uploadTraffic: number; downloadTraffic: number; cycleUpload?: number; cycleDownload?: number; cycleStart?: number; uploadSpeed: number; downloadSpeed: number;
+    bootTime?: number;
+    uploadTraffic?: number; downloadTraffic?: number; cycleUpload?: number; cycleDownload?: number; cycleStart?: number; uploadSpeed?: number; downloadSpeed?: number;
     inboundTcpConnections?: number; outboundTcpConnections?: number;
     inboundUdpConnections?: number; outboundUdpConnections?: number;
     uptime: number;
@@ -49,27 +51,39 @@ type NodeGroup = { id: number; name: string };
 
 /**
  * 节点上报的状态 → 页面显示用的数据。prev 是上一次的数据，用来按两次上报的流量差算速度；
- * 没有上一次（刚打开页面、离线保留的最后状态）时速度为 0
+ * 没有可比较的采样（刚打开页面、节点重启、离线保留的最后状态）时不显示速度。
  */
+const trafficValue = (value: unknown): number | undefined => {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return undefined;
+  const count = Number(value);
+  return Number.isFinite(count) && count >= 0 ? count : undefined;
+};
+
 const toSystemInfo = (info: any, prev: Node['systemInfo'] | null | undefined): NonNullable<Node['systemInfo']> => {
-  const uptime = Number(info.uptime) || 0, upload = Number(info.bytes_transmitted) || 0, download = Number(info.bytes_received) || 0;
+  const uptime = Number(info.uptime) || 0;
+  const upload = trafficValue(info.bytes_transmitted), download = trafficValue(info.bytes_received);
   const sampledAtMs = Number(info.sampled_at_ms) || undefined;
+  const bootTime = Number(info.boot_time) || undefined;
   // 间隔优先按节点读取网卡计数的毫秒时间算；开机时长只精确到秒，按它算偶尔会差一秒，速度翻倍或少三分之一。
   // 旧版节点没有这个时间，或时间异常（节点时钟被调整、两次上报相隔太久）时退回按开机时长算
   const preciseElapsed = sampledAtMs && prev?.sampledAtMs ? (sampledAtMs - prev.sampledAtMs) / 1000 : undefined;
-  const elapsed = preciseElapsed !== undefined && preciseElapsed > 0 && preciseElapsed <= 60 ? preciseElapsed : uptime - (prev?.uptime || uptime);
+  const elapsed = preciseElapsed !== undefined && preciseElapsed > 0 && preciseElapsed <= 60 ? preciseElapsed : uptime - (prev?.uptime ?? uptime);
+  const rebooted = prev && (uptime < prev.uptime || (bootTime && prev.bootTime && Math.abs(bootTime - prev.bootTime) > 30));
+  const speed = (current?: number, previous?: number) =>
+    !rebooted && elapsed > 0 && elapsed <= 60 && current !== undefined && previous !== undefined && current >= previous
+      ? (current - previous) / elapsed : undefined;
   return {
     cpuUsage: Number(info.cpu_usage) || 0, cpuModel: info.cpu_model || undefined,
     osName: info.os_name || undefined, osVersion: info.os_version || undefined, kernelVersion: info.kernel_version || undefined, arch: info.arch || undefined, virtualization: info.virtualization || undefined,
     memoryUsage: Number(info.memory_usage) || 0, memoryTotal: Number(info.memory_total) || undefined, memoryUsed: Number(info.memory_used) || undefined, memoryAvailable: Number(info.memory_available) || undefined,
     storageUsage: Number(info.storage_usage) || 0, storageTotal: Number(info.storage_total) || undefined, storageUsed: Number(info.storage_used) || undefined, storageFree: Number(info.storage_free) || undefined,
-    sampledAtMs,
+    sampledAtMs, bootTime,
     uploadTraffic: upload, downloadTraffic: download,
-    cycleUpload: info.cycle_upload !== undefined ? Number(info.cycle_upload) : undefined,
-    cycleDownload: info.cycle_download !== undefined ? Number(info.cycle_download) : undefined,
-    cycleStart: info.cycle_start !== undefined ? Number(info.cycle_start) : undefined,
-    uploadSpeed: elapsed > 0 ? Math.max(0, (upload - (prev?.uploadTraffic || upload)) / elapsed) : 0,
-    downloadSpeed: elapsed > 0 ? Math.max(0, (download - (prev?.downloadTraffic || download)) / elapsed) : 0,
+    cycleUpload: trafficValue(info.cycle_upload),
+    cycleDownload: trafficValue(info.cycle_download),
+    cycleStart: trafficValue(info.cycle_start),
+    uploadSpeed: speed(upload, prev?.uploadTraffic),
+    downloadSpeed: speed(download, prev?.downloadTraffic),
     inboundTcpConnections: info.inbound_tcp_connections !== undefined ? Number(info.inbound_tcp_connections) : undefined,
     outboundTcpConnections: info.outbound_tcp_connections !== undefined ? Number(info.outbound_tcp_connections) : undefined,
     inboundUdpConnections: info.inbound_udp_connections !== undefined ? Number(info.inbound_udp_connections) : undefined,
@@ -94,7 +108,8 @@ const formatBytes = (value = 0) => {
   }
   return `${scaled.toFixed(2)} ${units[unit]}`;
 };
-const formatSpeed = (value = 0) => `${formatBytes(value)}/s`;
+const formatSpeed = (value?: number) => value === undefined ? '—' : `${formatBytes(value)}/s`;
+const formatTraffic = (value?: number) => value === undefined ? '—' : formatBytes(value);
 const formatUptime = (value = 0) => {
   if (value >= 86400) return `${Math.floor(value / 86400)} 天`;
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -153,7 +168,7 @@ const buildOsContent = (node: Node) => (
     <PopRow>系统：{[osDisplayName(node.systemInfo?.osName), node.systemInfo?.osVersion].filter(Boolean).join(' ') || '—'}</PopRow>
     <PopRow>内核：{node.systemInfo?.kernelVersion || '—'}</PopRow>
     <PopRow>架构：{node.systemInfo?.arch || '—'}</PopRow>
-    <PopRow>节点端版本：{node.version || '—'}</PopRow>
+    {node.connectionStatus === 'online' && node.liveVersion && <PopRow>节点端版本：{node.liveVersion}</PopRow>}
   </>
 );
 const buildCpuContent = (node: Node) => (
@@ -181,14 +196,14 @@ const buildStorageContent = (node: Node) => (
 // UDP 没有协议层连接状态：优先统计系统追踪的活动 UDP 流；系统不提供流表时回退为应用会话/已连接套接字数
 const buildReceiveConnContent = (node: Node) => (
   <>
-    <PopRow><b>接收当前连接数</b></PopRow>
+    <PopRow><b>当前入站连接数</b></PopRow>
     <PopRow>TCP 连接：{node.systemInfo?.inboundTcpConnections ?? '—'}</PopRow>
     <PopRow>UDP 连接数：{node.systemInfo?.inboundUdpConnections ?? '—'}</PopRow>
   </>
 );
 const buildSendConnContent = (node: Node) => (
   <>
-    <PopRow><b>发送当前连接数</b></PopRow>
+    <PopRow><b>当前出站连接数</b></PopRow>
     <PopRow>TCP 连接：{node.systemInfo?.outboundTcpConnections ?? '—'}</PopRow>
     <PopRow>UDP 连接数：{node.systemInfo?.outboundUdpConnections ?? '—'}</PopRow>
   </>
@@ -214,6 +229,9 @@ interface NodeRowProps {
 const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers }: NodeRowProps) {
   const isOnline = node.connectionStatus === 'online';
   const osName = node.systemInfo?.osName;
+  const liveVersion = isOnline ? node.liveVersion : undefined;
+  const { cycleStart, cycleUpload, cycleDownload, uploadTraffic, downloadTraffic } = node.systemInfo ?? {};
+  const cycleLabel = cycleStart ? `周期流量，自 ${new Date(cycleStart).toLocaleString()} 起累计` : '周期流量';
   // 节点离线时没有实时数据，连接数/CPU/RAM/存储的详情卡片没有意义，
   // 只在在线时才可点击查看，离线时不挂载点击/悬停处理器
   const onlineOnlyHandlers = (key: string) => isOnline ? detailHandlers(key) : {};
@@ -229,19 +247,26 @@ const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers
         </span>
       </td>
       <td>
-        {(osName || node.version) && (
+        {(osName || liveVersion) && (
           <span className="probe-os probe-clickable" {...detailHandlers(`os-${node.id}`)}>
             {osName && <OsLogo name={osName} />}
-            <span className="truncate">{osName ? osDisplayName(osName) : node.version}</span>
+            <span className="truncate">{osName ? osDisplayName(osName) : '系统'}</span>
           </span>
         )}
       </td>
       <td><RegionCell code={regionV4} /></td>
       <td><RegionCell code={regionV6} /></td>
-      <td className={isOnline ? 'probe-clickable' : ''} {...onlineOnlyHandlers(`conn-recv-${node.id}`)}>{formatSpeed(node.systemInfo?.uploadSpeed)}</td>
-      <td className={isOnline ? 'probe-clickable' : ''} {...onlineOnlyHandlers(`conn-send-${node.id}`)}>{formatSpeed(node.systemInfo?.downloadSpeed)}</td>
+      <td className={isOnline ? 'probe-clickable' : ''} {...onlineOnlyHandlers(`conn-send-${node.id}`)}>{formatSpeed(node.systemInfo?.uploadSpeed)}</td>
+      <td className={isOnline ? 'probe-clickable' : ''} {...onlineOnlyHandlers(`conn-recv-${node.id}`)}>{formatSpeed(node.systemInfo?.downloadSpeed)}</td>
       <td className="probe-uptime">{node.systemInfo ? formatUptime(node.systemInfo.uptime) : ''}</td>
-      <td className="probe-pair"><span title={node.systemInfo?.cycleStart ? `自 ${new Date(node.systemInfo.cycleStart).toLocaleDateString()} 起累计` : undefined}>{formatBytes(node.systemInfo?.cycleUpload ?? node.systemInfo?.uploadTraffic)} <UploadIcon className="w-3 h-3 inline-block align-middle" /></span><span title={node.systemInfo?.cycleStart ? `自 ${new Date(node.systemInfo.cycleStart).toLocaleDateString()} 起累计` : undefined}>{formatBytes(node.systemInfo?.cycleDownload ?? node.systemInfo?.downloadTraffic)} <DownloadIcon className="w-3 h-3 inline-block align-middle" /></span></td>
+      <td className="probe-pair">
+        <span title={cycleUpload !== undefined ? cycleLabel : uploadTraffic !== undefined ? '网卡累计发送流量' : undefined}>
+          {formatTraffic(cycleUpload ?? uploadTraffic)} <UploadIcon className="w-3 h-3 inline-block align-middle" />
+        </span>
+        <span title={cycleDownload !== undefined ? cycleLabel : downloadTraffic !== undefined ? '网卡累计接收流量' : undefined}>
+          {formatTraffic(cycleDownload ?? downloadTraffic)} <DownloadIcon className="w-3 h-3 inline-block align-middle" />
+        </span>
+      </td>
       <td>
         <div className={`probe-meter probe-meter-${meterTone(node.systemInfo?.cpuUsage)} ${isOnline ? 'probe-clickable' : ''}`} {...onlineOnlyHandlers(`cpu-${node.id}`)}>
           <span style={{ width: `${Math.min(node.systemInfo?.cpuUsage || 0, 100)}%` }} /> <b>{node.systemInfo?.cpuUsage === undefined ? '' : `${node.systemInfo.cpuUsage.toFixed(1)}%`}</b>
@@ -318,7 +343,8 @@ export default function NodeProbePage() {
         return visibleNodes.map(node => {
           const retained = node.status !== 1 && node.retainedInfo && node.retainedUntil && node.retainedUntil > now;
           const cached = previous.get(node.id);
-          let systemInfo: Node['systemInfo'] = node.status === 1 && cached?.connectionStatus === 'online' ? cached.systemInfo : null;
+          const live = node.status === 1 && cached?.connectionStatus === 'online' ? cached : undefined;
+          let systemInfo: Node['systemInfo'] = live?.systemInfo ?? null;
           if (retained) {
             try {
               systemInfo = toSystemInfo(JSON.parse(node.retainedInfo as string), null);
@@ -326,7 +352,8 @@ export default function NodeProbePage() {
               systemInfo = null;
             }
           }
-          return { ...node, connectionStatus: node.status === 1 ? 'online' : 'offline', systemInfo, retainedUntil: retained && systemInfo ? node.retainedUntil : null };
+          // 节点列表里的 version 是历史值，只沿用本次系统信息上报的版本。
+          return { ...node, connectionStatus: node.status === 1 ? 'online' : 'offline', liveVersion: live?.liveVersion, systemInfo, retainedUntil: retained && systemInfo ? node.retainedUntil : null };
         });
       });
       if (userGroupResponse.code === 0) setUserGroups(userGroupResponse.data || []);
@@ -417,6 +444,7 @@ export default function NodeProbePage() {
       socketRef.current = socket;
 
       socket.onmessage = (event) => {
+        if (!active || socketRef.current !== socket) return;
         try {
           const message = JSON.parse(event.data);
           if (message.type === 'deviceGroupOrderChanged') {
@@ -432,32 +460,42 @@ export default function NodeProbePage() {
             void load().catch(() => {});
             return;
           }
-          setNodes(current => current.map(node => {
-            if (node.id !== Number(message.id)) return node;
-            const version = typeof message.version === 'string' ? message.version : node.version;
-            if (message.type === 'status') {
-              if (message.data === 1) {
-                return { ...node, connectionStatus: 'online', retainedUntil: null, version };
-              }
-              // 保留期内保留最后状态并清零速度；未开启或已过期时清空状态。
-              if (typeof message.retainedUntil === 'number') {
-                const keep = message.retainedUntil > Date.now() && node.systemInfo;
-                return {
-                  ...node, connectionStatus: 'offline', retainedUntil: keep ? message.retainedUntil : null,
-                  systemInfo: keep && node.systemInfo ? { ...node.systemInfo, uploadSpeed: 0, downloadSpeed: 0 } : null,
-                };
-              }
-              return { ...node, connectionStatus: 'offline', retainedInfo: null, retainedUntil: null, systemInfo: null };
-            }
-            if (message.type !== 'info') return node;
+          const nodeId = Number(message.id);
+          if (message.type === 'info') {
             const info = typeof message.data === 'string' ? JSON.parse(message.data) : message.data;
-            return { ...node, connectionStatus: 'online', retainedUntil: null, systemInfo: toSystemInfo(info, node.systemInfo), version };
+            if (!info || typeof info !== 'object' || Array.isArray(info)) return;
+            const liveVersion = typeof message.version === 'string' ? message.version.trim() || undefined : undefined;
+            setNodes(current => current.map(node => node.id === nodeId
+              ? { ...node, connectionStatus: 'online', retainedUntil: null, systemInfo: toSystemInfo(info, node.connectionStatus === 'online' ? node.systemInfo : null), liveVersion }
+              : node));
+            return;
+          }
+          if (message.type !== 'status') return;
+          setNodes(current => current.map(node => {
+            if (node.id !== nodeId) return node;
+            if (message.data === 1) {
+              return { ...node, connectionStatus: 'online', retainedUntil: null, systemInfo: node.connectionStatus === 'online' ? node.systemInfo : null, liveVersion: undefined };
+            }
+            // 保留期内保留最后状态；未开启或已过期时清空状态。
+            if (typeof message.retainedUntil === 'number') {
+              const keep = message.retainedUntil > Date.now() && node.systemInfo;
+              return {
+                ...node, connectionStatus: 'offline', liveVersion: undefined, retainedUntil: keep ? message.retainedUntil : null,
+                systemInfo: keep && node.systemInfo ? { ...node.systemInfo, uploadSpeed: undefined, downloadSpeed: undefined } : null,
+              };
+            }
+            return { ...node, connectionStatus: 'offline', liveVersion: undefined, retainedInfo: null, retainedUntil: null, systemInfo: null };
           }));
         } catch {}
       };
 
       socket.onclose = () => {
-        if (!active) return;
+        if (!active || socketRef.current !== socket) return;
+        socketRef.current = null;
+        setNodes(current => current.map(node => node.connectionStatus === 'online' ? {
+          ...node, liveVersion: undefined,
+          systemInfo: node.systemInfo ? { ...node.systemInfo, uploadSpeed: undefined, downloadSpeed: undefined } : null,
+        } : node));
         // 非主动关闭（组件卸载）时才重连：3 秒后重新拉取一次节点状态并重建连接
         reconnectTimer = setTimeout(() => { load(); connect(); }, 3000);
       };
@@ -578,8 +616,12 @@ export default function NodeProbePage() {
         ) : (
           <div className="probe-groups">
             {visibleNodeGroups.map(nodeGroup => {
-              const up = nodeGroup.nodes.reduce((sum, node) => sum + (node.systemInfo?.uploadSpeed || 0), 0);
-              const down = nodeGroup.nodes.reduce((sum, node) => sum + (node.systemInfo?.downloadSpeed || 0), 0);
+              const totalSpeed = (direction: 'uploadSpeed' | 'downloadSpeed') => nodeGroup.nodes.reduce<number | undefined>((sum, node) => {
+                const speed = node.systemInfo?.[direction];
+                return speed === undefined ? sum : (sum ?? 0) + speed;
+              }, undefined);
+              const up = totalSpeed('uploadSpeed');
+              const down = totalSpeed('downloadSpeed');
               return (
                 <section className="probe-group" key={`nodegroup-${nodeGroup.id}`}>
                   <div className="probe-group-head">

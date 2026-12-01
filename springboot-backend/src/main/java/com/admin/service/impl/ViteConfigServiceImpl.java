@@ -5,8 +5,10 @@ import com.admin.entity.Order;
 import com.admin.mapper.OrderMapper;
 import com.admin.mapper.UserMapper;
 import com.admin.common.utils.JwtUtil;
+import com.admin.common.utils.MenuPermission;
 import com.alibaba.fastjson.JSONObject;
 import com.alibaba.fastjson.JSONArray;
+import com.alibaba.fastjson.JSONException;
 import com.admin.mapper.ViteConfigMapper;
 import com.admin.service.ViteConfigService;
 import com.admin.common.lang.R;
@@ -17,15 +19,24 @@ import com.admin.common.utils.WebSocketServer;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * <p>
@@ -48,6 +59,10 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
     private static final String ERROR_CONFIG_NOT_FOUND = "配置不存在";
     private static final String ERROR_CONFIG_NAME_REQUIRED = "配置名称不能为空";
     private static final String TELEGRAM_WEBHOOK_PATH = "/api/v1/telegram/webhook/";
+    private static final ObjectReader PAYMENT_JSON = new ObjectMapper().reader()
+            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    private static final BigDecimal MAXIMUM_RECHARGE_AMOUNT = new BigDecimal("99999999.99");
+    private static final Set<String> PUBLIC_PAYMENT_FIELDS = Set.of("id", "name", "type", "enabled", "payTypes", "feeRate");
 
     @Autowired
     private TransactionTemplate transactionTemplate;
@@ -70,13 +85,14 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         List<ViteConfig> configList = this.list();
         Map<String, String> configMap = new HashMap<>();
         
-        boolean admin = isAdminRequest();
+        User admin = currentConfigAdmin();
         for (ViteConfig config : configList) {
-            // 这个接口不需要登录就能访问，密钥只给真管理员（演示账号也算其他人）
-            if (!admin && isSecretConfig(config.getName())) {
-                continue;
+            String name = config.getName();
+            if (canReadPrivateConfig(admin, name)) {
+                configMap.put(name, config.getValue());
+            } else if (!isSecretConfig(name)) {
+                configMap.put(name, publicValue(name, config.getValue()));
             }
-            configMap.put(config.getName(), admin ? config.getValue() : publicValue(config.getName(), config.getValue()));
         }
         
         return R.ok(configMap);
@@ -97,13 +113,13 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         QueryWrapper<ViteConfig> queryWrapper = new QueryWrapper<>();
         queryWrapper.eq("name", name);
         ViteConfig config = this.getOne(queryWrapper);
-        boolean admin = isAdminRequest();
+        boolean privateAccess = config != null && canReadPrivateConfig(currentConfigAdmin(), config.getName());
 
-        if (config == null || (isSecretConfig(config.getName()) && !admin)) {
+        if (config == null || (isSecretConfig(config.getName()) && !privateAccess)) {
             return R.err(ERROR_CONFIG_NOT_FOUND);
         }
 
-        if (!admin) {
+        if (!privateAccess) {
             config.setValue(publicValue(config.getName(), config.getValue()));
         }
         return R.ok(config);
@@ -124,6 +140,10 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         String reminderError = validateTelegramReminderSettings(configMap);
         if (reminderError != null) {
             return R.err(reminderError);
+        }
+        String paymentError = validatePaymentSettings(configMap);
+        if (paymentError != null) {
+            return R.err(paymentError);
         }
 
         try {
@@ -167,6 +187,66 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         }
     }
 
+    private static String validatePaymentSettings(Map<String, String> settings) {
+        String minimum = configText(settings.get(RechargeServiceImpl.CONFIG_PAYMENT_MIN_AMOUNT)).trim();
+        if (!minimum.isEmpty() && (!minimum.matches("[0-9]+(?:\\.[0-9]{1,2})?")
+                || new BigDecimal(minimum).compareTo(MAXIMUM_RECHARGE_AMOUNT) > 0)) {
+            return "最小充值金额须在 0 至 99999999.99 元之间，最多两位小数";
+        }
+
+        String json = settings.get(RechargeServiceImpl.CONFIG_PAYMENT_CHANNELS);
+        if (!StringUtils.hasText(json)) {
+            return null;
+        }
+        String invalidJson = "支付渠道配置必须是有效的 JSON 数组";
+        try {
+            JsonNode channels = PAYMENT_JSON.readTree(json);
+            if (!channels.isArray()) {
+                return invalidJson;
+            }
+            var ids = new HashSet<String>();
+            for (JsonNode channel : channels) {
+                JsonNode id = channel.path("id");
+                JsonNode name = channel.path("name");
+                JsonNode config = channel.path("config");
+                JsonNode payTypes = channel.path("payTypes");
+                if (!channel.isObject() || !id.isTextual() || !StringUtils.hasText(id.textValue())
+                        || id.textValue().length() > 64
+                        || !channel.path("type").isTextual() || !StringUtils.hasText(channel.path("type").textValue())
+                        || !channel.path("enabled").isBoolean()
+                        || (!config.isMissingNode() && !config.isNull() && !config.isObject())
+                        || (!payTypes.isMissingNode() && !payTypes.isNull() && !payTypes.isArray())) {
+                    return "支付渠道配置格式有误";
+                }
+                if (!ids.add(id.textValue())) {
+                    return "支付渠道 ID 不能重复";
+                }
+                boolean epay = RechargeServiceImpl.TYPE_EPAY.equals(channel.path("type").textValue());
+                if (epay && payTypes.size() > 1) {
+                    return "每个易支付渠道只能设置一种付款方式";
+                }
+                if (!name.isTextual() || !StringUtils.hasText(name.textValue())) {
+                    return "请填写渠道名称";
+                }
+                String channelName = name.textValue();
+                if (channelName.codePointCount(0, channelName.length()) > 100) {
+                    return "渠道名称不能超过 100 个字符";
+                }
+                for (JsonNode payType : payTypes) {
+                    if (!payType.isTextual()) {
+                        return "支付渠道的付款方式格式有误";
+                    }
+                    if (epay && RechargeServiceImpl.exceedsEpayPayTypeLength(payType.textValue())) {
+                        return "付款方式值不能超过 " + RechargeServiceImpl.MAX_EPAY_PAY_TYPE_LENGTH + " 个字符";
+                    }
+                }
+            }
+        } catch (JsonProcessingException e) {
+            return invalidJson;
+        }
+        return null;
+    }
+
     private static String validateTelegramReminderSettings(Map<String, String> configMap) {
         String hour = configMap.get("telegram_reminder_hour");
         if (StringUtils.hasText(hour) && !isIntegerInRange(hour, 0, 23)) {
@@ -207,13 +287,30 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         if (current == null || !StringUtils.hasText(current.getValue()) || current.getValue().equals(updated)) {
             return R.ok();
         }
-        JSONArray previous = JSONArray.parseArray(current.getValue());
+        JSONArray previous;
+        try {
+            previous = JSONArray.parseArray(current.getValue());
+        } catch (JSONException invalidPrevious) {
+            // 损坏的旧 JSON 无法用于下单，允许管理员保存新配置来恢复。
+            return R.ok();
+        }
         if (previous == null || previous.isEmpty()) {
             return R.ok();
         }
         for (int i = 0; i < previous.size(); i++) {
-            JSONObject before = previous.getJSONObject(i);
+            if (!(previous.get(i) instanceof JSONObject before)) {
+                continue;
+            }
             String id = before.getString("id");
+            if (!StringUtils.hasText(id) || !RechargeServiceImpl.SUPPORTED_TYPES.contains(before.getString("type"))) {
+                continue;
+            }
+            try {
+                before.getJSONObject("config");
+            } catch (JSONException | ClassCastException invalidPreviousChannel) {
+                // 旧渠道的凭证不是对象，无法用于支付验证。
+                continue;
+            }
             JSONObject after = RechargeServiceImpl.findChannel(updated, id);
             if (keepsPaymentVerification(before, after)) {
                 continue;
@@ -304,7 +401,9 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
 
     /** 只有真管理员能读取的配置：服务端密钥、Bot Token、Webhook 地址（路径里带 Token） */
     static boolean isSecretConfig(String name) {
-        return name != null && (name.contains("secret") || name.contains("token") || name.equals("telegram_webhook_url"));
+        if (name == null) return false;
+        String key = name.trim().toLowerCase(Locale.ROOT);
+        return key.contains("secret") || key.contains("token") || key.equals("telegram_webhook_url");
     }
 
     /**
@@ -312,7 +411,7 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
      * 里有接口地址、商户号和密钥，要去掉；解析不了时按没有渠道处理，不能把原文返回出去
      */
     static String publicValue(String name, String value) {
-        if (!"payment_config_json".equals(name)) {
+        if (name == null || !RechargeServiceImpl.CONFIG_PAYMENT_CHANNELS.equalsIgnoreCase(name.trim())) {
             return value;
         }
         try {
@@ -323,9 +422,9 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
             for (int i = 0; i < channels.size(); i++) {
                 com.alibaba.fastjson2.JSONObject channel = channels.getJSONObject(i);
                 com.alibaba.fastjson2.JSONObject config = channel.getJSONObject("config");
-                // 费率要在商城页显示实付金额，单独保留；其余配置（地址、商户号、密钥）去掉
+                // 保留展示用字段与费率，避免手工 JSON 中的额外字段带出凭证。
                 Object feeRate = config == null ? null : config.get("feeRate");
-                channel.remove("config");
+                channel.keySet().retainAll(PUBLIC_PAYMENT_FIELDS);
                 if (feeRate != null) {
                     channel.put("feeRate", feeRate);
                 }
@@ -336,23 +435,30 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         }
     }
 
-    /** 当前请求是否来自真管理员：必须带有签名和有效期都通过校验的管理员令牌，不能只看令牌里自称的角色；演示账号不算 */
-    private boolean isAdminRequest() {
+    private static boolean canReadPrivateConfig(User admin, String name) {
+        return admin != null && MenuPermission.allowsConfigKey(admin.getMenuPermissions(), name);
+    }
+
+    /** 公开的配置读接口也需要为管理员的私有数据核对会话、账号状态和角色。 */
+    private User currentConfigAdmin() {
         try {
             javax.servlet.http.HttpServletRequest request = com.admin.common.utils.HttpContextUtils.getHttpServletRequest();
             if (request.getAttribute(com.admin.common.interceptor.ReadOnlyInterceptor.CONFIG_SECRETS_HIDDEN_ATTRIBUTE) != null) {
-                return false;
+                return null;
             }
             String token = request.getHeader("Authorization");
             if (token == null || !JwtUtil.validateToken(token)
                     || !Integer.valueOf(0).equals(JwtUtil.getRoleIdFromToken(token)) || JwtUtil.isDemoToken(token)) {
-                return false;
+                return null;
             }
             User user = request.getAttribute(JwtInterceptor.AUTHENTICATED_USER) instanceof User authenticated
                     ? authenticated : userMapper.selectById(JwtUtil.getUserIdFromToken(token));
-            return JwtUtil.matchesSession(token, user);
+            return JwtUtil.matchesSession(token, user)
+                    && Integer.valueOf(0).equals(user.getRoleId())
+                    && !Integer.valueOf(1).equals(user.getDemoMode())
+                    && !User.disabledByAdmin(user) ? user : null;
         } catch (Exception e) {
-            return false;
+            return null;
         }
     }
 

@@ -1,16 +1,16 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import {
   DndContext, KeyboardSensor, PointerSensor, closestCenter, pointerWithin,
-  useSensor, useSensors, type CollisionDetection,
+  useSensor, useSensors, type CollisionDetection, type UniqueIdentifier,
 } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
 
 const findRow: CollisionDetection = args =>
   args.pointerCoordinates ? pointerWithin(args) : closestCenter(args);
 
-export function RowReorder({ items, onMove, children, className = "", disabled = false }: {
-  items: { id: number }[];
-  onMove: (from: number, to: number) => Promise<void>;
+export function RowReorder<Id extends UniqueIdentifier>({ items, onMove, children, className = "", disabled = false }: {
+  items: { id: Id }[];
+  onMove: (from: Id, to: Id) => void | Promise<void>;
   children: ReactNode;
   className?: string;
   disabled?: boolean;
@@ -26,9 +26,12 @@ export function RowReorder({ items, onMove, children, className = "", disabled =
       autoScroll={{ canScroll: el => el.scrollHeight > el.clientHeight }}
       onDragEnd={async ({ active, over }) => {
         if (disabled || saving || !over || active.id === over.id) return;
+        const from = items.find(item => item.id === active.id);
+        const to = items.find(item => item.id === over.id);
+        if (!from || !to) return;
         setSaving(true);
         try {
-          await onMove(Number(active.id), Number(over.id));
+          await onMove(from.id, to.id);
         } finally {
           setSaving(false);
         }
@@ -41,7 +44,7 @@ export function RowReorder({ items, onMove, children, className = "", disabled =
   );
 }
 
-export function RowReorderHandle({ id, name }: { id: number; name: string }) {
+export function RowReorderHandle({ id, name }: { id: UniqueIdentifier; name: string }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging, isOver, activeIndex, index } = useSortable({ id });
   // HeroUI 管理表格行；按钮接收手势，整行作为放置目标。
   const attach = useCallback((button: HTMLButtonElement | null) => {

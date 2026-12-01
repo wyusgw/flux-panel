@@ -1,10 +1,13 @@
 package com.admin.controller;
 
 import com.admin.common.dto.ResetFlowDto;
+import com.admin.common.interceptor.JwtInterceptor;
 import com.admin.common.utils.JwtUtil;
+import com.admin.common.lang.R;
 import com.admin.entity.User;
 import com.admin.service.DemoChangeService;
 import com.admin.service.UserService;
+import com.admin.service.ViteConfigService;
 import com.admin.service.impl.UserServiceImpl;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import org.junit.jupiter.api.AfterEach;
@@ -101,6 +104,29 @@ class LimitedAdminGuardTest {
         params.put("id", 2);
 
         assertEquals(0, controller.commit(params).getCode());
+    }
+
+    @Test
+    void configUpdatesAreLimitedToKeysOnTheAssignedPage() {
+        ViteConfigController controller = new ViteConfigController();
+        ViteConfigService configs = mock(ViteConfigService.class);
+        ReflectionTestUtils.setField(controller, "viteConfigService", configs);
+        when(configs.updateConfigs(any())).thenReturn(R.ok());
+        var request = new MockHttpServletRequest();
+        request.setAttribute(JwtInterceptor.AUTHENTICATED_USER, user(1, 0, "pushNotification"));
+        var notification = Map.of("telegram_bot_token", "fixture");
+        var payment = Map.of("payment_config_json", "[]");
+        assertEquals(403, controller.updateConfigs(
+                Map.of("telegram_bot_token", "fixture", "payment_config_json", "[]"), request).getCode());
+        assertEquals(403, controller.updateConfigs(Map.of("PAYMENT_CONFIG_JSON ", "[]"), request).getCode());
+        verify(configs, never()).updateConfigs(any());
+        assertEquals(0, controller.updateConfigs(notification, request).getCode());
+
+        request.setAttribute(JwtInterceptor.AUTHENTICATED_USER, user(2, 0, "config"));
+        assertEquals(403, controller.updateConfigs(notification, request).getCode());
+        assertEquals(0, controller.updateConfigs(payment, request).getCode());
+        verify(configs).updateConfigs(notification);
+        verify(configs).updateConfigs(payment);
     }
 
     private UserServiceImpl usersWith(User... records) {

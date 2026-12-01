@@ -1,6 +1,7 @@
 import { ResetFlowDialog } from "@/components/reset-flow-dialog";
-import { OfflineDeploymentDownloads, type OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
-import { CopyableCommand } from "@/components/copyable-command";
+import { Collapse } from "@/components/collapse";
+import { OfflineDeploymentDialog } from "@/components/offline-deployment-dialog";
+import type { OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
 import { formatFlow } from "@/utils/format-flow";
 import { showApiFailure } from "@/components/error-dialog";
 import { TipButton } from "@/components/tip-button";
@@ -592,48 +593,50 @@ export default function SingleTunnelPage() {
                     placeholder="留空默认使用服务器 IP / 域名"
                     value={form.entryIps.join('\n')}
                     onChange={(e) => setForm(prev => ({ ...prev, entryIps: e.target.value.split('\n') }))}
-                    classNames={{ input: 'resize-y min-h-[4.5rem]' }}
+                    classNames={{ inputWrapper: 'p-0', input: 'h-[4.5rem] min-h-[calc(2rem-2px)] resize-y px-2 py-1' }}
                   />
 
-                  <Input
-                    labelPlacement="outside-top" size="sm" autoComplete="off"
-                    label={<HelpTooltip content="该设备可分配给转发规则使用的监听端口范围，用 - 连接起止端口，例如 2000-65535；留空时使用默认的 1000-65535">端口范围</HelpTooltip>}
-                    placeholder="1000-65535"
-                    value={portRangeText}
-                    onChange={(e) => {
-                      const text = e.target.value;
-                      setPortRangeText(text);
-                      // 输入形如「起始-结束」时同步到表单；格式不对时保留文字，提交校验时再提示
-                      const parsed = parsePortRange(text);
-                      if (parsed) setForm(prev => ({ ...prev, portSta: parsed[0], portEnd: parsed[1] }));
-                      else if (!text.trim()) setForm(prev => ({ ...prev, portSta: DEFAULT_PORT_STA, portEnd: DEFAULT_PORT_END }));
-                    }}
-                    isInvalid={!!errors.portRange}
-                    errorMessage={errors.portRange}
-                    variant="bordered"
-                  />
-
-                  {form.direction === 'outbound' && (
-                    <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
-                      size="sm"
-                      label={<HelpTooltip content="该设备作为隧道转发出口节点时使用的传输协议">协议</HelpTooltip>}
-                      selectedKeys={[form.protocol]}
-                      onSelectionChange={(keys) => {
-                        const selectedKey = Array.from(keys)[0] as string;
-                        if (selectedKey) {
-                          setForm(prev => ({ ...prev, protocol: selectedKey }));
-                        }
+                  <div>
+                    <Input
+                      labelPlacement="outside-top" size="sm" autoComplete="off"
+                      label={<HelpTooltip content="该设备可分配给转发规则使用的监听端口范围，用 - 连接起止端口，例如 2000-65535；留空时使用默认的 1000-65535">端口范围</HelpTooltip>}
+                      placeholder="1000-65535"
+                      value={portRangeText}
+                      onChange={(e) => {
+                        const text = e.target.value;
+                        setPortRangeText(text);
+                        // 输入形如「起始-结束」时同步到表单；格式不对时保留文字，提交校验时再提示
+                        const parsed = parsePortRange(text);
+                        if (parsed) setForm(prev => ({ ...prev, portSta: parsed[0], portEnd: parsed[1] }));
+                        else if (!text.trim()) setForm(prev => ({ ...prev, portSta: DEFAULT_PORT_STA, portEnd: DEFAULT_PORT_END }));
                       }}
+                      isInvalid={!!errors.portRange}
+                      errorMessage={errors.portRange}
                       variant="bordered"
-                    >
-                      <SelectItem key="tls">TLS</SelectItem>
-                      <SelectItem key="wss">WSS</SelectItem>
-                      <SelectItem key="tcp">TCP</SelectItem>
-                      <SelectItem key="mtls">MTLS</SelectItem>
-                      <SelectItem key="mwss">MWSS</SelectItem>
-                      <SelectItem key="mtcp">MTCP</SelectItem>
-                    </Select>
-                  )}
+                    />
+
+                    <Collapse isOpen={form.direction === 'outbound'} contentClassName="pt-3">
+                      <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
+                        size="sm"
+                        label={<HelpTooltip content="该设备作为隧道转发出口节点时使用的传输协议">协议</HelpTooltip>}
+                        selectedKeys={[form.protocol]}
+                        onSelectionChange={(keys) => {
+                          const selectedKey = Array.from(keys)[0] as string;
+                          if (selectedKey) {
+                            setForm(prev => ({ ...prev, protocol: selectedKey }));
+                          }
+                        }}
+                        variant="bordered"
+                      >
+                        <SelectItem key="tls">TLS</SelectItem>
+                        <SelectItem key="wss">WSS</SelectItem>
+                        <SelectItem key="tcp">TCP</SelectItem>
+                        <SelectItem key="mtls">MTLS</SelectItem>
+                        <SelectItem key="mwss">MWSS</SelectItem>
+                        <SelectItem key="mtcp">MTCP</SelectItem>
+                      </Select>
+                    </Collapse>
+                  </div>
 
                   <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                     size="sm"
@@ -664,45 +667,13 @@ export default function SingleTunnelPage() {
         </ModalContent>
       </Modal>
 
-      <Modal isOpen={offlineModalOpen} onOpenChange={setOfflineModalOpen} size="lg" scrollBehavior="outside" backdrop="opaque" placement="center">
-        <ModalContent>
-          {(onClose) => (
-            <>
-              <ModalHeader className="flex items-center gap-2">
-                <svg className="w-6 h-6 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="11" fill="#6f9bff" />
-                  <circle cx="12" cy="7.4" r="1.5" fill="#15161a" />
-                  <rect x="10.7" y="10.2" width="2.6" height="7.6" rx="1.3" fill="#15161a" />
-                </svg>
-                <h2 className="text-lg font-semibold">离线部署</h2>
-              </ModalHeader>
-              <ModalBody>
-                <div className="space-y-4 text-sm">
-                  <OfflineDeploymentDownloads urls={offlineInfo?.downloadUrls} onCopy={copyToClipboard} />
-
-                  <div className="border-t border-default-100 pt-3">
-                    <CopyableCommand
-                      label={`『${offlineTitle}』的离线对接命令`}
-                      command={offlineInfo?.offlineCommand}
-                      onCopy={command => copyToClipboard(command, '已复制离线对接命令')}
-                    />
-                  </div>
-
-                  <p className="text-default-500 text-xs leading-relaxed">
-                    {offlineInfo?.downloadUrls.offlineScript
-                      ? '将离线包上传到目标机器，保留原文件名或改名为 offline.zip，在离线包所在目录运行以上命令。如果包内缺少脚本，请将单独下载的 offline.sh 放到离线包旁边。'
-                      : '将离线包上传到目标机器并重命名为 offline.zip，再在离线包所在目录运行以上命令。'}
-                  </p>
-                  <p className="text-default-400 text-xs">提示：离线安装依赖 unzip 命令，请自行安装。</p>
-                </div>
-              </ModalBody>
-              <ModalFooter>
-                <Button size="sm" color="primary" onPress={onClose}>知道了</Button>
-              </ModalFooter>
-            </>
-          )}
-        </ModalContent>
-      </Modal>
+      <OfflineDeploymentDialog
+        isOpen={offlineModalOpen}
+        onOpenChange={setOfflineModalOpen}
+        title={offlineTitle}
+        info={offlineInfo}
+        onCopy={copyToClipboard}
+      />
 
       <ConfirmDialog
         isOpen={deleteModalOpen}
@@ -720,7 +691,6 @@ export default function SingleTunnelPage() {
         title="重置 Token"
         message={<>确定要重置设备 {resetTarget?.name} 的 Token 吗？重置后原有 Token 将立即失效，需要重新在设备上执行安装命令，才能恢复连接。</>}
         confirmText="确定"
-        confirmColor="danger"
         onConfirm={confirmResetSecret}
         loading={resetLoading}
       />

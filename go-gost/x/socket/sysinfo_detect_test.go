@@ -1,6 +1,29 @@
 package socket
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestSystemInfoReportsOnlySampledTrafficCounters(t *testing.T) {
+	for _, sample := range []*NetworkStats{nil, {BytesReceived: 0, BytesTransmitted: 42}} {
+		payload, err := json.Marshal(SystemInfo{NetworkStats: sample})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(payload, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if sample == nil {
+			if fields["bytes_received"] != nil || fields["bytes_transmitted"] != nil {
+				t.Fatalf("unavailable counters were reported: %s", payload)
+			}
+		} else if string(fields["bytes_received"]) != "0" || string(fields["bytes_transmitted"]) != "42" {
+			t.Fatalf("sampled counters were not reported: %s", payload)
+		}
+	}
+}
 
 func TestOSFromRelease(t *testing.T) {
 	cases := []struct {

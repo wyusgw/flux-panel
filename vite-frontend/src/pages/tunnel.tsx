@@ -1,4 +1,5 @@
 import { TipButton } from "@/components/tip-button";
+import { Collapse } from "@/components/collapse";
 import { QuestionCircleOutlined, DeleteOutlined, EditOutlined } from "@/components/ant-icons";
 import { useState, useEffect } from "react";
 import { ToolbarAddIcon } from "@/components/toolbar-icons";
@@ -771,57 +772,52 @@ export default function TunnelPage() {
                       ))}
                     </Select>
 
-                    <div className="grid grid-cols-2 gap-3">
-                      <Input labelPlacement="outside-top"
-                        size="sm" autoComplete="off"
-                        label={<HelpTooltip content="IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。">TCP监听地址</HelpTooltip>}
-                        placeholder="请输入TCP监听地址"
-                        value={form.tcpListenAddr}
-                        onChange={(e) => setForm(prev => ({ ...prev, tcpListenAddr: e.target.value }))}
-                        isInvalid={!!errors.tcpListenAddr}
-                        errorMessage={errors.tcpListenAddr}
-                        variant="bordered"
-                        startContent={
-                          <div className="pointer-events-none flex items-center">
-                            <span className="text-default-400 text-small">TCP</span>
-                          </div>
-                        }
-                      />
+                    <div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <Input labelPlacement="outside-top"
+                          size="sm" autoComplete="off"
+                          label={<HelpTooltip content="IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。">TCP监听地址</HelpTooltip>}
+                          placeholder="请输入TCP监听地址"
+                          value={form.tcpListenAddr}
+                          onChange={(e) => setForm(prev => ({ ...prev, tcpListenAddr: e.target.value }))}
+                          isInvalid={!!errors.tcpListenAddr}
+                          errorMessage={errors.tcpListenAddr}
+                          variant="bordered"
+                          startContent={
+                            <div className="pointer-events-none flex items-center">
+                              <span className="text-default-400 text-small">TCP</span>
+                            </div>
+                          }
+                        />
 
-                      <Input labelPlacement="outside-top"
-                        size="sm" autoComplete="off"
-                        label={<HelpTooltip content="IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。">UDP监听地址</HelpTooltip>}
-                        placeholder="请输入UDP监听地址"
-                        value={form.udpListenAddr}
-                        onChange={(e) => setForm(prev => ({ ...prev, udpListenAddr: e.target.value }))}
-                        isInvalid={!!errors.udpListenAddr}
-                        errorMessage={errors.udpListenAddr}
-                        variant="bordered"
-                        startContent={
-                          <div className="pointer-events-none flex items-center">
-                            <span className="text-default-400 text-small">UDP</span>
-                          </div>
-                        }
-                      />
-                    </div>
+                        <Input labelPlacement="outside-top"
+                          size="sm" autoComplete="off"
+                          label={<HelpTooltip content="IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。">UDP监听地址</HelpTooltip>}
+                          placeholder="请输入UDP监听地址"
+                          value={form.udpListenAddr}
+                          onChange={(e) => setForm(prev => ({ ...prev, udpListenAddr: e.target.value }))}
+                          isInvalid={!!errors.udpListenAddr}
+                          errorMessage={errors.udpListenAddr}
+                          variant="bordered"
+                          startContent={
+                            <div className="pointer-events-none flex items-center">
+                              <span className="text-default-400 text-small">UDP</span>
+                            </div>
+                          }
+                        />
+                      </div>
 
-                    {/* 隧道转发时显示出口网卡配置 */}
-                    {form.type === 2 && (
-                      <Input labelPlacement="outside-top"
-                        size="sm" autoComplete="off"
-                        label={<HelpTooltip content="用于多IP服务器指定使用那个IP和出口服务器通讯，不懂的默认为空就行">出口网卡名或IP</HelpTooltip>}
-                        placeholder="请输入出口网卡名或IP"
-                        value={form.interfaceName}
-                        onChange={(e) => setForm(prev => ({ ...prev, interfaceName: e.target.value }))}
-                        isInvalid={!!errors.interfaceName}
-                        errorMessage={errors.interfaceName}
-                        variant="bordered"
-                      />
-                    )}
-
-                    {/* 隧道转发时显示出口配置 */}
-                    {form.type === 2 && (
-                      <>
+                      <Collapse isOpen={form.type === 2} contentClassName="space-y-3 pt-3">
+                        <Input labelPlacement="outside-top"
+                          size="sm" autoComplete="off"
+                          label={<HelpTooltip content="用于多IP服务器指定使用那个IP和出口服务器通讯，不懂的默认为空就行">出口网卡名或IP</HelpTooltip>}
+                          placeholder="请输入出口网卡名或IP"
+                          value={form.interfaceName}
+                          onChange={(e) => setForm(prev => ({ ...prev, interfaceName: e.target.value }))}
+                          isInvalid={!!errors.interfaceName}
+                          errorMessage={errors.interfaceName}
+                          variant="bordered"
+                        />
                         <Divider />
                         <h3 className="text-lg font-semibold">出口配置</h3>
 
@@ -865,16 +861,16 @@ export default function TunnelPage() {
                           isDisabled={isEdit}
                         >
                           {nodes.map((node) => (
-                            <SelectItem 
+                            <SelectItem
                               key={node.id}
                               textValue={`${node.name} (${node.status === 1 ? '在线' : '离线'})`}
                             >
                               <div className="flex items-center justify-between">
                                 <span>{node.name}</span>
                                 <div className="flex items-center gap-2">
-                                  <Chip 
-                                    color={node.status === 1 ? 'success' : 'danger'} 
-                                    variant="light" 
+                                  <Chip
+                                    color={node.status === 1 ? 'success' : 'danger'}
+                                    variant="light"
                                     size="sm"
                                   >
                                     {node.status === 1 ? '在线' : '离线'}
@@ -889,8 +885,8 @@ export default function TunnelPage() {
                             </SelectItem>
                           ))}
                         </Select>
-                      </>
-                    )}
+                      </Collapse>
+                    </div>
 
                   </div>
                 </ModalBody>

@@ -1,5 +1,5 @@
 import { LoginOutlined, LogoutOutlined } from "@/components/ant-icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { UserIcon } from "@/components/icons";
 
 export const LogoutIcon = ({ className = 'w-3.5 h-3.5' }: { className?: string }) => (
@@ -27,6 +27,7 @@ const ChipMenu = ({
   onItemClick: () => void;
 }) => {
   const [open, setOpen] = useState(false);
+  const menuId = useId();
   // 用户名这一块是否高亮；与头像图标（菜单展开时高亮）互斥，同一时间只有一边显示聚焦
   const [nameActive, setNameActive] = useState(false);
   const hovering = useRef(false);
@@ -90,20 +91,19 @@ const ChipMenu = ({
           aria-label="用户菜单"
           aria-haspopup="menu"
           aria-expanded={open}
+          aria-controls={menuId}
           onFocus={() => setNameActive(false)}
           onClick={() => openMenu(hovering.current || !open)}
         >
           <UserIcon className="w-4 h-4" />
         </button>
-        {open && (
-          <div className="user-menu-popover">
-            <div className="user-menu-panel" role="menu">
-              <button type="button" role="menuitem" className="user-menu-item" onClick={() => { setOpen(false); onItemClick(); }}>
-                {itemIcon}{itemLabel}
-              </button>
-            </div>
+        <div className="user-menu-popover" {...(!open ? { inert: '' } : {})}>
+          <div id={menuId} className="user-menu-panel" role="menu">
+            <button type="button" role="menuitem" className="user-menu-item" onClick={() => { setOpen(false); onItemClick(); }}>
+              {itemIcon}{itemLabel}
+            </button>
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

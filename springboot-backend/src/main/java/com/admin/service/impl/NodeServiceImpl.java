@@ -879,27 +879,9 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     }
 
     private static String buildOfflineCommand(String installSettings, String arguments) {
-        return """
-                (
-                  bundle=offline.zip
-                  if [ ! -f "$bundle" ]; then
-                    case "$(uname -m)" in
-                      x86_64|amd64) bundle=flux-panel-offline-amd64.zip ;;
-                      aarch64|arm64) bundle=flux-panel-offline-arm64.zip ;;
-                      *) echo "当前机器架构没有对应的离线包" >&2; exit 1 ;;
-                    esac
-                  fi
-                  [ -f "$bundle" ] || { echo "未找到离线包：$bundle" >&2; exit 1; }
-                  workdir=$(mktemp -d "${TMPDIR:-/tmp}/flux-panel-offline.XXXXXX") || exit 1
-                  trap 'rm -rf -- "$workdir"' EXIT
-                  unzip -q "$bundle" -d "$workdir" || exit 1
-                  if [ ! -f "$workdir/offline.sh" ]; then
-                    [ -f ./offline.sh ] || { echo "离线包缺少 offline.sh，请单独下载并放到离线包旁边" >&2; exit 1; }
-                    cp ./offline.sh "$workdir/offline.sh" || exit 1
-                  fi
-                  %s bash "$workdir/offline.sh"%s
-                )
-                """.formatted(installSettings, arguments).stripTrailing();
+        String directory = "/run/flux-panel-offline";
+        return "unzip -d " + directory + " -o offline.zip gost offline.sh && "
+                + installSettings + " bash " + directory + "/offline.sh" + arguments;
     }
 
     /** 面板地址只允许主机名、IP（含 IPv6 方括号）、冒号和端口，其余字符一律拒绝，避免拼进安装命令后被当成 shell 语法 */

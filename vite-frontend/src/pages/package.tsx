@@ -1,5 +1,6 @@
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
+import { Collapse } from "@/components/collapse";
 import { useState, useEffect } from "react";
 import { ToolbarAddIcon, ToolbarDeleteIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -442,37 +443,41 @@ export default function PackagePlanPage() {
                     endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground">元</span>}
                   />
 
-                  <Select labelPlacement="outside-top"
-                    size="sm"
-                    label={<HelpTooltip content={"不限时流量包：覆盖用户组、流量、规则数并清零已用流量，不限时间\n不限时流量包（可叠加）：只把流量加到用户当前的流量额度上，其它不变\n日付 / 周付：按时长倍数顺延天数（周付每倍 7 天）\n月付 / 半年付 / 一年付：按时长倍数顺延自然月（每倍 1 / 6 / 12 个月）"}>类型</HelpTooltip>}
-                    selectedKeys={form.type ? [form.type] : []}
-                    onSelectionChange={(keys) => {
-                      const value = Array.from(keys)[0] as string;
-                      if (value) setForm(prev => ({ ...prev, type: value }));
-                    }}
-                    isInvalid={!!errors.type}
-                    errorMessage={errors.type}
-                    variant="bordered"
-                  >
-                    {PACKAGE_TYPE_OPTIONS.map(option => (
-                      <SelectItem key={option.key}>{option.label}</SelectItem>
-                    ))}
-                  </Select>
-
-                  {isDurationType(form.type) && (
-                    <Input labelPlacement="outside-top"
-                      size="sm" autoComplete="off"
-                      label={<HelpTooltip content={`${DURATION_TYPE_TIPS[form.type as keyof typeof DURATION_TYPE_TIPS] ?? ''}，从当前到期时间与现在中较晚的一个开始`}>时长倍数</HelpTooltip>}
-                      type="number"
-                      value={form.durationDays.toString()}
-                      onChange={(e) => setForm(prev => ({ ...prev, durationDays: parseInt(e.target.value) || 0 }))}
-                      isInvalid={!!errors.durationDays}
-                      errorMessage={errors.durationDays}
+                  <div>
+                    <Select labelPlacement="outside-top"
+                      size="sm"
+                      label={<HelpTooltip content={"不限时流量包：覆盖用户组、流量、规则数并清零已用流量，不限时间\n不限时流量包（可叠加）：只把流量加到用户当前的流量额度上，其它不变\n日付 / 周付：按时长倍数顺延天数（周付每倍 7 天）\n月付 / 半年付 / 一年付：按时长倍数顺延自然月（每倍 1 / 6 / 12 个月）"}>类型</HelpTooltip>}
+                      selectedKeys={form.type ? [form.type] : []}
+                      onSelectionChange={(keys) => {
+                        const value = Array.from(keys)[0] as string;
+                        if (value) setForm(prev => ({ ...prev, type: value }));
+                      }}
+                      isInvalid={!!errors.type}
+                      errorMessage={errors.type}
                       variant="bordered"
-                      classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
-                      endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground whitespace-nowrap">{DURATION_TYPE_UNITS[form.type as keyof typeof DURATION_TYPE_UNITS]}</span>}
-                    />
-                  )}
+                    >
+                      {PACKAGE_TYPE_OPTIONS.map(option => (
+                        <SelectItem key={option.key}>{option.label}</SelectItem>
+                      ))}
+                    </Select>
+
+                    <Collapse isOpen={isDurationType(form.type)}>
+                      <div className="pt-3">
+                        <Input labelPlacement="outside-top"
+                          size="sm" autoComplete="off"
+                          label={<HelpTooltip content={`${DURATION_TYPE_TIPS[form.type as keyof typeof DURATION_TYPE_TIPS] ?? ''}，从当前到期时间与现在中较晚的一个开始`}>时长倍数</HelpTooltip>}
+                          type="number"
+                          value={form.durationDays.toString()}
+                          onChange={(e) => setForm(prev => ({ ...prev, durationDays: parseInt(e.target.value) || 0 }))}
+                          isInvalid={!!errors.durationDays}
+                          errorMessage={errors.durationDays}
+                          variant="bordered"
+                          classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
+                          endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground whitespace-nowrap">{DURATION_TYPE_UNITS[form.type as keyof typeof DURATION_TYPE_UNITS]}</span>}
+                        />
+                      </div>
+                    </Collapse>
+                  </div>
 
                   <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                     size="sm"
@@ -491,99 +496,103 @@ export default function PackagePlanPage() {
                     ))}
                   </Select>
 
-                  <Input labelPlacement="outside-top"
-                    size="sm" autoComplete="off"
-                    label={<HelpTooltip content="购买后套餐的可用流量，0 为不限流量">流量</HelpTooltip>}
-                    type="number"
-                    value={form.traffic.toString()}
-                    onChange={(e) => setForm(prev => ({ ...prev, traffic: parseInt(e.target.value) || 0 }))}
-                    isInvalid={!!errors.traffic}
-                    errorMessage={errors.traffic}
-                    variant="bordered"
-                    classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
-                    endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground">GiB</span>}
-                  />
+                  <div>
+                    <Input labelPlacement="outside-top"
+                      size="sm" autoComplete="off"
+                      label={<HelpTooltip content="购买后套餐的可用流量，0 为不限流量">流量</HelpTooltip>}
+                      type="number"
+                      value={form.traffic.toString()}
+                      onChange={(e) => setForm(prev => ({ ...prev, traffic: parseInt(e.target.value) || 0 }))}
+                      isInvalid={!!errors.traffic}
+                      errorMessage={errors.traffic}
+                      variant="bordered"
+                      classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
+                      endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground">GiB</span>}
+                    />
 
-                  {/* 可叠加流量包只加流量，规则数、限速、流量重置不生效，不显示 */}
-                  {form.type !== 'traffic_stack' && (
-                    <>
-                      <Input labelPlacement="outside-top"
-                        size="sm" autoComplete="off"
-                        label={<HelpTooltip content="购买后可创建的最大转发规则数，0 为不限规则数">最大规则数</HelpTooltip>}
-                        type="number"
-                        value={form.maxRules.toString()}
-                        onChange={(e) => setForm(prev => ({ ...prev, maxRules: parseInt(e.target.value) || 0 }))}
-                        isInvalid={!!errors.maxRules}
-                        errorMessage={errors.maxRules}
-                        variant="bordered"
-                        classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
-                        endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground">条</span>}
-                      />
+                    {/* 可叠加流量包只加流量，规则数、限速、流量重置不生效，不显示 */}
+                    <Collapse isOpen={form.type !== 'traffic_stack'}>
+                      <div className="space-y-3 pt-3">
+                        <Input labelPlacement="outside-top"
+                          size="sm" autoComplete="off"
+                          label={<HelpTooltip content="购买后可创建的最大转发规则数，0 为不限规则数">最大规则数</HelpTooltip>}
+                          type="number"
+                          value={form.maxRules.toString()}
+                          onChange={(e) => setForm(prev => ({ ...prev, maxRules: parseInt(e.target.value) || 0 }))}
+                          isInvalid={!!errors.maxRules}
+                          errorMessage={errors.maxRules}
+                          variant="bordered"
+                          classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
+                          endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground">条</span>}
+                        />
 
-                      <Input labelPlacement="outside-top"
-                        size="sm" autoComplete="off"
-                        label={<HelpTooltip content="该套餐用户的限速，0 为不限速，不同转发规则的限速可叠加">用户限速</HelpTooltip>}
-                        type="number"
-                        value={form.userSpeedLimit.toString()}
-                        onChange={(e) => setForm(prev => ({ ...prev, userSpeedLimit: parseInt(e.target.value) || 0 }))}
-                        isInvalid={!!errors.userSpeedLimit}
-                        errorMessage={errors.userSpeedLimit}
-                        variant="bordered"
-                        classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
-                        endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground">Mbps</span>}
-                      />
+                        <Input labelPlacement="outside-top"
+                          size="sm" autoComplete="off"
+                          label={<HelpTooltip content="该套餐用户的限速，0 为不限速，不同转发规则的限速可叠加">用户限速</HelpTooltip>}
+                          type="number"
+                          value={form.userSpeedLimit.toString()}
+                          onChange={(e) => setForm(prev => ({ ...prev, userSpeedLimit: parseInt(e.target.value) || 0 }))}
+                          isInvalid={!!errors.userSpeedLimit}
+                          errorMessage={errors.userSpeedLimit}
+                          variant="bordered"
+                          classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
+                          endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground">Mbps</span>}
+                        />
 
-                      <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
-                        size="sm"
-                        label={<HelpTooltip content="用户购买或续费该套餐时，会把这里的流量重置设置写入该用户；选择「沿用用户设置」则不修改用户原有的重置设置">流量重置</HelpTooltip>}
-                        selectedKeys={[customReset ? 'custom' : form.flowResetTime < 0 ? 'inherit' : form.flowResetTime.toString()]}
-                        onSelectionChange={(keys) => {
-                          const value = Array.from(keys)[0] as string;
-                          if (!value) return;
-                          if (value === 'custom') {
-                            // 选择「自定义」：沿用当前已选的重置日（原先是「沿用」或「不重置」则默认每月 1 日），重置时刻由下方输入框决定
-                            setCustomReset(true);
-                            setForm(prev => ({ ...prev, flowResetTime: prev.flowResetTime > 0 ? prev.flowResetTime : 1 }));
-                          } else {
-                            // 选择固定的每月几号、「不重置」或「沿用用户设置」：重置时刻恢复为默认 0 点
-                            setCustomReset(false);
-                            setForm(prev => ({ ...prev, flowResetTime: value === 'inherit' ? -1 : Number(value), flowResetClock: '00:00' }));
-                          }
-                        }}
-                        variant="bordered"
-                      >
-                        <>
-                          <SelectItem key="inherit" textValue="沿用用户设置">沿用用户设置</SelectItem>
-                          <SelectItem key="0" textValue="不重置">不重置</SelectItem>
-                          <SelectItem key="custom" textValue="自定义">自定义</SelectItem>
-                          {Array.from({ length: PRESET_RESET_DAYS }, (_, i) => i + 1).map(day => (
-                            <SelectItem key={day.toString()} textValue={`每月${day}号`}>每月{day}号</SelectItem>
-                          ))}
-                        </>
-                      </Select>
-
-                      {customReset && (
-                        <>
-                          <div>
-                            <p className="pb-1.5 text-sm font-semibold text-foreground">自定义重置日期</p>
-                            <DayOfMonthPicker
-                              size="sm"
-                              value={String(form.flowResetTime)}
-                              onChange={(value) => setForm(prev => ({ ...prev, flowResetTime: Number(value) }))}
-                            />
-                          </div>
-                          <Input labelPlacement="outside-top"
-                            size="sm" autoComplete="off"
-                            label="自定义重置时刻"
-                            type="time"
-                            value={form.flowResetClock}
-                            onChange={(e) => setForm(prev => ({ ...prev, flowResetClock: e.target.value || '00:00' }))}
+                        <div>
+                          <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
+                            size="sm"
+                            label={<HelpTooltip content="用户购买或续费该套餐时，会把这里的流量重置设置写入该用户；选择「沿用用户设置」则不修改用户原有的重置设置">流量重置</HelpTooltip>}
+                            selectedKeys={[customReset ? 'custom' : form.flowResetTime < 0 ? 'inherit' : form.flowResetTime.toString()]}
+                            onSelectionChange={(keys) => {
+                              const value = Array.from(keys)[0] as string;
+                              if (!value) return;
+                              if (value === 'custom') {
+                                // 选择「自定义」：沿用当前已选的重置日（原先是「沿用」或「不重置」则默认每月 1 日），重置时刻由下方输入框决定
+                                setCustomReset(true);
+                                setForm(prev => ({ ...prev, flowResetTime: prev.flowResetTime > 0 ? prev.flowResetTime : 1 }));
+                              } else {
+                                // 选择固定的每月几号、「不重置」或「沿用用户设置」：重置时刻恢复为默认 0 点
+                                setCustomReset(false);
+                                setForm(prev => ({ ...prev, flowResetTime: value === 'inherit' ? -1 : Number(value), flowResetClock: '00:00' }));
+                              }
+                            }}
                             variant="bordered"
-                          />
-                        </>
-                      )}
-                    </>
-                  )}
+                          >
+                            <>
+                              <SelectItem key="inherit" textValue="沿用用户设置">沿用用户设置</SelectItem>
+                              <SelectItem key="0" textValue="不重置">不重置</SelectItem>
+                              <SelectItem key="custom" textValue="自定义">自定义</SelectItem>
+                              {Array.from({ length: PRESET_RESET_DAYS }, (_, i) => i + 1).map(day => (
+                                <SelectItem key={day.toString()} textValue={`每月${day}号`}>每月{day}号</SelectItem>
+                              ))}
+                            </>
+                          </Select>
+
+                          <Collapse isOpen={customReset}>
+                            <div className="space-y-3 pt-3">
+                              <div>
+                                <p className="pb-1.5 text-sm font-semibold text-foreground">自定义重置日期</p>
+                                <DayOfMonthPicker
+                                  size="sm"
+                                  value={String(form.flowResetTime)}
+                                  onChange={(value) => setForm(prev => ({ ...prev, flowResetTime: Number(value) }))}
+                                />
+                              </div>
+                              <Input labelPlacement="outside-top"
+                                size="sm" autoComplete="off"
+                                label="自定义重置时刻"
+                                type="time"
+                                value={form.flowResetClock}
+                                onChange={(e) => setForm(prev => ({ ...prev, flowResetClock: e.target.value || '00:00' }))}
+                                variant="bordered"
+                              />
+                            </div>
+                          </Collapse>
+                        </div>
+                      </div>
+                    </Collapse>
+                  </div>
                 </div>
               </ModalBody>
               <ModalFooter>
@@ -605,28 +614,24 @@ export default function PackagePlanPage() {
         loading={deleteLoading}
       />
 
-      <Modal isOpen={pushTarget !== null} onOpenChange={(open) => { if (!open) setPushTarget(null); }} size="sm" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "max-w-[416px]" }}>
-        <ModalContent>
-          {(onClose) => (
-            <>
-              <ModalHeader>推送套餐更新: {pushTarget?.name} (#{pushTarget?.id})</ModalHeader>
-              <ModalBody className="py-0">
-                <p className="text-sm text-foreground">将套餐的以下属性，推送给持有此套餐的用户？</p>
-                <div className="flex flex-col gap-3 pt-2">
-                  <Checkbox size="sm" isSelected={pushOptions.flow} onValueChange={(v) => setPushOptions(prev => ({ ...prev, flow: v }))}>更新可用流量</Checkbox>
-                  <Checkbox size="sm" isSelected={pushOptions.group} onValueChange={(v) => setPushOptions(prev => ({ ...prev, group: v }))}>更新用户组</Checkbox>
-                  <Checkbox size="sm" isSelected={pushOptions.rules} onValueChange={(v) => setPushOptions(prev => ({ ...prev, rules: v }))}>更新最大规则数</Checkbox>
-                  <Checkbox size="sm" isSelected={pushOptions.limits} onValueChange={(v) => setPushOptions(prev => ({ ...prev, limits: v }))}>更新限速</Checkbox>
-                </div>
-              </ModalBody>
-              <ModalFooter>
-                <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={confirmPush} isLoading={pushLoading}>确定</Button>
-              </ModalFooter>
-            </>
-          )}
-        </ModalContent>
-      </Modal>
+      <ConfirmDialog
+        isOpen={pushTarget !== null}
+        onOpenChange={(open) => { if (!open) setPushTarget(null); }}
+        title={pushTarget ? `推送套餐更新: ${pushTarget.name} (#${pushTarget.id})` : '推送套餐更新'}
+        message={(
+          <>
+            <p>将套餐的以下属性，推送给持有此套餐的用户？</p>
+            <div className="flex flex-col gap-3 pt-2">
+              <Checkbox size="sm" isSelected={pushOptions.flow} onValueChange={(v) => setPushOptions(prev => ({ ...prev, flow: v }))}>更新可用流量</Checkbox>
+              <Checkbox size="sm" isSelected={pushOptions.group} onValueChange={(v) => setPushOptions(prev => ({ ...prev, group: v }))}>更新用户组</Checkbox>
+              <Checkbox size="sm" isSelected={pushOptions.rules} onValueChange={(v) => setPushOptions(prev => ({ ...prev, rules: v }))}>更新最大规则数</Checkbox>
+              <Checkbox size="sm" isSelected={pushOptions.limits} onValueChange={(v) => setPushOptions(prev => ({ ...prev, limits: v }))}>更新限速</Checkbox>
+            </div>
+          </>
+        )}
+        onConfirm={confirmPush}
+        loading={pushLoading}
+      />
 
       <ConfirmDialog
         isOpen={batchDeleteModalOpen}

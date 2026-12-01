@@ -592,7 +592,7 @@ CREATE TABLE `user_tunnel` (
 CREATE TABLE `config` (
   `id` int(10) NOT NULL,
   `name` varchar(200) NOT NULL,
-  `value` varchar(200) NOT NULL,
+  `value` longtext NOT NULL,
   `time` bigint(20) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

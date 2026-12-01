@@ -1,5 +1,9 @@
-import { FileAddOutlined } from "@/components/ant-icons";
-import { useState, useEffect } from 'react';
+import { DeleteOutlined, EditOutlined, FileAddOutlined, RightOutlined } from "@/components/ant-icons";
+import { Collapse } from "@/components/collapse";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
+import { arrayMove } from '@dnd-kit/sortable';
+import { useState, useEffect, useId, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -14,8 +18,9 @@ import { showApiFailure } from '@/components/error-dialog';
 import { updateConfigs } from '@/api';
 
 import { isAdmin } from '@/utils/auth';
-import { getCachedConfigs, clearConfigCache, updateSiteConfig } from '@/config/site';
+import { getCachedConfigs, getCachedConfigSync, clearConfigCache, updateSiteConfig } from '@/config/site';
 import { HelpTooltip } from '@/components/help-tooltip';
+import { FieldLabel, UnitField } from '@/components/form-field';
 import { DayOfMonthPicker } from '@/components/day-of-month-picker';
 import { EmptyState } from "@/components/empty-state";
 import { ToastWarningIcon } from '@/components/toast-icons';
@@ -43,6 +48,40 @@ interface PaymentChannel {
   config?: Record<string, string>;
 }
 
+const MAX_EPAY_PAY_TYPE_LENGTH = 20;
+
+function parsePaymentChannelDraft(text: string): PaymentChannel[] {
+  const channels = JSON.parse(text);
+  if (!Array.isArray(channels)) throw new Error('支付渠道配置必须是 JSON 数组');
+
+  const ids = new Set<string>();
+  for (const [index, channel] of channels.entries()) {
+    if (!channel || typeof channel !== 'object' || Array.isArray(channel)
+      || typeof channel.id !== 'string' || !channel.id.trim() || channel.id.length > 64
+      || typeof channel.type !== 'string' || !channel.type.trim() || typeof channel.enabled !== 'boolean'
+      || (channel.payTypes != null && (!Array.isArray(channel.payTypes) || channel.payTypes.some((type: unknown) => typeof type !== 'string')))
+      || (channel.config != null && (typeof channel.config !== 'object' || Array.isArray(channel.config)
+        || Object.values(channel.config).some(value => value != null && typeof value === 'object')))) {
+      throw new Error(`第 ${index + 1} 个渠道的格式有误，请检查 id、type、enabled 和配置字段`);
+    }
+    if (ids.has(channel.id)) throw new Error(`第 ${index + 1} 个渠道的 ID 重复`);
+    ids.add(channel.id);
+    if (channel.type === 'epay') {
+      const payTypes: string[] = channel.payTypes ?? [];
+      if (payTypes.length > 1) {
+        throw new Error(`第 ${index + 1} 个易支付渠道只能设置一种付款方式`);
+      }
+      if (payTypes.some(value => Array.from(value.trim()).length > MAX_EPAY_PAY_TYPE_LENGTH)) {
+        throw new Error(`第 ${index + 1} 个易支付渠道的付款方式值不能超过 ${MAX_EPAY_PAY_TYPE_LENGTH} 个字符`);
+      }
+    }
+    if (typeof channel.name !== 'string' || !channel.name.trim() || Array.from(channel.name).length > 100) {
+      throw new Error(`第 ${index + 1} 个渠道的名称须为 1 至 100 个字符`);
+    }
+  }
+  return channels;
+}
+
 interface ChannelField {
   key: string;
   label: string;
@@ -56,8 +95,8 @@ interface ChannelField {
 const CHANNEL_FIELDS: Record<string, ChannelField[]> = {
   epay: [
     { key: 'url', label: 'URL', help: '易支付接口地址，例如 https://pay.example.com', required: true },
-    { key: 'pid', label: 'PID / 商户号', required: true },
-    { key: 'secret', label: '商户密钥', password: true, required: true }
+    { key: 'pid', label: 'PID / 商户号', placeholder: '只有部分支付类型需要填写', required: true },
+    { key: 'secret', label: 'Secret / 密钥', password: true, required: true }
   ],
   epusdt: [
     { key: 'url', label: 'URL', help: 'EPUSDT 服务地址，例如 https://epusdt.example.com', required: true },
@@ -99,6 +138,58 @@ const EPAY_PAY_TYPES = [
   { value: 'qqpay', label: 'QQ钱包' },
   { value: 'usdt', label: 'USDT' }
 ];
+const CUSTOM_EPAY_PAY_TYPE = 'custom';
+
+function singleEpayPayType(payTypes?: string[]) {
+  if (!Array.isArray(payTypes)) return undefined;
+  if (payTypes.length === 1) {
+    return typeof payTypes[0] === 'string' ? payTypes[0].trim() || undefined : undefined;
+  }
+  return payTypes.find(value => EPAY_PAY_TYPES.some(type => type.value === value));
+}
+
+function EPayPaymentOptions({ selection, onChange, customValue, onCustomChange }: {
+  selection?: string;
+  onChange: (selection?: string) => void;
+  customValue: string;
+  onCustomChange: (value: string) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const panelId = useId();
+
+  return (
+    <div className="rounded-md border border-default-200 bg-default-100/30">
+      <button type="button" aria-expanded={isOpen} aria-controls={panelId}
+        onClick={() => setIsOpen(open => !open)}
+        className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-3 text-start text-sm font-medium text-foreground transition-colors hover:bg-default-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none">
+        付款方式
+        <RightOutlined className="collapse-chevron size-3 shrink-0 text-default-500" />
+      </button>
+      <Collapse id={panelId} isOpen={isOpen} contentClassName="px-3 pb-3 pt-1 space-y-2">
+        <Select aria-label="选择付款方式" size="sm" variant="bordered"
+          placeholder="留空則為默認"
+          description="请选择支付服务商已开通的方式"
+          selectionMode="single"
+          isClearable
+          popoverProps={{ placement: 'top' }}
+          selectedKeys={selection ? [selection] : []}
+          onSelectionChange={(keys) => {
+            if (keys !== 'all') {
+              onChange(keys.values().next().value as string | undefined);
+            }
+          }}>
+          {[...EPAY_PAY_TYPES, { value: CUSTOM_EPAY_PAY_TYPE, label: '自定義' }]
+            .map(type => <SelectItem key={type.value}>{type.label}</SelectItem>)}
+        </Select>
+        {selection === CUSTOM_EPAY_PAY_TYPE && (
+          <Input label="付款方式值" labelPlacement="outside-top" size="sm" variant="bordered"
+            autoComplete="off" value={customValue} onValueChange={onCustomChange}
+            description={`輸入易支付服務商提供的 type 值，最多 ${MAX_EPAY_PAY_TYPE_LENGTH} 個字符`} />
+        )}
+      </Collapse>
+    </div>
+  );
+}
 
 const PAYMENT_TYPES: { label: string; value: PaymentChannel['type'] }[] = [
   { label: 'EPay', value: 'epay' },
@@ -356,7 +447,7 @@ const getInitialConfigs = (): Record<string, string> => {
   
   try {
     configKeys.forEach(key => {
-      const cachedValue = localStorage.getItem('config_' + key);
+      const cachedValue = getCachedConfigSync(key);
       if (cachedValue) {
         initialConfigs[key] = cachedValue;
       }
@@ -375,11 +466,16 @@ export default function ConfigPage() {
   const [loading, setLoading] = useState(!hasCompleteInitialConfigs); // 只有完整缓存可直接显示，避免缺项的开关先闪成默认值
   // 正在保存的分区：只让被点击的保存按钮转圈，其他分区的按钮在此期间仅禁用
   const [savingSection, setSavingSection] = useState<ConfigItem['section'] | null>(null);
-  const [hasChanges, setHasChanges] = useState(false);
   const [originalConfigs, setOriginalConfigs] = useState<Record<string, string>>(initialConfigs);
   const [paymentChannels, setPaymentChannels] = useState<PaymentChannel[]>([]);
+  const [channelToDelete, setChannelToDelete] = useState<PaymentChannel | null>(null);
   const { isOpen: isChannelConfigOpen, onOpen: onChannelConfigOpen, onClose: onChannelConfigClose } = useDisclosure();
   const [configuringChannel, setConfiguringChannel] = useState<PaymentChannel | null>(null);
+  const [epayPayTypeSelection, setEpayPayTypeSelection] = useState<string>();
+  const { isOpen: isPaymentJsonOpen, onOpen: onPaymentJsonOpen, onClose: onPaymentJsonClose } = useDisclosure();
+  const [paymentJsonDraft, setPaymentJsonDraft] = useState('');
+  const [paymentJsonError, setPaymentJsonError] = useState('');
+  const paymentJsonGutter = useRef<HTMLPreElement>(null);
 
   // 权限检查
   useEffect(() => {
@@ -409,7 +505,10 @@ export default function ConfigPage() {
       // 即使 payment_config_json 里其实是有数据的。
       try {
         const parsedChannels = JSON.parse(configData.payment_config_json || '[]');
-        setPaymentChannels(Array.isArray(parsedChannels) ? parsedChannels : []);
+        setPaymentChannels(Array.isArray(parsedChannels)
+          ? parsedChannels.filter(channel => channel && typeof channel.id === 'string' && typeof channel.type === 'string'
+            && (channel.name == null || typeof channel.name === 'string'))
+          : []);
       } catch {
         setPaymentChannels([]);
       }
@@ -419,7 +518,6 @@ export default function ConfigPage() {
       if (hasDataChanged) {
         setConfigs(configData);
         setOriginalConfigs({ ...configData });
-        setHasChanges(false);
       }
     } catch (error) {
       // 只有在没有缓存数据时才显示错误
@@ -452,41 +550,110 @@ export default function ConfigPage() {
     }
     
     setConfigs(newConfigs);
-    
-    // 检查是否有变更
-    const hasChangesNow = Object.keys(newConfigs).some(
-      k => newConfigs[k] !== originalConfigs[k]
-    ) || Object.keys(originalConfigs).some(
-      k => originalConfigs[k] !== newConfigs[k]
-    );
-    setHasChanges(hasChangesNow);
   };
 
   const updatePaymentChannels = (channels: PaymentChannel[]) => {
-    setPaymentChannels(channels);
-    handleConfigChange('payment_config_json', JSON.stringify(channels));
+    const updated = channels.map(channel => {
+      if (channel.type !== 'epay' || channel.payTypes == null) return channel;
+      const payType = singleEpayPayType(channel.payTypes);
+      return { ...channel, payTypes: payType ? [payType] : [] };
+    });
+    setPaymentChannels(updated);
+    handleConfigChange('payment_config_json', JSON.stringify(updated));
+  };
+
+  const movePaymentChannel = (fromId: string, toId: string) => {
+    const from = paymentChannels.findIndex(channel => channel.id === fromId);
+    const to = paymentChannels.findIndex(channel => channel.id === toId);
+    if (from >= 0 && to >= 0) updatePaymentChannels(arrayMove(paymentChannels, from, to));
+  };
+
+  const confirmDeletePaymentChannel = () => {
+    if (!channelToDelete) return;
+    updatePaymentChannels(paymentChannels.filter(channel => channel.id !== channelToDelete.id));
+    setChannelToDelete(null);
+  };
+
+  const openPaymentJson = () => {
+    const raw = configs.payment_config_json?.trim() || '[]';
+    try {
+      setPaymentJsonDraft(JSON.stringify(JSON.parse(raw), null, 2));
+    } catch {
+      setPaymentJsonDraft(raw);
+    }
+    setPaymentJsonError('');
+    onPaymentJsonOpen();
+  };
+
+  const applyPaymentJson = () => {
+    try {
+      const channels = parsePaymentChannelDraft(paymentJsonDraft);
+      let current: string | undefined;
+      try {
+        current = JSON.stringify(JSON.parse(configs.payment_config_json?.trim() || '[]'));
+      } catch {
+        // 编辑器也允许用空数组修复损坏的旧配置。
+      }
+      if (JSON.stringify(channels) !== current) updatePaymentChannels(channels);
+      onPaymentJsonClose();
+    } catch (error) {
+      setPaymentJsonError(error instanceof SyntaxError ? 'JSON 语法有误，请检查后重试' : (error as Error).message);
+    }
   };
 
   const addPaymentChannel = () => {
+    setEpayPayTypeSelection(undefined);
     setConfiguringChannel({
       id: crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`,
-      name: '', type: 'epay', enabled: true, payTypes: [], config: {}
+      name: '', type: 'epay', enabled: false, payTypes: [], config: {}
     });
     onChannelConfigOpen();
   };
 
   const openChannelConfig = (channel: PaymentChannel) => {
-    setConfiguringChannel({ ...channel, payTypes: channel.payTypes ?? [], config: { ...channel.config } });
+    const config = Object.fromEntries(Object.entries(channel.config ?? {}).map(([key, value]) => [key, String(value ?? '')]));
+    const payType = singleEpayPayType(channel.payTypes);
+    const usesCustomPayType = payType && !EPAY_PAY_TYPES.some(type => type.value === payType);
+    setEpayPayTypeSelection(usesCustomPayType ? CUSTOM_EPAY_PAY_TYPE : payType);
+    setConfiguringChannel({ ...channel, payTypes: channel.type === 'epay' && payType ? [payType] : channel.payTypes, config });
     onChannelConfigOpen();
+  };
+
+  const updateEpayPayType = (value: string) => {
+    setConfiguringChannel(channel => channel ? { ...channel, payTypes: value ? [value] : [] } : null);
+  };
+
+  const updateChannelField = (key: string, value: string) => {
+    setConfiguringChannel(channel => channel ? { ...channel, config: { ...channel.config, [key]: value } } : null);
   };
 
   const saveChannelConfig = () => {
     if (!configuringChannel) return;
+    const name = (configuringChannel.name ?? '').trim();
+    if (!name) {
+      toast.error('请填写渠道名称');
+      return;
+    }
+    if (Array.from(name).length > 100) {
+      toast.error('渠道名称不能超过 100 个字符');
+      return;
+    }
+    if (paymentChannels.some(channel => channel.id !== configuringChannel.id && channel.name?.trim() === name)) {
+      toast.error('渠道名称不能重复');
+      return;
+    }
     const missing = (CHANNEL_FIELDS[configuringChannel.type] ?? [])
       .filter(field => field.required && !configuringChannel.config?.[field.key]?.trim());
     if (missing.length > 0) {
       toast.error(`请填写${missing.map(field => field.label).join('、')}`);
       return;
+    }
+    if (configuringChannel.type === 'epay' && epayPayTypeSelection === CUSTOM_EPAY_PAY_TYPE) {
+      const value = configuringChannel.payTypes?.[0]?.trim();
+      if (!value || Array.from(value).length > MAX_EPAY_PAY_TYPE_LENGTH) {
+        toast.error(`請輸入 1 至 ${MAX_EPAY_PAY_TYPE_LENGTH} 個字符的自定義付款方式值`);
+        return;
+      }
     }
     if (configuringChannel.type === 'wechatnative' && new TextEncoder().encode(configuringChannel.config?.apiV3Key?.trim() ?? '').length !== 32) {
       toast.error('APIv3 密钥应为 32 个字符');
@@ -505,10 +672,11 @@ export default function ConfigPage() {
       toast.error('费率需在 0～100 之间');
       return;
     }
+    const updatedChannel = { ...configuringChannel, name };
     const exists = paymentChannels.some(channel => channel.id === configuringChannel.id);
     updatePaymentChannels(exists
-      ? paymentChannels.map(channel => channel.id === configuringChannel.id ? configuringChannel : channel)
-      : [...paymentChannels, configuringChannel]
+      ? paymentChannels.map(channel => channel.id === updatedChannel.id ? updatedChannel : channel)
+      : [...paymentChannels, updatedChannel]
     );
     onChannelConfigClose();
   };
@@ -518,9 +686,18 @@ export default function ConfigPage() {
     const sectionKeys = CONFIG_ITEMS
       .filter(item => item.section === section && item.type !== 'readonly')
       .map(item => item.key);
+    const changedPaymentKeys = section === 'payment'
+      ? sectionKeys.filter(key => configs[key] !== originalConfigs[key])
+      : sectionKeys;
     const configsToSave = Object.fromEntries(
-      sectionKeys.filter(key => key in configs).map(key => [key, configs[key]])
+      changedPaymentKeys.filter(key => key in configs).map(key => [key, configs[key]])
     );
+
+    const minimum = configsToSave.payment_min_amount?.trim();
+    if (minimum && (!/^\d+(?:\.\d{1,2})?$/.test(minimum) || Number(minimum) > 99999999.99)) {
+      toast.error('最小充值金额须在 0 至 99999999.99 元之间，最多两位小数');
+      return;
+    }
 
     if (Object.keys(configsToSave).length === 0) {
       toast('没有可保存的配置');
@@ -549,7 +726,6 @@ export default function ConfigPage() {
         
         const nextOriginalConfigs = { ...originalConfigs, ...configsToSave };
         setOriginalConfigs(nextOriginalConfigs);
-        setHasChanges(Object.keys(configs).some(key => configs[key] !== nextOriginalConfigs[key]));
         
         // 如果应用名称发生变化，立即更新网站配置
         if (changedKeys.includes('app_name')) {
@@ -587,7 +763,7 @@ export default function ConfigPage() {
 
   // 渲染不同类型的配置项
   const renderConfigItem = (item: ConfigItem) => {
-    const isChanged = hasChanges && configs[item.key] !== originalConfigs[item.key];
+    const isChanged = configs[item.key] !== originalConfigs[item.key];
     
     switch (item.type) {
       case 'input':
@@ -734,16 +910,14 @@ export default function ConfigPage() {
   return (
       <div className="settings-page p-4 lg:p-6 max-w-[1600px] mx-auto space-y-4">
         {CONFIG_SECTIONS.map((section) => {
-          const items = CONFIG_ITEMS.filter(item => item.section === section.key && shouldShowItem(item));
-          if (items.length === 0) return null;
-          const sectionHasChanges = items.some(item => configs[item.key] !== originalConfigs[item.key]);
+          const items = CONFIG_ITEMS.filter(item => item.section === section.key);
+          const visibleItems = items.filter(shouldShowItem);
+          if (visibleItems.length === 0) return null;
+          const sectionHasChanges = visibleItems.some(item => configs[item.key] !== originalConfigs[item.key]);
           // 只有主题策略选了透明主题（「仅允许透明主题」「优先显示透明主题」）时，才显示透明主题背景图 URL 两项；
           // 没配置过或是旧版本留下的取值，按「仅允许经典主题」处理
           const showTransparentUrls = configs.theme_policy === 'transparent_only' || configs.theme_policy === 'prefer_transparent';
-          const visibleItems = items.filter(item =>
-            item.type !== 'paymentChannels' &&
-            (showTransparentUrls || (item.key !== 'transparent_theme_landscape_url' && item.key !== 'transparent_theme_portrait_url'))
-          );
+          const isTransparentUrl = (item: ConfigItem) => item.key === 'transparent_theme_landscape_url' || item.key === 'transparent_theme_portrait_url';
 
           // 一行配置：左边标签（有说明的带问号提示），右边控件；多行文本框独占整行，不显示左侧标签
           const renderRow = (item: ConfigItem) => item.type === 'textarea' ? (
@@ -762,35 +936,62 @@ export default function ConfigPage() {
           );
 
           return (
-            <Card key={section.key} className="settings-panel">
+            <Card key={section.key} className={section.key === 'payment' ? 'settings-panel management-page' : 'settings-panel'}>
               <CardHeader className="px-5 py-4 border-b border-default-100">
                 <h2 className="text-sm font-semibold text-foreground">{section.title}</h2>
               </CardHeader>
               <CardBody className="px-5 py-4 gap-0">
                 {section.key === 'payment' ? (
                   <>
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-1.5 items-center py-1.5">
+                    <div className="dialog-form payment-channel-form grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-1.5 items-center py-1.5">
                       <div><HelpTooltip content="订单金额低于该数值时不允许创建支付订单，单位为元"><span className="text-sm font-semibold text-foreground">最小充值金额</span></HelpTooltip></div>
-                      <Input size="sm" autoComplete="off" variant="bordered" value={configs.payment_min_amount || ''} onChange={(event) => handleConfigChange('payment_min_amount', event.target.value)} placeholder="10.00" endContent={<span className="text-sm text-default-500">元</span>} className="w-full" />
+                      <UnitField unit="元">
+                        <Input aria-label="最小充值金额" size="sm" autoComplete="off" variant="bordered" value={configs.payment_min_amount || ''} onValueChange={(value) => handleConfigChange('payment_min_amount', value)} placeholder="10.00" />
+                      </UnitField>
                     </div>
-                    <div className="flex flex-wrap gap-2 py-2">
+                    <div className="flex flex-wrap gap-3 py-2">
                       <Button size="sm" variant="bordered" onPress={addPaymentChannel} startContent={<FileAddOutlined />}>添加支付渠道</Button>
+                      <Button size="sm" variant="bordered" onPress={openPaymentJson} startContent={<EditOutlined />}>编辑支付设置 JSON</Button>
                     </div>
-                    <div className="settings-table-scroll">
-                        <Table removeWrapper aria-label="支付渠道列表" classNames={{ base: "w-full", th: "management-table-heading", td: "management-table-cell", table: "w-full payment-channel-table" }}>
-                          <TableHeader><TableColumn className="w-16">排序</TableColumn><TableColumn className="w-32">类型</TableColumn><TableColumn>名称</TableColumn><TableColumn className="w-28">是否启用</TableColumn><TableColumn align="end" className="w-44 text-right">操作</TableColumn></TableHeader>
-                          <TableBody emptyContent={<EmptyState text="暂无支付渠道" />}>
-                            {paymentChannels.map((channel, index) => <TableRow key={channel.id}>
-                              <TableCell>{index + 1}</TableCell><TableCell>{PAYMENT_TYPES.find(type => type.value === channel.type)?.label ?? `${channel.type}（暂不支持）`}</TableCell><TableCell>{channel.name || '未命名渠道'}</TableCell><TableCell>{channel.enabled ? '启用' : '禁用'}</TableCell>
-                              <TableCell><div className="flex justify-end gap-2"><Button size="sm" variant="flat" onPress={() => openChannelConfig(channel)}>编辑</Button><Button size="sm" variant="light" color="danger" onPress={() => updatePaymentChannels(paymentChannels.filter(item => item.id !== channel.id))}>删除</Button></div></TableCell>
-                            </TableRow>)}
-                          </TableBody>
-                        </Table>
-                      </div>
+                    <RowReorder items={paymentChannels} onMove={movePaymentChannel} disabled={paymentChannels.length < 2 || isPaymentJsonOpen || savingSection === 'payment'}>
+                      <Table removeWrapper isKeyboardNavigationDisabled aria-label="支付渠道列表" classNames={{ base: "w-full", th: "management-table-heading px-4", td: "management-table-cell px-4", table: "w-full" }}>
+                        <TableHeader>
+                          <TableColumn className="w-[16%]">排序</TableColumn>
+                          <TableColumn className="w-[17%]">类型</TableColumn>
+                          <TableColumn className="w-[16%]">名称</TableColumn>
+                          <TableColumn className="w-[23%]">是否启用</TableColumn>
+                          <TableColumn className="w-[28%]">操作</TableColumn>
+                        </TableHeader>
+                        <TableBody emptyContent={<EmptyState text="暂无支付渠道" />}>
+                          {paymentChannels.map(channel => (
+                            <TableRow key={channel.id}>
+                              <TableCell><RowReorderHandle id={channel.id} name={channel.name} /></TableCell>
+                              <TableCell>{PAYMENT_TYPES.some(type => type.value === channel.type) ? channel.type : `${channel.type}（暂不支持）`}</TableCell>
+                              <TableCell className="max-w-60 truncate" title={channel.name}>{channel.name || '未命名渠道'}</TableCell>
+                              <TableCell>{channel.enabled ? 'True' : 'False'}</TableCell>
+                              <TableCell>
+                                <div className="flex items-center gap-2">
+                                  <Button isIconOnly size="sm" variant="bordered" aria-label={`编辑 ${channel.name}`} title="编辑" onPress={() => openChannelConfig(channel)}><EditOutlined /></Button>
+                                  <Button isIconOnly size="sm" variant="bordered" aria-label={`删除 ${channel.name}`} title="删除" onPress={() => setChannelToDelete(channel)}><DeleteOutlined /></Button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </RowReorder>
                   </>
                 ) : (
                   <>
-                    {visibleItems.map(renderRow)}
+                    {items.filter(item => item.type !== 'paymentChannels').map(item => {
+                      const transparentUrl = isTransparentUrl(item);
+                      if (!item.dependsOn && !transparentUrl) return renderRow(item);
+                      return (
+                        <Collapse key={item.key} isOpen={shouldShowItem(item) && (!transparentUrl || showTransparentUrls)}>
+                          {renderRow(item)}
+                        </Collapse>
+                      );
+                    })}
                   </>
                 )}
                 <div className="flex justify-end pt-3">
@@ -808,76 +1009,112 @@ export default function ConfigPage() {
             </Card>
           );
         })}
-        {/* 操作提示 */}
-        {hasChanges && (
-          <Card className="mt-4 bg-warning-50 dark:bg-warning-900/20 border-warning-200 dark:border-warning-800">
-            <CardBody className="py-3">
-              <div className="flex items-center gap-2 text-warning-700 dark:text-warning-300">
-                <div className="w-2 h-2 bg-warning-500 rounded-full animate-pulse" />
-                <span className="text-sm">
-                  检测到配置变更，请记得保存您的修改
-                </span>
-              </div>
-            </CardBody>
-          </Card>
-        )}
+        <ConfirmDialog
+          isOpen={channelToDelete !== null}
+          onOpenChange={(open) => { if (!open) setChannelToDelete(null); }}
+          title="删除支付方式"
+          message={<>你确定要删除 {channelToDelete?.name || '未命名渠道'} 吗？</>}
+          onConfirm={confirmDeletePaymentChannel}
+        />
 
-        <Modal isOpen={isChannelConfigOpen} onClose={onChannelConfigClose} size="lg" scrollBehavior="outside" backdrop="opaque" placement="center">
+        <Modal isOpen={isPaymentJsonOpen} onClose={onPaymentJsonClose} size="5xl"
+          classNames={{ base: 'payment-json-modal', backdrop: 'bg-black/50' }}
+          scrollBehavior="inside" backdrop="opaque" placement="center" hideCloseButton>
+          <ModalContent>
+            <ModalHeader>JSON 编辑</ModalHeader>
+            <ModalBody className="min-h-0 gap-2 py-0">
+              <div className="payment-json-editor">
+                <pre ref={paymentJsonGutter} className="payment-json-gutter" aria-hidden="true">{paymentJsonDraft.split('\n').map((_, index) => index + 1).join('\n')}</pre>
+                <textarea aria-label="支付设置 JSON" aria-invalid={!!paymentJsonError} aria-describedby={paymentJsonError ? 'payment-json-error' : undefined}
+                  autoFocus autoComplete="off" autoCapitalize="off" spellCheck={false} wrap="off"
+                  value={paymentJsonDraft}
+                  onChange={(event) => { setPaymentJsonDraft(event.target.value); setPaymentJsonError(''); }}
+                  onScroll={(event) => {
+                    if (paymentJsonGutter.current) paymentJsonGutter.current.scrollTop = event.currentTarget.scrollTop;
+                  }}
+                />
+              </div>
+              {paymentJsonError && <p id="payment-json-error" role="alert" className="text-sm text-danger">{paymentJsonError}</p>}
+            </ModalBody>
+            <ModalFooter>
+              <Button className="dialog-btn" size="sm" variant="bordered" onPress={onPaymentJsonClose}>取消</Button>
+              <Button className="dialog-btn" size="sm" color="primary" onPress={applyPaymentJson}>确定</Button>
+            </ModalFooter>
+          </ModalContent>
+        </Modal>
+
+        <Modal isOpen={isChannelConfigOpen} onClose={onChannelConfigClose} size="sm"
+          classNames={{ base: 'max-w-[416px]', backdrop: 'bg-black/50' }}
+          scrollBehavior="inside" backdrop="opaque" placement="center" hideCloseButton>
           <ModalContent>
             <ModalHeader>{paymentChannels.some(channel => channel.id === configuringChannel?.id) ? '编辑支付渠道' : '添加支付渠道'}</ModalHeader>
-            <ModalBody>
-              <div className="space-y-3">
-                <Input labelPlacement="outside-top" size="sm" autoComplete="off" label="名称" placeholder="名称不能重复，且不能为空。" value={configuringChannel?.name || ''} onChange={(event) => setConfiguringChannel(channel => channel ? { ...channel, name: event.target.value } : null)} />
-                <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }} size="sm" label="类型" selectedKeys={configuringChannel ? [configuringChannel.type] : []} onSelectionChange={(keys) => setConfiguringChannel(channel => channel ? { ...channel, type: Array.from(keys)[0] as PaymentChannel['type'] } : null)}>
+            <ModalBody className="py-0">
+              <div className="dialog-form payment-channel-form flex flex-col gap-3.5">
+                <Input labelPlacement="outside-top" size="sm" variant="bordered" autoComplete="off"
+                  label="名称" placeholder="名称不能重复，且不能为空。" isRequired
+                  value={configuringChannel?.name || ''}
+                  onValueChange={(name) => setConfiguringChannel(channel => channel ? { ...channel, name } : null)}
+                />
+                <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
+                  size="sm" variant="bordered" label="类型" disallowEmptySelection
+                  selectedKeys={configuringChannel ? [configuringChannel.type] : []}
+                  onSelectionChange={(keys) => {
+                    const type = PAYMENT_TYPES.find(option => keys !== 'all' && keys.has(option.value));
+                    if (type) setConfiguringChannel(channel => channel ? { ...channel, type: type.value } : null);
+                  }}>
                   {PAYMENT_TYPES.map(type => <SelectItem key={type.value}>{type.value}</SelectItem>)}
                 </Select>
-                <div className="flex items-center justify-between py-1">
-                  <span className="text-sm font-medium text-foreground">启用</span>
-                  <Switch isSelected={configuringChannel?.enabled ?? false} onValueChange={(enabled) => setConfiguringChannel(channel => channel ? { ...channel, enabled } : null)} />
-                </div>
-                {configuringChannel?.type === 'epay' && (
-                  <Select labelPlacement="outside-top" size="sm" selectionMode="multiple"
-                    label={<HelpTooltip content="用户充值时可选的付款方式（易支付的 type 参数），需支付服务商已开通；不选则下单时不传 type，由易支付收银台让用户选择">付款方式</HelpTooltip>}
-                    placeholder="不选则由易支付收银台选择"
-                    selectedKeys={new Set(configuringChannel?.payTypes ?? [])}
-                    onSelectionChange={(keys) => {
-                      const selected = Array.from(keys) as string[];
-                      // 按固定顺序保存，商城页按钮顺序稳定
-                      const payTypes = EPAY_PAY_TYPES.map(type => type.value).filter(value => selected.includes(value));
-                      setConfiguringChannel(channel => channel ? { ...channel, payTypes } : null);
-                    }}>
-                    {EPAY_PAY_TYPES.map(type => <SelectItem key={type.value}>{type.label}</SelectItem>)}
-                  </Select>
-                )}
-                {(CHANNEL_FIELDS[configuringChannel?.type ?? ''] ?? []).map(field => (
-                  <Input key={`${configuringChannel?.type}-${field.key}`} labelPlacement="outside-top"
-                    size="sm" autoComplete="off"
+                <Switch size="sm" classNames={{ base: 'm-0 w-full max-w-none flex-row-reverse justify-between p-0',
+                  wrapper: 'm-0 h-[22px] w-11 min-w-11 px-0.5',
+                  thumb: 'h-[18px] w-[18px] group-data-[selected=true]:ms-[22px]',
+                  label: 'ms-0 text-sm font-semibold text-foreground' }}
+                  isSelected={configuringChannel?.enabled ?? false}
+                  onValueChange={(enabled) => setConfiguringChannel(channel => channel ? { ...channel, enabled } : null)}>
+                  启用
+                </Switch>
+                {configuringChannel && (CHANNEL_FIELDS[configuringChannel.type] ?? []).map(field => (
+                  <Input key={`${configuringChannel.type}-${field.key}`} labelPlacement="outside-top"
+                    size="sm" variant="bordered" autoComplete="off"
                     label={field.help ? <HelpTooltip content={field.help}>{field.label}</HelpTooltip> : field.label}
                     placeholder={field.placeholder}
                     type={field.password ? 'password' : 'text'}
                     isRequired={field.required}
-                    value={configuringChannel?.config?.[field.key] || ''}
-                    onChange={(event) => setConfiguringChannel(channel => channel ? { ...channel, config: { ...channel.config, [field.key]: event.target.value } } : null)}
+                    value={configuringChannel.config?.[field.key] || ''}
+                    onValueChange={(value) => updateChannelField(field.key, value)}
                   />
                 ))}
-                <Input labelPlacement="outside-top"
-                  size="sm" autoComplete="off"
+                <Input labelPlacement="outside-top" size="sm" variant="bordered" autoComplete="off"
                   label="回调 Host"
                   placeholder="示例：https://xxx.com，留空则使用用户访问的域名"
                   value={configuringChannel?.config?.callbackHost || ''}
-                  onChange={(event) => setConfiguringChannel(channel => channel ? { ...channel, config: { ...channel.config, callbackHost: event.target.value } } : null)}
+                  onValueChange={(value) => updateChannelField('callbackHost', value)}
                 />
-                <Input labelPlacement="outside-top"
-                  size="sm" autoComplete="off"
-                  label={<HelpTooltip content="用户充值时额外支付的手续费比例，例如 3 表示充值 100 元需付 103 元，钱包到账 100 元">费率</HelpTooltip>}
-                  type="number"
-                  value={configuringChannel?.config?.feeRate ?? '0.0'}
-                  onChange={(event) => setConfiguringChannel(channel => channel ? { ...channel, config: { ...channel.config, feeRate: event.target.value } } : null)}
-                  endContent={<span className="text-sm text-default-500">%</span>}
-                />
+                <div>
+                  <FieldLabel tip="用户充值时额外支付的手续费比例，例如 3 表示充值 100 元需付 103 元，钱包到账 100 元">费率</FieldLabel>
+                  <UnitField unit="%">
+                    <Input aria-label="费率（%）" size="sm" variant="bordered" autoComplete="off"
+                      type="number" min={0} max={100} step="any"
+                      value={configuringChannel?.config?.feeRate ?? '0.0'}
+                      onValueChange={(value) => updateChannelField('feeRate', value)}
+                    />
+                  </UnitField>
+                </div>
+                {configuringChannel?.type === 'epay' && (
+                  <EPayPaymentOptions selection={epayPayTypeSelection}
+                    onChange={(selection) => {
+                      setEpayPayTypeSelection(selection);
+                      updateEpayPayType(selection === CUSTOM_EPAY_PAY_TYPE ? '' : selection ?? '');
+                    }}
+                    customValue={configuringChannel.payTypes?.[0] ?? ''}
+                    onCustomChange={updateEpayPayType}
+                  />
+                )}
               </div>
             </ModalBody>
-            <ModalFooter><Button size="sm" variant="bordered" onPress={onChannelConfigClose}>取消</Button><Button size="sm" color="primary" onPress={saveChannelConfig}>确定</Button></ModalFooter>
+            <ModalFooter>
+              <Button className="dialog-btn" size="sm" variant="bordered" onPress={onChannelConfigClose}>取消</Button>
+              <Button className="dialog-btn" size="sm" color="primary" onPress={saveChannelConfig}>确定</Button>
+            </ModalFooter>
           </ModalContent>
         </Modal>
       </div>

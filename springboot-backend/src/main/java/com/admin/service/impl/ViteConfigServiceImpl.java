@@ -7,6 +7,7 @@ import com.admin.mapper.UserMapper;
 import com.admin.common.utils.JwtUtil;
 import com.alibaba.fastjson.JSONObject;
 import com.alibaba.fastjson.JSONArray;
+import com.alibaba.fastjson.JSONException;
 import com.admin.mapper.ViteConfigMapper;
 import com.admin.service.ViteConfigService;
 import com.admin.common.lang.R;
@@ -17,13 +18,20 @@ import com.admin.common.utils.WebSocketServer;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -48,6 +56,9 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
     private static final String ERROR_CONFIG_NOT_FOUND = "配置不存在";
     private static final String ERROR_CONFIG_NAME_REQUIRED = "配置名称不能为空";
     private static final String TELEGRAM_WEBHOOK_PATH = "/api/v1/telegram/webhook/";
+    private static final ObjectReader PAYMENT_JSON = new ObjectMapper().reader()
+            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    private static final BigDecimal MAXIMUM_RECHARGE_AMOUNT = new BigDecimal("99999999.99");
 
     @Autowired
     private TransactionTemplate transactionTemplate;
@@ -125,6 +136,10 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         if (reminderError != null) {
             return R.err(reminderError);
         }
+        String paymentError = validatePaymentSettings(configMap);
+        if (paymentError != null) {
+            return R.err(paymentError);
+        }
 
         try {
             R result = transactionTemplate.execute(status -> {
@@ -167,6 +182,66 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         }
     }
 
+    private static String validatePaymentSettings(Map<String, String> settings) {
+        String minimum = configText(settings.get(RechargeServiceImpl.CONFIG_PAYMENT_MIN_AMOUNT)).trim();
+        if (!minimum.isEmpty() && (!minimum.matches("[0-9]+(?:\\.[0-9]{1,2})?")
+                || new BigDecimal(minimum).compareTo(MAXIMUM_RECHARGE_AMOUNT) > 0)) {
+            return "最小充值金额须在 0 至 99999999.99 元之间，最多两位小数";
+        }
+
+        String json = settings.get(RechargeServiceImpl.CONFIG_PAYMENT_CHANNELS);
+        if (!StringUtils.hasText(json)) {
+            return null;
+        }
+        String invalidJson = "支付渠道配置必须是有效的 JSON 数组";
+        try {
+            JsonNode channels = PAYMENT_JSON.readTree(json);
+            if (!channels.isArray()) {
+                return invalidJson;
+            }
+            var ids = new HashSet<String>();
+            for (JsonNode channel : channels) {
+                JsonNode id = channel.path("id");
+                JsonNode name = channel.path("name");
+                JsonNode config = channel.path("config");
+                JsonNode payTypes = channel.path("payTypes");
+                if (!channel.isObject() || !id.isTextual() || !StringUtils.hasText(id.textValue())
+                        || id.textValue().length() > 64
+                        || !channel.path("type").isTextual() || !StringUtils.hasText(channel.path("type").textValue())
+                        || !channel.path("enabled").isBoolean()
+                        || (!config.isMissingNode() && !config.isNull() && !config.isObject())
+                        || (!payTypes.isMissingNode() && !payTypes.isNull() && !payTypes.isArray())) {
+                    return "支付渠道配置格式有误";
+                }
+                if (!ids.add(id.textValue())) {
+                    return "支付渠道 ID 不能重复";
+                }
+                boolean epay = RechargeServiceImpl.TYPE_EPAY.equals(channel.path("type").textValue());
+                if (epay && payTypes.size() > 1) {
+                    return "每个易支付渠道只能设置一种付款方式";
+                }
+                if (!name.isTextual() || !StringUtils.hasText(name.textValue())) {
+                    return "请填写渠道名称";
+                }
+                String channelName = name.textValue();
+                if (channelName.codePointCount(0, channelName.length()) > 100) {
+                    return "渠道名称不能超过 100 个字符";
+                }
+                for (JsonNode payType : payTypes) {
+                    if (!payType.isTextual()) {
+                        return "支付渠道的付款方式格式有误";
+                    }
+                    if (epay && RechargeServiceImpl.exceedsEpayPayTypeLength(payType.textValue())) {
+                        return "付款方式值不能超过 " + RechargeServiceImpl.MAX_EPAY_PAY_TYPE_LENGTH + " 个字符";
+                    }
+                }
+            }
+        } catch (JsonProcessingException e) {
+            return invalidJson;
+        }
+        return null;
+    }
+
     private static String validateTelegramReminderSettings(Map<String, String> configMap) {
         String hour = configMap.get("telegram_reminder_hour");
         if (StringUtils.hasText(hour) && !isIntegerInRange(hour, 0, 23)) {
@@ -207,13 +282,30 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         if (current == null || !StringUtils.hasText(current.getValue()) || current.getValue().equals(updated)) {
             return R.ok();
         }
-        JSONArray previous = JSONArray.parseArray(current.getValue());
+        JSONArray previous;
+        try {
+            previous = JSONArray.parseArray(current.getValue());
+        } catch (JSONException invalidPrevious) {
+            // 损坏的旧 JSON 无法用于下单，允许管理员保存新配置来恢复。
+            return R.ok();
+        }
         if (previous == null || previous.isEmpty()) {
             return R.ok();
         }
         for (int i = 0; i < previous.size(); i++) {
-            JSONObject before = previous.getJSONObject(i);
+            if (!(previous.get(i) instanceof JSONObject before)) {
+                continue;
+            }
             String id = before.getString("id");
+            if (!StringUtils.hasText(id) || !RechargeServiceImpl.SUPPORTED_TYPES.contains(before.getString("type"))) {
+                continue;
+            }
+            try {
+                before.getJSONObject("config");
+            } catch (JSONException | ClassCastException invalidPreviousChannel) {
+                // 旧渠道的凭证不是对象，无法用于支付验证。
+                continue;
+            }
             JSONObject after = RechargeServiceImpl.findChannel(updated, id);
             if (keepsPaymentVerification(before, after)) {
                 continue;

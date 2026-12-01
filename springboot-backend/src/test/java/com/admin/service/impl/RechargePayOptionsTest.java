@@ -1,16 +1,33 @@
 package com.admin.service.impl;
 
 import com.alibaba.fastjson.JSONObject;
+import com.admin.common.dto.RechargeDto;
+import com.admin.entity.Order;
+import com.admin.entity.User;
+import com.admin.entity.ViteConfig;
+import com.admin.service.UserService;
+import com.admin.service.ViteConfigService;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.math.BigDecimal;
-import java.util.Arrays;
-import java.util.Collections;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class RechargePayOptionsTest {
 
@@ -25,7 +42,7 @@ class RechargePayOptionsTest {
         assertEquals("callback-key", config.getString("apiV3Key"));
         assertFalse(config.containsKey("secret"));
         assertFalse(config.containsKey("url"));
-        com.admin.entity.Order order = new com.admin.entity.Order();
+        Order order = new Order();
         order.setPaymentVerification(snapshot);
         assertFalse(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(order).contains("paymentVerification"));
         assertFalse(com.alibaba.fastjson.JSON.toJSONString(order).contains("callback-key"));
@@ -44,11 +61,59 @@ class RechargePayOptionsTest {
     }
 
     @Test
-    void payTypesDefaultToNoneAndDropUnknown() {
-        assertEquals(Collections.emptyList(), RechargeServiceImpl.allowedPayTypes(new JSONObject()));
-        JSONObject channel = JSONObject.parseObject("{\"payTypes\":[\"wxpay\",\"bank\",\"alipay\",\"wxpay\",\"usdt\"]}");
-        assertEquals(Arrays.asList("wxpay", "alipay", "usdt"), RechargeServiceImpl.allowedPayTypes(channel));
-        assertEquals(Collections.emptyList(), RechargeServiceImpl.allowedPayTypes(JSONObject.parseObject("{\"payTypes\":[]}")));
+    void legacyChannelsUseTheFirstSupportedPaymentType() {
+        assertNull(RechargeServiceImpl.configuredEpayPayType(new JSONObject()));
+        assertNull(RechargeServiceImpl.configuredEpayPayType(JSONObject.parseObject("{\"payTypes\":[]}")));
+        JSONObject channel = JSONObject.parseObject("{\"payTypes\":[\"bank\",\"wxpay\",\"alipay\",\"usdt\"]}");
+        assertEquals("wxpay", RechargeServiceImpl.configuredEpayPayType(channel));
+    }
+
+    @Test
+    void singlePaymentTypeAcceptsCustomAndBlankValues() {
+        assertEquals("usdt.tron", RechargeServiceImpl.configuredEpayPayType(
+                JSONObject.parseObject("{\"payTypes\":[\" usdt.tron \"]}")));
+        assertNull(RechargeServiceImpl.configuredEpayPayType(JSONObject.parseObject("{\"payTypes\":[\" \"]}")));
+        assertFalse(RechargeServiceImpl.exceedsEpayPayTypeLength(" " + "😀".repeat(20) + " "));
+        assertTrue(RechargeServiceImpl.exceedsEpayPayTypeLength("😀".repeat(21)));
+    }
+
+    @Test
+    void rechargeUsesConfiguredCustomTypeInGatewayUrlAndOrder() {
+        var recharge = spy(new RechargeServiceImpl());
+        var configs = mock(ViteConfigService.class);
+        var users = mock(UserService.class);
+        ReflectionTestUtils.setField(recharge, "viteConfigService", configs);
+        ReflectionTestUtils.setField(recharge, "userService", users);
+        var config = new ViteConfig();
+        config.setValue("""
+                [{"id":"gateway","name":"易支付","type":"epay","enabled":true,
+                  "payTypes":["usdt.tron"],"config":{"url":"https://gateway.test","pid":"1","secret":"fixture"}}]
+                """);
+        when(configs.getOne(any())).thenReturn(null, config);
+        var user = new User();
+        user.setId(1L);
+        when(users.getOne(any())).thenReturn(user);
+        doReturn(true).when(recharge).save(any(Order.class));
+
+        var request = new RechargeDto();
+        request.setChannelId("gateway");
+        request.setAmount(BigDecimal.TEN);
+        var httpRequest = new MockHttpServletRequest();
+        String payload = Base64.getUrlEncoder().encodeToString("{\"sub\":\"1\"}".getBytes(StandardCharsets.UTF_8));
+        httpRequest.addHeader("Authorization", "fixture." + payload + ".fixture");
+        var previousRequest = RequestContextHolder.getRequestAttributes();
+        try {
+            RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(httpRequest));
+            var result = recharge.createRechargeOrder(request, "https://panel.test");
+            assertEquals(0, result.getCode());
+            assertTrue(((JSONObject) result.getData()).getString("payUrl").contains("&type=usdt.tron&"));
+        } finally {
+            RequestContextHolder.setRequestAttributes(previousRequest);
+        }
+        var order = ArgumentCaptor.forClass(Order.class);
+        verify(recharge).save(order.capture());
+        assertEquals("usdt.tron", order.getValue().getPayType());
+        assertTrue(order.getValue().getInfo().contains("usdt.tron"));
     }
 
     @Test

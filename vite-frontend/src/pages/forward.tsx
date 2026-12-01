@@ -3,7 +3,7 @@ import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch } from "@/components/rule-search-modal";
 import { Collapse } from "@/components/collapse";
-import { QuestionCircleOutlined, BarChartOutlined, CheckSquareOutlined, CopyOutlined, DeleteOutlined, EditOutlined, FileAddOutlined, FilterFilled, FireOutlined, FolderAddOutlined, InfoCircleOutlined, PauseCircleOutlined, PlayCircleOutlined, SearchOutlined, SettingOutlined, SwapOutlined, RightOutlined, EditFilled } from "@/components/ant-icons";
+import { QuestionCircleOutlined, BarChartOutlined, CheckSquareOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExclamationCircleFilled, FileAddOutlined, FilterFilled, FireOutlined, FolderAddOutlined, InfoCircleOutlined, PauseCircleOutlined, PlayCircleOutlined, SearchOutlined, SettingOutlined, SwapOutlined, RightOutlined, EditFilled } from "@/components/ant-icons";
 import { useState, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -2159,7 +2159,10 @@ export default function ForwardPage() {
 
                           {/* 先选择入口后才显示出口选择 */}
                           <Collapse isOpen={Boolean(form.inDeviceGroupId) && entryDirectMode === 2 && form.outDeviceGroupId != null} contentClassName="pt-4">
-                            <p className="text-sm text-default-600">此入口已设为强制直接转发，规则同步后将从入口直出。</p>
+                            <p className="flex items-center gap-1.5 text-sm text-default-600">
+                              <ExclamationCircleFilled className="h-3.5 w-3.5 shrink-0 text-warning" />
+                              <span>规则同步后将从入口直出。</span>
+                            </p>
                           </Collapse>
                           <Collapse isOpen={Boolean(form.inDeviceGroupId) && entryDirectMode !== 2} contentClassName="pt-4">
                             <Select

@@ -1346,7 +1346,7 @@ export default function UserPage() {
                 <FieldLabel>备注（仅管理员可见）</FieldLabel>
                 <textarea
                   aria-label="备注" autoComplete="off" rows={2} maxLength={500}
-                  className="block min-h-[54px] w-full resize-y overflow-auto rounded-md border border-default-300 bg-content1 px-3 py-1.5 text-sm text-foreground focus:border-primary dark:bg-[#141414]"
+                  className="block h-[54px] min-h-8 w-full resize-y overflow-auto rounded-md border border-default-300 bg-content1 px-3 py-[5px] text-sm text-foreground focus:border-primary dark:bg-[#141414]"
                   value={userForm.remark ?? ''}
                   onChange={(e) => setUserForm(prev => ({ ...prev, remark: e.target.value }))}
                 />

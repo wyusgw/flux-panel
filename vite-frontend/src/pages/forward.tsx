@@ -2240,8 +2240,8 @@ export default function ForwardPage() {
                       disableAutosize
                       rows={5}
                       classNames={{
-                        inputWrapper: "min-h-[120px] px-3 py-1",
-                        input: "hide-scrollbar min-h-[110px] resize-none text-sm leading-[22px]",
+                        inputWrapper: "p-0",
+                        input: "h-[118px] min-h-[calc(2rem-2px)] resize-y px-3 py-1 text-sm leading-[22px]",
                       }}
                     />
 
@@ -2586,7 +2586,10 @@ export default function ForwardPage() {
                       placeholder={"一行一个，空行会被忽略。支持两种格式：\n{\"dest\":[\"test.com:20000\"],\"listen_port\":46267,\"name\":\"test\"}\n目标地址|规则名|入口端口\n入口端口留空自动分配，多个目标地址用逗号分隔"}
                       value={importData}
                       onChange={(e) => setImportData(e.target.value)}
-                      classNames={{ input: "font-mono text-xs placeholder:font-sans resize-y min-h-[120px]" }}
+                      classNames={{
+                        inputWrapper: "p-0",
+                        input: "h-[120px] min-h-[calc(2rem-2px)] resize-y px-2 py-1 font-mono text-xs placeholder:font-sans",
+                      }}
                     />
 
                     <div className="rounded-md border border-default-300 overflow-hidden">
@@ -2608,7 +2611,10 @@ export default function ForwardPage() {
                               placeholder={'覆盖除目标地址以外的配置，请确保格式正确。\n例如：{"strategy": "round", "speedLimit": 1}'}
                               value={importJson}
                               onChange={(e) => setImportJson(e.target.value)}
-                              classNames={{ input: "font-mono text-xs placeholder:font-sans resize-y min-h-[120px]" }}
+                              classNames={{
+                                inputWrapper: "p-0",
+                                input: "h-[136px] min-h-[calc(2rem-2px)] resize-y px-2 py-1 font-mono text-xs placeholder:font-sans",
+                              }}
                             />
                           </div>
                         </div>

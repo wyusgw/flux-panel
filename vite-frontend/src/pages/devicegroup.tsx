@@ -1014,7 +1014,7 @@ export default function DeviceGroupPage() {
                         placeholder="留空默认使用服务器 IP / 域名"
                         value={form.entryIps.join('\n')}
                         onChange={(e) => setForm(prev => ({ ...prev, entryIps: e.target.value.split('\n') }))}
-                        classNames={{ input: 'resize-y min-h-[4.5rem]' }}
+                        classNames={{ inputWrapper: 'p-0', input: 'h-[4.5rem] min-h-[calc(2rem-2px)] resize-y px-2 py-1' }}
                       />
 
                       <Input
@@ -1164,7 +1164,7 @@ export default function DeviceGroupPage() {
                     variant="bordered"
                     disableAutosize
                     rows={3}
-                    classNames={{ input: 'resize-y min-h-[4.5rem]' }}
+                    classNames={{ inputWrapper: 'p-0', input: 'h-[4.5rem] min-h-[calc(2rem-2px)] resize-y px-2 py-1' }}
                   />
 
                   {typeChosen && form.direction === 'chain' && (chainPanelOpen || form.chainHops.length > 0 || !!errors.chainHops ? (

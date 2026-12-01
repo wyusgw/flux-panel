@@ -620,10 +620,10 @@ export default function ConfigPage() {
             disableAutosize
             rows={4}
             classNames={{
-              input: "text-sm resize-y min-h-[5.5rem]",
+              input: "h-[6.5rem] min-h-[calc(2rem-4px)] resize-y px-2 py-1 text-sm",
               inputWrapper: isChanged
-                ? "border-warning-300 data-[hover=true]:border-warning-400"
-                : ""
+                ? "p-0 border-warning-300 data-[hover=true]:border-warning-400"
+                : "p-0"
             }}
           />
         );

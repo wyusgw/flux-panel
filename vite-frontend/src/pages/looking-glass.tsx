@@ -257,7 +257,7 @@ export default function LookingGlassPage() {
                   isDisabled={running}
                   disableAutosize
                   rows={3}
-                  classNames={{ input: 'resize-y min-h-[4.5rem]' }}
+                  classNames={{ inputWrapper: 'p-0', input: 'h-[4.5rem] min-h-[calc(2rem-4px)] resize-y px-2 py-1' }}
                   onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleRun(); }}
                 />
 

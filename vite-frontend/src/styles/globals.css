@@ -219,8 +219,17 @@ html.theme-transparent .home-accordion {
 /* 通用展开收起（components/collapse.tsx）：和导航栏「管理」分组同一条先快后慢的曲线，
    高度 0fr↔1fr 过渡，内容淡入并轻微下滑；收起动画结束后才隐藏，隐藏后不可聚焦。
    展开动画结束后加 is-settled 放开裁剪，里面的下拉框才能超出面板 */
-.collapse-panel {
+.collapse-panel,
+.collapse-chevron {
   --collapse-ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+.collapse-chevron {
+  transition: transform 0.32s var(--collapse-ease);
+}
+[aria-expanded="true"] > .collapse-chevron {
+  transform: rotate(90deg);
+}
+.collapse-panel {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
@@ -248,6 +257,7 @@ html.theme-transparent .home-accordion {
 }
 @media (prefers-reduced-motion: reduce) {
   .collapse-panel,
+  .collapse-chevron,
   .collapse-panel > * > * {
     transition: none;
   }
@@ -331,6 +341,15 @@ html.dark:not(.theme-transparent) .app-topbar {
   z-index: 50;
   padding-top: 6px;
   transform: translateX(-50%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.18s ease, visibility 0.18s;
+}
+.user-chip.menu-open .user-menu-popover {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
 }
 .user-menu-panel {
   padding: 4px;
@@ -338,6 +357,17 @@ html.dark:not(.theme-transparent) .app-topbar {
   border-radius: 8px;
   background: #fff;
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.1);
+  transform: translateY(-4px);
+  transition: transform 0.18s ease-out;
+}
+.user-chip.menu-open .user-menu-panel {
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .user-menu-popover,
+  .user-menu-panel {
+    transition: none;
+  }
 }
 .dark .user-menu-panel {
   border-color: #2b2b2e;

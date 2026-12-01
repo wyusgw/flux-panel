@@ -32,19 +32,20 @@ export function OfflineDeploymentDownloads({ urls, onCopy }: OfflineDeploymentDo
           const command = `curl -fL -o ${destination} -- '${url.replace(/'/g, "'\\''")}'`;
           const copyTarget = architecture ?? filename;
           return (
-            <li key={filename} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
-              <a
-                className="col-start-1 row-start-1 min-w-0 justify-self-start rounded-sm wrap-anywhere text-primary outline-offset-2 transition-colors hover:text-primary-700 focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none dark:hover:text-primary/70"
-                href={url}
-                download={destination}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {filename}
-              </a>
+            <li key={filename}>
               <CopyableCommand
                 label="下载命令"
-                className="col-start-2 row-start-1 has-[details[open]]:col-[1/-1] has-[details[open]]:row-start-2"
+                leadingContent={
+                  <a
+                    className="min-w-0 justify-self-start rounded-sm wrap-anywhere text-primary outline-offset-2 transition-colors hover:text-primary-700 focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none dark:hover:text-primary/70"
+                    href={url}
+                    download={destination}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {filename}
+                  </a>
+                }
                 command={command}
                 copyLabel={`复制 ${copyTarget} 下载命令`}
                 onCopy={text => onCopy(text, `已复制 ${copyTarget} 下载命令`)}

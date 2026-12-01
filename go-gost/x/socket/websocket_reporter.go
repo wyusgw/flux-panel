@@ -32,9 +32,8 @@ import (
 
 // SystemInfo 系统信息结构体
 type SystemInfo struct {
+	*NetworkStats
 	Uptime                 uint64  `json:"uptime"`                   // 开机时间	（秒）
-	BytesReceived          uint64  `json:"bytes_received"`           // 接收字节数
-	BytesTransmitted       uint64  `json:"bytes_transmitted"`        // 发送字节数
 	SampledAtMs            int64   `json:"sampled_at_ms"`            // 读取网卡计数的时间（Unix 毫秒）：面板按它算两次上报的间隔和速度
 	CPUUsage               float64 `json:"cpu_usage"`                // CPU使用率（百分比）
 	CPUModel               string  `json:"cpu_model"`                // CPU型号
@@ -407,9 +406,8 @@ func (w *WebSocketReporter) collectSystemInfo() SystemInfo {
 	inboundTCP, outboundTCP, inboundUDP, outboundUDP := getConnectionDirectionStats()
 
 	return SystemInfo{
+		NetworkStats:           networkStats,
 		Uptime:                 getUptime(),
-		BytesReceived:          networkStats.BytesReceived,
-		BytesTransmitted:       networkStats.BytesTransmitted,
 		SampledAtMs:            sampledAt,
 		CPUUsage:               cpuInfo.Usage,
 		CPUModel:               cpuInfo.Model,
@@ -1442,13 +1440,13 @@ func getUptime() uint64 {
 }
 
 // getNetworkStats 获取网络统计信息
-func getNetworkStats() NetworkStats {
+func getNetworkStats() *NetworkStats {
 	var stats NetworkStats
 
 	ioCounters, err := psnet.IOCounters(true)
 	if err != nil {
 		fmt.Printf("获取网络统计失败: %v\n", err)
-		return stats
+		return nil
 	}
 
 	// Linux 只统计物理网卡（虚拟网卡会重复计算，见 sysinfo_detect.go）；其它系统沿用原来的做法，跳过回环接口
@@ -1460,6 +1458,7 @@ func getNetworkStats() NetworkStats {
 		}
 		counted = selectTrafficInterfaces(names, isPhysicalInterface, interfaceMaster)
 	}
+	hasCounters := false
 	for _, io := range ioCounters {
 		if counted != nil {
 			if !counted[io.Name] {
@@ -1469,11 +1468,15 @@ func getNetworkStats() NetworkStats {
 			continue
 		}
 
+		hasCounters = true
 		stats.BytesReceived += io.BytesRecv
 		stats.BytesTransmitted += io.BytesSent
 	}
 
-	return stats
+	if !hasCounters {
+		return nil
+	}
+	return &stats
 }
 
 // getCPUInfo 获取CPU信息

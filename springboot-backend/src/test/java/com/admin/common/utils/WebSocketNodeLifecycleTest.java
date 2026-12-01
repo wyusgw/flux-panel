@@ -11,6 +11,7 @@ import com.admin.service.TaskQueueNodeService;
 import com.admin.service.TaskQueueService;
 import com.admin.service.ViteConfigService;
 import com.admin.service.impl.TaskQueueServiceImpl;
+import com.admin.service.impl.NodeTrafficCycleServiceImpl;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,8 +33,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
@@ -215,6 +218,51 @@ class WebSocketNodeLifecycleTest {
             JSONObject info = JSONObject.parseObject(message.getAllValues().get(1).getPayload());
             assertEquals("info", info.getString("type"));
             assertEquals(saved.getValue().getVersion(), info.getString("version"));
+        } finally {
+            server.afterConnectionClosed(probe, CloseStatus.NORMAL);
+            removeNodeSession(nodeId);
+        }
+    }
+
+    @Test
+    void probeReceivesTrafficInTheCorrectDirectionAndMissingSamplesKeepTheBaseline() throws Exception {
+        long nodeId = 49110L;
+        long adminId = 49111L;
+        NodeTrafficCycleServiceImpl cycles = spy(new NodeTrafficCycleServiceImpl());
+        ReflectionTestUtils.setField(cycles, "viteConfigService", server.viteConfigService);
+        doReturn(null).when(cycles).getOne(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        server.nodeTrafficCycleService = cycles;
+        server.userMapper = mock(UserMapper.class);
+        User admin = new User();
+        admin.setRoleId(0);
+        admin.setStatus(1);
+        when(server.userMapper.selectById(adminId)).thenReturn(admin);
+        WebSocketSession probe = session(adminId, Map.of("type", "0", "id", adminId, "roleId", 0));
+        WebSocketSession connected = nodeSession(nodeId);
+        registerNodeSession(nodeId, connected, System.currentTimeMillis());
+
+        try {
+            server.afterConnectionEstablished(probe);
+            server.handleTextMessage(connected, new TextMessage("""
+                    {"memory_usage":10,"bytes_transmitted":1024,"bytes_received":4096,"boot_time":1700000000}
+                    """));
+            server.handleTextMessage(connected, new TextMessage("""
+                    {"memory_usage":10,"boot_time":1700000000}
+                    """));
+            server.handleTextMessage(connected, new TextMessage("""
+                    {"memory_usage":10,"bytes_transmitted":3072,"bytes_received":12288,"boot_time":1700000000}
+                    """));
+
+            var messages = ArgumentCaptor.forClass(TextMessage.class);
+            verify(probe, times(3)).sendMessage(messages.capture());
+            JSONObject unavailable = JSONObject.parseObject(messages.getAllValues().get(1).getPayload()).getJSONObject("data");
+            assertFalse(unavailable.containsKey("cycle_upload"));
+            assertFalse(unavailable.containsKey("cycle_download"));
+            JSONObject latest = JSONObject.parseObject(messages.getAllValues().get(2).getPayload()).getJSONObject("data");
+            assertEquals(3072L, latest.getLongValue("bytes_transmitted"));
+            assertEquals(12288L, latest.getLongValue("bytes_received"));
+            assertEquals(2048L, latest.getLongValue("cycle_upload"));
+            assertEquals(8192L, latest.getLongValue("cycle_download"));
         } finally {
             server.afterConnectionClosed(probe, CloseStatus.NORMAL);
             removeNodeSession(nodeId);

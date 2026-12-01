@@ -105,6 +105,10 @@ class NodeProxyTest {
             assertTrue(command.contains(" -r " + String.join(",", previous)));
             assertFalse(command.contains("previous-secret"));
         }
+        String offline = commands.getString("offlineCommand");
+        assertEquals("unzip -d /run/flux-panel-offline -o offline.zip gost offline.sh"
+                + " && GOST_INSTALL_SETTINGS=120,1,0,0,1 bash /run/flux-panel-offline/offline.sh"
+                + " -a \"new-panel.invalid:8443\" -s \"current-secret\" -r " + String.join(",", previous), offline);
 
         ReflectionTestUtils.setField(service, "releaseTag", "0.2.6");
         ReflectionTestUtils.setField(service, "installScriptSha256", "a".repeat(64));

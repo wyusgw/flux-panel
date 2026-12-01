@@ -1,6 +1,6 @@
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
-import { OfflineDeploymentDownloads, type OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
-import { CopyableCommand } from "@/components/copyable-command";
+import { OfflineDeploymentDialog } from "@/components/offline-deployment-dialog";
+import type { OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
 import { TipButton } from "@/components/tip-button";
 import { CopyOutlined, DisconnectOutlined, EditFilled, InboxOutlined, InfoCircleOutlined, PlusOutlined, SettingOutlined } from "@/components/ant-icons";
 import { JsonEditor } from "@/components/json-editor";
@@ -1266,45 +1266,13 @@ export default function DeviceGroupPage() {
         </ModalContent>
       </Modal>
 
-      <Modal isOpen={offlineModalOpen} onOpenChange={setOfflineModalOpen} size="lg" scrollBehavior="outside" backdrop="opaque" placement="center">
-        <ModalContent>
-          {(onClose) => (
-            <>
-              <ModalHeader className="flex items-center gap-2">
-                <svg className="w-6 h-6 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="11" fill="#6f9bff" />
-                  <circle cx="12" cy="7.4" r="1.5" fill="#15161a" />
-                  <rect x="10.7" y="10.2" width="2.6" height="7.6" rx="1.3" fill="#15161a" />
-                </svg>
-                <h2 className="text-lg font-semibold">离线部署</h2>
-              </ModalHeader>
-              <ModalBody>
-                <div className="space-y-4 text-sm">
-                  <OfflineDeploymentDownloads urls={offlineInfo?.downloadUrls} onCopy={copyToClipboard} />
-
-                  <div className="border-t border-default-100 pt-3">
-                    <CopyableCommand
-                      label={`『${offlineTitle}』的离线对接命令`}
-                      command={offlineInfo?.offlineCommand}
-                      onCopy={command => copyToClipboard(command, '已复制离线对接命令')}
-                    />
-                  </div>
-
-                  <p className="text-default-500 text-xs leading-relaxed">
-                    {offlineInfo?.downloadUrls.offlineScript
-                      ? '将离线包上传到目标机器，保留原文件名或改名为 offline.zip，在离线包所在目录运行以上命令。如果包内缺少脚本，请将单独下载的 offline.sh 放到离线包旁边。'
-                      : '将离线包上传到目标机器并重命名为 offline.zip，再在离线包所在目录运行以上命令。'}
-                  </p>
-                  <p className="text-default-400 text-xs">提示：离线安装依赖 unzip 命令，请自行安装。</p>
-                </div>
-              </ModalBody>
-              <ModalFooter>
-                <Button color="primary" onPress={onClose}>知道了</Button>
-              </ModalFooter>
-            </>
-          )}
-        </ModalContent>
-      </Modal>
+      <OfflineDeploymentDialog
+        isOpen={offlineModalOpen}
+        onOpenChange={setOfflineModalOpen}
+        title={offlineTitle}
+        info={offlineInfo}
+        onCopy={copyToClipboard}
+      />
 
       {/* 设备设置：与添加设备组弹窗同一样式（紧凑宽度、无右上角关闭、标签加粗、32px 细边框控件、取消 / 确定带字距） */}
       <Modal isOpen={advancedModalOpen} onOpenChange={setAdvancedModalOpen} size="sm" scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "max-w-[416px]" }}>

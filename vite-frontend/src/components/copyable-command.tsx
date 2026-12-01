@@ -5,6 +5,8 @@ interface CopyableCommandProps {
   label: string;
   command?: string;
   copyLabel?: string;
+  className?: string;
+  layout?: "inline" | "section";
   onCopy: (command: string) => Promise<boolean>;
 }
 
@@ -12,10 +14,21 @@ const COPY_IDLE_STYLE =
   "text-default-400 hover:text-foreground group-hover/copy:opacity-100 focus-visible:opacity-100 " +
   "[@media(hover:hover)_and_(pointer:fine)]:opacity-0";
 
-export function CopyableCommand({ label, command, copyLabel = "复制命令", onCopy }: CopyableCommandProps) {
+const SUMMARY_STYLE =
+  "flex cursor-pointer list-none items-center gap-2 rounded-md focus-visible:outline-offset-[-3px] [&::-webkit-details-marker]:hidden";
+
+export function CopyableCommand({
+  label,
+  command,
+  copyLabel = "复制命令",
+  className = "",
+  layout = "inline",
+  onCopy,
+}: CopyableCommandProps) {
   const [copied, setCopied] = useState<{ command: string } | null>(null);
   const copyAttempt = useRef(0);
   const showCheck = copied !== null && copied.command === command;
+  const isSection = layout === "section";
 
   useEffect(() => {
     if (!copied) return;
@@ -33,25 +46,36 @@ export function CopyableCommand({ label, command, copyLabel = "复制命令", on
     }
   };
 
+  const copyButton = (
+    <button
+      type="button"
+      className={`absolute right-0 top-0 grid size-8 place-items-center rounded transition-opacity motion-reduce:transition-none ${showCheck ? "text-success" : COPY_IDLE_STYLE}`}
+      aria-label={showCheck ? `${copyLabel}（已复制）` : copyLabel}
+      title={showCheck ? "已复制" : copyLabel}
+      disabled={!command}
+      onClick={handleCopy}
+    >
+      {showCheck ? <CheckOutlined aria-hidden="true" /> : <CopyOutlined aria-hidden="true" />}
+    </button>
+  );
+  const summaryStyle = isSection
+    ? "min-h-7 flex-row-reverse justify-between font-medium"
+    : "min-h-8 pl-2 pr-8 text-xs text-default-600 hover:bg-default-100";
+  const codeStyle = isSection ? "px-4 py-4 pr-9 leading-relaxed" : "px-3 py-2";
+
   return (
-    <div className="group/copy relative rounded-lg bg-default-100 dark:bg-content2">
-      <details className="group/command">
-        <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg py-2 pl-3 pr-12 text-sm text-foreground focus-visible:outline-offset-[-3px] [&::-webkit-details-marker]:hidden">
+    <div className={`group/copy relative min-w-0 ${className}`}>
+      <details className="group/command" open={isSection}>
+        <summary className={`${SUMMARY_STYLE} ${summaryStyle}`}>
           <RightOutlined aria-hidden="true" className="size-3 shrink-0 transition-transform group-open/command:rotate-90 motion-reduce:transition-none" />
-          {label}
+          <span className="min-w-0 wrap-anywhere">{label}</span>
         </summary>
-        <code className="block px-3 pb-3 font-mono text-xs whitespace-pre-wrap break-all text-foreground">{command}</code>
+        <div className="relative mt-1 rounded-lg border border-default-200 bg-default-100 dark:bg-black">
+          <code className={`block wrap-anywhere font-mono text-xs whitespace-pre-wrap text-foreground ${codeStyle}`}>{command}</code>
+          {isSection && copyButton}
+        </div>
       </details>
-      <button
-        type="button"
-        className={`absolute right-1 top-1 grid size-8 place-items-center rounded transition-opacity motion-reduce:transition-none ${showCheck ? "text-success" : COPY_IDLE_STYLE}`}
-        aria-label={showCheck ? `${copyLabel}（已复制）` : copyLabel}
-        title={showCheck ? "已复制" : copyLabel}
-        disabled={!command}
-        onClick={handleCopy}
-      >
-        {showCheck ? <CheckOutlined aria-hidden="true" /> : <CopyOutlined aria-hidden="true" />}
-      </button>
+      {!isSection && copyButton}
     </div>
   );
 }

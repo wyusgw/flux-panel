@@ -23,7 +23,8 @@ const DownloadIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
 );
 
 type Node = {
-  id: number; name: string; ip?: string; serverIp?: string; status?: number; version?: string; portSta?: number; portEnd?: number;
+  id: number; name: string; ip?: string; serverIp?: string; status?: number; portSta?: number; portEnd?: number;
+  liveVersion?: string;
   nodeGroupIds?: number[];
   connectionStatus?: 'online' | 'offline';
   /** 设备离线保留期：离线前最后一次上报的状态（节点列表里离线且在保留期内才有） */
@@ -153,7 +154,7 @@ const buildOsContent = (node: Node) => (
     <PopRow>系统：{[osDisplayName(node.systemInfo?.osName), node.systemInfo?.osVersion].filter(Boolean).join(' ') || '—'}</PopRow>
     <PopRow>内核：{node.systemInfo?.kernelVersion || '—'}</PopRow>
     <PopRow>架构：{node.systemInfo?.arch || '—'}</PopRow>
-    <PopRow>节点端版本：{node.version || '—'}</PopRow>
+    {node.connectionStatus === 'online' && node.liveVersion && <PopRow>节点端版本：{node.liveVersion}</PopRow>}
   </>
 );
 const buildCpuContent = (node: Node) => (
@@ -214,6 +215,7 @@ interface NodeRowProps {
 const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers }: NodeRowProps) {
   const isOnline = node.connectionStatus === 'online';
   const osName = node.systemInfo?.osName;
+  const liveVersion = isOnline ? node.liveVersion : undefined;
   // 节点离线时没有实时数据，连接数/CPU/RAM/存储的详情卡片没有意义，
   // 只在在线时才可点击查看，离线时不挂载点击/悬停处理器
   const onlineOnlyHandlers = (key: string) => isOnline ? detailHandlers(key) : {};
@@ -229,10 +231,10 @@ const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers
         </span>
       </td>
       <td>
-        {(osName || node.version) && (
+        {(osName || liveVersion) && (
           <span className="probe-os probe-clickable" {...detailHandlers(`os-${node.id}`)}>
             {osName && <OsLogo name={osName} />}
-            <span className="truncate">{osName ? osDisplayName(osName) : node.version}</span>
+            <span className="truncate">{osName ? osDisplayName(osName) : '系统'}</span>
           </span>
         )}
       </td>
@@ -318,7 +320,8 @@ export default function NodeProbePage() {
         return visibleNodes.map(node => {
           const retained = node.status !== 1 && node.retainedInfo && node.retainedUntil && node.retainedUntil > now;
           const cached = previous.get(node.id);
-          let systemInfo: Node['systemInfo'] = node.status === 1 && cached?.connectionStatus === 'online' ? cached.systemInfo : null;
+          const live = node.status === 1 && cached?.connectionStatus === 'online' ? cached : undefined;
+          let systemInfo: Node['systemInfo'] = live?.systemInfo ?? null;
           if (retained) {
             try {
               systemInfo = toSystemInfo(JSON.parse(node.retainedInfo as string), null);
@@ -326,7 +329,8 @@ export default function NodeProbePage() {
               systemInfo = null;
             }
           }
-          return { ...node, connectionStatus: node.status === 1 ? 'online' : 'offline', systemInfo, retainedUntil: retained && systemInfo ? node.retainedUntil : null };
+          // 节点列表里的 version 是历史值，只沿用本次系统信息上报的版本。
+          return { ...node, connectionStatus: node.status === 1 ? 'online' : 'offline', liveVersion: live?.liveVersion, systemInfo, retainedUntil: retained && systemInfo ? node.retainedUntil : null };
         });
       });
       if (userGroupResponse.code === 0) setUserGroups(userGroupResponse.data || []);
@@ -417,6 +421,7 @@ export default function NodeProbePage() {
       socketRef.current = socket;
 
       socket.onmessage = (event) => {
+        if (!active || socketRef.current !== socket) return;
         try {
           const message = JSON.parse(event.data);
           if (message.type === 'deviceGroupOrderChanged') {
@@ -432,32 +437,39 @@ export default function NodeProbePage() {
             void load().catch(() => {});
             return;
           }
-          setNodes(current => current.map(node => {
-            if (node.id !== Number(message.id)) return node;
-            const version = typeof message.version === 'string' ? message.version : node.version;
-            if (message.type === 'status') {
-              if (message.data === 1) {
-                return { ...node, connectionStatus: 'online', retainedUntil: null, version };
-              }
-              // 保留期内保留最后状态并清零速度；未开启或已过期时清空状态。
-              if (typeof message.retainedUntil === 'number') {
-                const keep = message.retainedUntil > Date.now() && node.systemInfo;
-                return {
-                  ...node, connectionStatus: 'offline', retainedUntil: keep ? message.retainedUntil : null,
-                  systemInfo: keep && node.systemInfo ? { ...node.systemInfo, uploadSpeed: 0, downloadSpeed: 0 } : null,
-                };
-              }
-              return { ...node, connectionStatus: 'offline', retainedInfo: null, retainedUntil: null, systemInfo: null };
-            }
-            if (message.type !== 'info') return node;
+          const nodeId = Number(message.id);
+          if (message.type === 'info') {
             const info = typeof message.data === 'string' ? JSON.parse(message.data) : message.data;
-            return { ...node, connectionStatus: 'online', retainedUntil: null, systemInfo: toSystemInfo(info, node.systemInfo), version };
+            if (!info || typeof info !== 'object' || Array.isArray(info)) return;
+            const liveVersion = typeof message.version === 'string' ? message.version.trim() || undefined : undefined;
+            setNodes(current => current.map(node => node.id === nodeId
+              ? { ...node, connectionStatus: 'online', retainedUntil: null, systemInfo: toSystemInfo(info, node.systemInfo), liveVersion }
+              : node));
+            return;
+          }
+          if (message.type !== 'status') return;
+          setNodes(current => current.map(node => {
+            if (node.id !== nodeId) return node;
+            if (message.data === 1) {
+              return { ...node, connectionStatus: 'online', retainedUntil: null, liveVersion: undefined };
+            }
+            // 保留期内保留最后状态并清零速度；未开启或已过期时清空状态。
+            if (typeof message.retainedUntil === 'number') {
+              const keep = message.retainedUntil > Date.now() && node.systemInfo;
+              return {
+                ...node, connectionStatus: 'offline', liveVersion: undefined, retainedUntil: keep ? message.retainedUntil : null,
+                systemInfo: keep && node.systemInfo ? { ...node.systemInfo, uploadSpeed: 0, downloadSpeed: 0 } : null,
+              };
+            }
+            return { ...node, connectionStatus: 'offline', liveVersion: undefined, retainedInfo: null, retainedUntil: null, systemInfo: null };
           }));
         } catch {}
       };
 
       socket.onclose = () => {
-        if (!active) return;
+        if (!active || socketRef.current !== socket) return;
+        socketRef.current = null;
+        setNodes(current => current.map(node => node.liveVersion ? { ...node, liveVersion: undefined } : node));
         // 非主动关闭（组件卸载）时才重连：3 秒后重新拉取一次节点状态并重建连接
         reconnectTimer = setTimeout(() => { load(); connect(); }, 3000);
       };

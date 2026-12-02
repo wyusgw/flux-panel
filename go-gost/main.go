@@ -100,7 +100,7 @@ func init() {
 
 	if printVersion {
 		fmt.Fprintf(os.Stdout, "gost %s (%s %s/%s)\n",
-			version, runtime.Version(), runtime.GOOS, runtime.GOARCH)
+			versionWithBuildTimestamp(version), runtime.Version(), runtime.GOOS, runtime.GOARCH)
 		os.Exit(0)
 	}
 }
@@ -130,7 +130,7 @@ func main() {
 	spoolContext, stopSpool := context.WithCancel(context.Background())
 	defer stopSpool()
 	go service.RestoreTrafficSpoolAliases(spoolContext)
-	wsReporter := socket.StartWebSocketReporterWithConfig(config.Addr, config.Secret, config.Http, config.Tls, config.Socks, config.Ss, "1.2.9")
+	wsReporter := socket.StartWebSocketReporterWithConfig(config.Addr, config.Secret, config.Http, config.Tls, config.Socks, config.Ss, versionWithBuildTimestamp(nodeVersion))
 	defer wsReporter.Stop()
 
 	p := &program{}
@@ -139,5 +139,5 @@ func main() {
 	}
 }
 
-// GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o gost
+// GOOS=linux GOARCH=amd64 go build -ldflags="-s -w -X main.buildTimestamp=$(date -u +%Y%m%dT%H%M%SZ)" -o gost
 // upx --best --lzma gost

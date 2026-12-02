@@ -105,11 +105,12 @@ jobs:
       - name: Build, compress, and verify both node bundles
         working-directory: ./go-gost
         run: |
+          build_timestamp=$(date -u +%Y%m%dT%H%M%SZ)
           for arch in amd64 arm64; do
             bundle="$RUNNER_TEMP/offline-$arch"
             archive="$RUNNER_TEMP/flux-panel-offline-$arch.zip"
             mkdir -p "$bundle"
-            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -ldflags="-s -w" -o "$bundle/gost"
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -ldflags="-s -w -X main.buildTimestamp=$build_timestamp" -o "$bundle/gost"
             upx --best --lzma "$bundle/gost"
             upx -t "$bundle/gost"
             install -m 755 ../offline.sh "$bundle/offline.sh"
@@ -117,7 +118,7 @@ jobs:
             unzip -q "$archive" -d "$bundle/unpacked"
             cmp "$bundle/offline.sh" "$bundle/unpacked/offline.sh"
             bash -n "$bundle/unpacked/offline.sh"
-            "$bundle/unpacked/gost" -V | grep -E "^gost .+ linux/$arch\)$"
+            "$bundle/unpacked/gost" -V | grep -E "^gost [0-9]+\.[0-9]+\.[0-9]+\.$build_timestamp \([^ ]+ linux/$arch\)$"
           done
 
       - name: Verify release installer checksum substitutions

@@ -67,7 +67,8 @@ jobs:
       - name: Build GOST binary
         working-directory: ./go-gost
         run: |
-          CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.arch }} go build -ldflags="-s -w" -o gost-${{ matrix.arch }}
+          build_timestamp=$(date -u +%Y%m%dT%H%M%SZ)
+          CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.arch }} go build -ldflags="-s -w -X main.buildTimestamp=$build_timestamp" -o gost-${{ matrix.arch }}
 
       - name: Compress with UPX
         working-directory: ./go-gost

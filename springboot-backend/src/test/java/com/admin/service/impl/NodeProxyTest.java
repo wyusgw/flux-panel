@@ -122,6 +122,9 @@ class NodeProxyTest {
     @Test
     void onlyNodesFromVersion126SupportSetProxy() {
         assertTrue(NodeServiceImpl.supportsProxy("1.2.6"));
+        assertTrue(NodeServiceImpl.supportsProxy("1.2.6.20261202T071530Z"));
+        assertTrue(NodeServiceImpl.supportsSettingsRevision("1.2.9.20261202T071530Z"));
+        assertFalse(NodeServiceImpl.supportsSettingsRevision("1.2.8.20261202T071530Z"));
         assertTrue(NodeServiceImpl.supportsProxy("1.3.0"));
         assertFalse(NodeServiceImpl.supportsProxy("1.2.5"));
         assertFalse(NodeServiceImpl.supportsProxy(null));

@@ -162,22 +162,26 @@ const buildStatusContent = (node: Node, groupMeta: DeviceGroup | undefined, effe
     </>
   );
 };
-const formatNodeVersion = (version: string): string => {
+const formatNodeVersion = (version: string) => {
   const build = /^(\d+\.\d+\.\d+)\.(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(version);
-  if (!build) return version;
+  if (!build) return { version, buildTime: null };
   const [, base, year, month, day, hour, minute, second] = build;
-  return `${base} · ${year}-${month}-${day} ${hour}:${minute}:${second} UTC`;
+  return { version: base, buildTime: `${year}-${month}-${day} ${hour}:${minute}:${second}` };
 };
 
-const buildOsContent = (node: Node) => (
-  <>
-    <PopRow><b className="inline-flex items-center gap-1.5"><OsLogo name={node.systemInfo?.osName} />系统</b></PopRow>
-    <PopRow>系统：{[osDisplayName(node.systemInfo?.osName), node.systemInfo?.osVersion].filter(Boolean).join(' ') || '—'}</PopRow>
-    <PopRow>内核：{node.systemInfo?.kernelVersion || '—'}</PopRow>
-    <PopRow>架构：{node.systemInfo?.arch || '—'}</PopRow>
-    {node.connectionStatus === 'online' && node.liveVersion && <PopRow>节点端版本：{formatNodeVersion(node.liveVersion)}</PopRow>}
-  </>
-);
+const buildOsContent = (node: Node) => {
+  const reported = node.connectionStatus === 'online' && node.liveVersion ? formatNodeVersion(node.liveVersion) : null;
+  return (
+    <>
+      <PopRow><b className="inline-flex items-center gap-1.5"><OsLogo name={node.systemInfo?.osName} />系统</b></PopRow>
+      <PopRow>系统：{[osDisplayName(node.systemInfo?.osName), node.systemInfo?.osVersion].filter(Boolean).join(' ') || '—'}</PopRow>
+      <PopRow>内核：{node.systemInfo?.kernelVersion || '—'}</PopRow>
+      <PopRow>架构：{node.systemInfo?.arch || '—'}</PopRow>
+      {reported && <PopRow>节点端版本：{reported.version}</PopRow>}
+      {reported?.buildTime && <PopRow>构建时间：{reported.buildTime}</PopRow>}
+    </>
+  );
+};
 const buildCpuContent = (node: Node) => (
   <>
     <PopRow><b>CPU</b></PopRow>

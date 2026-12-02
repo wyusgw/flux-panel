@@ -818,6 +818,7 @@ export default function ConfigPage() {
       case 'time':
         return (
           <Input autoComplete="off"
+            aria-label={item.label}
             type="time"
             value={configs[item.key] || '00:00'}
             onChange={(e) => handleConfigChange(item.key, e.target.value || '00:00')}
@@ -835,6 +836,9 @@ export default function ConfigPage() {
       case 'dayOfMonth':
         return (
           <DayOfMonthPicker
+            aria-label={item.label}
+            size="sm"
+            compact
             value={configs[item.key] || ''}
             onChange={(value) => handleConfigChange(item.key, value)}
             isChanged={isChanged}
@@ -888,20 +892,30 @@ export default function ConfigPage() {
           // 没配置过或是旧版本留下的取值，按「仅允许经典主题」处理
           const showTransparentUrls = configs.theme_policy === 'transparent_only' || configs.theme_policy === 'prefer_transparent';
           const isTransparentUrl = (item: ConfigItem) => item.key === 'transparent_theme_landscape_url' || item.key === 'transparent_theme_portrait_url';
+          const nodeResetTime = items.find(item => item.key === 'node_traffic_reset_time');
 
           // 一行配置：左边标签（有说明的带问号提示），右边控件；多行文本框独占整行，不显示左侧标签
-          const renderRow = (item: ConfigItem) => item.type === 'textarea' ? (
+          const renderRow = (item: ConfigItem, pairedItem?: ConfigItem) => item.type === 'textarea' ? (
             <div key={item.key} className="py-1">{renderConfigItem(item)}</div>
           ) : (
             <div key={item.key} className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-1.5 items-center py-1.5">
               <div>
-                {item.description ? (
+                {pairedItem ? (
+                  <span className="text-sm font-semibold text-foreground">节点流量重置</span>
+                ) : item.description ? (
                   <HelpTooltip content={item.description}><span className="text-sm font-semibold text-foreground">{item.label}</span></HelpTooltip>
                 ) : (
                   <label className="text-sm font-semibold text-foreground">{item.label}</label>
                 )}
               </div>
-              <div className="w-full">{renderConfigItem(item)}</div>
+              {pairedItem ? (
+                <div className="grid grid-cols-2 items-start gap-2">
+                  {renderConfigItem(item)}
+                  {renderConfigItem(pairedItem)}
+                </div>
+              ) : (
+                <div className="w-full">{renderConfigItem(item)}</div>
+              )}
             </div>
           );
 
@@ -954,6 +968,8 @@ export default function ConfigPage() {
                 ) : (
                   <>
                     {items.filter(item => item.type !== 'paymentChannels').map(item => {
+                      if (item === nodeResetTime) return null;
+                      if (item.key === 'node_traffic_reset_day') return renderRow(item, nodeResetTime);
                       const transparentUrl = isTransparentUrl(item);
                       if (!item.dependsOn && !transparentUrl) return renderRow(item);
                       return (

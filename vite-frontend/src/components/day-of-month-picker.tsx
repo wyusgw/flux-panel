@@ -23,6 +23,8 @@ export function DayOfMonthPicker({
   size = 'md',
   label,
   description,
+  compact = false,
+  'aria-label': ariaLabel,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -32,6 +34,8 @@ export function DayOfMonthPicker({
   /** 表单里与相邻输入框（如时间输入框）保持同样的浮动标签与说明文字样式时传入 */
   label?: string;
   description?: string;
+  compact?: boolean;
+  'aria-label'?: string;
 }) {
   const [open, setOpen] = useState(false);
   // 手动输入过程中的草稿；为 null 时输入框显示已生效的日期
@@ -53,6 +57,7 @@ export function DayOfMonthPicker({
     <Input
       size={size}
       label={label}
+      aria-label={ariaLabel}
       description={description}
       // 输入的日期本月不存在（如 11 月输入 31）：红字提示，但输入仍然保留并生效，到时按本月月底重置
       isInvalid={selected > daysInMonth}
@@ -66,15 +71,15 @@ export function DayOfMonthPicker({
       // 带标签的表单样式与时间输入框一致：标签在上、数值在下左对齐、日历图标在右；无标签时保持「每月 N 日」的紧凑样式
       startContent={label ? undefined : <span className="text-sm text-default-500 whitespace-nowrap">每月</span>}
       classNames={{
-        input: label ? 'font-medium' : 'text-center',
+        input: compact ? 'w-[2.5ch] flex-none px-0 text-center tabular-nums' : label ? 'font-medium' : 'text-center',
         inputWrapper: isChanged ? 'border-warning-300 data-[hover=true]:border-warning-400' : '',
       }}
       endContent={
-        <div className="flex items-center gap-1">
-          {!label && <span className="text-sm text-default-500">日</span>}
+        <div className={compact ? 'flex min-w-0 flex-1 items-center justify-between gap-1' : 'flex items-center gap-1'}>
+          {!label && <span className="whitespace-nowrap text-sm text-default-500">日</span>}
           <Popover placement="bottom-end" isOpen={open} onOpenChange={setOpen}>
             <PopoverTrigger>
-              <button type="button" aria-label="选择日期" className="p-1 rounded-md hover:bg-default-100">
+              <button type="button" aria-label="选择日期" className="shrink-0 p-1 rounded-md hover:bg-default-100">
                 <IconCalendar />
               </button>
             </PopoverTrigger>

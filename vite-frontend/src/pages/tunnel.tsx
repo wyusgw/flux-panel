@@ -19,6 +19,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { HelpTooltip } from "@/components/help-tooltip";
 import { HeaderCell, HEADER_TABLE_CLASS_NAMES, TableHeaderFilter } from "@/components/table-header-filter";
 import { nextSort, SortCarets } from "@/components/table-sort";
+import { DiagnosisResultDialog } from "@/components/diagnosis-result-dialog";
 import { DiagnosisResultItem, DispatchStats, DiagnosisLeg, DiagnosisPanelFeedback } from "@/components/tcp-ping-diagnosis";
 
 
@@ -899,48 +900,30 @@ export default function TunnelPage() {
           loading={deleteLoading}
         />
 
-        {/* 诊断结果：与转发规则的诊断结果同一样式，标题只有「诊断结果 (#id)」，底部只有关闭 */}
-        <Modal
+        <DiagnosisResultDialog
           isOpen={diagnosisModalOpen}
           onOpenChange={setDiagnosisModalOpen}
-          size="3xl"
-          scrollBehavior="outside"
-          backdrop="opaque"
-          placement="center"
-          hideCloseButton
-          classNames={{ base: "max-w-[800px]" }}
+          title={`诊断结果${currentDiagnosisTunnel ? ` (#${currentDiagnosisTunnel.id})` : ''}`}
         >
-          <ModalContent>
-            {(onClose) => (
-              <>
-                <ModalHeader>诊断结果{currentDiagnosisTunnel ? ` (#${currentDiagnosisTunnel.id})` : ''}</ModalHeader>
-                <ModalBody className="py-0">
-                  {diagnosisLoading ? (
-                    <div className="flex items-center justify-center py-16">
-                      <div className="flex items-center gap-3">
-                        <Spinner size="sm" />
-                        <span className="text-default-600">正在诊断...</span>
-                      </div>
-                    </div>
-                  ) : diagnosisResult ? (
-                    <div className="space-y-5">
-                      <DiagnosisLeg title="入口诊断" subtitle="Inbound" results={diagnosisResult.results.filter(r => r.leg !== 'outbound')} emptyText="无数据" />
-                      {diagnosisResult.results.filter(r => r.leg === 'outbound').length > 0 && (
-                        <DiagnosisLeg title="出口诊断" subtitle="Outbounds" results={diagnosisResult.results.filter(r => r.leg === 'outbound')} />
-                      )}
-                      <DiagnosisPanelFeedback stats={diagnosisResult.dispatchStats} />
-                    </div>
-                  ) : (
-                    <EmptyState />
-                  )}
-                </ModalBody>
-                <ModalFooter>
-                  <Button size="sm" color="primary" className="dialog-btn" onPress={onClose}>关闭</Button>
-                </ModalFooter>
-              </>
-            )}
-          </ModalContent>
-        </Modal>
+          {diagnosisLoading ? (
+            <div className="flex items-center justify-center py-16">
+              <div className="flex items-center gap-3">
+                <Spinner size="sm" />
+                <span className="text-default-600">正在诊断...</span>
+              </div>
+            </div>
+          ) : diagnosisResult ? (
+            <div className="space-y-5">
+              <DiagnosisLeg title="入口诊断" subtitle="Inbound" results={diagnosisResult.results.filter(r => r.leg !== 'outbound')} emptyText="无数据" />
+              {diagnosisResult.results.filter(r => r.leg === 'outbound').length > 0 && (
+                <DiagnosisLeg title="出口诊断" subtitle="Outbounds" results={diagnosisResult.results.filter(r => r.leg === 'outbound')} />
+              )}
+              <DiagnosisPanelFeedback stats={diagnosisResult.dispatchStats} />
+            </div>
+          ) : (
+            <EmptyState />
+          )}
+        </DiagnosisResultDialog>
       </div>
     
   );

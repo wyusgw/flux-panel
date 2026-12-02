@@ -32,6 +32,7 @@ import { nextSort, SortableHeader } from "@/components/table-sort";
 import { ToastWarningIcon } from "@/components/toast-icons";
 import { HelpTooltip } from "@/components/help-tooltip";
 import { GroupManageDrawer } from "@/components/group-manage-drawer";
+import { DiagnosisResultDialog } from "@/components/diagnosis-result-dialog";
 import { DiagnosisResultItem, DispatchStats, DiagnosisLeg, DiagnosisPanelFeedback } from "@/components/tcp-ping-diagnosis";
 
 import {
@@ -2723,60 +2724,42 @@ export default function ForwardPage() {
           </ModalContent>
         </Modal>
 
-        {/* 诊断结果：标题只有「诊断结果 (#id)」，分区卡片见 DiagnosisLeg / DiagnosisPanelFeedback，底部只有关闭 */}
-        <Modal
+        <DiagnosisResultDialog
           isOpen={diagnosisModalOpen}
           onOpenChange={setDiagnosisModalOpen}
-          size="3xl"
-          scrollBehavior="outside"
-          backdrop="opaque"
-          placement="center"
-          hideCloseButton
-          classNames={{ base: "max-w-[800px]" }}
+          title={`诊断结果${currentDiagnosisForward ? ` (#${currentDiagnosisForward.id})` : ''}`}
         >
-          <ModalContent>
-            {(onClose) => (
-              <>
-                <ModalHeader>诊断结果{currentDiagnosisForward ? ` (#${currentDiagnosisForward.id})` : ''}</ModalHeader>
-                <ModalBody className="py-0">
-                  {diagnosisLoading ? (
-                    <div className="flex items-center justify-center py-16">
-                      <div className="flex items-center gap-3">
-                        <Spinner size="sm" />
-                        <span className="text-default-600">正在诊断转发连接...</span>
-                      </div>
-                    </div>
-                  ) : diagnosisResult ? (
-                    (() => {
-                      // 没有结果的一段也显示规则的入口 / 出口设备组卡片（名称 + GID，内容「无数据」）；旧版隧道模式的规则没有设备组，入口显示隧道名
-                      const inGroup = findDeviceGroup(currentDiagnosisForward?.inDeviceGroupId);
-                      const outGroup = findDeviceGroup(currentDiagnosisForward?.outDeviceGroupId);
-                      const inboundResults = diagnosisResult.results.filter(r => r.leg !== 'outbound');
-                      const outboundResults = diagnosisResult.results.filter(r => r.leg === 'outbound');
-                      const inPlaceholder = inGroup
-                        ? { name: inGroup.name, groupId: inGroup.id }
-                        : (currentDiagnosisForward?.tunnelName ? { name: currentDiagnosisForward.tunnelName } : undefined);
-                      return (
-                        <div className="space-y-5">
-                          <DiagnosisLeg title="入口诊断" subtitle="Inbound" results={inboundResults} emptyText="无数据" placeholder={inPlaceholder} resolveGroupName={(id) => findDeviceGroup(id)?.name} />
-                          {(outboundResults.length > 0 || outGroup) && (
-                            <DiagnosisLeg title="出口诊断" subtitle="Outbounds" results={outboundResults} emptyText="无数据" placeholder={outGroup ? { name: outGroup.name, groupId: outGroup.id } : undefined} resolveGroupName={(id) => findDeviceGroup(id)?.name} />
-                          )}
-                          <DiagnosisPanelFeedback stats={diagnosisResult.dispatchStats} />
-                        </div>
-                      );
-                    })()
-                  ) : (
-                    <EmptyState />
+          {diagnosisLoading ? (
+            <div className="flex items-center justify-center py-16">
+              <div className="flex items-center gap-3">
+                <Spinner size="sm" />
+                <span className="text-default-600">正在诊断转发连接...</span>
+              </div>
+            </div>
+          ) : diagnosisResult ? (
+            (() => {
+              // 没有结果的一段也显示规则的入口 / 出口设备组卡片（名称 + GID，内容「无数据」）；旧版隧道模式的规则没有设备组，入口显示隧道名
+              const inGroup = findDeviceGroup(currentDiagnosisForward?.inDeviceGroupId);
+              const outGroup = findDeviceGroup(currentDiagnosisForward?.outDeviceGroupId);
+              const inboundResults = diagnosisResult.results.filter(r => r.leg !== 'outbound');
+              const outboundResults = diagnosisResult.results.filter(r => r.leg === 'outbound');
+              const inPlaceholder = inGroup
+                ? { name: inGroup.name, groupId: inGroup.id }
+                : (currentDiagnosisForward?.tunnelName ? { name: currentDiagnosisForward.tunnelName } : undefined);
+              return (
+                <div className="space-y-5">
+                  <DiagnosisLeg title="入口诊断" subtitle="Inbound" results={inboundResults} emptyText="无数据" placeholder={inPlaceholder} resolveGroupName={(id) => findDeviceGroup(id)?.name} />
+                  {(outboundResults.length > 0 || outGroup) && (
+                    <DiagnosisLeg title="出口诊断" subtitle="Outbounds" results={outboundResults} emptyText="无数据" placeholder={outGroup ? { name: outGroup.name, groupId: outGroup.id } : undefined} resolveGroupName={(id) => findDeviceGroup(id)?.name} />
                   )}
-                </ModalBody>
-                <ModalFooter>
-                  <Button size="sm" color="primary" className="dialog-btn" onPress={onClose}>关闭</Button>
-                </ModalFooter>
-              </>
-            )}
-          </ModalContent>
-        </Modal>
+                  <DiagnosisPanelFeedback stats={diagnosisResult.dispatchStats} />
+                </div>
+              );
+            })()
+          ) : (
+            <EmptyState />
+          )}
+        </DiagnosisResultDialog>
 
         {/* 搜索规则模态框 */}
         <RuleSearchModal

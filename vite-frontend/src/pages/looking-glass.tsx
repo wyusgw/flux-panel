@@ -160,7 +160,7 @@ export default function LookingGlassPage() {
 
   // traceroute / mtr / dns / icmp ping 本来就是命令行输出，原样放进终端框，保留列对齐
   const renderRawOutputResult = (data: RawOutputResultData) => (
-    <TerminalBox className="max-h-96 overflow-y-auto">
+    <TerminalBox resizeFromHeight={384}>
       {data.errorMessage && <div className={TERM_ERR}>{data.errorMessage}</div>}
       {data.output && <div className={TERM_TEXT}>{data.output}</div>}
       {!data.output && !data.errorMessage && <div className={TERM_DIM}>no output</div>}
@@ -313,7 +313,7 @@ export default function LookingGlassPage() {
                     ) : item.result ? (
                       item.result.type === 'ping' ? renderPingResult(item.result.data, item.result.target) : renderRawOutputResult(item.result.data)
                     ) : (
-                      <TerminalBox><div className={TERM_ERR}>{item.error}</div></TerminalBox>
+                      <TerminalBox resizeFromHeight={384}><div className={TERM_ERR}>{item.error}</div></TerminalBox>
                     )}
                   </div>
                 ))}

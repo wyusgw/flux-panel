@@ -42,29 +42,26 @@ function formatMs(value: number | undefined): string {
 }
 
 // 某一段诊断的逐次连接尝试明细，渲染成终端输出；旧版节点 Agent 未返回 attempts 明细时，回退显示汇总消息
-// maxLines：限制卡片显示的行数（不传则全部列出，并附统计）
-// boxClassName：追加到终端框上的样式（例如卡片里去掉圆角铺满整块区域）
-export function renderDiagnosisLines(result: DiagnosisResultItem, maxLines?: number, boxClassName = '') {
+export function renderDiagnosisLines(result: DiagnosisResultItem, compact = false) {
   const addr = `${result.targetIp}${result.targetPort ? ':' + result.targetPort : ''}`;
   const attempts = result.attempts ?? [];
 
   const body = (() => {
     if (attempts.length > 0) {
-      const shown = maxLines ? attempts.slice(0, maxLines) : attempts;
       const ok = attempts.filter(a => a.success && a.timeMs !== undefined);
       const times = ok.map(a => a.timeMs as number);
       const received = attempts.filter(a => a.success).length;
       const loss = ((attempts.length - received) / attempts.length) * 100;
       return (
         <>
-          {shown.map((attempt) => (
+          {attempts.map((attempt) => (
             <div key={attempt.seq} className={attempt.success ? TERM_TEXT : TERM_ERR}>
               {attempt.success
                 ? `${addr} tcp_seq=${attempt.seq} time=${formatMs(attempt.timeMs)} ms`
                 : `${addr} tcp_seq=${attempt.seq} failed${attempt.error ? `: ${attempt.error}` : ''}`}
             </div>
           ))}
-          {!maxLines && (
+          {!compact && (
             <div className={`${TERM_TEXT} pt-2`}>
               <div>--- {addr} tcp ping statistics ---</div>
               <div>{attempts.length} attempts, {received} succeeded, {loss.toFixed(0)}% packet loss</div>
@@ -83,13 +80,11 @@ export function renderDiagnosisLines(result: DiagnosisResultItem, maxLines?: num
   })();
 
   return (
-    <TerminalBox className={boxClassName}>
+    <TerminalBox className={compact ? 'rounded-none' : undefined} resizeFromHeight={compact ? 96 : 384}>
       {body}
     </TerminalBox>
   );
 }
-
-const PREVIEW_LINES = 5;
 
 // 卡片右上角的小标签：细边框 + 浅色底（GID、失败）
 const LegTag = ({ color, children }: { color: 'primary' | 'danger'; children: React.ReactNode }) => (
@@ -142,11 +137,7 @@ export function DiagnosisLeg({
                 {/* 没有任何明细和消息时，直接在卡片里显示「无数据」，不用黑色终端框 */}
                 {(result.attempts ?? []).length === 0 && !result.message ? (
                   <div className="px-3 py-2 text-left text-sm text-default-500">无数据</div>
-                ) : (
-                  <div className="text-left w-full flex-1 flex">
-                    {renderDiagnosisLines(result, PREVIEW_LINES, 'flex-1 rounded-none px-3 py-2')}
-                  </div>
-                )}
+                ) : renderDiagnosisLines(result, true)}
               </Card>
             );
           })}

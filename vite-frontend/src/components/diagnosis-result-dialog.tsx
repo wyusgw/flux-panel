@@ -99,7 +99,7 @@ export function DiagnosisResultDialog({ isOpen, onOpenChange, title, children }:
         {onClose => (
           <>
             <ModalHeader
-              className="touch-none cursor-move select-none items-center justify-between gap-3"
+              className="group/diagnosis-heading touch-none cursor-move select-none items-center justify-between gap-3"
               onPointerDown={startDrag}
               onPointerMove={moveDrag}
               onLostPointerCapture={() => { drag.current = null; }}
@@ -110,7 +110,7 @@ export function DiagnosisResultDialog({ isOpen, onOpenChange, title, children }:
                 ref={setHandle}
                 aria-label="移动诊断结果窗口，使用方向键移动，Home 键居中"
                 title="拖动窗口"
-                className="flex size-6 shrink-0 cursor-move items-center justify-center rounded text-default-500 hover:text-foreground focus-visible:outline focus-visible:outline-primary"
+                className="flex size-6 shrink-0 cursor-move items-center justify-center rounded text-default-500 [@media(hover:hover)]:opacity-0 group-hover/diagnosis-heading:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:outline focus-visible:outline-primary"
                 onKeyDown={moveWithKeyboard}
               >
                 <span aria-hidden="true">⠿</span>

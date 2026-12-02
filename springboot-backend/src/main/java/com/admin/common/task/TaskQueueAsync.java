@@ -14,7 +14,7 @@ import javax.annotation.Resource;
 
 /**
  * 通用任务队列的定时兜底扫描：节点上线等事件已经会触发一次即时重试，
- * 这里每 5 分钟再扫一遍所有待重试项，覆盖事件错过、或任务在事件发生后才登记等边界情况。
+ * 这里每分钟再扫一遍所有待重试项，覆盖事件错过、或任务在事件发生后才登记等边界情况。
  */
 @Slf4j
 @Configuration
@@ -38,7 +38,7 @@ public class TaskQueueAsync {
         }
     }
 
-    @Scheduled(cron = "0 */5 * * * ?")
+    @Scheduled(cron = "0 * * * * ?")
     public void retryPending() {
         try {
             taskQueueService.retryAllPending();

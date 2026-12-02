@@ -22,6 +22,7 @@ import { showApiFailure } from "@/components/error-dialog";
 import { EditIcon, DeleteIcon } from "@/components/icons";
 import { HelpTooltip } from "@/components/help-tooltip";
 import { DayOfMonthPicker } from "@/components/day-of-month-picker";
+import { FieldLabel } from "@/components/form-field";
 import {
   createPackagePlan,
   getPackagePlanList,
@@ -570,23 +571,28 @@ export default function PackagePlanPage() {
                           </Select>
 
                           <Collapse isOpen={customReset}>
-                            <div className="space-y-3 pt-3">
-                              <div>
-                                <p className="pb-1.5 text-sm font-semibold text-foreground">自定义重置日期</p>
+                            <div className="grid grid-cols-2 items-start gap-2 pt-3">
+                              <div className="min-w-0">
+                                <FieldLabel>重置日期</FieldLabel>
                                 <DayOfMonthPicker
+                                  aria-label="重置日期"
                                   size="sm"
+                                  compact
                                   value={String(form.flowResetTime)}
                                   onChange={(value) => setForm(prev => ({ ...prev, flowResetTime: Number(value) }))}
                                 />
                               </div>
-                              <Input labelPlacement="outside-top"
-                                size="sm" autoComplete="off"
-                                label="自定义重置时刻"
-                                type="time"
-                                value={form.flowResetClock}
-                                onChange={(e) => setForm(prev => ({ ...prev, flowResetClock: e.target.value || '00:00' }))}
-                                variant="bordered"
-                              />
+                              <div className="min-w-0">
+                                <FieldLabel>重置时间</FieldLabel>
+                                <Input
+                                  aria-label="重置时间"
+                                  size="sm" autoComplete="off"
+                                  type="time"
+                                  value={form.flowResetClock}
+                                  onChange={(e) => setForm(prev => ({ ...prev, flowResetClock: e.target.value || '00:00' }))}
+                                  variant="bordered"
+                                />
+                              </div>
                             </div>
                           </Collapse>
                         </div>

@@ -10,12 +10,11 @@ import {
   TableCell
 } from "@heroui/table";
 import { Spinner } from "@heroui/spinner";
-import { Button } from "@heroui/button";
 import toast from 'react-hot-toast';
 
 import { EmptyState } from "@/components/empty-state";
 import { StatCell } from "@/components/stat-cell";
-import { getTaskQueueHealth, getTaskQueueOverview, getTaskQueueErrorLogs, getTaskQueueList, retryTaskQueue } from "@/api";
+import { getTaskQueueHealth, getTaskQueueOverview, getTaskQueueErrorLogs } from "@/api";
 
 interface TaskErrorLogItem {
   id: number;
@@ -23,18 +22,6 @@ interface TaskErrorLogItem {
   taskTypeLabel: string;
   error: string | null;
   createdTime: number;
-}
-
-interface PendingTask {
-  id: number;
-  status: string;
-  manualRetryAllowed: boolean;
-  taskTypeLabel: string;
-  summary: string;
-  nodeNames: string[];
-  retryCount: number;
-  lastError: string | null;
-  updatedTime: number;
 }
 
 interface QueueOverviewRow {
@@ -82,9 +69,6 @@ export default function TaskQueuePage() {
   const [errorLogsModalOpen, setErrorLogsModalOpen] = useState(false);
   const [errorLogs, setErrorLogs] = useState<TaskErrorLogItem[]>([]);
   const [errorLogsLoading, setErrorLogsLoading] = useState(false);
-  const [tasks, setTasks] = useState<PendingTask[]>([]);
-  const [taskListError, setTaskListError] = useState('');
-  const [retryingId, setRetryingId] = useState<number | null>(null);
 
   const openErrorLogs = async () => {
     setErrorLogsModalOpen(true);
@@ -104,11 +88,11 @@ export default function TaskQueuePage() {
     }
   };
 
-  const loadData = useCallback(async (showLoading = true) => {
-    if (showLoading) setLoading(true);
+  const loadData = useCallback(async () => {
+    setLoading(true);
     try {
-      const [healthRes, overviewRes, tasksRes] = await Promise.all([
-        getTaskQueueHealth(), getTaskQueueOverview(), getTaskQueueList()
+      const [healthRes, overviewRes] = await Promise.all([
+        getTaskQueueHealth(), getTaskQueueOverview()
       ]);
       if (overviewRes.code === 0) {
         setOverview(overviewRes.data || []);
@@ -120,39 +104,17 @@ export default function TaskQueuePage() {
       } else {
         toast.error(healthRes.msg || '获取队列状态失败');
       }
-      if (tasksRes.code === 0) {
-        setTasks(((tasksRes.data || []) as PendingTask[]).filter(task => task.status === 'PENDING'));
-        setTaskListError('');
-      } else {
-        setTaskListError(tasksRes.msg || '获取待处理任务失败');
-      }
     } catch (error) {
       console.error('加载数据失败:', error);
       toast.error('加载数据失败');
     } finally {
-      if (showLoading) setLoading(false);
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
-
-  const retryTask = async (id: number) => {
-    if (retryingId !== null) return;
-    setRetryingId(id);
-    try {
-      const res = await retryTaskQueue(id);
-      if (res.code === 0) {
-        toast.success(typeof res.data === 'string' ? res.data : res.msg || '重试完成');
-      } else {
-        toast.error(res.msg || '重试失败');
-      }
-      await loadData(false);
-    } finally {
-      setRetryingId(null);
-    }
-  };
 
   const pendingCount = (health?.queuedCount ?? 0) + (health?.retryingCount ?? 0) + (health?.exhaustedCount ?? 0);
 
@@ -221,51 +183,6 @@ export default function TaskQueuePage() {
               </TableBody>
             </Table>
           </div>
-        </CardBody>
-      </Card>
-
-      <Card className="management-table-card mb-5">
-        <CardHeader className="flex justify-between px-6 py-4 border-b border-default-100">
-          <h2 className="text-sm font-semibold">待处理任务</h2>
-          <Button size="sm" variant="bordered" isDisabled={retryingId !== null} onPress={() => void loadData()}>刷新</Button>
-        </CardHeader>
-        <CardBody className="p-0">
-          {taskListError ? (
-            <p role="alert" className="px-6 py-4 text-sm text-danger">{taskListError}</p>
-          ) : (
-            <div className="settings-table-scroll">
-              <Table removeWrapper aria-label="待处理任务" classNames={{ th: "management-table-heading", td: "management-table-cell" }}>
-                <TableHeader>
-                  <TableColumn>任务</TableColumn>
-                  <TableColumn>节点</TableColumn>
-                  <TableColumn>失败次数</TableColumn>
-                  <TableColumn>最近错误</TableColumn>
-                  <TableColumn>更新时间</TableColumn>
-                  <TableColumn>操作</TableColumn>
-                </TableHeader>
-                <TableBody items={tasks} emptyContent={<EmptyState text="暂无待处理任务" />}>
-                  {task => (
-                    <TableRow key={task.id}>
-                      <TableCell>
-                        <div className="font-medium">#{task.id} {task.taskTypeLabel}</div>
-                        {task.summary && <div className="max-w-64 break-words text-xs text-default-500">{task.summary}</div>}
-                      </TableCell>
-                      <TableCell>{task.nodeNames.join('、') || '—'}</TableCell>
-                      <TableCell>{task.manualRetryAllowed ? task.retryCount ?? 0 : task.lastError ? '已失败' : '—'}</TableCell>
-                      <TableCell><div className="max-w-96 break-words">{task.lastError || '—'}</div></TableCell>
-                      <TableCell>{formatDate(task.updatedTime)}</TableCell>
-                      <TableCell>
-                        {task.manualRetryAllowed ? (
-                          <Button size="sm" variant="bordered" isLoading={retryingId === task.id}
-                            isDisabled={retryingId !== null} onPress={() => void retryTask(task.id)}>重试</Button>
-                        ) : <span className="text-default-500">不可重试</span>}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          )}
         </CardBody>
       </Card>
 

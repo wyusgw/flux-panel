@@ -55,11 +55,11 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
     /** 通用自动重试上限；到期续费由处理器在续费期限结束时收尾。 */
     private static final int MAX_AUTO_RETRY = 20;
 
-    /** 需与 TaskQueueAsync 的 cron 间隔（每5分钟）一致：超过 2 倍间隔没有成功执行过扫描，视为定时任务异常 */
-    private static final long SWEEP_INTERVAL_MS = 5 * 60 * 1000L;
+    /** 需与 TaskQueueAsync 的每分钟扫描一致：超过 2 倍间隔没有成功执行过扫描，视为定时任务异常 */
+    private static final long SWEEP_INTERVAL_MS = 60 * 1000L;
 
     /** 失败后的退避：第 n 次失败后至少等待 min(BASE * 2^(n-1), MAX) 才允许定时扫描再次重试；节点上线、手动重试不受退避限制 */
-    private static final long BACKOFF_BASE_MS = SWEEP_INTERVAL_MS;
+    private static final long BACKOFF_BASE_MS = 5 * 60 * 1000L;
     private static final long BACKOFF_MAX_MS = 60 * 60 * 1000L;
 
     private static final int ERROR_LOG_LIST_LIMIT = 200;

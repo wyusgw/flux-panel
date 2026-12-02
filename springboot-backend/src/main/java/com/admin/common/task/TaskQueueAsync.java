@@ -13,8 +13,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import javax.annotation.Resource;
 
 /**
- * 通用任务队列的定时兜底扫描：节点上线等事件已经会触发一次即时重试，
- * 这里每分钟再扫一遍所有待重试项，覆盖事件错过、或任务在事件发生后才登记等边界情况。
+ * 启动时恢复任务队列，运行期间低频唤醒调度器以补偿漏掉的通知。
  */
 @Slf4j
 @Configuration
@@ -38,14 +37,10 @@ public class TaskQueueAsync {
         }
     }
 
-    @Scheduled(cron = "0 * * * * ?")
+    @Scheduled(fixedDelay = TaskQueueService.RECONCILE_INTERVAL_MS, initialDelay = TaskQueueService.RECONCILE_INTERVAL_MS)
+    @EventListener(ApplicationReadyEvent.class)
     public void retryPending() {
-        try {
-            taskQueueService.retryAllPending();
-            taskQueueService.recordSweepRun();
-        } catch (Exception e) {
-            log.warn("任务队列定时兜底扫描异常", e);
-        }
+        taskQueueService.wakePendingTasks();
     }
 
     /**

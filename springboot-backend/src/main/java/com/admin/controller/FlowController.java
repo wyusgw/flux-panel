@@ -335,6 +335,13 @@ public class FlowController extends BaseController {
             return SUCCESS_RESPONSE;
         }
 
+        String streamId = flowDataList.getStreamId();
+        Long sequence = flowDataList.getSequence();
+        if (streamId == null || !streamId.matches("[0-9a-v]{20}") || sequence == null || sequence <= 0) {
+            log.warn("节点 {} 的流量上报缺少有效编号，请升级节点后重新上报", reportingNodeId);
+            return "invalid_report_id";
+        }
+
         try {
             Math.addExact(flowDataList.getU(), flowDataList.getD());
         } catch (ArithmeticException e) {
@@ -594,7 +601,7 @@ public class FlowController extends BaseController {
     private Set<String> recordReport(Forward forward, boolean deleted, List<FlowWindow> windows, long nodeId,
                                      FlowDto raw, ZonedDateTime receivedAt, TrafficSamples samples) {
         return transactionTemplate.execute(status -> {
-            if (!claimReport(nodeId, raw)) {
+            if (!claimReport(raw)) {
                 return null;
             }
             ZonedDateTime now = ZonedDateTime.now(receivedAt.getZone());
@@ -858,19 +865,13 @@ public class FlowController extends BaseController {
         return resetAt == null || sample >= resetAt;
     }
 
-    private boolean claimReport(long nodeId, FlowDto report) {
-        if (report.getStreamId() == null && report.getSequence() == null) {
-            return true; // Older nodes do not provide a report identity.
-        }
+    private boolean claimReport(FlowDto report) {
         String stream = report.getStreamId();
         Long sequence = report.getSequence();
-        if (stream == null || !stream.matches("[0-9a-v]{20}") || sequence == null || sequence <= 0) {
-            throw new IllegalArgumentException("无效的流量上报编号");
-        }
-        jdbc.update("INSERT INTO flow_report_cursor (node_id, stream_id, last_sequence) VALUES (?, ?, 0) "
-                + "ON DUPLICATE KEY UPDATE last_sequence = last_sequence", nodeId, stream);
-        return jdbc.update("UPDATE flow_report_cursor SET last_sequence = ? WHERE node_id = ? AND stream_id = ? AND last_sequence < ?",
-                sequence, nodeId, stream, sequence) == 1;
+        jdbc.update("INSERT INTO flow_stream_cursor (stream_id, last_sequence) VALUES (?, 0) "
+                + "ON DUPLICATE KEY UPDATE last_sequence = last_sequence", stream);
+        return jdbc.update("UPDATE flow_stream_cursor SET last_sequence = ? WHERE stream_id = ? AND last_sequence < ?",
+                sequence, stream, sequence) == 1;
     }
 
     private static <T> UpdateWrapper<T> cycleFlowIncrement(Object id, FlowDto billed, long sampledAt) {

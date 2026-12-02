@@ -23,7 +23,7 @@ function getPayloadFromToken(token: string): JWTPayload | null {
     if (parts.length !== 3) return null;
     
     const encodedPayload = parts[1];
-    const decodedPayload = atob(encodedPayload);
+    const decodedPayload = atob(encodedPayload.replace(/-/g, '+').replace(/_/g, '/'));
     return JSON.parse(decodedPayload) as JWTPayload;
   } catch (error) {
     return null;
@@ -110,4 +110,4 @@ export const JwtUtil = {
     const token = localStorage.getItem('token');
     return token ? isTokenValid(token) : false;
   }
-}; 
+};

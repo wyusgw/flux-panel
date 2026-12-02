@@ -46,6 +46,7 @@ public class UserPackageDto {
         private Long outFlow;        // 已用出站流量(字节)
         private Integer num;         // 转发数量配额
         private Long expTime;        // 过期时间
+        private String renewalState;
         private Long flowResetTime;  // 流量重置时间
         private String flowResetClock; // 流量重置时刻（HH:mm）
         private Long createdTime;
@@ -103,4 +104,4 @@ public class UserPackageDto {
         private Integer status;
         private Long createdTime;
     }
-} 
+}

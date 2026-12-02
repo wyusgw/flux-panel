@@ -83,7 +83,8 @@ public class InvalidCleanupService {
     public static QueryWrapper<Order> protectingOrders(QueryWrapper<Order> query, boolean automaticCleanup) {
         return query.and(protectedOrder -> {
             if (automaticCleanup) {
-                protectedOrder.in("order_status", ORDER_PENDING, ORDER_PAID);
+                protectedOrder.in("order_status", ORDER_PENDING, ORDER_PAID)
+                        .and(visible -> visible.eq("status", 1).or().eq("type", "recharge"));
             } else {
                 protectedOrder.eq("type", "recharge").eq("order_status", ORDER_PENDING);
             }

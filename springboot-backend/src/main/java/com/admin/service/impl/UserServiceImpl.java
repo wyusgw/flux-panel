@@ -1171,6 +1171,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         userInfo.setOutFlow(user.getOutFlow());
         userInfo.setNum(user.getNum());
         userInfo.setExpTime(user.getExpTime());
+        userInfo.setRenewalState(user.renewalState());
         userInfo.setFlowResetTime(user.getFlowResetTime());
         userInfo.setFlowResetClock(user.getFlowResetClock());
         userInfo.setCreatedTime(user.getCreatedTime());

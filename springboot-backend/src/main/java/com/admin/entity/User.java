@@ -24,6 +24,10 @@ public class User extends BaseEntity {
     public static final long UNLIMITED_TRAFFIC_GB = 99999L;
     public static final long BYTES_PER_GB = 1024L * 1024 * 1024;
 
+    public String renewalState() {
+        return expTime + ":" + lastFlowResetAt;
+    }
+
     public boolean hasExhaustedRenewableTraffic() {
         return flow != null && flow > 0 && hasExhaustedTraffic();
     }

@@ -10,6 +10,7 @@ import com.admin.service.ViteConfigService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -84,6 +85,7 @@ class RechargePayOptionsTest {
         var users = mock(UserService.class);
         ReflectionTestUtils.setField(recharge, "viteConfigService", configs);
         ReflectionTestUtils.setField(recharge, "userService", users);
+        ReflectionTestUtils.setField(recharge, "jdbc", mock(JdbcTemplate.class));
         var config = new ViteConfig();
         config.setValue("""
                 [{"id":"gateway","name":"易支付","type":"epay","enabled":true,
@@ -94,10 +96,12 @@ class RechargePayOptionsTest {
         user.setId(1L);
         when(users.getOne(any())).thenReturn(user);
         doReturn(true).when(recharge).save(any(Order.class));
+        doReturn(null).when(recharge).getOne(any());
 
         var request = new RechargeDto();
         request.setChannelId("gateway");
         request.setAmount(BigDecimal.TEN);
+        request.setRequestId("0123456789abcdef0123456789abcdef");
         var httpRequest = new MockHttpServletRequest();
         String payload = Base64.getUrlEncoder().encodeToString("{\"sub\":\"1\"}".getBytes(StandardCharsets.UTF_8));
         httpRequest.addHeader("Authorization", "fixture." + payload + ".fixture");
@@ -111,10 +115,20 @@ class RechargePayOptionsTest {
             var stored = ArgumentCaptor.forClass(Order.class);
             verify(recharge).save(stored.capture());
             doReturn(stored.getValue()).when(recharge).getOne(any());
+            var replay = (JSONObject) recharge.createRechargeOrder(request, "https://panel.test").getData();
+            assertEquals(stored.getValue().getOrderNo(), replay.getString("orderNo"));
+            assertEquals(payUrl, replay.getString("payUrl"));
+            request.setAmount(BigDecimal.ONE);
+            assertEquals(409, recharge.createRechargeOrder(request, "https://panel.test").getCode());
+            request.setAmount(BigDecimal.TEN);
             var resumed = (JSONObject) recharge.resumeRechargeOrder(stored.getValue().getOrderNo()).getData();
             assertEquals(payUrl, resumed.getString("payUrl"));
             assertFalse(resumed.containsKey("config"));
             assertFalse(((JSONObject) recharge.getRechargeOrderStatus(stored.getValue().getOrderNo()).getData()).containsKey("payUrl"));
+            stored.getValue().setOrderStatus(1);
+            var settled = (JSONObject) recharge.createRechargeOrder(request, "https://panel.test").getData();
+            assertEquals(1, settled.getIntValue("orderStatus"));
+            assertFalse(settled.containsKey("payUrl"));
         } finally {
             RequestContextHolder.setRequestAttributes(previousRequest);
         }

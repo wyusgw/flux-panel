@@ -32,7 +32,11 @@ public class OrderController extends BaseController {
         Long packageId = Long.valueOf(params.get("packageId").toString());
         Object redeemCodeObj = params.get("redeemCode");
         String redeemCode = redeemCodeObj != null ? redeemCodeObj.toString() : null;
-        return orderService.purchasePackage(packageId, redeemCode);
+        if (params.containsKey("renewalState") && !(params.get("renewalState") instanceof String)) {
+            return R.err("续费状态无效，请刷新后确认");
+        }
+        return orderService.purchasePackage(packageId, redeemCode, stringValue(params, "requestId"),
+                stringValue(params, "renewalState"), stringValue(params, "previousOrderNo"));
     }
 
     @LogAnnotation
@@ -40,7 +44,11 @@ public class OrderController extends BaseController {
     public R redeem(@RequestBody Map<String, Object> params) {
         Object codeObj = params.get("redeemCode");
         String redeemCode = codeObj != null ? codeObj.toString() : null;
-        return orderService.redeemCode(redeemCode);
+        return orderService.redeemCode(redeemCode, stringValue(params, "requestId"), stringValue(params, "previousOrderNo"));
+    }
+
+    private static String stringValue(Map<String, Object> params, String key) {
+        return params.get(key) instanceof String value ? value : null;
     }
 
     @LogAnnotation

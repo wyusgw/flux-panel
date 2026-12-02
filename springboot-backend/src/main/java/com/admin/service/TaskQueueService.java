@@ -8,6 +8,8 @@ import java.util.List;
 
 public interface TaskQueueService extends IService<TaskQueue> {
 
+    long RECONCILE_INTERVAL_MS = 5 * 60 * 1000L;
+
     /**
      * 登记一条待重试任务。dedupKey 非空时，同一 taskType+dedupKey 已有记录会被覆盖更新（不会重复插入）；
      * dedupKey 为空则总是新插入一条。nodeIds 为该任务关联的节点（节点上线时会触发对应任务重试），可为空。
@@ -17,7 +19,7 @@ public interface TaskQueueService extends IService<TaskQueue> {
     /**
      * 异步立即执行一条已登记的队列项（不阻塞调用方）。若当前处于数据库事务中，会等事务提交后再执行，
      * 事务回滚则不会执行——避免后台线程查不到尚未提交的记录，或执行了已被回滚的业务的副作用。
-     * 用于"每次都先入队再处理"的任务类型，不必等 5 分钟一次的定时兜底扫描。
+     * 用于需要主动下发的任务，不受自动重试退避限制。
      */
     void dispatch(Long queueId);
 
@@ -44,14 +46,9 @@ public interface TaskQueueService extends IService<TaskQueue> {
     List<String> pendingForwardPayloads(Long nodeId, String keyPrefix);
 
     /**
-     * 定时兜底扫描：重试所有还没超过自动重试次数上限的队列项
+     * 启动或重新唤醒自动重试调度，恢复数据库中已有的待处理任务。
      */
-    void retryAllPending();
-
-    /**
-     * 定时兜底扫描每次成功执行后调用一次，记录本次运行时间，供 {@link #getHealth()} 判断队列是否还在正常运行
-     */
-    void recordSweepRun();
+    void wakePendingTasks();
 
     /**
      * 队列总体运行状态：服务是否还在正常运行（定时兜底扫描是否按预期节奏执行）、

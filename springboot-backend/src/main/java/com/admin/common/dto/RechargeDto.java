@@ -17,4 +17,8 @@ public class RechargeDto {
 
     /** 易支付的可选付款方式参数，须与渠道设置一致。留空使用渠道设置。 */
     private String payType;
+
+    private String requestId;
+
+    private String replaceCancelledOrderNo;
 }

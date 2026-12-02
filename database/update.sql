@@ -1029,7 +1029,8 @@ CREATE TABLE IF NOT EXISTS `task_queue` (
   `completed_time` bigint(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `unique_task_queue_type_dedup` (`task_type`,`dedup_key`),
-  KEY `idx_task_queue_status` (`status`,`completed_time`)
+  KEY `idx_task_queue_status` (`status`,`completed_time`),
+  KEY `idx_task_queue_status_retry_count` (`status`,`retry_count`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `task_queue_node` (
@@ -1053,6 +1054,64 @@ SET @sql = (
     ),
     'SELECT "Column `status` already exists in `task_queue`";',
     'ALTER TABLE `task_queue` ADD COLUMN `status` varchar(20) NOT NULL DEFAULT ''PENDING'' AFTER `payload`, ADD COLUMN `completed_time` bigint(20) DEFAULT NULL AFTER `updated_time`, ADD KEY `idx_task_queue_status` (`status`,`completed_time`);'
+  )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- 为已有的任务队列补上按状态和重试次数查询的索引
+SET @sql = (
+  SELECT IF(
+    EXISTS (
+      SELECT 1
+      FROM information_schema.STATISTICS
+      WHERE table_schema = DATABASE()
+        AND table_name = 'task_queue'
+        AND index_name = 'idx_task_queue_status_retry_count'
+    ),
+    'SELECT "Index `idx_task_queue_status_retry_count` already exists in `task_queue`";',
+    'ALTER TABLE `task_queue` ADD KEY `idx_task_queue_status_retry_count` (`status`,`retry_count`);'
+  )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- 用可索引的生成列计算退避时间，已有任务直接沿用原来的重试次数和更新时间。
+-- 转发路径恢复任务在切换前登记，留出一分钟作为补救等待；切换失败时仍由调用方立即派发。
+SET @sql = (
+  SELECT IF(
+    EXISTS (
+      SELECT 1 FROM information_schema.COLUMNS
+      WHERE table_schema = DATABASE() AND table_name = 'task_queue' AND column_name = 'next_run_at'
+    ),
+    'SELECT "Column `next_run_at` already exists in `task_queue`";',
+    'ALTER TABLE `task_queue` ADD COLUMN `next_run_at` bigint(20) GENERATED ALWAYS AS (
+      `updated_time` + CASE
+        WHEN `retry_count` <= 0 THEN
+          CASE WHEN `task_type` = ''FORWARD_SYNC'' AND `dedup_key` LIKE ''deployment:%'' THEN 60000 ELSE 0 END
+        WHEN `retry_count` = 1 THEN 300000
+        WHEN `retry_count` = 2 THEN 600000
+        WHEN `retry_count` = 3 THEN 1200000
+        WHEN `retry_count` = 4 THEN 2400000
+        ELSE 3600000
+      END
+    ) STORED;'
+  )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (
+  SELECT IF(
+    EXISTS (
+      SELECT 1 FROM information_schema.STATISTICS
+      WHERE table_schema = DATABASE() AND table_name = 'task_queue' AND index_name = 'idx_task_queue_status_next_run'
+    ),
+    'SELECT "Index `idx_task_queue_status_next_run` already exists in `task_queue`";',
+    'ALTER TABLE `task_queue` ADD KEY `idx_task_queue_status_next_run` (`status`,`next_run_at`);'
   )
 );
 PREPARE stmt FROM @sql;
@@ -2077,6 +2136,46 @@ CREATE TABLE IF NOT EXISTS `flow_report_cursor` (
     `last_sequence` bigint(20) NOT NULL,
     PRIMARY KEY (`node_id`, `stream_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `recharge_checkout_request` (
+    `request_no` char(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `request_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `order_id` bigint(20) NOT NULL,
+    PRIMARY KEY (`request_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `recharge_gateway_trade` (
+    `gateway_scope` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `trade_no` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+    `order_id` bigint(20) NOT NULL,
+    PRIMARY KEY (`gateway_scope`, `trade_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+SET @sql = (SELECT IF(EXISTS (
+    SELECT 1 FROM information_schema.STATISTICS
+    WHERE table_schema = DATABASE() AND table_name = 'orders' AND index_name = 'idx_orders_type_trade_no'
+), 'SELECT 1', 'ALTER TABLE `orders` ADD KEY `idx_orders_type_trade_no` (`type`,`trade_no`)'));
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+CREATE TABLE IF NOT EXISTS `flow_stream_cursor` (
+    `stream_id` char(20) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `last_sequence` bigint(20) NOT NULL,
+    PRIMARY KEY (`stream_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO `flow_stream_cursor` (`stream_id`, `last_sequence`)
+SELECT `stream_id`, MAX(`last_sequence`) FROM `flow_report_cursor` GROUP BY `stream_id`
+ON DUPLICATE KEY UPDATE `last_sequence` = GREATEST(`flow_stream_cursor`.`last_sequence`, VALUES(`last_sequence`));
+
+SET @sql = (SELECT IF(EXISTS (
+    SELECT 1 FROM information_schema.STATISTICS
+    WHERE table_schema = DATABASE() AND table_name = 'orders' AND index_name = 'idx_orders_user_type_id'
+), 'SELECT 1', 'ALTER TABLE `orders` ADD KEY `idx_orders_user_type_id` (`user_id`,`type`,`id`)'));
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 CREATE TABLE IF NOT EXISTS `hourly_billed_flow` (
     `user_id` int(10) NOT NULL,

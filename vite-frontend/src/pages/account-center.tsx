@@ -16,6 +16,7 @@ import { EmptyState } from '@/components/empty-state';
 import { showInfoDialog } from '@/components/error-dialog';
 import { HelpTooltip } from '@/components/help-tooltip';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { formatWalletOrderReceipt, type WalletOrderReceipt } from '@/api/wallet-requests';
 import { getCachedConfigs } from '@/config/site';
 import { copyText } from '@/utils/clipboard';
 import { safeLogout } from '@/utils/logout';
@@ -40,6 +41,7 @@ interface UserInfo {
   packageId: number | null;
   packageName: string | null;
   expTime: number | null;
+  renewalState: string;
   flow: number;
   inFlow: number;
   outFlow: number;
@@ -227,6 +229,11 @@ export default function AccountCenterPage() {
     return stored === null ? parseInt(localStorage.getItem('role_id') || '1', 10) === 0 : stored === 'true';
   });
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
+  const [repeatRenewal, setRepeatRenewal] = useState<{
+    packageId: number;
+    renewalState: string;
+    receipt: WalletOrderReceipt;
+  } | null>(null);
   const [plans, setPlans] = useState<PackagePlanItem[]>([]);
   const [deviceGroups, setDeviceGroups] = useState<DeviceGroupOption[]>([]);
 
@@ -342,12 +349,20 @@ export default function AccountCenterPage() {
     }
   };
 
-  const handleRenew = async () => {
-    if (!userInfo?.packageId) return;
+  const handleRenew = async (confirmed?: NonNullable<typeof repeatRenewal>) => {
+    const packageId = confirmed?.packageId ?? userInfo?.packageId;
+    const renewalState = confirmed?.renewalState ?? userInfo?.renewalState;
+    if (!packageId) return;
+    if (!renewalState) {
+      toast.error('未能取得当前套餐周期，请刷新后确认');
+      return;
+    }
     setRenewLoading(true);
     try {
-      const res = await purchasePackage(userInfo.packageId);
-      if (res.code === 0 && res.data?.pending) {
+      const res = await purchasePackage(packageId, undefined, renewalState, confirmed?.receipt.previousOrderNo);
+      if (res.code === 409 && res.data?.previousOrderNo) {
+        setRepeatRenewal({ packageId, renewalState, receipt: res.data });
+      } else if (res.code === 0 && res.data?.pending) {
         toast(res.msg || '订单处理中，请稍后查看');
         loadData();
       } else if (res.code === 0) {
@@ -355,6 +370,7 @@ export default function AccountCenterPage() {
         loadData();
       } else {
         toast.error(res.msg || '续费失败');
+        if (res.code === 409) loadData();
       }
     } catch {
       toast.error('续费失败');
@@ -598,7 +614,7 @@ export default function AccountCenterPage() {
               label="续费价格"
               value={`${currentPlan.price} 元`}
               action={
-                <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<RenewIcon />} isLoading={renewLoading} onPress={handleRenew}>
+                <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<RenewIcon />} isLoading={renewLoading} onPress={() => handleRenew()}>
                   立即续费
                 </Button>
               }
@@ -654,6 +670,20 @@ export default function AccountCenterPage() {
           />
         </CardBody>
       </Card>
+
+      <ConfirmDialog
+        isOpen={repeatRenewal !== null}
+        onOpenChange={(open) => { if (!open) setRepeatRenewal(null); }}
+        title="确认再次续费"
+        message={repeatRenewal && formatWalletOrderReceipt(repeatRenewal.receipt)}
+        confirmText="再续一期"
+        onConfirm={() => {
+          if (!repeatRenewal) return;
+          setRepeatRenewal(null);
+          void handleRenew(repeatRenewal);
+        }}
+        loading={renewLoading}
+      />
 
       <ConfirmDialog
         isOpen={confirmation !== null}

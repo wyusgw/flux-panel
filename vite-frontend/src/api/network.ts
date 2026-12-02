@@ -16,6 +16,7 @@ interface ApiResponse<T = any> {
   code: number;
   msg: string;
   data: T;
+  deliveryUnknown?: boolean;
 }
 
 // 处理token失效的逻辑
@@ -53,14 +54,14 @@ function responseFromError<T>(error: any, label: string): ApiResponse<T> {
     if (isTokenExpired(body)) {
       handleTokenExpired();
     }
-    return body as ApiResponse<T>;
+    return error?.response?.status >= 500 ? { ...body, deliveryUnknown: true } : body as ApiResponse<T>;
   }
   // 旧版后端的 401 没有响应体也按登录失效处理
   if (error?.response?.status === 401) {
     handleTokenExpired();
     return { code: 401, msg: '未登录或token已过期', data: null as T };
   }
-  return { code: -1, msg: error?.message || '网络请求失败', data: null as T };
+  return { code: -1, msg: error?.message || '网络请求失败', data: null as T, deliveryUnknown: true };
 }
 
 const Network = {

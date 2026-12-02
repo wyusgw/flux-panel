@@ -51,6 +51,11 @@ public class OrderPurchaseTaskHandler implements TaskHandler {
     }
 
     @Override
+    public boolean requiresAtomicCompletion() {
+        return true;
+    }
+
+    @Override
     public R handle(TaskQueue task) {
         JSONObject payload = JSONObject.parseObject(task.getPayload());
         Integer userId = payload != null ? payload.getInteger("userId") : null;
@@ -63,6 +68,7 @@ public class OrderPurchaseTaskHandler implements TaskHandler {
         if (user == null) {
             return R.err("用户不存在");
         }
-        return orderService.purchasePackageForTask(task.getId(), user, packageId, redeemCode);
+        return orderService.purchasePackageForTask(task.getId(), user, packageId, redeemCode,
+                payload.getString("requestId"), payload.getString("renewalState"), payload.getString("previousOrderNo"));
     }
 }

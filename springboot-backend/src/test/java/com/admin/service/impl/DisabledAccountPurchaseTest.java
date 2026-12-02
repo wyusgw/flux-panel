@@ -95,7 +95,9 @@ class DisabledAccountPurchaseTest {
         TaskQueueService queue = mock(TaskQueueService.class);
         ReflectionTestUtils.setField(job, "userService", users);
         ReflectionTestUtils.setField(job, "taskQueueService", queue);
-        ReflectionTestUtils.setField(job, "packagePlanService", mock(PackagePlanService.class));
+        PackagePlanService plans = mock(PackagePlanService.class);
+        when(plans.getById(1L)).thenReturn(new com.admin.entity.PackagePlan());
+        ReflectionTestUtils.setField(job, "packagePlanService", plans);
         when(users.list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(Arrays.asList(
                 user(1, 0, User.DISABLE_REASON_MANUAL),
                 user(2, 0, User.DISABLE_REASON_EXPIRED),

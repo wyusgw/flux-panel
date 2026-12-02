@@ -1,5 +1,6 @@
 package com.admin.service.impl;
 
+import cn.hutool.crypto.digest.DigestUtil;
 import com.admin.common.dto.RechargeDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.EpayUtil;
@@ -21,19 +22,23 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.UnsupportedEncodingException;
 import java.math.BigDecimal;
+import java.net.URI;
 import java.net.URLEncoder;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.Objects;
 
 /**
  * <p>
@@ -82,26 +87,81 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
     @Lazy
     private NotificationUtil notificationUtil;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public R createRechargeOrder(RechargeDto dto, String baseUrl) {
         Integer userId = JwtUtil.getUserIdFromToken();
         if (userId == null) {
             return R.err("用户未登录或token无效");
         }
 
+        if (dto.getRequestId() == null || !dto.getRequestId().matches("[0-9a-f]{32}")) {
+            return R.err("缺少有效的充值请求编号，请刷新页面后重试");
+        }
         if (dto.getAmount() == null || dto.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
             return R.err("充值金额必须大于0");
         }
-
-        BigDecimal minAmount = parseAmount(getConfigValue(CONFIG_PAYMENT_MIN_AMOUNT));
-        if (minAmount != null && dto.getAmount().compareTo(minAmount) < 0) {
-            return R.err("充值金额不能低于最小充值金额 " + minAmount + " 元");
+        BigDecimal amount = dto.getAmount().setScale(2, RoundingMode.HALF_UP);
+        if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+            return R.err("充值金额必须大于0");
+        }
+        String orderNo = "RC" + DigestUtil.sha256Hex(userId + ":" + dto.getRequestId()).substring(0, 30);
+        String requestHash = DigestUtil.sha256Hex(JSONObject.toJSONString(java.util.Arrays.asList(
+                dto.getChannelId(), amount.toPlainString(), StringUtils.trimToNull(dto.getPayType()))));
+        QueryWrapper<Order> existingCheckout = new QueryWrapper<Order>().eq("order_no", orderNo)
+                .eq("user_id", userId).eq("type", ORDER_TYPE_RECHARGE);
+        Order existing = this.getOne(existingCheckout);
+        if (existing != null) {
+            return replayCheckout(existing, dto, amount);
+        }
+        R alias = replayCheckoutAlias(orderNo, requestHash, userId);
+        if (alias != null) {
+            return alias;
         }
 
+        BigDecimal minAmount = parseAmount(getConfigValue(CONFIG_PAYMENT_MIN_AMOUNT));
         // Share the channel row lock with other checkouts and hold it until this order commits.
         ViteConfig paymentConfig = viteConfigService.getOne(new QueryWrapper<ViteConfig>()
                 .eq("name", CONFIG_PAYMENT_CHANNELS).last("LOCK IN SHARE MODE"));
+        User user = userService.getOne(new QueryWrapper<User>().eq("id", userId).last("FOR UPDATE"));
+        if (user == null || User.disabledByAdmin(user)) {
+            return R.err("账号不可充值");
+        }
+        // READ COMMITTED and the user lock serialize matching checkouts from separate browsers.
+        existing = this.getOne(existingCheckout);
+        if (existing != null) {
+            return replayCheckout(existing, dto, amount);
+        }
+        alias = replayCheckoutAlias(orderNo, requestHash, userId);
+        if (alias != null) {
+            return alias;
+        }
+
+        Order pending = this.getOne(matchingCheckouts(userId, dto, amount).eq("order_status", ORDER_STATUS_PENDING)
+                .orderByDesc("id").last("LIMIT 1"));
+        if (pending != null) {
+            jdbc.update("INSERT INTO recharge_checkout_request (request_no, request_hash, order_id) VALUES (?, ?, ?)",
+                    orderNo, requestHash, pending.getId());
+            return checkoutResult(pending, true);
+        }
+
+        Order latest = this.getOne(matchingCheckouts(userId, dto, amount).orderByDesc("id").last("LIMIT 1"));
+        if (latest != null && Integer.valueOf(ORDER_STATUS_CANCELLED).equals(latest.getOrderStatus())) {
+            if (!latest.getOrderNo().equals(dto.getReplaceCancelledOrderNo())) {
+                R result = R.err(409, "旧订单仅在面板取消，原付款链接仍可能有效");
+                result.setData(Map.of("cancelledOrderNo", latest.getOrderNo()));
+                return result;
+            }
+        } else if (StringUtils.isNotBlank(dto.getReplaceCancelledOrderNo())) {
+            return R.err(409, "原充值订单状态已变化，请先查看订单再发起充值");
+        }
+
+        if (minAmount != null && dto.getAmount().compareTo(minAmount) < 0) {
+            return R.err("充值金额不能低于最小充值金额 " + minAmount + " 元");
+        }
         if (paymentConfig == null || StringUtils.isBlank(paymentConfig.getValue())) {
             return R.err("站点未配置可用的支付渠道");
         }
@@ -118,11 +178,6 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         }
         if (!isChannelUsable(channel)) {
             return R.err("该支付渠道尚未配置完整");
-        }
-
-        User user = userService.getOne(new QueryWrapper<User>().eq("id", userId).last("FOR UPDATE"));
-        if (user == null || User.disabledByAdmin(user)) {
-            return R.err("账号不可充值");
         }
 
         JSONObject config = channel.getJSONObject("config");
@@ -148,17 +203,12 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         if (feeRate == null) {
             return R.err("该支付渠道的费率配置有误");
         }
-        BigDecimal amount = dto.getAmount().setScale(2, RoundingMode.HALF_UP);
-        if (amount.compareTo(BigDecimal.ZERO) <= 0) {
-            return R.err("充值金额必须大于0");
-        }
         BigDecimal payAmount = payAmountOf(amount, feeRate);
 
         String host = StringUtils.isNotBlank(callbackHost) ? stripTrailingSlash(callbackHost) : baseUrl;
         String notifyUrl = host + "/api/v1/recharge/notify/" + type;
         String returnUrl = host + "/shop";
 
-        String orderNo = generateOrderNo();
         String money = payAmount.toPlainString();
         String gatewayNote = null;
 
@@ -212,7 +262,7 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
                 }
             }
         } catch (PaymentGatewayUtil.GatewayException e) {
-            return R.err(e.getMessage());
+            return R.err(502, e.getMessage());
         }
 
         Order order = new Order();
@@ -225,6 +275,7 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         JSONObject checkout = new JSONObject();
         checkout.put("payUrl", payUrl);
         checkout.put("qrCode", qrCode);
+        checkout.put("requestPayType", StringUtils.trimToNull(dto.getPayType()));
         snapshot.put("checkout", checkout);
         order.setPaymentVerification(snapshot.toJSONString());
         order.setAmount(amount);
@@ -253,17 +304,46 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
 
         boolean saved = this.save(order);
         if (!saved) {
-            return R.err("创建充值订单失败");
+            return R.err(503, "创建充值订单失败");
         }
 
-        JSONObject result = new JSONObject();
-        result.put("orderNo", orderNo);
-        result.put("payUrl", payUrl);
-        result.put("payAmount", payAmount);
-        // 当面付返回的是收款码内容，前端展示二维码并轮询订单状态
-        result.put("qrCode", qrCode);
-        return R.ok(result);
+        return checkoutResult(order, true);
     }
+
+    private R replayCheckout(Order order, RechargeDto request, BigDecimal amount) {
+        JSONObject snapshot = readPaymentVerification(order.getPaymentVerification());
+        JSONObject checkout = snapshot == null ? null : snapshot.getJSONObject("checkout");
+        String previousPayType = checkout == null ? null : checkout.getString("requestPayType");
+        if (!Objects.equals(order.getChannelId(), request.getChannelId()) || order.getAmount().compareTo(amount) != 0
+                || !Objects.equals(previousPayType, StringUtils.trimToNull(request.getPayType()))) {
+            return R.err(409, "充值请求编号已用于其他订单");
+        }
+        return checkoutResult(order, true);
+    }
+
+    private static QueryWrapper<Order> matchingCheckouts(Integer userId, RechargeDto request, BigDecimal amount) {
+        String payType = StringUtils.trimToNull(request.getPayType());
+        return new QueryWrapper<Order>().eq("user_id", userId).eq("type", ORDER_TYPE_RECHARGE)
+                .eq("channel_id", request.getChannelId()).eq("amount", amount).eq(payType != null, "pay_type", payType);
+    }
+
+    private R replayCheckoutAlias(String requestNo, String requestHash, Integer userId) {
+        CheckoutAlias alias = jdbc.query("SELECT request_hash, order_id FROM recharge_checkout_request WHERE request_no = ?",
+                rows -> rows.next() ? new CheckoutAlias(rows.getString("request_hash"), rows.getLong("order_id")) : null, requestNo);
+        if (alias == null) {
+            return null;
+        }
+        if (!requestHash.equals(alias.requestHash())) {
+            return R.err(409, "充值请求编号已用于其他订单");
+        }
+        Order order = this.getById(alias.orderId());
+        if (order == null || !Objects.equals(order.getUserId(), userId.longValue()) || !ORDER_TYPE_RECHARGE.equals(order.getType())) {
+            return R.err("原充值订单不可查询");
+        }
+        return checkoutResult(order, true);
+    }
+
+    private record CheckoutAlias(String requestHash, Long orderId) {}
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -276,11 +356,6 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         Order order = this.getOne(new QueryWrapper<Order>().eq("order_no", outTradeNo));
         if (order == null || !ORDER_TYPE_RECHARGE.equals(order.getType())) {
             return "fail";
-        }
-
-        // 已经处理过（网关重试通知），直接幂等返回成功，不再重复加值
-        if (order.getOrderStatus() != null && order.getOrderStatus() == ORDER_STATUS_PAID) {
-            return "success";
         }
 
         JSONObject channel = channelForCallback(order);
@@ -309,7 +384,7 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
             return "fail";
         }
 
-        markPaid(order, params.get("trade_no"));
+        markPaid(order, channel, params.get("trade_no"));
         return "success";
     }
 
@@ -320,12 +395,11 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         if (body == null) return false;
         PendingNotify pending = loadOrder(body.getString("order_id"), TYPE_EPUSDT);
         if (pending == null) return false;
-        if (pending.alreadyPaid) return true;
         if (!PaymentGatewayUtil.epusdtVerify(body, pending.config.getString("secret"))) return false;
         // 状态 1 等待支付，2 支付成功，3 已过期
         if (body.getIntValue("status") != 2) return false;
         if (!amountMatches(body.getBigDecimal("amount"), pending.order)) return false;
-        markPaid(pending.order, body.getString("trade_id"));
+        markPaid(pending.order, pending.channel, body.getString("trade_id"));
         return true;
     }
 
@@ -336,12 +410,11 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         if (body == null) return false;
         PendingNotify pending = loadOrder(body.getString("OutOrderId"), TYPE_TOKENPAY);
         if (pending == null) return false;
-        if (pending.alreadyPaid) return true;
         if (!PaymentGatewayUtil.tokenpayVerify(body, pending.config.getString("secret"))) return false;
         // 状态 0 待支付，1 已支付，2 已过期
         if (body.getIntValue("Status") != 1) return false;
         if (!amountMatches(body.getBigDecimal("ActualAmount"), pending.order)) return false;
-        markPaid(pending.order, firstNonBlank(body.getString("Id"), body.getString("BlockTransactionId")));
+        markPaid(pending.order, pending.channel, body.getString("Id"), body.getString("BlockTransactionId"));
         return true;
     }
 
@@ -352,13 +425,12 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         if (body == null) return false;
         PendingNotify pending = loadOrder(body.getString("order_id"), TYPE_CRYPTOMUS);
         if (pending == null) return false;
-        if (pending.alreadyPaid) return true;
         if (!PaymentGatewayUtil.cryptomusVerify(rawBody, pending.config.getString("secret"))) return false;
         // paid 足额支付，paid_over 超额支付；其余状态（处理中、少付、取消等）不入账
         String status = body.getString("status");
         if (!"paid".equals(status) && !"paid_over".equals(status)) return false;
         // 账单金额在下单时由本系统确定并经网关签名回传，验签通过即可信，这里不再按人民币金额比对
-        markPaid(pending.order, body.getString("uuid"));
+        markPaid(pending.order, pending.channel, body.getString("uuid"));
         return true;
     }
 
@@ -367,14 +439,13 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
     public boolean handleAlipayF2fNotify(Map<String, String> params) {
         PendingNotify pending = loadOrder(params.get("out_trade_no"), TYPE_ALIPAY_F2F);
         if (pending == null) return false;
-        if (pending.alreadyPaid) return true;
         if (!PaymentGatewayUtil.alipayVerify(params, pending.config.getString("publicKey"))) return false;
         String appId = params.get("app_id");
         if (StringUtils.isNotBlank(appId) && !appId.equals(pending.config.getString("pid"))) return false;
         String status = params.get("trade_status");
         if (!"TRADE_SUCCESS".equals(status) && !"TRADE_FINISHED".equals(status)) return false;
         if (!amountMatches(parseAmount(params.get("total_amount")), pending.order)) return false;
-        markPaid(pending.order, params.get("trade_no"));
+        markPaid(pending.order, pending.channel, params.get("trade_no"));
         return true;
     }
 
@@ -410,7 +481,6 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
 
             PendingNotify pending = loadOrder(transaction.getString("out_trade_no"), TYPE_WECHAT_NATIVE);
             if (pending == null) continue;
-            if (pending.alreadyPaid) return true;
             // Do not use a different order's archived credentials to authorize the payment.
             if (!StringUtils.equals(config.getString("publicKey"), pending.config.getString("publicKey"))
                     || !StringUtils.equals(config.getString("apiV3Key"), pending.config.getString("apiV3Key"))) continue;
@@ -423,7 +493,7 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
             BigDecimal paid = amount == null || amount.get("total") == null ? null
                     : new BigDecimal(amount.getLongValue("total")).movePointLeft(2);
             if (!amountMatches(paid, pending.order)) return false;
-            markPaid(pending.order, transaction.getString("transaction_id"));
+            markPaid(pending.order, pending.channel, transaction.getString("transaction_id"));
             return true;
         }
         return false;
@@ -452,8 +522,16 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         if (order == null) {
             return R.err("订单不存在");
         }
+        return checkoutResult(order, includeCheckout);
+    }
+
+    private R checkoutResult(Order order, boolean includeCheckout) {
         JSONObject result = new JSONObject();
+        result.put("orderNo", order.getOrderNo());
         result.put("orderStatus", order.getOrderStatus());
+        if (Integer.valueOf(ORDER_STATUS_CANCELLED).equals(order.getOrderStatus())) {
+            result.put("paymentMayStillSettle", true);
+        }
         if (includeCheckout && Integer.valueOf(ORDER_STATUS_PENDING).equals(order.getOrderStatus())) {
             JSONObject snapshot = readPaymentVerification(order.getPaymentVerification());
             JSONObject checkout = snapshot == null ? null : snapshot.getJSONObject("checkout");
@@ -473,7 +551,7 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
     private static class PendingNotify {
         Order order;
         JSONObject config;
-        boolean alreadyPaid;
+        JSONObject channel;
     }
 
     /** 查订单并校验渠道类型；订单不存在、渠道已删除或类型不符时返回 null */
@@ -483,16 +561,12 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         if (order == null || !ORDER_TYPE_RECHARGE.equals(order.getType())) return null;
         PendingNotify pending = new PendingNotify();
         pending.order = order;
-        // 已经处理过（网关重试通知），直接幂等返回成功，不再重复加值
-        if (order.getOrderStatus() != null && order.getOrderStatus() == ORDER_STATUS_PAID) {
-            pending.alreadyPaid = true;
-            return pending;
-        }
         JSONObject channel = channelForCallback(order);
         if (channel == null || !expectedType.equals(channel.getString("type"))) return null;
         JSONObject config = channel.getJSONObject("config");
         if (config == null) return null;
         pending.config = config;
+        pending.channel = channel;
         return pending;
     }
 
@@ -515,29 +589,84 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
      * 已验签并核对的到账通知可以结算本地已取消的订单；重复通知只确认已支付状态。
      * 加值失败时抛出异常，让订单状态一起回滚，网关重试时还能重新处理，不会出现已支付却没加值
      */
-    private void markPaid(Order order, String tradeNo) {
+    private void markPaid(Order order, JSONObject channel, String tradeNo) {
+        markPaid(order, channel, tradeNo, null);
+    }
+
+    private void markPaid(Order order, JSONObject channel, String providerTradeNo, String legacyTradeNo) {
+        String tradeNo = StringUtils.trimToNull(providerTradeNo);
+        if (tradeNo == null || tradeNo.codePointCount(0, tradeNo.length()) > 64) {
+            throw new IllegalStateException("支付回调缺少有效的网关交易号");
+        }
         User user = lockOrderUser(order);
         if (user == null) {
             throw new IllegalStateException("充值订单的用户不存在");
         }
+        Order latest = this.getOne(new QueryWrapper<Order>().eq("id", order.getId()).last("FOR UPDATE"));
+        if (latest == null) {
+            throw new IllegalStateException("充值订单不存在");
+        }
+        String knownTrade = StringUtils.trimToNull(latest.getTradeNo());
+        if (knownTrade != null && !knownTrade.equals(tradeNo) && !knownTrade.equals(legacyTradeNo)) {
+            throw new IllegalStateException("充值订单已关联其他网关交易: " + order.getOrderNo());
+        }
+
+        claimGatewayTrade(latest, gatewayAccount(channel), tradeNo, StringUtils.trimToNull(legacyTradeNo));
+        String verification = StringUtils.isBlank(latest.getPaymentVerification()) ? paymentVerification(channel) : null;
+        if (Integer.valueOf(ORDER_STATUS_PAID).equals(latest.getOrderStatus())) {
+            // A callback arriving after manual credit registers the trade without adding funds again.
+            if ((knownTrade == null || verification != null) && !this.update(new UpdateWrapper<Order>().eq("id", latest.getId())
+                    .set(knownTrade == null, "trade_no", tradeNo)
+                    .set(verification != null, "payment_verification", verification))) {
+                throw new IllegalStateException("无法补记充值交易号");
+            }
+            return;
+        }
+
         long now = System.currentTimeMillis();
         boolean updated = this.update(new UpdateWrapper<Order>()
                 .eq("id", order.getId())
                 .in("order_status", ORDER_STATUS_PENDING, ORDER_STATUS_CANCELLED)
                 .set("order_status", ORDER_STATUS_PAID)
                 .set("trade_no", tradeNo)
+                .set(verification != null, "payment_verification", verification)
                 .set("paid_time", now)
                 .set("updated_time", now));
         if (!updated) {
-            Order latest = this.getOne(new QueryWrapper<Order>().eq("id", order.getId()).last("FOR UPDATE"));
-            if (latest != null && Integer.valueOf(ORDER_STATUS_PAID).equals(latest.getOrderStatus())) {
-                return;
-            }
             throw new IllegalStateException("无法确认充值订单已入账");
         }
         if (!creditWallet(user, order, now)) {
             throw new IllegalStateException("充值加值失败，订单 " + order.getOrderNo());
         }
+    }
+
+    private void claimGatewayTrade(Order order, GatewayAccount account, String tradeNo, String legacyTradeNo) {
+        String scope = DigestUtil.sha256Hex(JSONObject.toJSONString(java.util.Arrays.asList(
+                account.type(), account.merchant(), account.endpoint())));
+        jdbc.update("INSERT INTO recharge_gateway_trade (gateway_scope, trade_no, order_id) VALUES (?, ?, ?) "
+                + "ON DUPLICATE KEY UPDATE order_id = order_id", scope, tradeNo, order.getId());
+        Long owner = jdbc.queryForObject("SELECT order_id FROM recharge_gateway_trade WHERE gateway_scope = ? AND trade_no = ? FOR UPDATE",
+                Long.class, scope, tradeNo);
+        if (!Objects.equals(owner, order.getId())) {
+            throw duplicateTrade(order);
+        }
+
+        List<String> identifiers = legacyTradeNo == null || legacyTradeNo.equals(tradeNo)
+                ? List.of(tradeNo) : List.of(tradeNo, legacyTradeNo);
+        // Older paid rows predate the unique claims table. Use a current read and their archived credentials.
+        List<Order> paid = this.list(new QueryWrapper<Order>().eq("type", ORDER_TYPE_RECHARGE)
+                .eq("order_status", ORDER_STATUS_PAID).in("trade_no", identifiers).ne("id", order.getId())
+                .last("FOR UPDATE"));
+        for (Order previous : paid) {
+            JSONObject historicalChannel = readPaymentVerification(previous.getPaymentVerification());
+            if (historicalChannel == null || account.mayMatch(gatewayAccount(historicalChannel))) {
+                throw duplicateTrade(order);
+            }
+        }
+    }
+
+    private static IllegalStateException duplicateTrade(Order order) {
+        return new IllegalStateException("网关交易已关联其他充值订单，需核对订单: " + order.getOrderNo());
     }
 
     @Override
@@ -675,10 +804,6 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         }
     }
 
-    private static String firstNonBlank(String value, String fallback) {
-        return StringUtils.isNotBlank(value) ? value : fallback;
-    }
-
     private List<JSONObject> channelsOfType(String type) {
         List<JSONObject> result = new ArrayList<>();
         String json = getConfigValue(CONFIG_PAYMENT_CHANNELS);
@@ -704,10 +829,57 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
                 : readPaymentVerification(order.getPaymentVerification());
     }
 
+    private record GatewayAccount(String type, String merchant, String endpoint) {
+        boolean mayMatch(GatewayAccount other) {
+            return (type == null || other.type == null || type.equals(other.type))
+                    && (merchant == null || other.merchant == null || merchant.equals(other.merchant))
+                    && (endpoint == null || other.endpoint == null || endpoint.equals(other.endpoint));
+        }
+    }
+
+    private static GatewayAccount gatewayAccount(JSONObject channel) {
+        String type = channel.getString("type");
+        JSONObject config = channel.getJSONObject("config");
+        String merchant = config == null ? null : StringUtils.trimToNull(config.getString("pid"));
+        String endpoint = channel.getString("gatewayEndpoint");
+        if (endpoint == null && (TYPE_EPAY.equals(type) || TYPE_EPUSDT.equals(type) || TYPE_TOKENPAY.equals(type))) {
+            endpoint = config == null ? null : gatewayEndpoint(config.getString("url"));
+            // EPay's previous snapshots already contain a checkout URL on the configured instance.
+            JSONObject checkout = channel.getJSONObject("checkout");
+            if (endpoint == null && TYPE_EPAY.equals(type) && checkout != null) {
+                endpoint = StringUtils.removeEnd(gatewayEndpoint(checkout.getString("payUrl")), "/submit.php");
+            }
+        }
+        return new GatewayAccount(type, merchant, endpoint);
+    }
+
+    private static String gatewayEndpoint(String url) {
+        if (StringUtils.isBlank(url)) {
+            return null;
+        }
+        try {
+            URI uri = URI.create(url.trim()).normalize();
+            if (uri.getHost() == null) {
+                return null;
+            }
+            int port = uri.getPort();
+            boolean defaultPort = port == 80 && "http".equalsIgnoreCase(uri.getScheme())
+                    || port == 443 && "https".equalsIgnoreCase(uri.getScheme());
+            return uri.getHost().toLowerCase(Locale.ROOT) + (port < 0 || defaultPort ? "" : ":" + port)
+                    + stripTrailingSlash(StringUtils.defaultString(uri.getRawPath()));
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
     static String paymentVerification(JSONObject channel) {
         JSONObject verification = new JSONObject();
         String type = channel.getString("type");
         verification.put("type", type);
+        String endpoint = gatewayAccount(channel).endpoint();
+        if (endpoint != null) {
+            verification.put("gatewayEndpoint", endpoint);
+        }
         JSONObject original = channel.getJSONObject("config");
         JSONObject credentials = new JSONObject();
         if (original != null) {
@@ -797,11 +969,8 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         return amount.add(fee).setScale(2, RoundingMode.HALF_UP);
     }
 
-    private String generateOrderNo() {
-        return "RC" + System.currentTimeMillis() + ThreadLocalRandom.current().nextInt(1000, 9999);
-    }
 
-    private String stripTrailingSlash(String value) {
+    private static String stripTrailingSlash(String value) {
         return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
     }
 

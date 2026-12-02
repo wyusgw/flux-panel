@@ -513,7 +513,18 @@ CREATE TABLE `task_queue` (
   `last_error` varchar(500) DEFAULT NULL,
   `created_time` bigint(20) NOT NULL,
   `updated_time` bigint(20) NOT NULL,
-  `completed_time` bigint(20) DEFAULT NULL
+  `completed_time` bigint(20) DEFAULT NULL,
+  `next_run_at` bigint(20) GENERATED ALWAYS AS (
+    `updated_time` + CASE
+      WHEN `retry_count` <= 0 THEN
+        CASE WHEN `task_type` = 'FORWARD_SYNC' AND `dedup_key` LIKE 'deployment:%' THEN 60000 ELSE 0 END
+      WHEN `retry_count` = 1 THEN 300000
+      WHEN `retry_count` = 2 THEN 600000
+      WHEN `retry_count` = 3 THEN 1200000
+      WHEN `retry_count` = 4 THEN 2400000
+      ELSE 3600000
+    END
+  ) STORED
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- --------------------------------------------------------
@@ -766,7 +777,9 @@ ALTER TABLE `forward_group`
 --
 ALTER TABLE `orders`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `unique_order_no` (`order_no`);
+  ADD UNIQUE KEY `unique_order_no` (`order_no`),
+  ADD KEY `idx_orders_user_type_id` (`user_id`,`type`,`id`),
+  ADD KEY `idx_orders_type_trade_no` (`type`,`trade_no`);
 
 --
 -- 表的索引 `redeem_code`
@@ -788,7 +801,9 @@ ALTER TABLE `invite_code`
 ALTER TABLE `task_queue`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `unique_task_queue_type_dedup` (`task_type`,`dedup_key`),
-  ADD KEY `idx_task_queue_status` (`status`,`completed_time`);
+  ADD KEY `idx_task_queue_status` (`status`,`completed_time`),
+  ADD KEY `idx_task_queue_status_retry_count` (`status`,`retry_count`),
+  ADD KEY `idx_task_queue_status_next_run` (`status`,`next_run_at`);
 
 --
 -- 表的索引 `telegram_send_log`
@@ -991,11 +1006,24 @@ COMMIT;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 
 
-CREATE TABLE IF NOT EXISTS `flow_report_cursor` (
-    `node_id` bigint(20) NOT NULL,
+CREATE TABLE IF NOT EXISTS `recharge_checkout_request` (
+    `request_no` char(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `request_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `order_id` bigint(20) NOT NULL,
+    PRIMARY KEY (`request_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `recharge_gateway_trade` (
+    `gateway_scope` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `trade_no` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+    `order_id` bigint(20) NOT NULL,
+    PRIMARY KEY (`gateway_scope`, `trade_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `flow_stream_cursor` (
     `stream_id` char(20) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `last_sequence` bigint(20) NOT NULL,
-    PRIMARY KEY (`node_id`, `stream_id`)
+    PRIMARY KEY (`stream_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `hourly_billed_flow` (

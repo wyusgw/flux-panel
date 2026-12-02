@@ -30,7 +30,7 @@ public class AutoRenewAsync {
 
     // 永久套餐到期时间哨兵值，与购买套餐一致（9999-09-09 08:09:09）；旧的 2099-12-31 也远在提醒 / 续费窗口之外，同样不会被处理
     private static final long PERMANENT_EXP_TIME = com.admin.entity.PackagePlan.PERMANENT_EXP_TIME;
-    private static final long RENEW_WINDOW_MS = 24L * 60 * 60 * 1000;
+    private static final long RENEW_WINDOW_MS = PackagePlan.MAX_AUTO_RENEW_LEAD_MS;
 
     @Resource
     UserService userService;
@@ -80,6 +80,10 @@ public class AutoRenewAsync {
     }
 
     private void queueRenewal(User user, boolean exhaustedTraffic) {
+        PackagePlan plan = packagePlanService.getById(user.getPackageId());
+        if (plan == null || (!exhaustedTraffic && !plan.isTimeRenewalDue(user.getExpTime(), System.currentTimeMillis()))) {
+            return;
+        }
         String dedupKey = user.getId() + ":" + user.getPackageId() + ":"
                 + (exhaustedTraffic ? "traffic" : user.getExpTime());
         QueryWrapper<TaskQueue> taskQuery = new QueryWrapper<TaskQueue>()
@@ -99,14 +103,13 @@ public class AutoRenewAsync {
         // A completed row can represent a skip while auto-renew was disabled. A real renewal
         // changes the expiry under the account lock, so the old task still cannot charge twice.
 
-        PackagePlan plan = packagePlanService.getById(user.getPackageId());
         JSONObject payload = new JSONObject();
         payload.put("userId", user.getId());
         payload.put("expTime", user.getExpTime());
         payload.put("packageId", user.getPackageId());
         payload.put("exhaustedTraffic", exhaustedTraffic);
         payload.put("summary", "用户「" + user.getUser() + "」自动续费套餐「"
-                + (plan != null ? plan.getName() : "#" + user.getPackageId()) + "」");
+                + plan.getName() + "」");
         Long queueId = taskQueueService.enqueue(OrderRenewTaskHandler.TASK_TYPE, dedupKey,
                 payload.toJSONString(), Collections.emptyList(), null);
         taskQueueService.dispatch(queueId);

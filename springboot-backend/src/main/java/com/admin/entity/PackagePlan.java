@@ -53,6 +53,7 @@ public class PackagePlan extends BaseEntity {
 
     /** 永久（不限时）套餐的到期时间：9999-09-09 08:09:09（UTC+8）；旧版本写入的是 2099-12-31 23:59:59（4102415999000），升级脚本会改成新值 */
     public static final long PERMANENT_EXP_TIME = 253392451749000L;
+    public static final long MAX_AUTO_RENEW_LEAD_MS = 24 * 60 * 60 * 1000L;
 
     /**
      * 套餐类型：traffic-不限时流量包，traffic_stack-不限时流量包（可叠加），monthly-月付，daily-日付，
@@ -138,5 +139,11 @@ public class PackagePlan extends BaseEntity {
             return baseExpTime + days * 24L * 60L * 60L * 1000L;
         }
         return PERMANENT_EXP_TIME;
+    }
+
+    public boolean isTimeRenewalDue(Long expiry, long now) {
+        long lead = TYPE_DAILY.equals(effectiveType()) && Integer.valueOf(1).equals(durationDays)
+                ? MAX_AUTO_RENEW_LEAD_MS / 2 : MAX_AUTO_RENEW_LEAD_MS;
+        return expiry != null && expiry != PERMANENT_EXP_TIME && expiry < now + lead;
     }
 }

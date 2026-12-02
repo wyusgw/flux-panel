@@ -16,7 +16,7 @@ public interface OrderService extends IService<Order> {
      * @param redeemCode 兑换码（可为空）
      * @return 结果
      */
-    R purchasePackage(Long packageId, String redeemCode);
+    R purchasePackage(Long packageId, String redeemCode, String requestId, String renewalState, String previousOrderNo);
 
     /**
      * 购买/续费套餐的核心逻辑，不依赖 JWT 上下文（供自动续费等定时任务直接调用）
@@ -28,7 +28,8 @@ public interface OrderService extends IService<Order> {
     R purchasePackageForUser(User user, Long packageId, String redeemCode);
 
     /** 执行购买队列任务；同一任务重放时只创建一笔订单。 */
-    R purchasePackageForTask(Long taskId, User user, Long packageId, String redeemCode);
+    R purchasePackageForTask(Long taskId, User user, Long packageId, String redeemCode, String requestId,
+                             String renewalState, String previousOrderNo);
 
     /** 自动续费在用户记录锁内复核资格，实际扣款时返回金额。 */
     R renewPackageForUser(Long userId, Long packageId, Long expectedExpiry, boolean exhaustedTraffic);
@@ -38,7 +39,7 @@ public interface OrderService extends IService<Order> {
      * @param redeemCode 兑换码
      * @return 结果
      */
-    R redeemCode(String redeemCode);
+    R redeemCode(String redeemCode, String requestId, String previousOrderNo);
 
     /**
      * 获取当前登录用户自己的订单列表（"我的订单"页专用，无论角色，仅返回本人订单）

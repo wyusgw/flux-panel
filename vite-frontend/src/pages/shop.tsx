@@ -12,6 +12,7 @@ import { getPackagePlanList, purchasePackage, getUserPackageInfo, redeemPackageC
 import { getCachedConfigs } from "@/config/site";
 import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { formatWalletOrderReceipt, type WalletOrderReceipt } from '@/api/wallet-requests';
 import { effectivePackageType, isDurationType, packageTypeLabel, packageDurationLabel } from "@/utils/package-type";
 
 interface PackagePlanItem {
@@ -90,13 +91,23 @@ export default function ShopPage() {
 
   const [rechargeAmount, setRechargeAmount] = useState('100.00');
   const [rechargeLoadingKey, setRechargeLoadingKey] = useState<string | null>(null);
+  const [replacementCheckout, setReplacementCheckout] = useState<{
+    channel: PaymentChannel;
+    amount: number;
+    cancelledOrderNo: string;
+  } | null>(null);
   const [minRechargeAmount, setMinRechargeAmount] = useState(0);
   const [paymentChannels, setPaymentChannels] = useState<PaymentChannel[]>([]);
 
   const [redeemInput, setRedeemInput] = useState('');
   const [redeemLoading, setRedeemLoading] = useState(false);
+  const [repeatRedemption, setRepeatRedemption] = useState<{ code: string; receipt: WalletOrderReceipt } | null>(null);
 
-  const [planToPurchase, setPlanToPurchase] = useState<PackagePlanItem | null>(null);
+  const [currentPackage, setCurrentPackage] = useState<{ packageId: number | null; renewalState: string } | null>(null);
+  const [planToPurchase, setPlanToPurchase] = useState<(PackagePlanItem & {
+    renewalState?: string;
+    receipt?: WalletOrderReceipt;
+  }) | null>(null);
   const [purchaseLoading, setPurchaseLoading] = useState(false);
   const [successModalOpen, setSuccessModalOpen] = useState(false);
   // 支付宝当面付：展示收款码并轮询订单状态
@@ -121,7 +132,9 @@ export default function ShopPage() {
       }
 
       if (userRes.code === 0 && userRes.data?.userInfo) {
-        setWalletBalance(userRes.data.userInfo.walletBalance ?? 0);
+        const { walletBalance, packageId, renewalState } = userRes.data.userInfo;
+        setWalletBalance(walletBalance ?? 0);
+        setCurrentPackage({ packageId, renewalState });
       }
 
       setMinRechargeAmount(Number(configs.payment_min_amount) || 0);
@@ -183,8 +196,8 @@ export default function ShopPage() {
     };
   }, [checkQrPayment, qrPay, qrPaid]);
 
-  const handleRecharge = async (channel: PaymentChannel) => {
-    const amount = parseFloat(rechargeAmount);
+  const handleRecharge = async (channel: PaymentChannel, replacement?: NonNullable<typeof replacementCheckout>) => {
+    const amount = replacement?.amount ?? parseFloat(rechargeAmount);
     if (!amount || amount <= 0) {
       toast.error('请输入有效的充值金额');
       return;
@@ -196,7 +209,7 @@ export default function ShopPage() {
 
     setRechargeLoadingKey(channel.id);
     try {
-      const res = await createRechargeOrder(amount, channel.id);
+      const res = await createRechargeOrder(amount, channel.id, undefined, replacement?.cancelledOrderNo);
       if (res.code === 0 && res.data?.payUrl && res.data?.qrCode) {
         const payment: QrPayment = {
           orderNo: res.data.orderNo,
@@ -209,6 +222,13 @@ export default function ShopPage() {
         setQrPay(payment);
       } else if (res.code === 0 && res.data?.payUrl) {
         window.location.href = res.data.payUrl;
+      } else if (res.code === 0 && res.data?.orderStatus === 1) {
+        toast.success('该充值订单已支付');
+        void loadData(false);
+      } else if (res.code === 409 && res.data?.cancelledOrderNo) {
+        setReplacementCheckout({ channel, amount, cancelledOrderNo: res.data.cancelledOrderNo });
+      } else if (res.code === 0 && res.data?.orderStatus === 2 && res.data?.orderNo) {
+        setReplacementCheckout({ channel, amount, cancelledOrderNo: res.data.orderNo });
       } else {
         toast.error(res.msg || '创建充值订单失败');
       }
@@ -219,15 +239,17 @@ export default function ShopPage() {
     }
   };
 
-  const handleRedeem = async () => {
-    if (!redeemInput.trim()) {
+  const handleRedeem = async (code: string, previousOrderNo?: string) => {
+    if (!code) {
       toast.error('请输入兑换码');
       return;
     }
     setRedeemLoading(true);
     try {
-      const res = await redeemPackageCode(redeemInput.trim());
-      if (res.code === 0 && res.data?.pending) {
+      const res = await redeemPackageCode(code, previousOrderNo);
+      if (res.code === 409 && res.data?.previousOrderNo) {
+        setRepeatRedemption({ code, receipt: res.data });
+      } else if (res.code === 0 && res.data?.pending) {
         toast(res.msg || '订单处理中，请稍后查看');
         setRedeemInput('');
         loadData();
@@ -249,13 +271,24 @@ export default function ShopPage() {
     }
   };
 
+  const selectPlan = (plan: PackagePlanItem) => {
+    if (!currentPackage || (currentPackage.packageId === plan.id && !currentPackage.renewalState)) {
+      toast.error('未能取得当前套餐周期，请刷新后确认');
+      return;
+    }
+    setPlanToPurchase({ ...plan, renewalState: currentPackage.packageId === plan.id ? currentPackage.renewalState : undefined });
+  };
+
   const confirmPurchase = async () => {
     if (!planToPurchase) return;
 
     setPurchaseLoading(true);
     try {
-      const res = await purchasePackage(planToPurchase.id);
-      if (res.code === 0 && res.data?.pending) {
+      const res = await purchasePackage(planToPurchase.id, undefined, planToPurchase.renewalState,
+        planToPurchase.receipt?.previousOrderNo);
+      if (res.code === 409 && res.data?.previousOrderNo) {
+        setPlanToPurchase({ ...planToPurchase, receipt: res.data });
+      } else if (res.code === 0 && res.data?.pending) {
         // 订单已提交但还在队列里处理，不能当作购买成功
         setPlanToPurchase(null);
         toast(res.msg || '订单处理中，请稍后查看');
@@ -267,6 +300,10 @@ export default function ShopPage() {
         loadData();
       } else {
         toast.error(res.msg || '购买失败');
+        if (res.code === 409) {
+          setPlanToPurchase(null);
+          loadData();
+        }
       }
     } catch (error) {
       toast.error('购买失败');
@@ -358,7 +395,7 @@ export default function ShopPage() {
                       </div>
                     </div>
                     <Button size="sm" radius="sm" variant="bordered" className="mt-auto w-full"
-                      onPress={() => setPlanToPurchase(plan)}>
+                      onPress={() => selectPlan(plan)}>
                       {plan.price > 0 ? `点击购买 （${plan.price} 元）` : '免费领取'}
                     </Button>
                   </CardBody>
@@ -387,10 +424,38 @@ export default function ShopPage() {
               startContent={<TagIcon />}
               className="min-w-0 max-w-[196px] flex-1"
             />
-            <Button size="sm" color="primary" radius="sm" className="dialog-btn" onPress={handleRedeem} isLoading={redeemLoading}>兑换</Button>
+            <Button size="sm" color="primary" radius="sm" className="dialog-btn" onPress={() => handleRedeem(redeemInput.trim())} isLoading={redeemLoading}>兑换</Button>
           </div>
         </CardBody>
       </Card>
+
+      <ConfirmDialog
+        isOpen={replacementCheckout !== null}
+        onOpenChange={(open) => { if (!open) setReplacementCheckout(null); }}
+        title="确认另开充值订单"
+        message={replacementCheckout && `订单 ${replacementCheckout.cancelledOrderNo} 仅在面板取消，原链接仍可能付款。如果已经付款，请先查看订单，避免再付一笔。`}
+        confirmText="另开一笔"
+        onConfirm={() => {
+          if (!replacementCheckout) return;
+          setReplacementCheckout(null);
+          void handleRecharge(replacementCheckout.channel, replacementCheckout);
+        }}
+        loading={rechargeLoadingKey !== null}
+      />
+
+      <ConfirmDialog
+        isOpen={repeatRedemption !== null}
+        onOpenChange={(open) => { if (!open) setRepeatRedemption(null); }}
+        title="确认再次兑换"
+        message={repeatRedemption && formatWalletOrderReceipt(repeatRedemption.receipt)}
+        confirmText="再次兑换"
+        onConfirm={() => {
+          if (!repeatRedemption) return;
+          setRepeatRedemption(null);
+          void handleRedeem(repeatRedemption.code, repeatRedemption.receipt.previousOrderNo);
+        }}
+        loading={redeemLoading}
+      />
 
       <ConfirmDialog
         isOpen={planToPurchase !== null}
@@ -398,12 +463,14 @@ export default function ShopPage() {
         title="确认购买套餐"
         message={planToPurchase && (
           <>
+            {planToPurchase.receipt && <p>{formatWalletOrderReceipt(planToPurchase.receipt)}</p>}
             <p>{planToPurchase.price > 0
               ? `将从钱包余额扣除 ${planToPurchase.price} 元购买「${planToPurchase.name}」。`
               : `确认后即可免费领取「${planToPurchase.name}」。`}</p>
             <p className="text-warning">购买后将覆盖当前套餐。</p>
           </>
         )}
+        confirmText={planToPurchase?.receipt ? '另购一笔' : undefined}
         onConfirm={confirmPurchase}
         loading={purchaseLoading}
       />

@@ -136,8 +136,8 @@ class WalletConsistencyTest {
         when(users.update(eq(null), any(Wrapper.class))).thenReturn(true);
         doReturn(0, 1).when(orders).count(any(Wrapper.class));
 
-        assertEquals(0, orders.purchasePackageForTask(42L, buyer, 7L, null).getCode());
-        assertEquals(0, orders.purchasePackageForTask(42L, buyer, 7L, null).getCode());
+        assertEquals(0, orders.purchasePackageForTask(42L, buyer, 7L, null, null, null, null).getCode());
+        assertEquals(0, orders.purchasePackageForTask(42L, buyer, 7L, null, null, null, null).getCode());
         verify(users).update(eq(null), any(Wrapper.class));
         ArgumentCaptor<Order> saved = ArgumentCaptor.forClass(Order.class);
         verify(orders).save(saved.capture());
@@ -215,7 +215,6 @@ class WalletConsistencyTest {
     void balanceCodeCreditsAtomicallyAndReportsFreshBalance() {
         User fresh = user(1, null, null);
         fresh.setWalletBalance(new BigDecimal("25.00"));
-        when(users.getById(1)).thenReturn(user(1, null, null));
         when(users.getById(1L)).thenReturn(fresh);
         when(users.update(eq(null), any(Wrapper.class))).thenReturn(true);
         when(codes.consumeRedeemCode(3L)).thenReturn(true);
@@ -224,7 +223,7 @@ class WalletConsistencyTest {
         code.setAmount(new BigDecimal("5.00"));
         code.setUsesRemaining(1);
 
-        R result = orders.applyBalanceCode(1, code);
+        R result = orders.applyBalanceCode(user(1, null, null), code, "CODE", "fixture-order");
 
         assertEquals(0, result.getCode());
         assertTrue(lastWalletSql().contains("wallet_balance = wallet_balance + 5.00"));
@@ -233,7 +232,6 @@ class WalletConsistencyTest {
 
     @Test
     void balanceCodeCreditFailureThrowsSoTheCodeIsRolledBack() {
-        when(users.getById(1)).thenReturn(user(1, null, null));
         when(users.update(eq(null), any(Wrapper.class))).thenReturn(false);
         when(codes.consumeRedeemCode(3L)).thenReturn(true);
         RedeemCode code = new RedeemCode();
@@ -241,7 +239,7 @@ class WalletConsistencyTest {
         code.setAmount(new BigDecimal("5.00"));
         code.setUsesRemaining(1);
 
-        assertThrows(RuntimeException.class, () -> orders.applyBalanceCode(1, code));
+        assertThrows(RuntimeException.class, () -> orders.applyBalanceCode(user(1, null, null), code, "CODE", "fixture-order"));
     }
 
     @Test

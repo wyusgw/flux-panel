@@ -38,6 +38,11 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 /**
@@ -55,12 +60,8 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
     /** 通用自动重试上限；到期续费由处理器在续费期限结束时收尾。 */
     private static final int MAX_AUTO_RETRY = 20;
 
-    /** 需与 TaskQueueAsync 的每分钟扫描一致：超过 2 倍间隔没有成功执行过扫描，视为定时任务异常 */
-    private static final long SWEEP_INTERVAL_MS = 60 * 1000L;
-
-    /** 失败后的退避：第 n 次失败后至少等待 min(BASE * 2^(n-1), MAX) 才允许定时扫描再次重试；节点上线、手动重试不受退避限制 */
-    private static final long BACKOFF_BASE_MS = 5 * 60 * 1000L;
-    private static final long BACKOFF_MAX_MS = 60 * 60 * 1000L;
+    private static final int DISPATCH_BATCH_SIZE = 8;
+    private static final long DISPATCH_ERROR_RETRY_MS = 5000L;
 
     private static final int ERROR_LOG_LIST_LIMIT = 200;
 
@@ -92,6 +93,19 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
 
     private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
 
+    private final Object wakeupLock = new Object();
+    private boolean dispatcherReady;
+    private boolean batchRunning;
+    private long wakeupVersion;
+    private long wakeupAt;
+    private ScheduledFuture<?> pendingWakeup;
+
+    private final ScheduledThreadPoolExecutor wakeupExecutor = new ScheduledThreadPoolExecutor(1, r -> {
+        Thread t = new Thread(r, "task-queue-wakeup");
+        t.setDaemon(true);
+        return t;
+    });
+
     private final ExecutorService dispatchExecutor = Executors.newFixedThreadPool(2, r -> {
         Thread t = new Thread(r, "task-queue-dispatch");
         t.setDaemon(true);
@@ -106,6 +120,10 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
 
     @PreDestroy
     private void shutdownDispatchExecutor() {
+        synchronized (wakeupLock) {
+            dispatcherReady = false;
+            wakeupExecutor.shutdownNow();
+        }
         nodeRetryExecutor.shutdown();
         dispatchExecutor.shutdown();
     }
@@ -113,6 +131,7 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
     @PostConstruct
     private void initHandlerMap() {
         handlerMap = taskHandlers.stream().collect(Collectors.toMap(TaskHandler::getTaskType, h -> h));
+        wakeupExecutor.setRemoveOnCancelPolicy(true);
     }
 
     @Override
@@ -167,6 +186,7 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
                 }
             }
         }
+        afterCommit(() -> scheduleWakeup(System.currentTimeMillis()));
         return item.getId();
     }
 
@@ -175,15 +195,19 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
         if (queueId == null) {
             return;
         }
+        afterCommit(() -> submitDispatch(queueId));
+    }
+
+    private void afterCommit(Runnable action) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    submitDispatch(queueId);
+                    action.run();
                 }
             });
         } else {
-            submitDispatch(queueId);
+            action.run();
         }
     }
 
@@ -192,6 +216,10 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
             try {
                 TaskQueue item = this.getById(queueId);
                 if (item != null && STATUS_PENDING.equals(item.getStatus())) {
+                    TaskHandler handler = handlerMap.get(item.getTaskType());
+                    if (item.getRetryCount() != null && item.getRetryCount() > 0 && handler != null && !handler.isRetryable()) {
+                        return;
+                    }
                     execute(item);
                 }
             } catch (Exception e) {
@@ -327,17 +355,97 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
     }
 
     @Override
-    public void retryAllPending() {
-        long now = System.currentTimeMillis();
-        List<TaskQueue> items = this.list(new QueryWrapper<TaskQueue>()
-                .eq("status", STATUS_PENDING)
-                .and(TaskQueueServiceImpl::autoRetryCondition));
-        for (TaskQueue item : items) {
-            if (!isDue(item, now)) {
-                continue;
+    public void wakePendingTasks() {
+        synchronized (wakeupLock) {
+            dispatcherReady = !wakeupExecutor.isShutdown();
+        }
+        scheduleWakeup(System.currentTimeMillis());
+    }
+
+    private void scheduleWakeup(long runAt) {
+        synchronized (wakeupLock) {
+            if (!dispatcherReady || batchRunning || (pendingWakeup != null && wakeupAt <= runAt)) {
+                return;
             }
-            // 交给执行线程池异步处理：单个任务（如 Telegram 网络超时）卡住不会拖住整轮扫描和定时线程
-            dispatchExecutor.submit(() -> execute(item));
+            if (pendingWakeup != null) {
+                pendingWakeup.cancel(false);
+            }
+            long version = ++wakeupVersion;
+            wakeupAt = runAt;
+            pendingWakeup = wakeupExecutor.schedule(() -> dispatchDueTasks(version),
+                    Math.max(0L, runAt - System.currentTimeMillis()), TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private void dispatchDueTasks(long version) {
+        synchronized (wakeupLock) {
+            if (!dispatcherReady || version != wakeupVersion) {
+                return;
+            }
+            pendingWakeup = null;
+        }
+
+        try {
+            long now = System.currentTimeMillis();
+            List<Long> busyIds = new ArrayList<>(inFlight);
+            List<TaskQueue> due = this.list(automaticTasks(busyIds).le("next_run_at", now)
+                    .orderByAsc("next_run_at", "id").last("LIMIT " + DISPATCH_BATCH_SIZE));
+            if (due.isEmpty()) {
+                List<Long> next = this.listObjs(automaticTasks(busyIds).select("next_run_at").gt("next_run_at", now)
+                        .orderByAsc("next_run_at").last("LIMIT 1"), value -> ((Number) value).longValue());
+                lastSweepTime = System.currentTimeMillis();
+                if (!next.isEmpty()) {
+                    scheduleWakeup(next.getFirst());
+                }
+                return;
+            }
+            lastSweepTime = System.currentTimeMillis();
+            dispatchBatch(due);
+        } catch (RuntimeException e) {
+            log.warn("任务队列查询待执行任务失败", e);
+            scheduleWakeup(System.currentTimeMillis() + DISPATCH_ERROR_RETRY_MS);
+        }
+    }
+
+    private QueryWrapper<TaskQueue> automaticTasks(List<Long> busyIds) {
+        return new QueryWrapper<TaskQueue>().eq("status", STATUS_PENDING)
+                .in("task_type", handlerMap.keySet())
+                .notIn(!busyIds.isEmpty(), "id", busyIds)
+                .and(TaskQueueServiceImpl::autoRetryCondition);
+    }
+
+    private void dispatchBatch(List<TaskQueue> due) {
+        synchronized (wakeupLock) {
+            if (!dispatcherReady) {
+                return;
+            }
+            batchRunning = true;
+            // 本批完成后会重新查询，期间的入队通知由这次查询一并处理。
+            if (pendingWakeup != null) {
+                pendingWakeup.cancel(false);
+                pendingWakeup = null;
+                wakeupVersion++;
+            }
+        }
+
+        AtomicInteger remaining = new AtomicInteger(due.size());
+        AtomicBoolean dispatchFailed = new AtomicBoolean();
+        for (TaskQueue item : due) {
+            dispatchExecutor.submit(() -> {
+                try {
+                    execute(item);
+                } catch (RuntimeException e) {
+                    dispatchFailed.set(true);
+                    log.warn("任务队列自动执行异常，队列ID: {}", item.getId(), e);
+                } finally {
+                    if (remaining.decrementAndGet() == 0) {
+                        synchronized (wakeupLock) {
+                            batchRunning = false;
+                        }
+                        scheduleWakeup(System.currentTimeMillis() + (dispatchFailed.get() ? DISPATCH_ERROR_RETRY_MS : 0));
+                    }
+                }
+            });
         }
     }
 
@@ -350,17 +458,6 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
     private static boolean isExpiryRenewal(TaskQueue item) {
         return OrderRenewTaskHandler.TASK_TYPE.equals(item.getTaskType())
                 && item.getDedupKey() != null && !item.getDedupKey().endsWith(":traffic");
-    }
-
-    /** 从未失败过的任务立即可执行；失败过的任务要等退避时间过去 */
-    private boolean isDue(TaskQueue item, long now) {
-        int failures = item.getRetryCount() == null ? 0 : item.getRetryCount();
-        if (failures <= 0) {
-            return true;
-        }
-        long delay = Math.min(BACKOFF_BASE_MS << Math.min(failures - 1, 20), BACKOFF_MAX_MS);
-        long last = item.getUpdatedTime() == null ? 0L : item.getUpdatedTime();
-        return now - last >= delay;
     }
 
     @Override
@@ -385,16 +482,11 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
     }
 
     @Override
-    public void recordSweepRun() {
-        lastSweepTime = System.currentTimeMillis();
-    }
-
-    @Override
     public R getHealth() {
         long now = System.currentTimeMillis();
         // 服务刚启动、还没到第一次定时扫描的时间点时，不应该被误判为"异常"
-        boolean warmingUp = lastSweepTime == 0 && (now - serviceStartTime) < SWEEP_INTERVAL_MS;
-        boolean running = warmingUp || (lastSweepTime > 0 && (now - lastSweepTime) <= SWEEP_INTERVAL_MS * 2);
+        boolean warmingUp = lastSweepTime == 0 && (now - serviceStartTime) < RECONCILE_INTERVAL_MS;
+        boolean running = warmingUp || (lastSweepTime > 0 && (now - lastSweepTime) <= RECONCILE_INTERVAL_MS * 2);
 
         Map<String, Object> result = new HashMap<>();
         result.put("running", running);
@@ -551,6 +643,7 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
             return result != null ? result : R.err("未知错误");
         } finally {
             inFlight.remove(item.getId());
+            scheduleWakeup(System.currentTimeMillis());
         }
     }
 

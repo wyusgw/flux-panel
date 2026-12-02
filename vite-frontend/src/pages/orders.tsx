@@ -102,7 +102,7 @@ export default function OrdersPage() {
         toast.error(res.msg || '获取支付信息失败');
       } else if (res.data?.orderStatus !== 0) {
         setCheckout(null);
-        toast(res.data?.orderStatus === 1 ? '订单已支付' : '订单已关闭');
+        toast(res.data?.orderStatus === 1 ? '订单已支付' : '订单在面板已取消，原付款链接仍可能有效');
         await loadData(false);
       } else if (checkOnly) {
         toast('尚未收到付款通知');
@@ -172,6 +172,9 @@ export default function OrdersPage() {
                       <TableCell>{getTypeText(order.type)}</TableCell>
                       <TableCell>
                         <Chip color={status.color} size="sm" variant="light">{status.text}</Chip>
+                        {order.type === 'recharge' && order.orderStatus === 2 && (
+                          <p className="mt-1 text-xs text-default-500">原付款链接仍可能有效</p>
+                        )}
                       </TableCell>
                       <TableCell>
                         {order.type === 'recharge' && order.orderStatus === 0 ? (

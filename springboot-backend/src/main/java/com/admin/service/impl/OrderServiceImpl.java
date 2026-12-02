@@ -31,11 +31,11 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.Objects;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Pattern;
 
 @Service
 public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements OrderService {
@@ -47,6 +47,11 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     private static final String ORDER_TYPE_PACKAGE = "package";
     private static final String ORDER_TYPE_MANUAL = "manual";
     private static final String ORDER_TYPE_RECHARGE = "recharge";
+    private static final String ORDER_TYPE_REDEEM_BALANCE = "redeem_balance";
+    private static final Pattern REQUEST_ID_FORMAT = Pattern.compile("[0-9a-f]{32}");
+    private static final String REQUEST_CONFLICT = "请求编号已用于其他订单";
+    private static final String RENEWAL_STATE_CHANGED = "套餐周期或流量重置时间已变化，请刷新后确认是否续费";
+    private static final String RECEIPT_CHANGED = "该项目的订单记录已变化，请检查订单后再提交";
     private static final int ORDER_STATUS_PENDING = 0;
     private static final int ORDER_STATUS_PAID = 1;
     private static final int ORDER_STATUS_CANCELLED = 2;
@@ -93,27 +98,82 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
      * 超过等待时间还没处理完则返回 data.pending=true，前端提示处理中并稍后刷新。
      */
     @Override
-    public R purchasePackage(Long packageId, String redeemCode) {
+    public R purchasePackage(Long packageId, String redeemCode, String requestId, String renewalState, String previousOrderNo) {
+        if (packageId == null) {
+            return R.err(ERROR_PACKAGE_NOT_FOUND);
+        }
+        return submitWalletOrder(packageId, StringUtils.trimToNull(redeemCode), requestId, renewalState, previousOrderNo);
+    }
+
+    private R submitWalletOrder(Long packageId, String redeemCode, String requestId, String renewalState, String previousOrderNo) {
         long submittedAt = System.currentTimeMillis();
         Integer userId = JwtUtil.getUserIdFromToken();
         if (userId == null) {
             return R.err("用户未登录或token无效");
         }
 
-        R admission = transactionTemplate.execute(status -> enqueuePurchase(userId, packageId, redeemCode, submittedAt));
-        if (admission.getCode() != 0) {
+        if (requestId == null || !REQUEST_ID_FORMAT.matcher(requestId).matches()) {
+            return R.err("缺少有效的订单请求编号，请刷新页面后重试");
+        }
+
+        R admission = transactionTemplate.execute(status -> admitWalletOrder(userId, packageId, redeemCode,
+                requestId, renewalState, StringUtils.defaultString(previousOrderNo), submittedAt));
+        if (!(admission.getData() instanceof Long queueId)) {
             return admission;
         }
-        Long queueId = (Long) admission.getData();
         taskQueueService.dispatch(queueId);
         return awaitPurchase(queueId);
     }
 
-    private R enqueuePurchase(Integer userId, Long packageId, String redeemCode, long submittedAt) {
+    private R admitWalletOrder(Integer userId, Long packageId, String redeemCode, String requestId,
+                               String renewalState, String previousOrderNo, long submittedAt) {
         // 预校验和登记在用户行锁之内；等待队列结果之前先提交事务。
         User user = lockUser(userId.longValue());
         if (user == null) {
             return R.err(ERROR_USER_NOT_FOUND);
+        }
+
+        String orderNo = walletOrderNo(user.getId(), requestId);
+        Order existingOrder = this.getOne(new QueryWrapper<Order>().eq("order_no", orderNo).eq("user_id", userId));
+        if (existingOrder != null) {
+            if (!matchesRequest(packageId, redeemCode, existingOrder.getPackageId(), existingOrder.getRedeemCode())) {
+                return R.err(REQUEST_CONFLICT);
+            }
+            return ORDER_TYPE_REDEEM_BALANCE.equals(existingOrder.getType())
+                    ? balanceRedemptionResult(existingOrder.getAmount(), user.getWalletBalance()) : R.ok("购买成功");
+        }
+
+        String dedupKey = userId + ":" + requestId;
+        TaskQueue existingTask = taskQueueService.getOne(new QueryWrapper<TaskQueue>()
+                .eq("task_type", OrderPurchaseTaskHandler.TASK_TYPE).eq("dedup_key", dedupKey));
+        if (existingTask != null) {
+            JSONObject payload = JSONObject.parseObject(existingTask.getPayload());
+            return matchesRequest(packageId, redeemCode, payload.getLong("packageId"), payload.getString("redeemCode"))
+                    && Objects.equals(renewalState, payload.getString("renewalState"))
+                    && previousOrderNo.equals(StringUtils.defaultString(payload.getString("previousOrderNo")))
+                    ? R.ok(existingTask.getId()) : R.err(REQUEST_CONFLICT);
+        }
+
+        if (renewalStateChanged(user, packageId, renewalState)) {
+            return R.err(409, RENEWAL_STATE_CHANGED);
+        }
+        R repeatConfirmation = requireMatchingReceipt(user.getId(), packageId, redeemCode, previousOrderNo);
+        if (repeatConfirmation != null) {
+            return repeatConfirmation;
+        }
+
+        if (packageId == null) {
+            RedeemCode code = redeemCodeService.findByCode(redeemCode);
+            if (code == null) {
+                return R.err("兑换码不存在");
+            }
+            if ("balance".equals(code.getType())) {
+                return applyBalanceCode(user, code, redeemCode, orderNo);
+            }
+            packageId = code.getPackageId();
+            if (packageId == null) {
+                return R.err("兑换码未关联套餐");
+            }
         }
 
         R rejected = precheckPurchase(user, packageId, redeemCode);
@@ -132,15 +192,52 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
 
         PackagePlan plan = packagePlanService.getById(packageId);
         JSONObject payload = new JSONObject();
+        payload.put("requestId", requestId);
         payload.put("userId", userId);
         payload.put("packageId", packageId);
+        payload.put("previousOrderNo", previousOrderNo);
+        if (renewalState != null) {
+            payload.put("renewalState", renewalState);
+        }
         if (StringUtils.isNotBlank(redeemCode)) {
             payload.put("redeemCode", redeemCode.trim());
         }
         payload.put("summary", "用户「" + user.getUser() + "」购买套餐「" + (plan != null ? plan.getName() : "#" + packageId) + "」");
         Long queueId = taskQueueService.enqueue(OrderPurchaseTaskHandler.TASK_TYPE,
-                userId + ":" + UUID.randomUUID(), payload.toJSONString(), Collections.emptyList(), null);
+                dedupKey, payload.toJSONString(), Collections.emptyList(), null);
         return queueId == null ? R.err("订单登记失败") : R.ok(queueId);
+    }
+
+    private static boolean matchesRequest(Long packageId, String redeemCode, Long storedPackageId, String storedRedeemCode) {
+        return (packageId == null || packageId.equals(storedPackageId)) && Objects.equals(redeemCode, storedRedeemCode);
+    }
+
+    private static String walletOrderNo(Long userId, String requestId) {
+        return "QP" + userId + "-" + requestId;
+    }
+
+    private static boolean renewalStateChanged(User user, Long packageId, String renewalState) {
+        return renewalState != null && (!Objects.equals(user.getPackageId(), packageId)
+                || !renewalState.equals(user.renewalState()));
+    }
+
+    private R requireMatchingReceipt(Long userId, Long packageId, String redeemCode, String previousOrderNo) {
+        QueryWrapper<Order> query = new QueryWrapper<Order>().eq("user_id", userId).isNotNull("paid_time");
+        if (redeemCode == null) {
+            query.eq("type", ORDER_TYPE_PACKAGE).eq("package_id", packageId).isNull("redeem_code");
+        } else {
+            query.in("type", ORDER_TYPE_PACKAGE, ORDER_TYPE_REDEEM_BALANCE).eq("redeem_code", redeemCode);
+        }
+        Order latest = this.getOne(query.orderByDesc("id").last("LIMIT 1 FOR UPDATE"));
+        String latestNo = latest == null ? "" : latest.getOrderNo();
+        if (latestNo.equals(previousOrderNo)) {
+            return null;
+        }
+        R result = R.err(409, RECEIPT_CHANGED);
+        if (latest != null) {
+            result.setData(Map.of("previousOrderNo", latestNo, "amount", latest.getAmount(), "paidTime", latest.getPaidTime()));
+        }
+        return result;
     }
 
     private R awaitPurchase(Long queueId) {
@@ -152,6 +249,12 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
                     return R.ok("购买成功");
                 }
                 if (item.getRetryCount() != null && item.getRetryCount() > 0) {
+                    if (RENEWAL_STATE_CHANGED.equals(item.getLastError())) {
+                        return R.err(409, RENEWAL_STATE_CHANGED);
+                    }
+                    if (RECEIPT_CHANGED.equals(item.getLastError())) {
+                        return R.err(409, RECEIPT_CHANGED);
+                    }
                     return R.err(item.getLastError() != null ? item.getLastError() : "购买失败");
                 }
             }
@@ -213,19 +316,22 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     @Override
     @Transactional(rollbackFor = Exception.class)
     public R purchasePackageForUser(User user, Long packageId, String redeemCode) {
-        return purchasePackageForUser(user, packageId, redeemCode, null);
+        return purchasePackageForUser(user, packageId, redeemCode, null, null, null);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public R purchasePackageForTask(Long taskId, User user, Long packageId, String redeemCode) {
+    public R purchasePackageForTask(Long taskId, User user, Long packageId, String redeemCode, String requestId,
+                                    String renewalState, String previousOrderNo) {
         if (taskId == null) {
             return R.err("订单任务缺少 ID");
         }
-        return purchasePackageForUser(user, packageId, redeemCode, "QP" + taskId);
+        String orderNo = requestId == null ? "QP" + taskId : walletOrderNo(user.getId(), requestId);
+        return purchasePackageForUser(user, packageId, redeemCode, orderNo, renewalState, previousOrderNo);
     }
 
-    private R purchasePackageForUser(User user, Long packageId, String redeemCode, String orderNo) {
+    private R purchasePackageForUser(User user, Long packageId, String redeemCode, String orderNo,
+                                     String renewalState, String previousOrderNo) {
         // 管理员禁用的账号付款后也恢复不了，不能扣款；手动购买和自动续费都经过这里
         if (orderNo == null && User.disabledByAdmin(user)) {
             return R.err(ERROR_ACCOUNT_DISABLED);
@@ -243,6 +349,12 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         }
         if (orderNo != null && this.count(new QueryWrapper<Order>().eq("order_no", orderNo).eq("user_id", user.getId())) > 0) {
             return R.ok("购买成功");
+        }
+        if (renewalStateChanged(user, packageId, renewalState)) {
+            return R.err(409, RENEWAL_STATE_CHANGED);
+        }
+        if (previousOrderNo != null && requireMatchingReceipt(user.getId(), packageId, redeemCode, previousOrderNo) != null) {
+            return R.err(409, RECEIPT_CHANGED);
         }
         if (packagePlan == null) {
             return R.err(ERROR_PACKAGE_NOT_FOUND);
@@ -265,6 +377,9 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         }
         if (plan == null || PackagePlan.TYPE_TRAFFIC_STACK.equals(plan.effectiveType())) {
             return R.err(ERROR_PACKAGE_NOT_FOUND);
+        }
+        if (!exhaustedTraffic && !plan.isTimeRenewalDue(user.getExpTime(), System.currentTimeMillis())) {
+            return R.ok();
         }
         R result = applyPackagePurchase(user, plan, null, null);
         return result.getCode() == 0 ? R.ok(plan.getPrice() != null ? plan.getPrice() : BigDecimal.ZERO) : result;
@@ -346,7 +461,8 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             updateUser.setFlow(planTraffic == null || planTraffic <= 0 ? UNLIMITED_FLOW : planTraffic);
             updateUser.setInFlow(0L);
             updateUser.setOutFlow(0L);
-            updateUser.setLastFlowResetAt(currentTime);
+            Long previousReset = user.getLastFlowResetAt();
+            updateUser.setLastFlowResetAt(previousReset == null ? currentTime : Math.max(currentTime, previousReset + 1));
             Integer planMaxRules = packagePlan.getMaxRules();
             updateUser.setNum(planMaxRules == null || planMaxRules <= 0 ? UNLIMITED_RULES : planMaxRules);
 
@@ -403,46 +519,19 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     }
 
     @Override
-    public R redeemCode(String redeemCode) {
+    public R redeemCode(String redeemCode, String requestId, String previousOrderNo) {
         if (StringUtils.isBlank(redeemCode)) {
             return R.err("请输入兑换码");
         }
 
-        RedeemCode redeemCodeEntity = redeemCodeService.findByCode(redeemCode);
-        if (redeemCodeEntity == null) {
-            return R.err("兑换码不存在");
-        }
-
-        if ("balance".equals(redeemCodeEntity.getType())) {
-            return redeemBalanceCode(redeemCodeEntity);
-        }
-
-        if (redeemCodeEntity.getPackageId() == null) {
-            return R.err("兑换码未关联套餐");
-        }
-
-        return purchasePackage(redeemCodeEntity.getPackageId(), redeemCode);
+        return submitWalletOrder(null, redeemCode.trim(), requestId, null, previousOrderNo);
     }
 
     /**
      * 兑换钱包余额：与套餐兑换/购买是完全独立的一条路径，不涉及套餐、用户组、到期时间，
      * 仅原子扣减兑换码剩余次数后为用户钱包加值，并记录一条订单方便对账。
      */
-    private R redeemBalanceCode(RedeemCode redeemCodeEntity) {
-        Integer userId = JwtUtil.getUserIdFromToken();
-        if (userId == null) {
-            return R.err("用户未登录或token无效");
-        }
-        // 这里是同一个对象内部调用，方法上的 @Transactional 不生效，所以显式开事务；
-        // 也不能把事务加在 redeemCode 上：套餐兑换要等队列处理，事务不提交队列就拿不到任务
-        return transactionTemplate.execute(status -> applyBalanceCode(userId, redeemCodeEntity));
-    }
-
-    R applyBalanceCode(Integer userId, RedeemCode redeemCodeEntity) {
-        User user = userService.getById(userId);
-        if (user == null) {
-            return R.err(ERROR_USER_NOT_FOUND);
-        }
+    R applyBalanceCode(User user, RedeemCode redeemCodeEntity, String requestedCode, String orderNo) {
         if (redeemCodeEntity.getAmount() == null || redeemCodeEntity.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
             return R.err("兑换码配置有误");
         }
@@ -467,11 +556,11 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         BigDecimal newBalance = userService.getById(user.getId()).getWalletBalance();
 
         Order order = new Order();
-        order.setOrderNo(generateOrderNo());
+        order.setOrderNo(orderNo);
         order.setUserId(user.getId());
         order.setUserName(user.getUser());
-        order.setType("redeem_balance");
-        order.setRedeemCode(redeemCodeEntity.getCode());
+        order.setType(ORDER_TYPE_REDEEM_BALANCE);
+        order.setRedeemCode(requestedCode);
         order.setInfo("兑换码充值余额（" + redeemCodeEntity.getAmount() + " 元）");
         order.setAmount(redeemCodeEntity.getAmount());
         order.setOrderStatus(ORDER_STATUS_PAID);
@@ -487,9 +576,13 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
 
         // R.ok(Object) 是把参数写进 .data 而不是 .msg（这是本项目 R 的既有约定），
         // 这里直接返回结构化数据，让前端能可靠读到兑换到账金额，而不是依赖一段拼好的文案字符串
-        java.util.Map<String, Object> result = new java.util.HashMap<>();
+        return balanceRedemptionResult(redeemCodeEntity.getAmount(), newBalance);
+    }
+
+    private static R balanceRedemptionResult(BigDecimal amount, BigDecimal newBalance) {
+        Map<String, Object> result = new HashMap<>();
         result.put("type", "balance");
-        result.put("amount", redeemCodeEntity.getAmount());
+        result.put("amount", amount);
         result.put("newBalance", newBalance);
         return R.ok(result);
     }
@@ -568,10 +661,11 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         if (ids == null || ids.isEmpty()) {
             return R.err("请选择要删除的订单");
         }
-        // Recharge callbacks must still find the order after it is removed from the list.
+        // Keep payment and wallet receipts available for callbacks and retries after removal from order lists.
+        List<String> receiptTypes = List.of(ORDER_TYPE_RECHARGE, ORDER_TYPE_PACKAGE, ORDER_TYPE_REDEEM_BALANCE);
         boolean archived = this.update(new UpdateWrapper<Order>().in("id", ids)
-                .eq("type", ORDER_TYPE_RECHARGE).eq("status", 1).set("status", 0));
-        boolean removed = this.remove(new QueryWrapper<Order>().in("id", ids).ne("type", ORDER_TYPE_RECHARGE));
+                .in("type", receiptTypes).eq("status", 1).set("status", 0));
+        boolean removed = this.remove(new QueryWrapper<Order>().in("id", ids).notIn("type", receiptTypes));
         return archived || removed ? R.ok("删除成功") : R.err("删除失败");
     }
 

@@ -29,6 +29,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -263,6 +265,10 @@ class FlowAccountingStorageTest {
 
         assertEquals("ok", upload(controller, report));
         assertEquals("ok", upload(controller, report));
+        report.setStreamId(null);
+        report.setSequence(null);
+        assertEquals("invalid_report_id", upload(controller, report));
+        assertEquals("invalid_report_id", upload(controller, report));
         assertEquals(2L, jdbc.queryForObject("SELECT out_flow FROM `user` WHERE id = 5", Long.class));
         assertEquals(4L, jdbc.queryForObject("SELECT in_flow FROM `user` WHERE id = 5", Long.class));
         String label = hour.format(DateTimeFormatter.ofPattern("HH:mm"));
@@ -300,6 +306,58 @@ class FlowAccountingStorageTest {
         verify(forwards, never()).update(any(), any());
     }
 
+    @Test
+    void aRestoredReportKeepsItsIdentityAcrossNodeChanges() throws Exception {
+        createReportTables();
+        jdbc.update("INSERT INTO user VALUES (5, 0, 0, -1, '00:00', 0)");
+        long end = System.currentTimeMillis() - 10_000;
+        FlowDto report = report(end - 1_000, end);
+
+        ForwardService forwards = mock(ForwardService.class);
+        Forward forward = rule();
+        when(forwards.getById("10")).thenReturn(forward);
+        when(forwards.getOne(any())).thenReturn(forward);
+        when(forwards.update(any(), any())).thenReturn(true);
+        TunnelResolver resolver = mock(TunnelResolver.class);
+        Tunnel tunnel = new Tunnel();
+        tunnel.setInNodeId(8L);
+        tunnel.setTrafficRatio(BigDecimal.ONE);
+        when(resolver.resolveTunnel(forward)).thenReturn(tunnel);
+        FlowBillingHistory history = new FlowBillingHistory(jdbc);
+        FlowController controller = reportController(history, forwards, resolver, mock(StatisticsFlowMapper.class),
+                mock(NodeDailyRawFlowService.class));
+
+        assertEquals("ok", upload(controller, report));
+        var rate = new FlowBillingHistory.Rate(false, BigDecimal.ONE);
+        history.recordRouteChange(10L, new FlowBillingHistory.Route(4, null, 8L, rate),
+                new FlowBillingHistory.Route(4, null, 9L, rate), end + 1_000);
+        tunnel.setInNodeId(9L);
+
+        assertEquals("ok", ReflectionTestUtils.invokeMethod(controller, "processFlowData", report, 9L));
+        assertEquals(30L, jdbc.queryForObject("SELECT in_flow + out_flow FROM user WHERE id = 5", Long.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM flow_stream_cursor", Integer.class));
+
+        report.setSequence(2L);
+        assertEquals("ok", ReflectionTestUtils.invokeMethod(controller, "processFlowData", report, 9L));
+        assertEquals(60L, jdbc.queryForObject("SELECT in_flow + out_flow FROM user WHERE id = 5", Long.class));
+    }
+
+    @Test
+    void streamCursorMigrationPreservesTheHighestSequenceOnEveryRun() throws Exception {
+        createReportTables();
+        jdbc.execute("CREATE TABLE flow_report_cursor (node_id bigint, stream_id varchar(20), last_sequence bigint, "
+                + "PRIMARY KEY (node_id, stream_id))");
+        jdbc.execute("INSERT INTO flow_report_cursor VALUES (8, 'fixture', 5), (9, 'fixture', 9)");
+        String update = Files.readString(Path.of("..", "database", "update.sql"));
+        int offset = update.indexOf("INSERT INTO `flow_stream_cursor`");
+        String migration = update.substring(offset, update.indexOf(';', offset));
+        jdbc.execute(migration);
+        assertEquals(9L, jdbc.queryForObject("SELECT last_sequence FROM flow_stream_cursor", Long.class));
+        jdbc.update("UPDATE flow_stream_cursor SET last_sequence = 12");
+        jdbc.execute(migration);
+        assertEquals(12L, jdbc.queryForObject("SELECT last_sequence FROM flow_stream_cursor", Long.class));
+    }
+
     private void createReportTables() {
         jdbc.execute("CREATE TABLE `user` (id bigint PRIMARY KEY, in_flow bigint, out_flow bigint, "
                 + "flow_reset_time bigint, flow_reset_clock varchar(5), last_flow_reset_at bigint)");
@@ -308,8 +366,7 @@ class FlowAccountingStorageTest {
         jdbc.execute("CREATE TABLE forward_flow_route (forward_id bigint, effective_at bigint, tunnel_id int, "
                 + "in_device_group_id bigint, entry_node_id bigint, single_direction boolean, multiplier decimal(16,6), "
                 + "PRIMARY KEY (forward_id, effective_at))");
-        jdbc.execute("CREATE TABLE flow_report_cursor (node_id bigint, stream_id varchar(20), last_sequence bigint, "
-                + "PRIMARY KEY (node_id, stream_id))");
+        jdbc.execute("CREATE TABLE flow_stream_cursor (stream_id varchar(20) PRIMARY KEY, last_sequence bigint)");
         jdbc.execute("CREATE TABLE deleted_forward_flow (forward_id bigint PRIMARY KEY, user_id int, tunnel_id int, "
                 + "in_device_group_id bigint, entry_node_id bigint, single_direction boolean, multiplier decimal(16,6), deleted_at bigint)");
     }

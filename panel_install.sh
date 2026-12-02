@@ -377,47 +377,13 @@ update_panel() {
   fi
 
   echo "停止当前服务..."
-  $DOCKER_CMD down
+  $DOCKER_CMD down || return 1
 
   echo "拉取最新镜像..."
-  $DOCKER_CMD pull
+  $DOCKER_CMD pull || return 1
 
-  echo "启动更新后的服务..."
-  $DOCKER_CMD up -d
-
-  # 等待服务启动
-  echo "等待服务启动..."
-
-  # 检查后端容器健康状态
-  echo "检查后端服务状态..."
-  for i in {1..90}; do
-    if docker ps --format "{{.Names}}" | grep -q "^springboot-backend$"; then
-      BACKEND_HEALTH=$(docker inspect -f '{{.State.Health.Status}}' springboot-backend 2>/dev/null || echo "unknown")
-      if [[ "$BACKEND_HEALTH" == "healthy" ]]; then
-        echo "后端服务健康检查通过"
-        break
-      elif [[ "$BACKEND_HEALTH" == "starting" ]]; then
-        # 继续等待
-        :
-      elif [[ "$BACKEND_HEALTH" == "unhealthy" ]]; then
-        echo "后端健康状态：$BACKEND_HEALTH"
-      fi
-    else
-      echo "后端容器未找到或未运行"
-      BACKEND_HEALTH="not_running"
-    fi
-    if [ $i -eq 90 ]; then
-      echo "后端服务启动超时（90秒）"
-      echo "当前状态：$(docker inspect -f '{{.State.Health.Status}}' springboot-backend 2>/dev/null || echo '容器不存在')"
-      echo "更新终止"
-      return 1
-    fi
-    # 每15秒显示一次进度
-    if [ $((i % 15)) -eq 1 ]; then
-      echo "等待后端服务启动... ($i/90) 状态：${BACKEND_HEALTH:-unknown}"
-    fi
-    sleep 1
-  done
+  echo "启动数据库，等待结构更新完成后再启动面板..."
+  $DOCKER_CMD up -d mysql || return 1
 
   # 检查数据库容器健康状态
   echo "检查数据库服务状态..."
@@ -453,67 +419,27 @@ update_panel() {
   # 从容器环境变量获取数据库信息
   echo "获取数据库配置信息..."
 
-  # 等待一下让服务完全就绪
-  echo "等待服务完全就绪..."
-  sleep 5
+  DB_INFO=$(docker exec gost-mysql env | grep -E '^MYSQL_(DATABASE|PASSWORD|USER)=' 2>/dev/null || echo "")
+  DB_NAME=$(echo "$DB_INFO" | grep '^MYSQL_DATABASE=' | cut -d'=' -f2-)
+  DB_PASSWORD=$(echo "$DB_INFO" | grep '^MYSQL_PASSWORD=' | cut -d'=' -f2-)
+  DB_USER=$(echo "$DB_INFO" | grep '^MYSQL_USER=' | cut -d'=' -f2-)
 
-  # 先检查后端容器是否在运行
-  if ! docker ps --format "{{.Names}}" | grep -q "^springboot-backend$"; then
-    echo "后端容器未运行，无法获取数据库配置"
-    echo "当前运行的容器："
-    docker ps --format "table {{.Names}}\t{{.Status}}"
-    echo "更新终止"
-    return 1
-  fi
-
-  DB_INFO=$(docker exec springboot-backend env | grep "^DB_" 2>/dev/null || echo "")
-
-  if [[ -n "$DB_INFO" ]]; then
-    DB_NAME=$(echo "$DB_INFO" | grep "^DB_NAME=" | cut -d'=' -f2)
-    DB_PASSWORD=$(echo "$DB_INFO" | grep "^DB_PASSWORD=" | cut -d'=' -f2)
-    DB_USER=$(echo "$DB_INFO" | grep "^DB_USER=" | cut -d'=' -f2)
-    DB_HOST=$(echo "$DB_INFO" | grep "^DB_HOST=" | cut -d'=' -f2)
-
-    echo "数据库配置："
-    echo "   数据库名: $DB_NAME"
-    echo "   用户名: $DB_USER"
-    echo "   主机: $DB_HOST"
-  else
-    echo "无法获取数据库配置信息"
-    echo "尝试诊断问题："
-    echo "   容器状态: $(docker inspect -f '{{.State.Status}}' springboot-backend 2>/dev/null || echo '容器不存在')"
-    echo "   健康状态: $(docker inspect -f '{{.State.Health.Status}}' springboot-backend 2>/dev/null || echo '无健康检查')"
-
-    # 尝试从 .env 文件读取配置
+  if [[ -z "$DB_PASSWORD" || -z "$DB_USER" || -z "$DB_NAME" ]]; then
     if [[ -f ".env" ]]; then
       echo "尝试从 .env 文件读取配置..."
-      DB_NAME=$(grep "^DB_NAME=" .env | cut -d'=' -f2 2>/dev/null)
-      DB_PASSWORD=$(grep "^DB_PASSWORD=" .env | cut -d'=' -f2 2>/dev/null)
-      DB_USER=$(grep "^DB_USER=" .env | cut -d'=' -f2 2>/dev/null)
-
-      if [[ -n "$DB_NAME" && -n "$DB_PASSWORD" && -n "$DB_USER" ]]; then
-        echo "从 .env 文件成功读取数据库配置"
-        echo "数据库配置："
-        echo "   数据库名: $DB_NAME"
-        echo "   用户名: $DB_USER"
-      else
-        echo ".env 文件中的数据库配置不完整"
-        echo "更新终止"
-        return 1
-      fi
-    else
-      echo "未找到 .env 文件"
-      echo "更新终止"
+      DB_NAME=$(grep '^DB_NAME=' .env | cut -d'=' -f2-)
+      DB_PASSWORD=$(grep '^DB_PASSWORD=' .env | cut -d'=' -f2-)
+      DB_USER=$(grep '^DB_USER=' .env | cut -d'=' -f2-)
+    fi
+    if [[ -z "$DB_PASSWORD" || -z "$DB_USER" || -z "$DB_NAME" ]]; then
+      echo "数据库配置不完整，更新终止"
       return 1
     fi
   fi
 
-  # 检查必要的数据库配置
-  if [[ -z "$DB_PASSWORD" || -z "$DB_USER" || -z "$DB_NAME" ]]; then
-    echo "数据库配置不完整（缺少必要参数）"
-    echo "更新终止"
-    return 1
-  fi
+  echo "数据库配置："
+  echo "   数据库名: $DB_NAME"
+  echo "   用户名: $DB_USER"
 
   # 执行数据库字段变更
   echo "执行数据库结构更新..."
@@ -569,6 +495,43 @@ update_panel() {
       return 1
     fi
   fi
+
+  echo "启动更新后的服务..."
+  $DOCKER_CMD up -d || return 1
+
+  # 等待服务启动
+  echo "等待服务启动..."
+
+  # 检查后端容器健康状态
+  echo "检查后端服务状态..."
+  for i in {1..90}; do
+    if docker ps --format "{{.Names}}" | grep -q "^springboot-backend$"; then
+      BACKEND_HEALTH=$(docker inspect -f '{{.State.Health.Status}}' springboot-backend 2>/dev/null || echo "unknown")
+      if [[ "$BACKEND_HEALTH" == "healthy" ]]; then
+        echo "后端服务健康检查通过"
+        break
+      elif [[ "$BACKEND_HEALTH" == "starting" ]]; then
+        # 继续等待
+        :
+      elif [[ "$BACKEND_HEALTH" == "unhealthy" ]]; then
+        echo "后端健康状态：$BACKEND_HEALTH"
+      fi
+    else
+      echo "后端容器未找到或未运行"
+      BACKEND_HEALTH="not_running"
+    fi
+    if [ $i -eq 90 ]; then
+      echo "后端服务启动超时（90秒）"
+      echo "当前状态：$(docker inspect -f '{{.State.Health.Status}}' springboot-backend 2>/dev/null || echo '容器不存在')"
+      echo "更新终止"
+      return 1
+    fi
+    # 每15秒显示一次进度
+    if [ $((i % 15)) -eq 1 ]; then
+      echo "等待后端服务启动... ($i/90) 状态：${BACKEND_HEALTH:-unknown}"
+    fi
+    sleep 1
+  done
 
   echo "更新完成"
 }

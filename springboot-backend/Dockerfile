@@ -11,7 +11,7 @@ WORKDIR /app
 # 发布版本和 install.sh 校验值，面板生成节点安装命令时使用；不传时命令不做校验
 ARG RELEASE_TAG=""
 ARG NODE_INSTALL_SHA256=""
-# apt 镜像，默认使用官方源；国内构建可传 --build-arg APT_MIRROR=mirrors.ustc.edu.cn
+# apt 镜像，默认使用官方 HTTPS 源；可传同时提供 ubuntu 和 ubuntu-ports 的镜像主机名
 ARG APT_MIRROR=""
 ENV RELEASE_TAG=$RELEASE_TAG
 ENV NODE_INSTALL_SHA256=$NODE_INSTALL_SHA256
@@ -20,12 +20,17 @@ ENV LANG=en_US.UTF-8
 ENV LANGUAGE=en_US:en
 ENV LC_ALL=en_US.UTF-8
 
-RUN for f in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do \
-      if [ -n "$APT_MIRROR" ] && [ -f "$f" ]; then \
-        sed -i "s#archive.ubuntu.com#${APT_MIRROR}#g; s#security.ubuntu.com#${APT_MIRROR}#g" "$f"; \
+RUN set -e; \
+    for f in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do \
+      if [ -f "$f" ]; then \
+        sed -Ei \
+          -e "s#https?://archive\.ubuntu\.com/#https://${APT_MIRROR:-archive.ubuntu.com}/#g" \
+          -e "s#https?://security\.ubuntu\.com/#https://${APT_MIRROR:-security.ubuntu.com}/#g" \
+          -e "s#https?://ports\.ubuntu\.com/#https://${APT_MIRROR:-ports.ubuntu.com}/#g" \
+          "$f"; \
       fi; \
-    done \
-    && apt-get -o Acquire::Retries=3 update \
+    done; \
+    apt-get -o Acquire::Retries=3 --error-on=any update \
     && apt-get install -y --no-install-recommends fontconfig fonts-dejavu \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*

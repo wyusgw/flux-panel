@@ -26,6 +26,7 @@ interface OrderItem {
   orderNo: string;
   type: string;
   info: string;
+  payType?: string;
   amount: number;
   orderStatus: number;
   paidTime?: number;
@@ -35,6 +36,27 @@ interface OrderItem {
 const formatDate = (timestamp?: number): string => {
   if (!timestamp) return '-';
   return new Date(timestamp).toLocaleString();
+};
+
+const PAY_TYPE_LABELS = new Map([
+  ['alipay', '支付宝'],
+  ['wxpay', '微信支付'],
+  ['qqpay', 'QQ钱包'],
+  ['usdt', 'USDT'],
+]);
+
+const getRechargeChannelName = ({ info, payType }: OrderItem): string => {
+  const details = info?.match(/^钱包充值（([\s\S]*)）$/)?.[1];
+  if (!details) return '—';
+
+  let name = details
+    .replace(/，账单 \d+(?:\.\d+)? [A-Z0-9_-]+$/, '')
+    .replace(/，实付 \d+(?:\.\d+)? 元$/, '');
+  if (payType) {
+    const suffix = ` · ${PAY_TYPE_LABELS.get(payType) ?? payType}`;
+    if (name.endsWith(suffix)) name = name.slice(0, -suffix.length);
+  }
+  return name.trim() || '—';
 };
 
 const getTypeText = (type: string): string => {
@@ -82,7 +104,10 @@ export default function OrdersPage() {
     try {
       const res = await getOrderList();
       if (res.code === 0) {
-        setOrders(res.data || []);
+        const items: OrderItem[] = res.data || [];
+        setOrders(items.map(order => order.type === 'recharge'
+          ? { ...order, info: getRechargeChannelName(order) }
+          : order));
       } else {
         toast.error(res.msg || '获取订单失败');
       }
@@ -102,7 +127,7 @@ export default function OrdersPage() {
         toast.error(res.msg || '获取支付信息失败');
       } else if (res.data?.orderStatus !== 0) {
         setCheckout(null);
-        toast(res.data?.orderStatus === 1 ? '订单已支付' : '订单在面板已取消，原付款链接仍可能有效');
+        toast(res.data?.orderStatus === 1 ? '订单已支付' : '订单已取消');
         await loadData(false);
       } else if (checkOnly) {
         toast('尚未收到付款通知');
@@ -172,9 +197,6 @@ export default function OrdersPage() {
                       <TableCell>{getTypeText(order.type)}</TableCell>
                       <TableCell>
                         <Chip color={status.color} size="sm" variant="light">{status.text}</Chip>
-                        {order.type === 'recharge' && order.orderStatus === 2 && (
-                          <p className="mt-1 text-xs text-default-500">原付款链接仍可能有效</p>
-                        )}
                       </TableCell>
                       <TableCell>
                         {order.type === 'recharge' && order.orderStatus === 0 ? (

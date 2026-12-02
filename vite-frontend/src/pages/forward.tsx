@@ -46,7 +46,6 @@ import {
   pauseForwardService,
   resumeForwardService,
   diagnoseForward,
-  diagnoseForwardDetail,
   getForwardGroupList,
   createForwardGroup,
   updateForwardGroup,
@@ -1088,25 +1087,6 @@ export default function ForwardPage() {
   };
 
   // 诊断转发：规则被暂停/异常时，转发本身没在运行，诊断没有意义，不允许发起
-  // 点开某一段的诊断详情时，只对这一段按「诊断详情连接次数」重新测试
-  const loadForwardDiagnosisDetail = async (result: DiagnosisResultItem): Promise<DiagnosisResultItem | null> => {
-    if (!currentDiagnosisForward || !result.targetPort) return null;
-    try {
-      const response = await diagnoseForwardDetail({
-        forwardId: currentDiagnosisForward.id,
-        nodeId: result.nodeId,
-        leg: result.leg,
-        targetIp: result.targetIp,
-        targetPort: result.targetPort
-      });
-      if (response.code === 0) return response.data as DiagnosisResultItem;
-      toast.error(response.msg || '重新测试失败，显示首次诊断结果');
-    } catch (error) {
-      toast.error('重新测试失败，显示首次诊断结果');
-    }
-    return null;
-  };
-
   const handleDiagnose = async (forward: Forward) => {
     if (forward.status !== 1) {
       toast.error('转发规则未处于正常状态，暂不能诊断');
@@ -2778,9 +2758,9 @@ export default function ForwardPage() {
                         : (currentDiagnosisForward?.tunnelName ? { name: currentDiagnosisForward.tunnelName } : undefined);
                       return (
                         <div className="space-y-5">
-                          <DiagnosisLeg title="入口诊断" subtitle="Inbound" results={inboundResults} emptyText="无数据" placeholder={inPlaceholder} resolveGroupName={(id) => findDeviceGroup(id)?.name} loadDetail={loadForwardDiagnosisDetail} />
+                          <DiagnosisLeg title="入口诊断" subtitle="Inbound" results={inboundResults} emptyText="无数据" placeholder={inPlaceholder} resolveGroupName={(id) => findDeviceGroup(id)?.name} />
                           {(outboundResults.length > 0 || outGroup) && (
-                            <DiagnosisLeg title="出口诊断" subtitle="Outbounds" results={outboundResults} emptyText="无数据" placeholder={outGroup ? { name: outGroup.name, groupId: outGroup.id } : undefined} resolveGroupName={(id) => findDeviceGroup(id)?.name} loadDetail={loadForwardDiagnosisDetail} />
+                            <DiagnosisLeg title="出口诊断" subtitle="Outbounds" results={outboundResults} emptyText="无数据" placeholder={outGroup ? { name: outGroup.name, groupId: outGroup.id } : undefined} resolveGroupName={(id) => findDeviceGroup(id)?.name} />
                           )}
                           <DiagnosisPanelFeedback stats={diagnosisResult.dispatchStats} />
                         </div>

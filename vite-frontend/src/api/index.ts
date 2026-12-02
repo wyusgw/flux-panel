@@ -217,8 +217,6 @@ async function diagnoseInParts(path: string, params: Record<string, number>) {
 }
 
 export const diagnoseTunnel = (tunnelId: number) => diagnoseInParts("/tunnel/diagnose", { tunnelId });
-// 诊断详情：只对点开的那一段按「诊断详情连接次数」重新测试
-export const diagnoseTunnelDetail = (data: { tunnelId: number; leg?: string; targetIp: string; targetPort: number }) => Network.post("/tunnel/diagnoseDetail", data, DIAGNOSE_TIMEOUT_MS);
 
 // 用户隧道权限管理操作 - 全部使用POST请求
 export const assignUserTunnel = (data: any) => Network.post("/tunnel/user/assign", data);
@@ -241,7 +239,6 @@ export const resumeForwardService = (forwardId: number) => Network.post("/forwar
 
 // 转发诊断操作
 export const diagnoseForward = (forwardId: number) => diagnoseInParts("/forward/diagnose", { forwardId });
-export const diagnoseForwardDetail = (data: { forwardId: number; nodeId?: string | number; leg?: string; targetIp: string; targetPort: number }) => Network.post("/forward/diagnoseDetail", data, DIAGNOSE_TIMEOUT_MS);
 
 // 转发排序操作
 export const updateForwardOrder = (data: { forwards: Array<{ id: number; inx: number }> }) => Network.post("/forward/updateOrder", data);

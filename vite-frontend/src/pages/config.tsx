@@ -406,14 +406,6 @@ const CONFIG_ITEMS: ConfigItem[] = [
     type: 'input'
   },
   {
-    key: 'diagnosis_detail_ping_count',
-    section: 'basic',
-    label: '诊断详情连接次数',
-    placeholder: '8',
-    description: '在诊断结果里点开某一段的详细结果时，会对这一段重新测试，这里设置重新测试的连接次数，范围 1-30，与上面的「诊断连接次数」分开配置，留空则按 8 次处理',
-    type: 'input'
-  },
-  {
     key: 'site_announcement',
     section: 'announcement',
     label: '站点公告',

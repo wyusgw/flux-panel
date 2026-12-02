@@ -7,6 +7,7 @@ import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.NotNull;
 import javax.validation.constraints.Min;
 import javax.validation.constraints.Max;
+import javax.validation.constraints.Pattern;
 
 @Data
 public class ForwardDto {
@@ -79,5 +80,10 @@ public class ForwardDto {
      * 规则限速（Mbps，0 为不限速）
      */
     private Integer speedLimit;
+
+    private Boolean startPaused;
+
+    @Pattern(regexp = "[0-9a-f]{32}", message = "导入请求标识格式无效")
+    private String importRequestId;
 
 }

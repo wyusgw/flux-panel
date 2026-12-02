@@ -452,7 +452,7 @@ export default function ForwardPage() {
   const [importMode, setImportMode] = useState<'device' | 'tunnel'>('device');
   const [importInGroupId, setImportInGroupId] = useState<number | null>(null);
   const [importOutGroupId, setImportOutGroupId] = useState<number | null>(null);
-  // JSON 设置：合并到每条规则的创建参数里，覆盖除目标地址以外的配置
+  // JSON 设置用于提供每行未填写的默认配置。
   const [importJson, setImportJson] = useState('');
   const [importJsonOpen, setImportJsonOpen] = useState(false); // 默认收起
   const importJsonPanelId = useId();
@@ -462,6 +462,7 @@ export default function ForwardPage() {
     message: string;
     forwardName?: string;
   }>>([]);
+  const importRequests = useRef(new Map<string, { id: string; successMessage?: string }>());
   
   // 表单状态
   const [form, setForm] = useState<ForwardForm>({
@@ -1262,8 +1263,7 @@ export default function ForwardPage() {
     await copyToClipboard(allAddresses, '所有地址');
   };
 
-  // 批量导出：不弹窗，把表格里勾选的规则直接复制为 JSON，一行一条，如
-  // {"dest":["test.com:20000"],"listen_port":46267,"name":"test"}；多个目标地址（英文逗号分隔）拆成 dest 数组，按列表顺序
+  // 按列表顺序复制规则的可移植设置，每行一个 JSON 对象。
   const handleExport = async () => {
     const ids = new Set(getSelectedIds());
     const rules = getSortedForwards().filter(f => ids.has(f.id));
@@ -1273,9 +1273,19 @@ export default function ForwardPage() {
     }
     const text = rules
       .map(f => JSON.stringify({
-        dest: (f.remoteAddr || '').split(',').map(addr => addr.trim()).filter(Boolean),
+        strategy: 'fifo',
+        weights: [],
+        interface: '',
+        accept_proxy_protocol: 0,
+        send_proxy_protocol: 0,
+        ip_limit: 0,
+        conn_limit: 0,
+        speed_limit: 0,
+        ...forwardToAdvancedJson(f),
         listen_port: f.inPort,
         name: f.name,
+        paused: f.status !== 1,
+        group: f.groupId == null ? null : forwardGroups.find(group => group.id === f.groupId)?.name ?? null,
       }))
       .join('\n');
     const success = await copyText(text).catch(() => false);
@@ -1288,6 +1298,7 @@ export default function ForwardPage() {
 
   // 导入转发数据
   const handleImport = () => {
+    importRequests.current.clear();
     setImportData('');
     setImportResults([]);
     setSelectedTunnelForImport(null);
@@ -1343,15 +1354,27 @@ export default function ForwardPage() {
 
     try {
       const lines = importData.trim().split('\n').filter(line => line.trim());
+      const occurrences = new Map<string, number>();
+      const context = JSON.stringify([entryFields, jsonOverrides, scopeUserId]);
       
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i].trim();
+        const occurrence = (occurrences.get(line) ?? 0) + 1;
+        occurrences.set(line, occurrence);
+        const requestKey = JSON.stringify([context, line, occurrence]);
+        const previousRequest = importRequests.current.get(requestKey);
+        const previousMessage = previousRequest?.successMessage;
+        if (previousMessage) {
+          setImportResults(prev => [{ line, success: true, message: previousMessage }, ...prev]);
+          continue;
+        }
 
         // 两种格式：批量导出的 JSON（{"dest":["a.com:80"],"listen_port":1000,"name":"x"}，dest 也可以是字符串），
         // 或旧格式 目标地址|规则名|入口端口
         let remoteAddr: string;
         let name: string;
         let inPort: string | undefined;
+        const rowOptions: Record<string, unknown> = {};
         if (line.startsWith('{')) {
           let parsed: any;
           try {
@@ -1371,6 +1394,38 @@ export default function ForwardPage() {
           remoteAddr = dest.map((addr: unknown) => String(addr).trim()).filter(Boolean).join(',');
           name = parsed.name != null ? String(parsed.name) : '';
           inPort = parsed.listen_port != null && parsed.listen_port !== '' ? String(parsed.listen_port) : undefined;
+          if (parsed.paused !== undefined && typeof parsed.paused !== 'boolean') {
+            setImportResults(prev => [{ line, success: false, message: 'paused 应为布尔值' }, ...prev]);
+            continue;
+          }
+          if (parsed.paused !== undefined) rowOptions.startPaused = parsed.paused;
+          if (parsed.group !== undefined) {
+            const group = forwardGroups.find(item => item.userId === scopeUserId && item.name === parsed.group);
+            if (parsed.group !== null && !group && jsonOverrides.groupId === undefined) {
+              setImportResults(prev => [{ line, success: false, message: '目标账户没有同名分组，请先创建分组或在 JSON 设置中指定 groupId' }, ...prev]);
+              continue;
+            }
+            rowOptions.groupId = parsed.group === null ? null : (group?.id ?? jsonOverrides.groupId);
+          }
+          const optionFields = {
+            strategy: 'strategy',
+            interface: 'interfaceName',
+            accept_proxy_protocol: 'acceptProxyProtocol',
+            send_proxy_protocol: 'sendProxyProtocol',
+            ip_limit: 'ipLimit',
+            conn_limit: 'connLimit',
+            speed_limit: 'speedLimit',
+          };
+          for (const [field, apiField] of Object.entries(optionFields)) {
+            if (parsed[field] !== undefined) rowOptions[apiField] = parsed[field];
+          }
+          if (parsed.weights !== undefined) {
+            if (!Array.isArray(parsed.weights) || parsed.weights.some((weight: unknown) => !Number.isInteger(weight) || Number(weight) < 1)) {
+              setImportResults(prev => [{ line, success: false, message: 'weights 应为正整数数组' }, ...prev]);
+              continue;
+            }
+            rowOptions.weights = parsed.weights.join(',');
+          }
         } else {
           const parts = line.split('|');
           if (parts.length < 2) {
@@ -1412,10 +1467,12 @@ export default function ForwardPage() {
 
         try {
           // 处理入口端口
+          const portInput = inPort?.trim() || jsonOverrides.inPort;
           let portNumber: number | null = null;
-          if (inPort && inPort.trim()) {
-            const port = parseInt(inPort.trim());
-            if (isNaN(port) || port < 1 || port > 65535) {
+          if (portInput != null && portInput !== '') {
+            const portText = typeof portInput === 'string' || typeof portInput === 'number' ? String(portInput).trim() : '';
+            const port = Number(portText);
+            if (!/^\d+$/.test(portText) || port < 1 || port > 65535) {
               setImportResults(prev => [{
                 line,
                 success: false,
@@ -1427,22 +1484,32 @@ export default function ForwardPage() {
           }
 
           // 调用创建转发接口
-          // 优先级：默认值 < JSON 设置 < 每行的规则名 / 入口端口 / 目标地址；入口出口以对话框里选的为准
+          // 优先级：默认值 < JSON 设置 < 每行配置；入口、出口以对话框里选的为准
+          const request = previousRequest ?? {
+            id: Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''),
+          };
+          const startPaused = (rowOptions.startPaused ?? jsonOverrides.startPaused) === true;
+          importRequests.current.set(requestKey, request);
           const response = await createForward({
             strategy: 'fifo',
-            ...(isImpersonating ? { userId: impersonateUserId } : {}),
             ...jsonOverrides,
+            ...rowOptions,
+            ...(isImpersonating ? { userId: impersonateUserId } : {}),
             name: name.trim(),
             ...entryFields,
-            inPort: portNumber ?? jsonOverrides.inPort ?? null, // 每行和 JSON 都没填端口时自动分配
+            inPort: portNumber,
             remoteAddr: remoteAddr.trim(),
+            importRequestId: request.id,
           });
 
           if (response.code === 0) {
+            const message = response.data?.syncPending === true ? '已创建，等待节点同步'
+              : startPaused ? '已创建，保持暂停' : '创建成功';
+            request.successMessage = message;
             setImportResults(prev => [{
               line,
               success: true,
-              message: '创建成功',
+              message,
               forwardName: name.trim()
             }, ...prev]);
           } else {
@@ -1462,7 +1529,7 @@ export default function ForwardPage() {
       }
       
       
-      toast.success(`导入执行完成`);
+      toast('导入结束，请查看逐条结果');
       
       // 导入完成后刷新转发列表
       await loadData(false);
@@ -2527,7 +2594,9 @@ export default function ForwardPage() {
         {/* 批量导入：标题旁 ⇋ 切换按入口 / 出口设备组或按隧道；批量规则和 JSON 设置输入框可拖动右下角调整高度 */}
         <Modal
           isOpen={importModalOpen}
-          onOpenChange={(open) => { if (!open) setImportModalOpen(false); }}
+          onOpenChange={(open) => { if (!open && !importLoading) setImportModalOpen(false); }}
+          isDismissable={!importLoading}
+          isKeyboardDismissDisabled={importLoading}
           size="sm"
           scrollBehavior="outside"
           backdrop="opaque"
@@ -2631,7 +2700,7 @@ export default function ForwardPage() {
                         <div className="p-4 border-t border-default-300">
                           <Textarea size="sm" autoComplete="off" variant="bordered" disableAutosize rows={6}
                             aria-label="JSON 设置"
-                            placeholder={'覆盖除目标地址以外的配置，请确保格式正确。\n例如：{"strategy": "round", "speedLimit": 1}'}
+                            placeholder={'用于补充每行未填写的设置。\n例如：{"strategy": "round", "speedLimit": 1}'}
                             value={importJson}
                             onChange={(e) => setImportJson(e.target.value)}
                             classNames={{
@@ -2648,13 +2717,13 @@ export default function ForwardPage() {
                         <div className="flex items-center justify-between mb-1">
                           <span className="text-sm font-semibold text-foreground">导入结果</span>
                           <span className="text-xs text-default-500">
-                            成功 {importResults.filter(r => r.success).length} / 共 {importResults.length}
+                            已创建 {importResults.filter(r => r.success).length} / 共 {importResults.length}
                           </span>
                         </div>
                         <TerminalBox className="max-h-40 overflow-y-auto">
                           {importResults.map((result, index) => (
                             <div key={index} className={result.success ? TERM_TEXT : TERM_ERR}>
-                              {result.success ? 'ok    ' : 'failed'} {result.line}{result.success ? '' : `: ${result.message}`}
+                              {result.success ? 'ok    ' : 'failed'} {result.line}{`: ${result.message}`}
                             </div>
                           ))}
                         </TerminalBox>
@@ -2663,10 +2732,10 @@ export default function ForwardPage() {
                   </div>
                 </ModalBody>
                 <ModalFooter>
-                  <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
+                  <Button size="sm" variant="bordered" className="dialog-btn" isDisabled={importLoading} onPress={onClose}>关闭</Button>
                   <Button size="sm" color="primary" className="dialog-btn" isLoading={importLoading}
                     isDisabled={!importData.trim() || (importMode === 'tunnel' ? !selectedTunnelForImport : !importInGroupId)}
-                    onPress={executeImport}>确定</Button>
+                    onPress={executeImport}>{importResults.length > 0 ? '重试未完成规则' : '确定'}</Button>
                 </ModalFooter>
               </>
               );

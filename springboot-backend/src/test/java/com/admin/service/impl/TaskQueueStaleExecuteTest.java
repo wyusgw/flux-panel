@@ -11,6 +11,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -91,11 +92,21 @@ class TaskQueueStaleExecuteTest {
 
     @Test
     void manualRetryOfExhaustedTaskStillRuns() {
+        when(handler.isRetryable()).thenReturn(true);
         TaskQueue exhausted = item("PENDING", 20);
         doReturn(exhausted).when(service).getById(9L);
 
         assertEquals(0, service.retryOne(9L).getCode());
 
         verify(handler).handle(any());
+    }
+
+    @Test
+    void manualRetryCannotRunFailedPurchase() {
+        doReturn(item("PENDING", 20)).when(service).getById(9L);
+
+        assertNotEquals(0, service.retryOne(9L).getCode());
+
+        verify(handler, never()).handle(any());
     }
 }

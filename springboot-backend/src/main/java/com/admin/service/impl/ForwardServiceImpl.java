@@ -36,7 +36,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import cn.hutool.crypto.digest.DigestUtil;
 
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
@@ -93,6 +95,9 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
     @Resource
     NodeService nodeService;
+
+    @Resource
+    private JdbcTemplate jdbcTemplate;
 
     @Resource
     @Lazy
@@ -168,6 +173,16 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             effectiveUser = new UserInfo(targetUser.getId().intValue(), targetUser.getRoleId(), targetUser.getUser());
         }
 
+        String requestId = forwardDto.getImportRequestId();
+        String requestHash = requestId == null ? null : DigestUtil.sha256Hex(JSONObject.toJSONString(forwardDto));
+        int actorId = currentUser.getUserId();
+        if (requestId != null) {
+            R previous = previousImportResult(actorId, requestId, requestHash);
+            if (previous != null) {
+                return previous;
+            }
+        }
+
         // 1.0.1 规则归属者没有套餐、流量用完或账号到期时不能创建规则；提前检查，避免先提示没有隧道权限
         User ruleOwner = userService.getById(effectiveUser.getUserId());
         String blockReason = effectiveUser.getRoleId() == ADMIN_ROLE_ID
@@ -233,9 +248,16 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return R.err(nodeInfo.getErrorMessage());
         }
 
-        return writeForwardTransaction(forward, "端口转发创建失败", () -> {
+        R result = writeForwardTransaction(forward, "端口转发创建失败", () -> {
+            if (requestId != null) {
+                jdbcTemplate.update("INSERT INTO forward_import_request (actor_id, request_id, request_hash) VALUES (?, ?, ?)",
+                        actorId, requestId, requestHash);
+            }
             if (!this.save(forward)) {
                 return R.err("端口转发创建失败");
+            }
+            if (Boolean.TRUE.equals(forwardDto.getStartPaused())) {
+                return R.ok();
             }
             Long forwardId = forward.getId();
             Long entryNodeId = tunnel.getInNodeId();
@@ -250,10 +272,35 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             if (pushed.getCode() == 0 || !isNodeOfflineFailure(pushed)) {
                 return pushed;
             }
-            return enqueueForwardSyncTask(forward, tunnel, pushed.getMsg()) != null
-                    ? okWithMsg("转发规则已创建，但目标节点当前离线，已加入同步重试队列，节点上线后会自动补推配置")
-                    : R.err("补送任务保存失败，转发规则未创建");
+            if (enqueueForwardSyncTask(forward, tunnel, pushed.getMsg()) == null) {
+                return R.err("补送任务保存失败，转发规则未创建");
+            }
+            if (requestId != null) {
+                jdbcTemplate.update("UPDATE forward_import_request SET sync_pending = 1 WHERE actor_id = ? AND request_id = ?",
+                        actorId, requestId);
+            }
+            return pendingSync("转发规则已创建，但目标节点当前离线，已加入同步重试队列，节点上线后会自动补推配置");
         });
+        if (requestId != null && result.getCode() != 0) {
+            R previous = previousImportResult(actorId, requestId, requestHash);
+            if (previous != null) {
+                return previous;
+            }
+        }
+        return result;
+    }
+
+    private R previousImportResult(int actorId, String requestId, String requestHash) {
+        return jdbcTemplate.query("SELECT request_hash, sync_pending FROM forward_import_request WHERE actor_id = ? AND request_id = ?",
+                rs -> {
+                    if (!rs.next()) {
+                        return null;
+                    }
+                    if (!requestHash.equals(rs.getString("request_hash"))) {
+                        return R.err("导入请求标识已用于其他规则");
+                    }
+                    return rs.getBoolean("sync_pending") ? pendingSync("该规则已创建，曾加入节点同步队列") : R.ok();
+                }, actorId, requestId);
     }
 
     /**
@@ -272,6 +319,12 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     private R okWithMsg(String msg) {
         R result = R.ok();
         result.setMsg(msg);
+        return result;
+    }
+
+    private R pendingSync(String message) {
+        R result = R.ok(Map.of("syncPending", true));
+        result.setMsg(message);
         return result;
     }
 
@@ -1133,9 +1186,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                 if (!persistForwardEdit(updatedForward, existForward, tunnel)) {
                     return R.err("端口转发更新失败，暂停补送任务已保存");
                 }
-                R pending = R.ok(Map.of("syncPending", true));
-                pending.setMsg("端口转发已更新，但暂停服务未成功（节点可能离线），已加入同步重试队列");
-                return pending;
+                return pendingSync("端口转发已更新，但暂停服务未成功（节点可能离线），已加入同步重试队列");
             }
         }
         boolean result = persistForwardEdit(updatedForward, existForward, tunnel);
@@ -2377,7 +2428,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         Forward forward = new Forward();
         // 先复制DTO的属性，再设置其他属性，避免被覆盖
         BeanUtils.copyProperties(forwardDto, forward);
-        forward.setStatus(FORWARD_STATUS_ACTIVE);
+        forward.setStatus(Boolean.TRUE.equals(forwardDto.getStartPaused()) ? FORWARD_STATUS_PAUSED : FORWARD_STATUS_ACTIVE);
         forward.setInPort(portAllocation.getInPort());
         forward.setOutPort(portAllocation.getOutPort());
         forward.setUserId(currentUser.getUserId());
@@ -3820,9 +3871,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             }
             String operation = targetStatus == FORWARD_STATUS_PAUSED ? "暂停" : "恢复";
             log.warn("转发 {} 已记录{}状态，等待同步到节点：{}", forward.getId(), operation, reason);
-            R pending = R.ok(Map.of("syncPending", true));
-            pending.setMsg("已记录" + operation + "状态，等待节点同步");
-            return pending;
+            return pendingSync("已记录" + operation + "状态，等待节点同步");
         });
     }
 

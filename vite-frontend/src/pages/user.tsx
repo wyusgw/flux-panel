@@ -720,7 +720,7 @@ export default function UserPage() {
       });
 
       if (response.code === 0) {
-        toast.success(userTunnel.status === 1 ? '已禁用' : '已启用');
+        toast.success(userTunnel.status === 1 ? '已禁用' : '已启用隧道权限，已暂停的规则可在转发管理中手动启动');
         if (currentUser) {
           loadUserTunnels(currentUser.id);
         }

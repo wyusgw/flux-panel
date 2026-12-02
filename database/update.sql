@@ -2189,3 +2189,11 @@ CREATE TABLE IF NOT EXISTS `node_traffic_spool_token` (
     `token_fingerprint` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     PRIMARY KEY (`node_id`, `token_fingerprint`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `forward_import_request` (
+    `actor_id` int NOT NULL,
+    `request_id` char(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `request_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `sync_pending` tinyint(1) NOT NULL DEFAULT 0,
+    PRIMARY KEY (`actor_id`, `request_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

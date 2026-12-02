@@ -97,6 +97,7 @@ export const pushPackagePlanUpdate = (data: { id: number; flow: boolean; group: 
 export const purchasePackage = (packageId: number, redeemCode?: string) => Network.post("/order/purchase", { packageId, redeemCode });
 export const redeemPackageCode = (redeemCode: string) => Network.post("/order/redeem", { redeemCode });
 export const getRechargeOrderStatus = (orderNo: string) => Network.post("/recharge/status", { orderNo });
+export const resumeRechargeOrder = (orderNo: string) => Network.post("/recharge/resume", { orderNo });
 export const createRechargeOrder = (amount: number, channelId: string, payType?: string) => Network.post("/recharge/create", { amount, channelId, payType });
 export const getOrderList = () => Network.post("/order/list");
 export const getAdminOrderList = () => Network.post("/order/admin/list");

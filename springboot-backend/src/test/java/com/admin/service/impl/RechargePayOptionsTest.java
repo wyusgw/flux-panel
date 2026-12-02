@@ -106,7 +106,15 @@ class RechargePayOptionsTest {
             RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(httpRequest));
             var result = recharge.createRechargeOrder(request, "https://panel.test");
             assertEquals(0, result.getCode());
-            assertTrue(((JSONObject) result.getData()).getString("payUrl").contains("&type=usdt.tron&"));
+            String payUrl = ((JSONObject) result.getData()).getString("payUrl");
+            assertTrue(payUrl.contains("&type=usdt.tron&"));
+            var stored = ArgumentCaptor.forClass(Order.class);
+            verify(recharge).save(stored.capture());
+            doReturn(stored.getValue()).when(recharge).getOne(any());
+            var resumed = (JSONObject) recharge.resumeRechargeOrder(stored.getValue().getOrderNo()).getData();
+            assertEquals(payUrl, resumed.getString("payUrl"));
+            assertFalse(resumed.containsKey("config"));
+            assertFalse(((JSONObject) recharge.getRechargeOrderStatus(stored.getValue().getOrderNo()).getData()).containsKey("payUrl"));
         } finally {
             RequestContextHolder.setRequestAttributes(previousRequest);
         }

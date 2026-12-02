@@ -379,8 +379,8 @@ export default function ShopPage() {
             <Input
               size="sm"
               autoComplete="off"
-              label="兑换码"
-              labelPlacement="outside-top"
+              aria-label="兑换码"
+              placeholder="兑换码"
               value={redeemInput}
               onChange={(e) => setRedeemInput(e.target.value)}
               variant="bordered"

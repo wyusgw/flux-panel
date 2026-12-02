@@ -46,6 +46,8 @@ public interface RechargeService {
     /** 查询当前用户某笔充值订单的状态，供当面付扫码页轮询 */
     R getRechargeOrderStatus(String orderNo);
 
+    R resumeRechargeOrder(String orderNo);
+
     /**
      * 管理员在"订单管理"页手动将一笔待支付的充值订单标记为已支付：
      * 与网关异步通知走相同的原子幂等更新 + 加值逻辑，用于网关回调丢失等场景的人工补单。

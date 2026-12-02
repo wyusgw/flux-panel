@@ -10,11 +10,14 @@ import {
 } from "@heroui/table";
 import { Chip } from "@heroui/chip";
 import { Spinner } from "@heroui/spinner";
+import { Button } from "@heroui/button";
+import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@heroui/modal";
+import { QRCodeSVG } from "qrcode.react";
 import toast from 'react-hot-toast';
 
 import { EmptyState } from "@/components/empty-state";
 import { TablePagination } from "@/components/table-pagination";
-import { getOrderList } from "@/api";
+import { getOrderList, resumeRechargeOrder } from "@/api";
 import { useOrderTableFilters } from "@/components/order-table-filters";
 import { HEADER_COLUMN_CLASS, HEADER_TABLE_CLASS_NAMES } from "@/components/table-header-filter";
 
@@ -67,6 +70,8 @@ export default function OrdersPage() {
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [resuming, setResuming] = useState<string | null>(null);
+  const [checkout, setCheckout] = useState<{ orderNo: string; code: string; amount: number } | null>(null);
 
   useEffect(() => {
     loadData();
@@ -86,6 +91,28 @@ export default function OrdersPage() {
       toast.error('加载数据失败');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const continuePayment = async (orderNo: string, checkOnly = false) => {
+    setResuming(orderNo);
+    try {
+      const res = await resumeRechargeOrder(orderNo);
+      if (res.code !== 0) {
+        toast.error(res.msg || '获取支付信息失败');
+      } else if (res.data?.orderStatus !== 0) {
+        setCheckout(null);
+        toast(res.data?.orderStatus === 1 ? '订单已支付' : '订单已关闭');
+        await loadData(false);
+      } else if (checkOnly) {
+        toast('尚未收到付款通知');
+      } else if (res.data.qrCode) {
+        setCheckout({ orderNo, code: res.data.payUrl, amount: Number(res.data.payAmount) });
+      } else {
+        window.location.assign(res.data.payUrl);
+      }
+    } finally {
+      setResuming(null);
     }
   };
 
@@ -146,7 +173,12 @@ export default function OrdersPage() {
                       <TableCell>
                         <Chip color={status.color} size="sm" variant="light">{status.text}</Chip>
                       </TableCell>
-                      <TableCell><span className="text-default-500">—</span></TableCell>
+                      <TableCell>
+                        {order.type === 'recharge' && order.orderStatus === 0 ? (
+                          <Button size="sm" variant="bordered" isLoading={resuming === order.orderNo}
+                            isDisabled={resuming !== null} onPress={() => void continuePayment(order.orderNo)}>继续付款</Button>
+                        ) : <span className="text-default-500">—</span>}
+                      </TableCell>
                     </TableRow>
                   );
                 }}
@@ -162,6 +194,18 @@ export default function OrdersPage() {
           />
         </CardBody>
       </Card>
+      <Modal isOpen={checkout !== null} onOpenChange={open => { if (!open) setCheckout(null); }} placement="center">
+        <ModalContent>
+          <ModalHeader>扫码支付</ModalHeader>
+          <ModalBody className="items-center">
+            {checkout && <><p>应付 {checkout.amount.toFixed(2)} 元</p><QRCodeSVG value={checkout.code} size={200} marginSize={2} /></>}
+          </ModalBody>
+          <ModalFooter>
+            {checkout && <Button size="sm" isLoading={resuming === checkout.orderNo}
+              onPress={() => void continuePayment(checkout.orderNo, true)}>我已支付</Button>}
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
     </div>
   );
 }

@@ -248,6 +248,8 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
                     .collect(Collectors.toList());
             row.put("nodeNames", nodeNames);
             row.put("status", item.getStatus());
+            boolean manualRetryAllowed = handler != null && handler.isRetryable();
+            row.put("manualRetryAllowed", manualRetryAllowed);
             row.put("retryCount", item.getRetryCount());
             row.put("lastError", item.getLastError());
             row.put("createdTime", item.getCreatedTime());
@@ -280,6 +282,10 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
         }
         if (STATUS_SUCCESS.equals(item.getStatus())) {
             return R.ok("该任务已经重试成功，无需再次处理");
+        }
+        TaskHandler handler = handlerMap.get(item.getTaskType());
+        if (handler == null || !handler.isRetryable()) {
+            return R.err("该任务不支持手动重试，请由用户重新提交");
         }
         return execute(item);
     }

@@ -116,6 +116,60 @@ class AdminFlowLimitTest {
     }
 
     @Test
+    void repeatingPausedImportCreatesOneRuleWithoutOpeningANodeListener() {
+        loginAs(admin(99999, 0, 0));
+        long entryId = 8100L;
+        Node entry = new Node();
+        entry.setId(entryId);
+        entry.setPortSta(15000);
+        entry.setPortEnd(16000);
+        Tunnel tunnel = new Tunnel();
+        tunnel.setStatus(1);
+        tunnel.setType(1);
+        tunnel.setInNodeId(entryId);
+        var resolver = mock(TunnelResolver.class);
+        when(resolver.resolveTunnel(3, null, null)).thenReturn(tunnel);
+        ReflectionTestUtils.setField(service, "tunnelResolver", resolver);
+        var nodes = mock(NodeService.class);
+        when(nodes.getNodeById(entryId)).thenReturn(entry);
+        when(nodes.getOne(any())).thenReturn(entry);
+        ReflectionTestUtils.setField(service, "nodeService", nodes);
+        ReflectionTestUtils.setField(service, "deviceGroupService", mock(DeviceGroupService.class));
+        ReflectionTestUtils.setField(service, "tunnelService", mock(TunnelService.class));
+        doReturn(List.of()).when(service).list(any());
+        var saved = new AtomicReference<Forward>();
+        doAnswer(call -> {
+            saved.set(call.getArgument(0));
+            return true;
+        }).when(service).save(any(Forward.class));
+
+        var database = new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2).generateUniqueName(true).build();
+        try {
+            var jdbc = new JdbcTemplate(database);
+            jdbc.execute("CREATE TABLE forward_import_request (actor_id INT, request_id CHAR(32), "
+                    + "request_hash CHAR(64), sync_pending BOOLEAN DEFAULT FALSE, PRIMARY KEY (actor_id, request_id))");
+            ReflectionTestUtils.setField(service, "jdbcTemplate", jdbc);
+            ReflectionTestUtils.setField(service, "transactionTemplate", new TransactionTemplate(new DataSourceTransactionManager(database)));
+
+            var request = new ForwardDto();
+            request.setTunnelId(3);
+            request.setName("paused import");
+            request.setRemoteAddr("192.0.2.20:8080");
+            request.setStartPaused(true);
+            request.setImportRequestId("01".repeat(16));
+
+            assertEquals(0, service.createForward(request).getCode());
+            assertEquals(0, saved.get().getStatus());
+            assertEquals(0, service.createForward(request).getCode());
+            org.mockito.Mockito.verify(service).save(any(Forward.class));
+            request.setName("different rule");
+            assertNotEquals(0, service.createForward(request).getCode());
+        } finally {
+            database.shutdown();
+        }
+    }
+
+    @Test
     void flowRules() {
         long now = System.currentTimeMillis();
         assertNull(ForwardServiceImpl.adminBlockReason(admin(99999, 0, 0), now));

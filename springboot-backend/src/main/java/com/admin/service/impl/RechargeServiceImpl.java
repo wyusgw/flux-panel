@@ -221,7 +221,12 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         order.setUserName(user.getUser());
         order.setType(ORDER_TYPE_RECHARGE);
         order.setChannelId(dto.getChannelId());
-        order.setPaymentVerification(paymentVerification(channel));
+        JSONObject snapshot = JSONObject.parseObject(paymentVerification(channel));
+        JSONObject checkout = new JSONObject();
+        checkout.put("payUrl", payUrl);
+        checkout.put("qrCode", qrCode);
+        snapshot.put("checkout", checkout);
+        order.setPaymentVerification(snapshot.toJSONString());
         order.setAmount(amount);
         order.setPayAmount(payAmount);
         order.setPayType(payType);
@@ -426,6 +431,15 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
 
     @Override
     public R getRechargeOrderStatus(String orderNo) {
+        return readRechargeOrder(orderNo, false);
+    }
+
+    @Override
+    public R resumeRechargeOrder(String orderNo) {
+        return readRechargeOrder(orderNo, true);
+    }
+
+    private R readRechargeOrder(String orderNo, boolean includeCheckout) {
         Integer userId = JwtUtil.getUserIdFromToken();
         if (userId == null) {
             return R.err("用户未登录或token无效");
@@ -433,12 +447,25 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         if (StringUtils.isBlank(orderNo)) {
             return R.err("订单号不能为空");
         }
-        Order order = this.getOne(new QueryWrapper<Order>().eq("order_no", orderNo).eq("user_id", userId));
+        Order order = this.getOne(new QueryWrapper<Order>()
+                .eq("order_no", orderNo).eq("user_id", userId).eq("type", ORDER_TYPE_RECHARGE));
         if (order == null) {
             return R.err("订单不存在");
         }
         JSONObject result = new JSONObject();
         result.put("orderStatus", order.getOrderStatus());
+        if (includeCheckout && Integer.valueOf(ORDER_STATUS_PENDING).equals(order.getOrderStatus())) {
+            JSONObject snapshot = readPaymentVerification(order.getPaymentVerification());
+            JSONObject checkout = snapshot == null ? null : snapshot.getJSONObject("checkout");
+            String url = checkout == null ? null : checkout.getString("payUrl");
+            boolean qrCode = checkout != null && checkout.getBooleanValue("qrCode");
+            if (StringUtils.isBlank(url) || (!qrCode && !url.matches("(?i)^https?://.+"))) {
+                return R.err("该订单没有可恢复的支付信息");
+            }
+            result.put("payUrl", url);
+            result.put("qrCode", qrCode);
+            result.put("payAmount", order.getPayAmount() != null ? order.getPayAmount() : order.getAmount());
+        }
         return R.ok(result);
     }
 

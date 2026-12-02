@@ -1,0 +1,161 @@
+name: Test Release Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  panel-images:
+    name: Test ${{ matrix.component }} image (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [backend, frontend]
+        arch: [amd64, arm64]
+        include:
+          - component: backend
+            context: ./springboot-backend
+          - component: frontend
+            context: ./vite-frontend
+    env:
+      PLATFORM: linux/${{ matrix.arch }}
+      IMAGE: flux-panel-${{ matrix.component }}:test
+      BUILD_CONTEXT: ${{ matrix.context }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up QEMU
+        if: ${{ matrix.arch == 'arm64' }}
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build panel image
+        run: |
+          docker buildx build --platform "$PLATFORM" --load --tag "$IMAGE" "$BUILD_CONTEXT"
+
+      - name: Verify the JAR, Java, and font packages
+        if: ${{ matrix.component == 'backend' }}
+        run: |
+          docker run --rm --platform "$PLATFORM" --entrypoint sh "$IMAGE" -ec '
+            test -s /app/app.jar
+            java -version
+            dpkg-query -W fontconfig fonts-dejavu
+            fc-match --format="%{family}\n" "DejaVu Sans" | grep -Fx "DejaVu Sans"
+          '
+
+      - name: Verify Nginx and the frontend entry page
+        if: ${{ matrix.component == 'frontend' }}
+        run: |
+          docker run --rm --platform "$PLATFORM" --add-host backend:127.0.0.1 \
+            --entrypoint sh "$IMAGE" -ec '
+              nginx -t
+              nginx
+              wget -q -O /tmp/index.html http://127.0.0.1/
+              cmp /usr/share/nginx/html/index.html /tmp/index.html
+              wget -q -O /tmp/fallback.html http://127.0.0.1/dashboard
+              cmp /tmp/index.html /tmp/fallback.html
+            '
+
+  gost-node:
+    name: Test GOST node and offline bundles
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go-gost/go.mod
+          cache-dependency-path: |
+            go-gost/go.sum
+            go-gost/x/go.sum
+
+      - name: Test GOST packages
+        working-directory: ./go-gost/x
+        run: go test ./...
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
+      - name: Install release UPX version
+        working-directory: ${{ runner.temp }}
+        run: |
+          wget https://github.com/upx/upx/releases/download/v4.2.1/upx-4.2.1-amd64_linux.tar.xz
+          tar -xf upx-4.2.1-amd64_linux.tar.xz
+          echo "$PWD/upx-4.2.1-amd64_linux" >> "$GITHUB_PATH"
+
+      - name: Build, compress, and verify both node bundles
+        working-directory: ./go-gost
+        run: |
+          for arch in amd64 arm64; do
+            bundle="$RUNNER_TEMP/offline-$arch"
+            archive="$RUNNER_TEMP/flux-panel-offline-$arch.zip"
+            mkdir -p "$bundle"
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -ldflags="-s -w" -o "$bundle/gost"
+            upx --best --lzma "$bundle/gost"
+            upx -t "$bundle/gost"
+            install -m 755 ../offline.sh "$bundle/offline.sh"
+            zip -j "$archive" "$bundle/gost" "$bundle/offline.sh"
+            unzip -q "$archive" -d "$bundle/unpacked"
+            cmp "$bundle/offline.sh" "$bundle/unpacked/offline.sh"
+            bash -n "$bundle/unpacked/offline.sh"
+            "$bundle/unpacked/gost" -V | grep -E "^gost .+ linux/$arch\)$"
+          done
+
+      - name: Verify release installer checksum substitutions
+        run: |
+          amd64_sha=$(sha256sum "$RUNNER_TEMP/offline-amd64/gost" | cut -d ' ' -f 1)
+          arm64_sha=$(sha256sum "$RUNNER_TEMP/offline-arm64/gost" | cut -d ' ' -f 1)
+          installer="$RUNNER_TEMP/install.sh"
+          sed -e 's/__RELEASE_TAG__/ci-test/' \
+            -e "s/__GOST_SHA256_AMD64__/$amd64_sha/" \
+            -e "s/__GOST_SHA256_ARM64__/$arm64_sha/" install.sh > "$installer"
+          grep -Fx 'RELEASE_TAG="ci-test"' "$installer"
+          grep -Fx "GOST_SHA256_AMD64=\"$amd64_sha\"" "$installer"
+          grep -Fx "GOST_SHA256_ARM64=\"$arm64_sha\"" "$installer"
+          bash -n "$installer"
+
+  deployment-config:
+    name: Validate deployment files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check installer syntax and Compose configuration
+        env:
+          DB_NAME: flux_ci
+          DB_USER: flux_ci
+          DB_PASSWORD: flux_ci_password
+          JWT_SECRET: flux_ci_test_secret
+          BACKEND_PORT: 6365
+          FRONTEND_PORT: 8080
+        run: |
+          for script in install.sh offline.sh panel_install.sh; do
+            bash -n "$script"
+          done
+          for config in docker-compose-v4.yml docker-compose-v6.yml; do
+            docker compose -f "$config" config --quiet
+          done
+          test -s database/install.sql
+          test -s database/update.sql

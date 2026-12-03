@@ -4,6 +4,7 @@ import com.admin.entity.DeviceGroup;
 import com.admin.entity.Node;
 import com.admin.entity.User;
 import com.admin.entity.ViteConfig;
+import com.admin.mapper.ForwardMapper;
 import com.admin.service.DeviceGroupService;
 import com.admin.service.TaskQueueService;
 import com.admin.service.TelegramSendLogService;
@@ -48,6 +49,9 @@ class NotificationUtilTest {
 
     @BeforeEach
     void setUp() {
+        ForwardMapper forwardMapper = mock(ForwardMapper.class);
+        when(forwardMapper.selectCount(any())).thenReturn(7);
+        ReflectionTestUtils.setField(notification, "forwardMapper", forwardMapper);
         ReflectionTestUtils.setField(notification, "userService", userService);
         ReflectionTestUtils.setField(notification, "nodeService", nodeService);
         when(nodeService.getVisibleNodeIds(any())).thenReturn(java.util.Collections.singleton(1L));
@@ -140,7 +144,11 @@ class NotificationUtilTest {
         List<JSONObject> queued = sent();
 
         alice.setInFlow(92 * User.BYTES_PER_GB);
-        assertTrue(notification.prepareQueuedMessage(queued.get(0)).text().contains("92%"));
+        alice.setNum(User.UNLIMITED_RULES);
+        String text = notification.prepareQueuedMessage(queued.get(0)).text();
+        assertTrue(text.contains("92%"));
+        assertTrue(text.contains("已用流量：92.00 GiB / 100 GiB"));
+        assertTrue(text.contains("规则数：7 / 不限"));
         assertTrue(notification.prepareQueuedMessage(queued.get(1)).text().contains("1 天"));
 
         alice.setInFlow(0L);

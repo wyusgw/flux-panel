@@ -487,6 +487,9 @@ export default function PushNotificationPage() {
                   onChange={(e) => setTemplates(prev => ({ ...prev, [meta.key]: e.target.value }))}
                 />
                 <p className="text-xs text-default-400">可用占位符：{meta.placeholders}</p>
+                {meta.key === 'telegram_tpl_flow_reminder' && (
+                  <p className="text-xs text-default-400">发送时会附上已用流量与套餐总量，以及已用规则数与上限。</p>
+                )}
               </div>
             ))}
           </div>

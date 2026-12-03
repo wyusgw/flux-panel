@@ -1,10 +1,12 @@
 package com.admin.common.utils;
 
 import com.admin.entity.DeviceGroup;
+import com.admin.entity.Forward;
 import com.admin.entity.Node;
 import com.admin.entity.PackagePlan;
 import com.admin.entity.User;
 import com.admin.entity.ViteConfig;
+import com.admin.mapper.ForwardMapper;
 import com.admin.service.DeviceGroupService;
 import com.admin.service.NodeService;
 import com.admin.service.TaskQueueService;
@@ -25,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -63,6 +66,9 @@ public class NotificationUtil {
 
     @Resource
     private UserService userService;
+
+    @Resource
+    private ForwardMapper forwardMapper;
 
     @Resource
     private DeviceGroupService deviceGroupService;
@@ -219,9 +225,12 @@ public class NotificationUtil {
         if (flow == null || flow <= 0 || flow == User.UNLIMITED_TRAFFIC_GB) {
             return 0;
         }
-        double used = (double) Objects.requireNonNullElse(user.getInFlow(), 0L)
+        return usedFlowBytes(user) / (flow * (double) User.BYTES_PER_GB) * 100.0;
+    }
+
+    private static double usedFlowBytes(User user) {
+        return (double) Objects.requireNonNullElse(user.getInFlow(), 0L)
                 + Objects.requireNonNullElse(user.getOutFlow(), 0L);
-        return used / (flow * (double) User.BYTES_PER_GB) * 100.0;
     }
 
     public int getExpiryReminderDays() {
@@ -335,7 +344,12 @@ public class NotificationUtil {
     private String flowReminderText(User user, double percent) {
         String body = render("telegram_tpl_flow_reminder", DEFAULT_TPL_FLOW_REMINDER,
                 Map.of("percent", String.format("%.0f", percent)));
-        return buildMessage("流量提醒", user, body);
+        long rules = forwardMapper.selectCount(new QueryWrapper<Forward>().eq("user_id", user.getId()));
+        String ruleLimit = Objects.equals(user.getNum(), User.UNLIMITED_RULES)
+                ? "不限" : Objects.toString(user.getNum(), "未知");
+        String usage = String.format(Locale.ROOT, "\n已用流量：%.2f GiB / %d GiB\n规则数：%d / %s",
+                usedFlowBytes(user) / User.BYTES_PER_GB, user.getFlow(), rules, ruleLimit);
+        return buildMessage("流量提醒", user, body + usage);
     }
 
     /**

@@ -53,9 +53,18 @@ func TestDialContextEmpty(t *testing.T) {
 	}
 }
 
+func listenLoopback(t *testing.T) net.Listener {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen on TCP loopback: %v", err)
+	}
+	return listener
+}
+
 // 最小 SOCKS5 服务端（无认证，仅 CONNECT），验证拨号确实经过代理。
 func TestDialThroughSocks5(t *testing.T) {
-	target, _ := net.Listen("tcp", "127.0.0.1:0")
+	target := listenLoopback(t)
 	defer target.Close()
 	go func() {
 		c, err := target.Accept()
@@ -65,7 +74,7 @@ func TestDialThroughSocks5(t *testing.T) {
 		}
 	}()
 
-	proxyLn, _ := net.Listen("tcp", "127.0.0.1:0")
+	proxyLn := listenLoopback(t)
 	defer proxyLn.Close()
 	connects := make(chan string, 1)
 	go func() {
@@ -122,7 +131,7 @@ func TestDialThroughSocks5(t *testing.T) {
 
 // 最小 SSH 服务端：密码 u/p，只处理 direct-tcpip 转发。
 func TestDialThroughSSH(t *testing.T) {
-	target, _ := net.Listen("tcp", "127.0.0.1:0")
+	target := listenLoopback(t)
 	defer target.Close()
 	go func() {
 		for {
@@ -145,7 +154,7 @@ func TestDialThroughSSH(t *testing.T) {
 	}}
 	cfg.AddHostKey(signer)
 
-	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	ln := listenLoopback(t)
 	defer ln.Close()
 	forwarded := make(chan string, 4)
 	go func() {

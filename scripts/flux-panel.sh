@@ -290,7 +290,7 @@ get_config_params() {
 }
 
 # 安装功能
-install_panel() {
+install_panel() (
   configure_downloads
   echo "开始安装面板..."
   check_docker
@@ -299,7 +299,11 @@ install_panel() {
   echo "下载必要文件..."
   DOCKER_COMPOSE_URL=$(get_docker_compose_url)
   echo "选择配置文件：$(basename "$DOCKER_COMPOSE_URL")"
-  curl -fL -o docker-compose.yml "$DOCKER_COMPOSE_URL"
+  local stage
+  stage=$(mktemp -d ./.panel-install.XXXXXX) || return 1
+  trap 'rm -rf -- "$stage"' EXIT
+  curl -fL -o "$stage/docker-compose.yml" "$DOCKER_COMPOSE_URL" || return $?
+  [[ -s "$stage/docker-compose.yml" ]] || { echo "下载的 Compose 配置为空。" >&2; return 1; }
 
   local database_dir="database"
   local install_sql_file="$database_dir/install.sql"
@@ -343,7 +347,7 @@ install_panel() {
     db_volume_exists=true
   fi
 
-  cat > .env <<EOF
+  cat > "$stage/.env" <<EOF
 DB_NAME=$DB_NAME
 DB_USER=$DB_USER
 DB_PASSWORD=$DB_PASSWORD
@@ -351,6 +355,10 @@ JWT_SECRET=$JWT_SECRET
 FRONTEND_PORT=$FRONTEND_PORT
 BACKEND_PORT=$BACKEND_PORT
 EOF
+
+  $DOCKER_CMD --project-directory "$PWD" --env-file "$stage/.env" -f "$stage/docker-compose.yml" config -q || return 1
+  mv -- "$stage/docker-compose.yml" docker-compose.yml || return 1
+  mv -- "$stage/.env" .env || return 1
 
   echo "启动 docker 服务..."
   $DOCKER_CMD up -d
@@ -367,7 +375,7 @@ EOF
   fi
 
 
-}
+)
 
 # 更新功能
 update_panel() {

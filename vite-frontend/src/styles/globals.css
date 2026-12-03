@@ -735,6 +735,7 @@ html.theme-transparent [role="dialog"] {
 section[role="dialog"] { border-radius: 8px; }
 html.dark:not(.theme-transparent) section[role="dialog"] { background-color: #1f1f1f; }
 section[role="dialog"] > header { padding: 20px 24px 12px; font-size: 16px; font-weight: 600; }
+[role="dialog"] > button[aria-label="Close"] { z-index: 1; }
 section[role="dialog"] > footer { padding: 12px 24px 20px; gap: 8px; }
 .dialog-btn { height: 32px; min-width: 64px; font-size: 14px; font-weight: 400; letter-spacing: 0.2em; }
 .dialog-btn.border-medium { border-width: 1px; border-color: hsl(var(--heroui-default-300)); }

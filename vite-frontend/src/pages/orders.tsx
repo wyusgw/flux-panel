@@ -15,6 +15,7 @@ import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/comp
 import { QRCodeSVG } from "qrcode.react";
 import toast from 'react-hot-toast';
 
+import { getOrderName } from "@/utils/order-name";
 import { EmptyState } from "@/components/empty-state";
 import { TablePagination } from "@/components/table-pagination";
 import { getOrderList, resumeRechargeOrder } from "@/api";
@@ -36,27 +37,6 @@ interface OrderItem {
 const formatDate = (timestamp?: number): string => {
   if (!timestamp) return '-';
   return new Date(timestamp).toLocaleString();
-};
-
-const PAY_TYPE_LABELS = new Map([
-  ['alipay', '支付宝'],
-  ['wxpay', '微信支付'],
-  ['qqpay', 'QQ钱包'],
-  ['usdt', 'USDT'],
-]);
-
-const getRechargeChannelName = ({ info, payType }: OrderItem): string => {
-  const details = info?.match(/^钱包充值（([\s\S]*)）$/)?.[1];
-  if (!details) return '—';
-
-  let name = details
-    .replace(/，账单 \d+(?:\.\d+)? [A-Z0-9_-]+$/, '')
-    .replace(/，实付 \d+(?:\.\d+)? 元$/, '');
-  if (payType) {
-    const suffix = ` · ${PAY_TYPE_LABELS.get(payType) ?? payType}`;
-    if (name.endsWith(suffix)) name = name.slice(0, -suffix.length);
-  }
-  return name.trim() || '—';
 };
 
 const getTypeText = (type: string): string => {
@@ -105,9 +85,7 @@ export default function OrdersPage() {
       const res = await getOrderList();
       if (res.code === 0) {
         const items: OrderItem[] = res.data || [];
-        setOrders(items.map(order => order.type === 'recharge'
-          ? { ...order, info: getRechargeChannelName(order) }
-          : order));
+        setOrders(items);
       } else {
         toast.error(res.msg || '获取订单失败');
       }
@@ -192,7 +170,7 @@ export default function OrdersPage() {
                       </TableCell>
                       <TableCell>{formatDate(order.createdTime)}</TableCell>
                       <TableCell>{formatDate(order.paidTime)}</TableCell>
-                      <TableCell>{order.info}</TableCell>
+                      <TableCell>{getOrderName(order)}</TableCell>
                       <TableCell>{order.amount} 元</TableCell>
                       <TableCell>{getTypeText(order.type)}</TableCell>
                       <TableCell>

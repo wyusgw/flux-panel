@@ -22,6 +22,7 @@ import toast from 'react-hot-toast';
 import { useOrderTableFilters } from "@/components/order-table-filters";
 import { HEADER_COLUMN_CLASS, HEADER_TABLE_CLASS_NAMES } from "@/components/table-header-filter";
 
+import { getOrderName } from "@/utils/order-name";
 import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { TablePagination } from "@/components/table-pagination";
@@ -74,6 +75,7 @@ const getTypeText = (type: string): string => {
       return type;
   }
 };
+
 
 const STATUS_OPTIONS = [
   { status: 0, text: '待支付', color: 'warning' as const },
@@ -295,7 +297,7 @@ export default function OrderManagementPage() {
                       <TableCell>{order.userName || `#${order.userId}`}</TableCell>
                       <TableCell>{formatDate(order.createdTime)}</TableCell>
                       <TableCell>{formatDate(order.paidTime)}</TableCell>
-                      <TableCell>{order.info}</TableCell>
+                      <TableCell>{getOrderName(order)}</TableCell>
                       <TableCell>{order.amount} 元</TableCell>
                       <TableCell>{getTypeText(order.type)}</TableCell>
                       <TableCell>

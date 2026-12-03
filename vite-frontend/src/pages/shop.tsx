@@ -170,6 +170,10 @@ export default function ShopPage() {
         setQrPaid(true);
         if (!manual) toast.success('充值成功');
         void loadData(false);
+      } else if (res.code === 0 && res.data?.orderStatus === 2) {
+        activeQrPayment.current = null;
+        setQrPay(null);
+        toast('充值订单已取消');
       } else if (manual) {
         if (res.code === 0) toast('尚未收到付款，请完成支付后再试');
         else toast.error(res.msg || '查询充值状态失败，请重试');

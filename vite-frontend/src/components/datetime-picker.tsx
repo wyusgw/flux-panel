@@ -85,9 +85,10 @@ function TimeColumn({ label, count, value, onChange }: { label: string; count: n
  * 清空表示没有时间（调用方自行约定含义，例如“永不过期”）。弹层左边是月历，右边是时分秒三列，
  * 底部「此刻」填入当前时间，「确定」关闭弹层。没有选过时间时，点选日期默认取当天 23:59:59
  */
-export function DateTimePicker({ value, onChange, ariaLabel, placeholder = "选择日期时间" }: {
+export function DateTimePicker({ value, onChange, onInvalidChange, ariaLabel, placeholder = "选择日期时间" }: {
   value: Date | null;
   onChange: (value: Date | null) => void;
+  onInvalidChange: (invalid: boolean) => void;
   ariaLabel?: string;
   placeholder?: string;
 }) {
@@ -102,6 +103,7 @@ export function DateTimePicker({ value, onChange, ariaLabel, placeholder = "选�
 
   const commit = (date: Date) => {
     setDraft(null);
+    onInvalidChange(false);
     setView(date);
     onChange(date);
   };
@@ -126,11 +128,12 @@ export function DateTimePicker({ value, onChange, ariaLabel, placeholder = "选�
 
   const handleInput = (text: string) => {
     setDraft(text);
+    const parsed = parse(text);
+    onInvalidChange(Boolean(text.trim()) && !parsed);
     if (text.trim() === "") {
       onChange(null);
       return;
     }
-    const parsed = parse(text);
     if (parsed) {
       setView(parsed);
       onChange(parsed);
@@ -153,8 +156,7 @@ export function DateTimePicker({ value, onChange, ariaLabel, placeholder = "选�
       onOpenChange={(next) => {
         setOpen(next);
         if (next) setView(value ?? new Date());
-        // 关闭时输入框里没写完整的内容恢复成已生效的值
-        if (!next) setDraft(null);
+        if (!next && draft !== null && parse(draft)) setDraft(null);
       }}
       placement="bottom-start"
       shouldCloseOnInteractOutside={() => true}
@@ -165,6 +167,8 @@ export function DateTimePicker({ value, onChange, ariaLabel, placeholder = "选�
             aria-label={ariaLabel}
             variant="bordered"
             placeholder={placeholder}
+            isInvalid={!!draft?.trim() && !parse(draft)}
+            errorMessage="请输入有效的日期时间，例如 2031-02-28 23:59:59"
             value={shown}
             onValueChange={handleInput}
             classNames={{ inputWrapper: "group" }}
@@ -183,6 +187,7 @@ export function DateTimePicker({ value, onChange, ariaLabel, placeholder = "选�
                     onClick={(event) => {
                       event.stopPropagation();
                       setDraft(null);
+                      onInvalidChange(false);
                       onChange(null);
                     }}
                     className={`absolute inset-0 flex items-center justify-center rounded-full text-default-400 transition-opacity hover:text-default-600 ${open ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}

@@ -633,18 +633,15 @@ export default function ConfigPage() {
     onChannelConfigClose();
   };
 
-  // 保存配置
+  const showTransparentUrls = ['transparent_only', 'prefer_transparent', 'prefer_classic'].includes(configs.theme_policy);
+
   const handleSave = async (section: ConfigItem['section']) => {
     if (loading || loadFailed) return;
-    const sectionKeys = CONFIG_ITEMS
+    const changedKeys = CONFIG_ITEMS
       .filter(item => item.section === section && item.type !== 'readonly')
-      .map(item => item.key);
-    const changedPaymentKeys = section === 'payment'
-      ? sectionKeys.filter(key => configs[key] !== originalConfigs[key])
-      : sectionKeys;
-    const configsToSave = Object.fromEntries(
-      changedPaymentKeys.filter(key => key in configs).map(key => [key, configs[key]])
-    );
+      .map(item => item.key)
+      .filter(key => key in configs && configs[key] !== originalConfigs[key]);
+    const configsToSave = Object.fromEntries(changedKeys.map(key => [key, configs[key]]));
 
     const minimum = configsToSave.payment_min_amount?.trim();
     if (minimum && (!/^\d+(?:\.\d{1,2})?$/.test(minimum) || Number(minimum) > 99999999.99)) {
@@ -652,7 +649,7 @@ export default function ConfigPage() {
       return;
     }
 
-    if (Object.keys(configsToSave).length === 0) {
+    if (changedKeys.length === 0) {
       toast('没有可保存的配置');
       return;
     }
@@ -662,9 +659,7 @@ export default function ConfigPage() {
       const response = await updateConfigs(configsToSave);
       if (response.code === 0) {
         toast.success('配置保存成功');
-        // 选了透明主题（或优先显示透明主题）却没配背景图：透明主题不会生效，明确提示，避免以为是保存失败
-        const policyValue = configs.theme_policy;
-        if ((policyValue === 'transparent_only' || policyValue === 'prefer_transparent')
+        if (showTransparentUrls && changedKeys.some(key => key === 'theme_policy' || key.startsWith('transparent_theme_'))
           && !(configs.transparent_theme_landscape_url || '').trim() && !(configs.transparent_theme_portrait_url || '').trim()) {
           toast('还没有配置透明主题背景图 URL，透明主题暂时不会生效，将继续显示经典主题', { icon: <ToastWarningIcon />, duration: 6000 });
         }
@@ -672,13 +667,7 @@ export default function ConfigPage() {
         // 清除所有配置缓存，强制下次重新获取
         clearConfigCache();
         
-        // 获取变更的配置项
-        const changedKeys = Object.keys(configsToSave).filter(
-          key => configs[key] !== originalConfigs[key]
-        );
-        
-        const nextOriginalConfigs = { ...originalConfigs, ...configsToSave };
-        setOriginalConfigs(nextOriginalConfigs);
+        setOriginalConfigs(previous => ({ ...previous, ...configsToSave }));
         
         // 如果应用名称发生变化，立即更新网站配置
         if (changedKeys.includes('app_name')) {
@@ -880,9 +869,6 @@ export default function ConfigPage() {
           const visibleItems = items.filter(shouldShowItem);
           if (visibleItems.length === 0) return null;
           const sectionHasChanges = visibleItems.some(item => configs[item.key] !== originalConfigs[item.key]);
-          // 只有主题策略选了透明主题（「仅允许透明主题」「优先显示透明主题」）时，才显示透明主题背景图 URL 两项；
-          // 没配置过或是旧版本留下的取值，按「仅允许经典主题」处理
-          const showTransparentUrls = configs.theme_policy === 'transparent_only' || configs.theme_policy === 'prefer_transparent';
           const isTransparentUrl = (item: ConfigItem) => item.key === 'transparent_theme_landscape_url' || item.key === 'transparent_theme_portrait_url';
           const nodeResetTime = items.find(item => item.key === 'node_traffic_reset_time');
 

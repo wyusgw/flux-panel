@@ -1,10 +1,16 @@
 package com.admin.service.impl;
 
 import com.admin.entity.User;
+import com.admin.common.lang.R;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.spy;
 
 class RuleServiceBlockTest {
 
@@ -19,6 +25,20 @@ class RuleServiceBlockTest {
         user.setOutFlow(out);
         user.setExpTime(expTime);
         return user;
+    }
+
+    @Test
+    void unlimitedRulesAllowAnotherForwardBeyondTheStoredMarker() {
+        ForwardServiceImpl service = spy(new ForwardServiceImpl());
+        doReturn(100000).when(service).count(any());
+        User owner = new User();
+        owner.setNum(99999);
+        R unlimited = ReflectionTestUtils.invokeMethod(service, "checkForwardQuota", 1, owner, null);
+        assertEquals(0, unlimited.getCode());
+
+        owner.setNum(100000);
+        R atLimit = ReflectionTestUtils.invokeMethod(service, "checkForwardQuota", 1, owner, null);
+        assertNotEquals(0, atLimit.getCode());
     }
 
     @Test

@@ -14,6 +14,7 @@ import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/comp
 import { Spinner } from "@heroui/spinner";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
 import toast from 'react-hot-toast';
+import type { Selection } from "@react-types/shared";
 
 import { PACKAGE_TYPE_OPTIONS, DURATION_TYPE_UNITS, DURATION_TYPE_TIPS, isDurationType, effectivePackageType, packageTypeLabel, packageDurationLabel } from "@/utils/package-type";
 import { EmptyState } from "@/components/empty-state";
@@ -112,7 +113,7 @@ export default function PackagePlanPage() {
   const [customReset, setCustomReset] = useState(false);
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
 
-  const [selectedKeys, setSelectedKeys] = useState<any>(new Set([]));
+  const [selectedKeys, setSelectedKeys] = useState<Selection>(new Set());
   const [batchDeleteModalOpen, setBatchDeleteModalOpen] = useState(false);
   const [batchDeleteLoading, setBatchDeleteLoading] = useState(false);
 
@@ -254,6 +255,14 @@ export default function PackagePlanPage() {
       if (res.code === 0) {
         toast.success('删除成功');
         setDeleteModalOpen(false);
+        setPlans(current => current.filter(plan => plan.id !== planToDelete.id));
+        setSelectedKeys(current => {
+          if (current === 'all') return current;
+          const remaining = new Set(current);
+          remaining.delete(String(planToDelete.id));
+          remaining.delete(planToDelete.id);
+          return remaining;
+        });
         loadData();
       } else {
         showApiFailure('套餐删除', res);
@@ -312,7 +321,9 @@ export default function PackagePlanPage() {
     }
   };
 
-  const selectedIds = selectedKeys === 'all' ? plans.map(p => p.id) : Array.from(selectedKeys as Set<any>).map(Number);
+  const selectedIds = plans.filter(plan =>
+    selectedKeys === 'all' || selectedKeys.has(String(plan.id)) || selectedKeys.has(plan.id)
+  ).map(plan => plan.id);
 
   const handleBatchDelete = async () => {
     setBatchDeleteLoading(true);

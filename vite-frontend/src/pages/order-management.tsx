@@ -134,6 +134,10 @@ export default function OrderManagementPage() {
   }, [loadOrders]);
 
   const { filtered: filteredOrders, headers } = useOrderTableFilters(orders, getTypeText, STATUS_OPTIONS, () => setPage(1));
+  const lastPage = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
+  useEffect(() => {
+    setPage(current => Math.min(current, lastPage));
+  }, [lastPage]);
 
   const pagedOrders = useMemo(() => {
     const start = (page - 1) * pageSize;

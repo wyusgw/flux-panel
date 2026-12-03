@@ -1,5 +1,6 @@
 import { CheckOutlined, CopyOutlined, DisconnectOutlined, DownOutlined, LinkOutlined, LockOutlined, PlusCircleOutlined, RightOutlined, SearchOutlined, SettingOutlined, SyncOutlined, UserOutlined } from "@/components/ant-icons";
 import { useState, useEffect, useRef, ReactNode } from 'react';
+import { canAccessPath, useMenuPermissions } from '@/utils/menu-permissions';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -18,6 +19,7 @@ import { HelpTooltip } from '@/components/help-tooltip';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { formatWalletOrderReceipt, type WalletOrderReceipt } from '@/api/wallet-requests';
 import { getCachedConfigs } from '@/config/site';
+import { UNLIMITED_QUOTA } from '@/utils/package-type';
 import { copyText } from '@/utils/clipboard';
 import { safeLogout } from '@/utils/logout';
 import { isTimeConfigured, formatExpiryTime } from '@/utils/time';
@@ -37,6 +39,7 @@ import {
 
 interface UserInfo {
   user: string;
+  groupId: number | null;
   groupName: string | null;
   packageId: number | null;
   packageName: string | null;
@@ -223,6 +226,7 @@ const GroupMultiSelect = ({
 
 export default function AccountCenterPage() {
   const navigate = useNavigate();
+  const { loaded, permissions } = useMenuPermissions();
   const [loading, setLoading] = useState(true);
   const [isAdminUser, setIsAdminUser] = useState(() => {
     const stored = localStorage.getItem('admin');
@@ -588,7 +592,9 @@ export default function AccountCenterPage() {
 
   const usedFlowGiB = (userInfo.inFlow + userInfo.outFlow) / GB;
   // 没有流量配额或已用完时用橙色提醒
-  const flowWarning = userInfo.flow <= 0 || usedFlowGiB >= userInfo.flow;
+  const unlimitedFlow = userInfo.flow === UNLIMITED_QUOTA;
+  const flowLimit = unlimitedFlow ? '不限流量' : `${userInfo.flow.toFixed(2)} GiB`;
+  const flowWarning = !unlimitedFlow && (userInfo.flow <= 0 || usedFlowGiB >= userInfo.flow);
   // 套餐已过期、没配置到期时间（显示的 1970 年也是过去的时间）或流量用完时，套餐失效时间用橙色提醒
   const expiryWarning = !isTimeConfigured(userInfo.expTime) || userInfo.expTime < Date.now() || flowWarning;
 
@@ -601,7 +607,7 @@ export default function AccountCenterPage() {
         <CardBody className="p-4 lg:p-5 space-y-1.5">
           <Row label="用户名" value={userInfo.user} />
           <Row label="用户类型" value={isAdminUser ? '管理员' : '普通用户'} />
-          <Row label="用户组" value={userInfo.groupName || '未分组'} />
+          <Row label="用户组" value={userInfo.groupName || (userInfo.groupId ? `#${userInfo.groupId}` : '未分组')} />
           <Row label="套餐" value={userInfo.packageName || '无'} />
           {/* 没有配置到期时间（后端默认 0，或留空）时也显示这一行，显示 1970/1/1 上午8:00:00 */}
           <Row
@@ -620,16 +626,16 @@ export default function AccountCenterPage() {
               }
             />
           )}
-          <Row label="流量" value={`${usedFlowGiB.toFixed(2)} GiB / ${userInfo.flow.toFixed(2)} GiB`} valueClassName={flowWarning ? 'text-orange-500' : undefined} />
-          <Row label="最大规则数" value={String(userInfo.num)} />
+          <Row label="流量" value={`${usedFlowGiB.toFixed(2)} GiB / ${flowLimit}`} valueClassName={flowWarning ? 'text-orange-500' : undefined} />
+          <Row label="最大规则数" value={userInfo.num === UNLIMITED_QUOTA ? '不限' : String(userInfo.num)} />
           <Row
             label="钱包余额"
             value={`${Number(userInfo.walletBalance ?? 0)} 元`}
-            action={
+            action={loaded && canAccessPath('/shop', permissions) && (
               <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<RechargeIcon />} onPress={() => navigate('/shop')}>
                 充值
               </Button>
-            }
+            )}
           />
           <Row
             label="Telegram 关联"

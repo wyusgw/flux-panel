@@ -59,7 +59,6 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     // （参见 ExpiryReminderAsync/前端 dashboard.tsx 的 formatFlow/formatNumber），这里购买时直接
     // 把 0 换算成 99999，就能直接复用现有那一整套"无限"展示与到期提醒跳过逻辑，不用另外改枚举点
     private static final long UNLIMITED_FLOW = 99999L;
-    private static final int UNLIMITED_RULES = 99999;
 
     @Autowired
     @Lazy
@@ -464,7 +463,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             Long previousReset = user.getLastFlowResetAt();
             updateUser.setLastFlowResetAt(previousReset == null ? currentTime : Math.max(currentTime, previousReset + 1));
             Integer planMaxRules = packagePlan.getMaxRules();
-            updateUser.setNum(planMaxRules == null || planMaxRules <= 0 ? UNLIMITED_RULES : planMaxRules);
+            updateUser.setNum(planMaxRules == null || planMaxRules <= 0 ? User.UNLIMITED_RULES : planMaxRules);
 
             // 套餐设置了流量重置（非 -1）时，把重置日与重置时刻写入用户；-1 表示沿用用户当前的重置设置
             if (packagePlan.getFlowResetTime() != null && packagePlan.getFlowResetTime() >= 0) {

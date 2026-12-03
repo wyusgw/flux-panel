@@ -61,7 +61,7 @@ import {
   getAllUsers,
   createUser,
   updateUser,
-  refreshUserLimits,
+  assignUserPackage,
   deleteUser,
   getTunnelList,
   assignUserTunnel,
@@ -79,7 +79,6 @@ import { FieldLabel, UnitField } from '@/components/form-field';
 import RefreshButton from "@/components/refresh-button";
 import { DayOfMonthPicker } from "@/components/day-of-month-picker";
 import { isTimeConfigured, formatExpiryTime } from "@/utils/time";
-import { computePackageExpTime } from "@/utils/package-type";
 
 
 const getExpireStatus = (expTime: number) => {
@@ -168,9 +167,6 @@ interface PackagePlanInfo {
   maxRules?: number;
 }
 
-// 与用户购买套餐（后端 OrderServiceImpl）一致：流量或规则数为 0 表示不限，写成 99999；永久套餐的到期时间为 9999-09-09 08:09:09
-const UNLIMITED_QUOTA = 99999;
-
 export default function UserPage() {
   // 状态管理
   const [users, setUsers] = useState<User[]>([]);
@@ -220,6 +216,7 @@ export default function UserPage() {
     admin: false,
     remark: ''
   });
+  const [invalidExpiry, setInvalidExpiry] = useState(false);
   const [userFormLoading, setUserFormLoading] = useState(false);
 
   // 清理无效用户 / 无效规则：打开时先查出会被清理的内容，没有内容时确定按钮不可点
@@ -375,6 +372,7 @@ export default function UserPage() {
 
   // 用户管理操作
   const handleAdd = () => {
+    setInvalidExpiry(false);
     setIsEdit(false);
     setUserForm({
       user: '',
@@ -412,32 +410,17 @@ export default function UserPage() {
     }
     setPackageSaving(true);
     try {
-      // 更新接口需要完整的用户字段，这里沿用用户现有的值，再按勾选项用套餐里的内容覆盖；不带 pwd 表示不修改密码
-      let expTime = packageTarget.expTime ?? null;
-      if (applyExpire) {
-        // 与购买套餐一致：月付按自然月、日付按天，从「当前到期时间与现在中较晚的一个」顺延，不限时流量包设为 9999-09-09 08:09:09
-        expTime = computePackageExpTime(plan.type, plan.durationDays, Math.max(Date.now(), expTime ?? 0)) ?? expTime;
-      }
-      const response = await updateUser({
+      const response = await assignUserPackage({
         id: packageTarget.id,
-        name: packageTarget.name,
-        user: packageTarget.user,
-        status: packageTarget.status,
-        flow: applyFlow ? (plan.traffic && plan.traffic > 0 ? plan.traffic : UNLIMITED_QUOTA) : packageTarget.flow,
-        num: applyRules ? (plan.maxRules && plan.maxRules > 0 ? plan.maxRules : UNLIMITED_QUOTA) : packageTarget.num,
-        expTime,
-        flowResetTime: packageTarget.flowResetTime ?? 0,
-        flowResetClock: packageTarget.flowResetClock || '00:00',
-        groupId: applyGroup ? (plan.groupId ?? null) : (packageTarget.groupId ?? null),
         packageId: plan.id,
-        walletBalance: packageTarget.walletBalance ?? 0
-      } as any);
+        flow: applyFlow,
+        group: applyGroup,
+        rules: applyRules,
+        expiry: applyExpire,
+        expectedExpTime: applyExpire ? packageTarget.expTime ?? null : undefined,
+        limits: applyLimits && plan.id === packageTarget.packageId,
+      });
       if (response.code === 0) {
-        // 更新限速：换了套餐时后端保存后已自动下发新套餐的限速；套餐没变时单独让后端重新下发一次
-        if (applyLimits && plan.id === packageTarget.packageId) {
-          const limitRes = await refreshUserLimits(packageTarget.id);
-          if (limitRes.code !== 0) showApiFailure('限速更新', limitRes);
-        }
         toast.success('套餐已更新');
         onPackageModalClose();
         loadUsers(false);
@@ -452,6 +435,7 @@ export default function UserPage() {
   };
 
   const handleEdit = (user: User) => {
+    setInvalidExpiry(false);
     setIsEdit(true);
     setAccountSettingsOpen(false);
     setUserForm({
@@ -600,6 +584,7 @@ export default function UserPage() {
   };
 
   const handleSubmitUser = async () => {
+    if (invalidExpiry) return;
     if (!userForm.user || (!userForm.pwd && !isEdit)) {
       toast.error('请填写完整信息');
       return;
@@ -868,6 +853,11 @@ export default function UserPage() {
     });
   }, [users, ruleMatchedUserIds, textFilters, optionFilters, sortDescriptor, userGroups, packagePlans]);
 
+  const lastPage = Math.max(1, Math.ceil(sortedUsers.length / pageSize));
+  useEffect(() => {
+    setPage(current => Math.min(current, lastPage));
+  }, [lastPage]);
+
   // 表格按行对象缓存单元格，对象不变就不会重新渲染：排序变化时要生成新的行对象，当前排序列的高亮才会更新
   const pagedUsers = useMemo(
     () => sortedUsers.slice((page - 1) * pageSize, page * pageSize).map(user => ({ ...user })),
@@ -901,7 +891,7 @@ export default function UserPage() {
     }
     const options = column.key === 'package'
       ? [{ value: FILTER_NONE, label: '无套餐' }, ...packagePlans.map(plan => ({ value: String(plan.id), label: plan.name }))]
-      : [{ value: FILTER_NONE, label: '未分组' }, ...userGroups.map(group => ({ value: String(group.id), label: group.name }))];
+      : [{ value: FILTER_NONE, label: '未分组' }, ...userGroups.map(group => ({ value: String(group.id), label: group.name || `#${group.id}` }))];
     return (
       <TableHeaderFilter
         type="options"
@@ -1315,13 +1305,14 @@ export default function UserPage() {
                 <FieldLabel tip="留空表示永不过期">过期时间</FieldLabel>
                 <DateTimePicker
                   ariaLabel="过期时间"
+                  onInvalidChange={setInvalidExpiry}
                   value={userForm.expTime}
                   onChange={(date) => setUserForm(prev => ({ ...prev, expTime: date }))}
                 />
               </div>
 
               <div>
-                <FieldLabel tip="0 为无配额，用户需要购买套餐后才能使用转发功能">最大规则数</FieldLabel>
+                <FieldLabel tip="0 为无配额，99999 表示不限规则数。">最大规则数</FieldLabel>
                 <Input
                   aria-label="最大规则数" autoComplete="off" variant="bordered" type="number"
                   value={userForm.num.toString()}
@@ -1381,6 +1372,7 @@ export default function UserPage() {
             </Button>
             <Button size="sm"
               color="primary" className="dialog-btn"
+              isDisabled={invalidExpiry}
               onPress={handleSubmitUser}
               isLoading={userFormLoading}
             >

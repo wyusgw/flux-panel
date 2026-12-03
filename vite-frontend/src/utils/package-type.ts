@@ -35,6 +35,9 @@ export const DURATION_TYPE_TIPS: Partial<Record<PackageType, string>> = {
 const MONTHS_PER_UNIT: Partial<Record<PackageType, number>> = { monthly: 1, semiannual: 6, yearly: 12 };
 const DAYS_PER_UNIT: Partial<Record<PackageType, number>> = { daily: 1, weekly: 7 };
 
+// 用户账号中的不限流量与不限规则数共用这个标记。
+export const UNLIMITED_QUOTA = 99999;
+
 // 永久（不限时）套餐的到期时间：9999-09-09 08:09:09（UTC+8），与后端 PackagePlan.PERMANENT_EXP_TIME 一致
 export const PERMANENT_EXP_TIME = 253392451749000;
 

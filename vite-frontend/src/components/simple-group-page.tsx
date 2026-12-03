@@ -120,11 +120,9 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
 
   const validateForm = (): boolean => {
     const newErrors: { [key: string]: string } = {};
-    if (!editing && form.id.trim() && !/^[1-9]\d{0,17}$/.test(form.id.trim())) {
-      newErrors.id = `${label} ID 必须是正整数`;
-    }
-    if (!form.name.trim()) {
-      newErrors.name = `请输入${label}名称`;
+    const id = form.id.trim();
+    if (!editing && id && (!/^[1-9]\d{0,9}$/.test(id) || Number(id) > 2147483647)) {
+      newErrors.id = `${label} ID 必须是 1 至 2147483647 的整数`;
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -139,7 +137,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
 
   const handleEdit = (group: GroupItem) => {
     setEditing(group);
-    setForm({ id: String(group.id), name: group.name, extra: extraField ? (group[extraField.key] || []).map(String) : [] });
+    setForm({ id: String(group.id), name: group.name ?? '', extra: extraField ? (group[extraField.key] || []).map(String) : [] });
     setErrors({});
     setModalOpen(true);
   };
@@ -327,10 +325,9 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
                 <Input labelPlacement="outside-top"
                   size="sm" autoComplete="off"
                   label="名称"
+                  placeholder="留空则显示分组 ID"
                   value={form.name}
                   onChange={(e) => setForm(prev => ({ ...prev, name: e.target.value }))}
-                  isInvalid={!!errors.name}
-                  errorMessage={errors.name}
                   variant="bordered"
                 />
                 {extraField && (

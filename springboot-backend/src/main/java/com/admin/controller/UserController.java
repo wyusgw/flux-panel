@@ -59,6 +59,13 @@ public class UserController extends BaseController {
 
     @LogAnnotation
     @RequireRole
+    @PostMapping("/assignPackage")
+    public R assignPackage(@Validated @RequestBody UserPackageAssignmentDto assignment) {
+        return userService.assignPackage(assignment);
+    }
+
+    @LogAnnotation
+    @RequireRole
     @PostMapping("/delete")
     public R delete(@RequestBody Map<String, Object> params) {
         Long id = Long.valueOf(params.get("id").toString());

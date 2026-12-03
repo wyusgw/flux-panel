@@ -139,7 +139,7 @@ public class ReadOnlyInterceptor implements HandlerInterceptor {
         addRoutes("speedLimit", DemoArea.SPEED_LIMIT, Collections.singletonList("speed_limit"),
                 "create", "update", "delete");
         addRoutes("user", DemoArea.USER, Arrays.asList("user", "user_tunnel", "forward"),
-                "create", "update", "delete");
+                "create", "update", "delete", "assignPackage");
         addRoutes("order", DemoArea.ORDER, Arrays.asList("orders", "user"),
                 "manualCreate", "updateStatus", "batchDelete");
     }

@@ -32,6 +32,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.annotation.Resource;
@@ -457,6 +458,44 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         } else {
             return saved;
         }
+    }
+
+    @Override
+    @Transactional
+    public R assignPackage(UserPackageAssignmentDto assignment) {
+        PackagePlan plan = packagePlanService.lockPlan(assignment.getPackageId());
+        if (plan == null) return R.err("套餐不存在");
+        if (PackagePlan.TYPE_TRAFFIC_STACK.equals(plan.effectiveType())) return R.err("可叠加流量包不能分配为用户套餐");
+
+        User user = getOne(new QueryWrapper<User>().eq("id", assignment.getId()).last("FOR UPDATE"));
+        if (user == null) return R.err(ERROR_USER_NOT_FOUND);
+        if (Integer.valueOf(ADMIN_ROLE_ID).equals(user.getRoleId())) return R.err("管理员不能分配套餐");
+
+        UpdateWrapper<User> update = new UpdateWrapper<User>().eq("id", user.getId())
+                .set("package_id", plan.getId()).set("updated_time", System.currentTimeMillis());
+        if (assignment.isFlow()) {
+            update.set("flow", plan.getTraffic() != null && plan.getTraffic() > 0 ? plan.getTraffic() : User.UNLIMITED_TRAFFIC_GB);
+        }
+        if (assignment.isRules()) {
+            update.set("num", plan.getMaxRules() != null && plan.getMaxRules() > 0 ? plan.getMaxRules() : User.UNLIMITED_RULES);
+        }
+        if (assignment.isGroup()) update.set("group_id", plan.getGroupId());
+        if (assignment.isExpiry()) {
+            if (!Objects.equals(user.getExpTime(), assignment.getExpectedExpTime())) {
+                return R.err("用户到期时间已变更，请刷新后重试");
+            }
+            long base = Math.max(System.currentTimeMillis(), user.getExpTime() == null ? 0L : user.getExpTime());
+            update.set("exp_time", plan.computeExpTime(base));
+        }
+        if (!update(update)) return R.err(ERROR_UPDATE_FAILED);
+        if (assignment.isGroup()) {
+            forwardService.queueUserScopeSync(user.getId(), ReadOnlyInterceptor.demoActor());
+            WebSocketServer.broadcastProbeVisibilityAfterCommit();
+        }
+        if (assignment.isLimits() || !Objects.equals(user.getPackageId(), plan.getId())) {
+            forwardService.refreshLimitsAfterCommit(Collections.singletonList(user.getId().intValue()));
+        }
+        return R.ok(SUCCESS_UPDATE_MSG);
     }
 
     private R writeWithPackage(Long packageId, BooleanSupplier write, String error) {

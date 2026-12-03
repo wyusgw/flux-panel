@@ -67,26 +67,26 @@ export default function TaskQueuePage() {
   const [health, setHealth] = useState<TaskQueueHealth | null>(null);
   const [overview, setOverview] = useState<QueueOverviewRow[]>([]);
   const [errorLogsModalOpen, setErrorLogsModalOpen] = useState(false);
-  const [errorLogs, setErrorLogs] = useState<TaskErrorLogItem[]>([]);
-  const [errorLogsLoading, setErrorLogsLoading] = useState(false);
+  const [logResult, setLogResult] = useState<{ logs: TaskErrorLogItem[] } | { error: string } | null>(null);
 
-  const openErrorLogs = async () => {
+  const openErrorLogs = () => {
+    setLogResult(null);
     setErrorLogsModalOpen(true);
-    setErrorLogsLoading(true);
-    try {
-      const res = await getTaskQueueErrorLogs();
-      if (res.code === 0) {
-        setErrorLogs(res.data || []);
-      } else {
-        toast.error(res.msg || '获取报错日志失败');
-      }
-    } catch (error) {
-      console.error('获取报错日志失败:', error);
-      toast.error('获取报错日志失败');
-    } finally {
-      setErrorLogsLoading(false);
-    }
   };
+
+  useEffect(() => {
+    if (!errorLogsModalOpen) return;
+    let active = true;
+    getTaskQueueErrorLogs().then(res => {
+      if (!active) return;
+      setLogResult(res.code === 0 && Array.isArray(res.data)
+        ? { logs: res.data }
+        : { error: res.code !== 0 && res.msg || '获取报错日志失败' });
+    }).catch(() => {
+      if (active) setLogResult({ error: '获取报错日志失败' });
+    });
+    return () => { active = false; };
+  }, [errorLogsModalOpen]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -192,18 +192,22 @@ export default function TaskQueuePage() {
             <>
               <ModalHeader className="flex flex-col gap-1">
                 <h2 className="text-base font-semibold">{health?.errorLogRetentionDays ?? 7}日内报错详情</h2>
-                <span className="text-small text-default-500 font-normal">
-                  共 {health?.errorLogCount ?? errorLogs.length} 条{errorLogs.length >= 200 ? '，仅显示最近 200 条' : ''}
-                </span>
+                {logResult && 'logs' in logResult && (
+                  <span className="text-small text-default-500 font-normal">
+                    {logResult.logs.length >= 200 ? '显示最近 200 条' : `共 ${logResult.logs.length} 条`}
+                  </span>
+                )}
               </ModalHeader>
               <ModalBody className="pb-6">
-                {errorLogsLoading ? (
+                {!logResult ? (
                   <div className="flex justify-center py-8"><Spinner size="sm" /></div>
-                ) : errorLogs.length === 0 ? (
+                ) : 'error' in logResult ? (
+                  <div role="alert" className="text-sm text-danger">{logResult.error}</div>
+                ) : logResult.logs.length === 0 ? (
                   <div className="text-xs text-default-400 border border-default-200 rounded-lg px-4 py-3">暂无报错记录，一切正常</div>
                 ) : (
                   <div className="space-y-2">
-                    {errorLogs.map((log) => (
+                    {logResult.logs.map((log) => (
                       <div key={log.id} className="border border-default-200 rounded-lg px-4 py-3">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-sm font-medium text-foreground">{log.taskTypeLabel}</span>

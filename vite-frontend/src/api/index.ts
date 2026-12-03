@@ -36,6 +36,10 @@ export const restoreDemoChanges = (id: number) => Network.post("/demo/restore", 
 export const commitDemoChanges = (id: number) => Network.post("/demo/commit", { id });
 export const getAllUsers = (pageData: any = {}) => Network.post("/user/list", pageData);
 export const updateUser = (data: any) => Network.post("/user/update", data);
+export const assignUserPackage = (data: {
+  id: number; packageId: number; flow: boolean; group: boolean; rules: boolean;
+  expiry: boolean; expectedExpTime?: number | null; limits: boolean;
+}) => Network.post("/user/assignPackage", data);
 // 把用户当前套餐的限速重新下发到该用户运行中的规则
 export const refreshUserLimits = (id: number) => Network.post("/user/refreshLimits", { id });
 export const deleteUser = (id: number) => Network.post("/user/delete", { id });

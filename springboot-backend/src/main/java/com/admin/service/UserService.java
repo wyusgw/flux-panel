@@ -28,6 +28,8 @@ public interface UserService extends IService<User> {
 
     R updateUser(UserUpdateDto userUpdateDto);
 
+    R assignPackage(UserPackageAssignmentDto assignment);
+
     R deleteUser(Long id);
 
     R deleteInvalidUser(Long id);

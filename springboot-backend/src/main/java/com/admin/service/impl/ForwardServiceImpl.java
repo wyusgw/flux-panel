@@ -2330,6 +2330,9 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 检查用户转发数量限制（账号级别，套餐决定的总量上限）
      */
     private R checkForwardQuota(Integer userId, User userInfo, Long excludeForwardId) {
+        if (Objects.equals(userInfo.getNum(), User.UNLIMITED_RULES)) {
+            return R.ok();
+        }
         QueryWrapper<Forward> userQuery = new QueryWrapper<Forward>().eq("user_id", userId);
         if (excludeForwardId != null) {
             userQuery.ne("id", excludeForwardId);

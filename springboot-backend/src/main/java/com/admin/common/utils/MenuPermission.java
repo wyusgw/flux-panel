@@ -91,7 +91,7 @@ public final class MenuPermission {
                 "speedLimit/create", "speedLimit/update", "speedLimit/delete", "speedLimit/list", "speedLimit/tunnels");
         gate(new String[]{"tunnel", "user"}, "tunnel/list");
         gate(new String[]{"user"}, "tunnel/user/assign", "tunnel/user/list", "tunnel/user/remove", "tunnel/user/update",
-                "user/create", "user/update", "user/delete", "user/reset", "user/refreshLimits",
+                "user/create", "user/update", "user/assignPackage", "user/delete", "user/reset", "user/refreshLimits",
                 "demo/permission", "demo/updatePermission", "demo/restore", "demo/commit",
                 "cleanup/invalidUsers", "cleanup/cleanInvalidUsers", "cleanup/invalidForwards", "cleanup/cleanInvalidForwards");
         gate(new String[]{"adminDashboard", "orderManagement", "user"}, "user/list");

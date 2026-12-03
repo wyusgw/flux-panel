@@ -7,6 +7,7 @@ import { Input } from "@heroui/input";
 import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
 import type { SortDescriptor } from "@heroui/table";
+import { canAccessPath, useMenuPermissions } from '@/utils/menu-permissions';
 import { useNavigate } from "react-router-dom";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList } from "recharts";
@@ -269,6 +270,7 @@ export default function AdminDashboardPage() {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [rechargeStats, setRechargeStats] = useState<RechargeStats | null>(null);
   const navigate = useNavigate();
+  const { loaded, permissions } = useMenuPermissions();
   const [queueHealth, setQueueHealth] = useState<TaskQueueHealth | null>(null);
   const [flowStats, setFlowStats] = useState<FlowStats>(EMPTY_FLOW_STATS);
   const loadData = useCallback(async () => {
@@ -304,7 +306,7 @@ export default function AdminDashboardPage() {
           value={queueHealth ? (queueHealth.running ? `待处理 ${queuePending}` : '队列异常') : '—'}
           hint={queueHealth ? (queueHealth.exhaustedCount > 0 ? `${queueHealth.exhaustedCount} 个已达重试上限` : `近1小时成功 ${queueHealth.successLastHour}`) : undefined}
           hintTone={queueHealth && (queueHealth.exhaustedCount > 0 || !queueHealth.running) ? 'danger' : undefined}
-          onClick={() => navigate('/task-queue')}
+          onClick={loaded && canAccessPath('/task-queue', permissions) ? () => navigate('/task-queue') : undefined}
         />
         <StatCell label="节点总数" value={String(nodes.length)} />
         <StatCell

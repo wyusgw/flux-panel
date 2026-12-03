@@ -7,4 +7,6 @@ export const isTimeConfigured = (timestamp?: number | null): timestamp is number
 // 到期时间的显示：没配置（为空或留空）时显示时间戳 0 对应的 1970/1/1 上午8:00:00（东八区），
 // 个人中心的套餐失效和转发规则页信息条共用
 export const formatExpiryTime = (timestamp?: number | null): string =>
-  new Date(isTimeConfigured(timestamp) ? timestamp : 0).toLocaleString('zh-CN', { hour12: true });
+  isTimeConfigured(timestamp)
+    ? new Date(timestamp).toLocaleString('zh-CN', { hour12: true })
+    : '1970/1/1 上午8:00:00';

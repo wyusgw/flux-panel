@@ -646,35 +646,72 @@ export_migration_sql() {
 }
 
 
+# Compose V2 在展开的配置中输出项目名。V1 通过同一部署目录读取
+# COMPOSE_PROJECT_NAME（含 .env），未设置时使用规范化后的目录名。
+panel_compose_project() {
+  local config project probe directory
+  config=$($DOCKER_CMD config) || return 1
+  project=$(awk '/^name: / {print $2; exit}' <<< "$config")
+  if [[ -z "$project" ]]; then
+    directory=${PWD##*/}
+    directory=$(printf '%s' "$directory" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-' | sed 's/^[-_]*//')
+    probe=$(printf '%s\n' 'version: "2"' 'services:' '  probe:' \
+      "    image: project-\${COMPOSE_PROJECT_NAME:-$directory}" |
+      $DOCKER_CMD --project-directory "$PWD" -f - config) || return 1
+    project=$(awk '/^    image: project-/ {sub(/^    image: project-/, ""); print; exit}' <<< "$probe")
+  fi
+  # YAML 可能为数字或布尔值形式的名称加引号。
+  project=${project#\"}; project=${project%\"}
+  project=${project#\'}; project=${project%\'}
+  [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "无法确认 Compose 项目名称。" >&2; return 1; }
+  printf '%s\n' "$project"
+}
+
 # 卸载功能
 uninstall_panel() {
-  local confirm="" marker=".flux-panel-uninstall-pending"
-  read -r -p "卸载面板并删除容器、数据卷、配置及 flux-panel 命令？已导出的 SQL 备份将保留。(y/N): " confirm || return 0
+  local confirm="" marker=".flux-panel-uninstall-pending" project backup
+  local found_backup=false
+  read -r -p "卸载面板并删除容器、数据卷、配置及 flux-panel 命令？卸载不会自动备份数据库。(y/N): " confirm || return 0
   if [[ "$confirm" != [yY] ]]; then
     echo "取消卸载"
     return 0
   fi
 
+  local remaining project_filter
   if [[ -f docker-compose.yml && -f .env ]]; then
     check_docker existing || return 1
+    project=$(panel_compose_project) || return 1
     $DOCKER_CMD down --rmi all --volumes --remove-orphans || return 1
-    local remaining
-    remaining=$(docker volume ls --format '{{.Name}}') || return 1
-    if grep -Exq 'mysql_data|backend_logs' <<< "$remaining"; then
-      echo "面板数据卷仍存在，请检查是否被其他容器占用后重试。" >&2
-      return 1
+  elif [[ -f "$marker" ]] && IFS= read -r project < "$marker" && [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+    echo "继续检查 Compose 项目 $project 的卸载状态。"
+  else
+    echo "卸载记录缺少有效的项目名，请恢复原 docker-compose.yml 和 .env 后重试。" >&2
+    return 1
+  fi
+
+  project_filter="label=com.docker.compose.project=$project"
+  remaining=$(docker volume ls --filter "$project_filter" --format '{{.Name}}') || return 1
+  if [[ -n "$remaining" ]]; then
+    printf '面板数据卷仍存在，请检查占用后重试：\n%s\n' "$remaining" >&2
+    return 1
+  fi
+  remaining=$(docker ps -a --filter "$project_filter" --format '{{.Names}}') || return 1
+  if [[ -n "$remaining" ]]; then
+    printf '面板容器仍存在，卸载中止：\n%s\n' "$remaining" >&2
+    return 1
+  fi
+  remaining=$(docker network ls --filter "$project_filter" --format '{{.Name}}') || return 1
+  if [[ -n "$remaining" ]]; then
+    printf '面板网络仍存在，请检查占用后重试：\n%s\n' "$remaining" >&2
+    return 1
+  fi
+
+  if [[ -f docker-compose.yml && -f .env ]]; then
+    # 旧版使用空目录作标记。删除配置前记录项目名，供中断后复查。
+    if [[ -d "$marker" ]]; then
+      rmdir -- "$marker" || return 1
     fi
-    remaining=$(docker ps -a --format '{{.Names}}') || return 1
-    if grep -Exq 'gost-mysql|springboot-backend|vite-frontend' <<< "$remaining"; then
-      echo "面板容器仍存在，卸载中止。" >&2
-      return 1
-    fi
-    remaining=$(docker network ls --format '{{.Name}}') || return 1
-    if grep -Fxq 'gost-network' <<< "$remaining"; then
-      echo "面板网络仍存在，请检查占用后重试。" >&2
-      return 1
-    fi
-    mkdir -p -- "$marker" || return 1
+    printf '%s\n' "$project" > "$marker" || return 1
   fi
   rm -f -- docker-compose.yml .env database/install.sql database/update.sql || return 1
   if [[ -d database && -z "$(ls -A database)" ]]; then
@@ -684,8 +721,17 @@ uninstall_panel() {
   if [[ -n "${installed_panel_command:-}" && "${BASH_SOURCE[0]}" -ef "$installed_panel_command" ]]; then
     rm -- "$installed_panel_command" || return 1
   fi
-  rmdir -- "$marker" || return 1
-  echo "面板卸载完成，已保留导出的 SQL 备份。"
+  rm -- "$marker" || return 1
+  echo "面板卸载完成。"
+  for backup in database_backup_*.sql; do
+    if [[ -f "$backup" && -s "$backup" ]]; then
+      printf '部署目录中已有的 SQL 备份文件：%s\n' "$PWD/$backup"
+      found_backup=true
+    fi
+  done
+  if [[ "$found_backup" == false ]]; then
+    echo "部署目录中未找到非空的 database_backup_*.sql 文件。"
+  fi
 }
 
 control_panel_containers() {
@@ -843,7 +889,7 @@ while true; do
   case "$choice" in
     11|"") exit 0 ;;
     1|2|3|4|5|6|7|8|9|10)
-      if [[ ! -f docker-compose.yml || ! -f .env ]] && [[ "$choice" != 4 || ! -d .flux-panel-uninstall-pending ]]; then
+      if [[ ! -f docker-compose.yml || ! -f .env ]] && [[ "$choice" != 4 || ! -e .flux-panel-uninstall-pending ]]; then
         echo "部署目录缺少 docker-compose.yml 或 .env：$PWD" >&2
         case "$choice" in 8|9|10) continue ;; esac
         exit 1

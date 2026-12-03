@@ -123,6 +123,14 @@ class PackagePlanTypeTest {
     }
 
     @Test
+    void weeklyExpirySupportsDayCountsBeyondIntegerRange() {
+        long base = at(2026, 1, 1);
+        assertEquals(base + 2_147_483_653L * DAY, plan(PackagePlan.TYPE_WEEKLY, 306_783_379, 0).computeExpTime(base));
+        assertEquals(base + 4_294_967_299L * DAY, plan(PackagePlan.TYPE_WEEKLY, 613_566_757, 0).computeExpTime(base));
+        assertEquals(base + 15_032_385_529L * DAY, plan(PackagePlan.TYPE_WEEKLY, Integer.MAX_VALUE, 0).computeExpTime(base));
+    }
+
+    @Test
     void dailyTrafficAndStackExpiry() {
         long base = at(2027, 3, 15);
         assertEquals(base + 10 * DAY, plan(PackagePlan.TYPE_DAILY, 10, 0).computeExpTime(base));

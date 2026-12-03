@@ -134,7 +134,7 @@ public class PackagePlan extends BaseEntity {
         if (months > 0) {
             return Instant.ofEpochMilli(baseExpTime).atZone(ZoneId.systemDefault()).plusMonths(months).toInstant().toEpochMilli();
         }
-        int days = TYPE_DAILY.equals(t) ? n : TYPE_WEEKLY.equals(t) ? n * 7 : 0;
+        long days = TYPE_DAILY.equals(t) ? n : TYPE_WEEKLY.equals(t) ? n * 7L : 0;
         if (days > 0) {
             return baseExpTime + days * 24L * 60L * 60L * 1000L;
         }

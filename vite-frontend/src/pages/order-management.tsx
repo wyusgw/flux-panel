@@ -22,7 +22,7 @@ import toast from 'react-hot-toast';
 import { useOrderTableFilters } from "@/components/order-table-filters";
 import { HEADER_COLUMN_CLASS, HEADER_TABLE_CLASS_NAMES } from "@/components/table-header-filter";
 
-import { getOrderName } from "@/utils/order-name";
+import { getOrderName, type OrderSummary } from "@/utils/order-name";
 import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { TablePagination } from "@/components/table-pagination";
@@ -30,13 +30,11 @@ import { HelpTooltip } from "@/components/help-tooltip";
 import { getAdminOrderList, createManualOrder, batchDeleteOrders, updateOrderStatus, getAllUsers } from "@/api";
 import RefreshButton from "@/components/refresh-button";
 
-interface OrderItem {
+interface OrderItem extends OrderSummary {
   id: number;
   orderNo: string;
   userId: number;
   userName?: string;
-  type: string;
-  info: string;
   amount: number;
   orderStatus: number;
   paidTime?: number;

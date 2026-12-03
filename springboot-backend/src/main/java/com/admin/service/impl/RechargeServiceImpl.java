@@ -271,6 +271,7 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         order.setUserName(user.getUser());
         order.setType(ORDER_TYPE_RECHARGE);
         order.setChannelId(dto.getChannelId());
+        order.setDisplayName(channel.getString("name"));
         JSONObject snapshot = JSONObject.parseObject(paymentVerification(channel));
         JSONObject checkout = new JSONObject();
         checkout.put("payUrl", payUrl);

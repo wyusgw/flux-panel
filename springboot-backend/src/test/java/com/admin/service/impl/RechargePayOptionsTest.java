@@ -88,7 +88,7 @@ class RechargePayOptionsTest {
         ReflectionTestUtils.setField(recharge, "jdbc", mock(JdbcTemplate.class));
         var config = new ViteConfig();
         config.setValue("""
-                [{"id":"gateway","name":"易支付","type":"epay","enabled":true,
+                [{"id":"gateway","name":"台灣，账单 A","type":"epay","enabled":true,
                   "payTypes":["usdt.tron"],"config":{"url":"https://gateway.test","pid":"1","secret":"fixture"}}]
                 """);
         when(configs.getOne(any())).thenReturn(null, config);
@@ -134,6 +134,7 @@ class RechargePayOptionsTest {
         }
         var order = ArgumentCaptor.forClass(Order.class);
         verify(recharge).save(order.capture());
+        assertEquals("台灣，账单 A", order.getValue().getDisplayName());
         assertEquals("usdt.tron", order.getValue().getPayType());
         assertTrue(order.getValue().getInfo().contains("usdt.tron"));
     }

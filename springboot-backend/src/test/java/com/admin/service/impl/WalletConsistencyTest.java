@@ -142,6 +142,7 @@ class WalletConsistencyTest {
         ArgumentCaptor<Order> saved = ArgumentCaptor.forClass(Order.class);
         verify(orders).save(saved.capture());
         assertEquals("QP42", saved.getValue().getOrderNo());
+        assertEquals("plan", saved.getValue().getDisplayName());
     }
 
     @Test

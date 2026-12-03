@@ -2296,3 +2296,14 @@ CREATE TABLE IF NOT EXISTS `forward_import_request` (
     `sync_pending` tinyint(1) NOT NULL DEFAULT 0,
     PRIMARY KEY (`actor_id`, `request_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 保存下单时的原始名称，旧订单继续使用原摘要。
+SET @sql = (
+    SELECT IF(NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = DATABASE() AND table_name = 'orders' AND column_name = 'display_name'
+    ), 'ALTER TABLE `orders` ADD COLUMN `display_name` varchar(200) DEFAULT NULL', 'SELECT 1')
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;

@@ -15,19 +15,16 @@ import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/comp
 import { QRCodeSVG } from "qrcode.react";
 import toast from 'react-hot-toast';
 
-import { getOrderName } from "@/utils/order-name";
+import { getOrderName, type OrderSummary } from "@/utils/order-name";
 import { EmptyState } from "@/components/empty-state";
 import { TablePagination } from "@/components/table-pagination";
 import { getOrderList, resumeRechargeOrder } from "@/api";
 import { useOrderTableFilters } from "@/components/order-table-filters";
 import { HEADER_COLUMN_CLASS, HEADER_TABLE_CLASS_NAMES } from "@/components/table-header-filter";
 
-interface OrderItem {
+interface OrderItem extends OrderSummary {
   id: number;
   orderNo: string;
-  type: string;
-  info: string;
-  payType?: string;
   amount: number;
   orderStatus: number;
   paidTime?: number;

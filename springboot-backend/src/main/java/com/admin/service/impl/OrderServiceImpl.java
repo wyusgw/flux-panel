@@ -499,6 +499,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         order.setType(ORDER_TYPE_PACKAGE);
         order.setPackageId(packagePlan.getId());
         order.setRedeemCode(appliedCode);
+        order.setDisplayName(packagePlan.getName());
         order.setInfo(appliedCode != null
                 ? "购买套餐：" + packagePlan.getName() + "（使用兑换码 " + appliedCode + "）"
                 : "购买套餐：" + packagePlan.getName());

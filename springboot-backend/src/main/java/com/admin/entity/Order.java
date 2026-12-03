@@ -60,6 +60,8 @@ public class Order extends BaseEntity {
      */
     private String tradeNo;
 
+    private String displayName;
+
     private String info;
 
     /**

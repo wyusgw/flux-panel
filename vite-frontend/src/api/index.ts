@@ -60,7 +60,6 @@ export const updateNotifySettings = (data: NotifySettingsPayload) => Network.pos
 export const getTelegramBindCode = () => Network.post("/user/telegram/bindCode");
 export const unbindTelegram = () => Network.post("/user/telegram/unbind");
 export const testTelegramNotify = () => Network.post("/user/telegram/test");
-export const getTelegramSendLogs = (params: { type?: string; status?: string; limit?: number } = {}) => Network.post("/telegramLog/list", params);
 
 // 用户组CRUD操作 - 全部使用POST请求
 export const createUserGroup = (data: any) => Network.post("/userGroup/create", data);

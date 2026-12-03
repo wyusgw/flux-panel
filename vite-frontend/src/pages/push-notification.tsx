@@ -1,22 +1,19 @@
 import { HEADER_COLUMN_CLASS, HEADER_TABLE_CLASS_NAMES } from "@/components/table-header-filter";
 import { Collapse } from "@/components/collapse";
 import { InfoCircleFilled } from "@/components/ant-icons";
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
-import { Chip } from "@heroui/chip";
 import { Input, Textarea } from "@heroui/input";
-import { Select, SelectItem } from "@heroui/select";
 import { Spinner } from "@heroui/spinner";
 import { Switch } from "@heroui/switch";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
 import toast from 'react-hot-toast';
-import { getConfigs, updateConfigs, testTelegramNotify, getDeviceGroupList, updateDeviceGroupOfflineConfig, getTelegramSendLogs } from '@/api';
+import { getConfigs, updateConfigs, testTelegramNotify, getDeviceGroupList, updateDeviceGroupOfflineConfig } from '@/api';
 import { isAdmin } from '@/utils/auth';
 import { showApiFailure } from '@/components/error-dialog';
 import { HelpTooltip } from '@/components/help-tooltip';
-import RefreshButton from "@/components/refresh-button";
 import { EmptyState } from "@/components/empty-state";
 
 interface TemplateMeta {
@@ -35,29 +32,6 @@ const TEMPLATE_META: TemplateMeta[] = [
   { key: 'telegram_tpl_expiry_reminder', title: '套餐到期提醒', placeholders: '{days} 距到期天数', defaultValue: '您的套餐将于 {days} 天后到期，请及时续费' },
   { key: 'telegram_tpl_flow_reminder', title: '流量即将用尽提醒', placeholders: '{percent} 已用流量百分比', defaultValue: '您的套餐流量已使用 {percent}%，即将用尽，请留意' },
 ];
-
-const LOG_TYPE_LABELS: Record<string, string> = {
-  PAYMENT_SUCCESS: '充值成功',
-  DEVICE_OFFLINE: '设备离线',
-  DEVICE_ONLINE: '设备恢复',
-  RENEW_SUCCESS: '自动续费成功',
-  RENEW_FAILED: '自动续费失败',
-  EXPIRY_REMINDER: '到期提醒',
-  FLOW_REMINDER: '流量提醒',
-  TEST: '测试消息',
-};
-
-interface TelegramLogRow {
-  id: number;
-  userId: number | null;
-  userName: string | null;
-  chatId: string;
-  type: string;
-  content: string;
-  status: string;
-  error: string | null;
-  createdTime: number;
-}
 
 const InfoIcon = () => (
   <InfoCircleFilled className="w-5 h-5 flex-shrink-0" />
@@ -126,13 +100,6 @@ export default function PushNotificationPage() {
   const [reminderHour, setReminderHour] = useState('9');
   const [templatesSaving, setTemplatesSaving] = useState(false);
 
-  // 发送记录
-  const [logs, setLogs] = useState<TelegramLogRow[]>([]);
-  const latestLogRequest = useRef(0);
-  const [logsLoading, setLogsLoading] = useState(false);
-  const [logTypeFilter, setLogTypeFilter] = useState<string>('');
-  const [logStatusFilter, setLogStatusFilter] = useState<string>('');
-
   // 已保存内容的快照；加载失败时没有快照，不算有修改，避免把页面默认值当成修改保存上去
   const [savedSnapshots, setSavedSnapshots] = useState<Partial<Record<SnapshotKey, string>>>({});
 
@@ -143,7 +110,6 @@ export default function PushNotificationPage() {
       return;
     }
     loadAll();
-    loadLogs();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate]);
 
@@ -266,25 +232,6 @@ export default function PushNotificationPage() {
       showApiFailure('保存', { msg: '请求出错，请重试' });
     } finally {
       setTemplatesSaving(false);
-    }
-  };
-
-  const loadLogs = async (type = logTypeFilter, status = logStatusFilter) => {
-    const request = ++latestLogRequest.current;
-    setLogs([]);
-    setLogsLoading(true);
-    try {
-      const res = await getTelegramSendLogs({ type: type || undefined, status: status || undefined, limit: 100 });
-      if (request !== latestLogRequest.current) return;
-      if (res.code === 0) {
-        setLogs(res.data || []);
-      } else {
-        toast.error(res.msg || '获取发送记录失败');
-      }
-    } catch {
-      if (request === latestLogRequest.current) toast.error('获取发送记录失败');
-    } finally {
-      if (request === latestLogRequest.current) setLogsLoading(false);
     }
   };
 
@@ -542,83 +489,6 @@ export default function PushNotificationPage() {
                 <p className="text-xs text-default-400">可用占位符：{meta.placeholders}</p>
               </div>
             ))}
-          </div>
-        </CardBody>
-      </Card>
-
-      {/* Telegram 发送记录 */}
-      <Card className="settings-panel">
-        <CardHeader className="flex flex-row flex-nowrap items-center justify-between gap-4 p-4 border-b border-default-100 overflow-x-auto">
-          <div className="flex items-center gap-1.5 shrink-0">
-            <h1 className="text-base font-semibold text-foreground whitespace-nowrap">
-              <HelpTooltip content="每次尝试发送 Telegram 通知（无论成功/失败）的历史记录，最多展示最近 100 条；记录保留 30 天">发送记录</HelpTooltip>
-            </h1>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <Select
-              size="sm"
-              variant="bordered"
-              placeholder="全部类型"
-              className="w-36"
-              selectedKeys={logTypeFilter ? [logTypeFilter] : []}
-              onSelectionChange={(keys) => {
-                const key = (Array.from(keys)[0] as string) || '';
-                setLogTypeFilter(key);
-                loadLogs(key, logStatusFilter);
-              }}
-            >
-              {Object.entries(LOG_TYPE_LABELS).map(([value, label]) => (
-                <SelectItem key={value}>{label}</SelectItem>
-              ))}
-            </Select>
-            <Select
-              size="sm"
-              variant="bordered"
-              placeholder="全部状态"
-              className="w-32"
-              selectedKeys={logStatusFilter ? [logStatusFilter] : []}
-              onSelectionChange={(keys) => {
-                const key = (Array.from(keys)[0] as string) || '';
-                setLogStatusFilter(key);
-                loadLogs(logTypeFilter, key);
-              }}
-            >
-              <SelectItem key="SUCCESS">成功</SelectItem>
-              <SelectItem key="FAILED">失败</SelectItem>
-            </Select>
-            <RefreshButton isDisabled={logsLoading} onRefresh={() => loadLogs()} />
-          </div>
-        </CardHeader>
-        <CardBody className="p-4 lg:p-5">
-          <div className="settings-table-scroll">
-            <Table removeWrapper aria-label="Telegram 发送记录" classNames={{ ...HEADER_TABLE_CLASS_NAMES, table: "min-w-[720px]" }}>
-              <TableHeader>
-                <TableColumn className={HEADER_COLUMN_CLASS}>时间</TableColumn>
-                <TableColumn className={HEADER_COLUMN_CLASS}>接收者</TableColumn>
-                <TableColumn className={HEADER_COLUMN_CLASS}>类型</TableColumn>
-                <TableColumn className={HEADER_COLUMN_CLASS}>状态</TableColumn>
-                <TableColumn className={HEADER_COLUMN_CLASS}>内容/错误</TableColumn>
-              </TableHeader>
-              <TableBody emptyContent={logsLoading ? '加载中...' : <EmptyState text="暂无发送记录" />}>
-                {logs.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell className="whitespace-nowrap text-xs text-default-500">{new Date(item.createdTime).toLocaleString()}</TableCell>
-                    <TableCell>{item.userName || (item.userId != null ? `用户${item.userId}` : '-')}</TableCell>
-                    <TableCell><Chip size="sm" variant="light">{LOG_TYPE_LABELS[item.type] || item.type}</Chip></TableCell>
-                    <TableCell>
-                      {item.status === 'SUCCESS'
-                        ? <Chip size="sm" variant="light" color="success">成功</Chip>
-                        : <Chip size="sm" variant="light" color="danger">失败</Chip>}
-                    </TableCell>
-                    <TableCell className="max-w-[360px]">
-                      <p className="text-xs text-default-500 whitespace-pre-line line-clamp-2">
-                        {item.status === 'SUCCESS' ? item.content : (item.error || item.content)}
-                      </p>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
           </div>
         </CardBody>
       </Card>

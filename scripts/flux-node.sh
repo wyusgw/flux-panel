@@ -32,11 +32,23 @@ MENU_COMMAND="/usr/local/bin/flux-node"
 download_with_fallback() {
   local output="$1"
   local candidates=() digest expected
-  local base="https://github.com/wyusgw/flux-panel/releases/latest/download"
-  [[ -z "$RELEASE_TAG" ]] || base="https://github.com/wyusgw/flux-panel/releases/download/$RELEASE_TAG"
-  local binary_url="$base/gost-$(get_architecture)"
-  expected=$(curl --proto '=https' --proto-redir '=https' -fsSL "$binary_url.sha256") || return 1
-  [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo "节点程序校验值无效。" >&2; return 1; }
+  local asset="gost-$(get_architecture)"
+  local release_api="https://api.github.com/repos/wyusgw/flux-panel/releases"
+  local release_path="latest" base="https://github.com/wyusgw/flux-panel/releases/latest/download"
+  if [[ -n "$RELEASE_TAG" ]]; then
+    release_path="tags/$RELEASE_TAG"
+    base="https://github.com/wyusgw/flux-panel/releases/download/$RELEASE_TAG"
+  fi
+  local binary_url="$base/$asset" metadata
+  command -v python3 >/dev/null || { echo "下载节点程序需要 python3 读取 Release 校验值。" >&2; return 1; }
+  metadata=$(curl --proto '=https' --proto-redir '=https' -fsSL "$release_api/$release_path") || return 1
+  expected=$(python3 -c '
+import json, sys
+assets = json.load(sys.stdin)["assets"]
+print(next((asset.get("digest") for asset in assets if asset["name"] == sys.argv[1]), ""))
+' "$asset" <<< "$metadata") || return 1
+  [[ "$expected" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "节点程序校验值无效。" >&2; return 1; }
+  expected=${expected#sha256:}
 
   local country
   country=$(curl -fsS --max-time 5 https://ipinfo.io/country)

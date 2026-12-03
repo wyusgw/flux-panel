@@ -81,21 +81,12 @@ jobs:
           cp ./go-gost/gost-${{ matrix.arch }} ./offline-${{ matrix.arch }}/gost
           chmod +x ./offline-${{ matrix.arch }}/gost
           (cd ./offline-${{ matrix.arch }} && zip -j ../flux-panel-offline-${{ matrix.arch }}.zip gost)
-          sha256sum ./go-gost/gost-${{ matrix.arch }} | cut -d' ' -f1 > ./go-gost/gost-${{ matrix.arch }}.sha256
 
       - name: Upload GOST binary to the Release
         uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # v2.11.5
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: ./go-gost/gost-${{ matrix.arch }}
-          tag: ${{ env.TAG }}
-          overwrite: true
-
-      - name: Upload binary checksum
-        uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de
-        with:
-          repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: ./go-gost/gost-${{ matrix.arch }}.sha256
           tag: ${{ env.TAG }}
           overwrite: true
 

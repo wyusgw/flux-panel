@@ -3,16 +3,18 @@
 
 # 获取系统架构
 get_architecture() {
-    ARCH=$(uname -m)
-    case $ARCH in
-        x86_64)
+    local arch
+    arch=$(uname -m) || return 1
+    case "$arch" in
+        x86_64|amd64)
             echo "amd64"
             ;;
         aarch64|arm64)
             echo "arm64"
             ;;
         *)
-            echo "amd64"  # 默认使用 amd64
+            echo "不支持的节点架构：${arch}（支持 amd64 和 arm64）" >&2
+            return 1
             ;;
     esac
 }
@@ -32,7 +34,7 @@ MENU_COMMAND="/usr/local/bin/flux-node"
 download_with_fallback() {
   local output="$1"
   local candidates=() digest expected
-  local asset="gost-$(get_architecture)"
+  local asset="gost-$2"
   local release_api="https://api.github.com/repos/wyusgw/flux-panel/releases"
   local release_path="latest" base="https://github.com/wyusgw/flux-panel/releases/latest/download"
   if [[ -n "$RELEASE_TAG" ]]; then
@@ -350,7 +352,7 @@ EOF
 
 prepare_gost_binary() {
   echo "下载 gost 中..."
-  if ! download_with_fallback "$1"; then
+  if ! download_with_fallback "$1" "$2"; then
     echo "下载失败，请检查网络或下载链接。" >&2
     return 1
   fi
@@ -449,6 +451,9 @@ deploy_gost() (
   local previous_active=0 stop_attempted=0 restore_files=0 start_attempted=0 enable_attempted=0
   local -a restore_paths=()
 
+  local arch
+  arch=$(get_architecture) || exit 1
+  check_and_install_tcpkill
   mkdir -p -- "$INSTALL_DIR" || exit 1
   umask 077
   if ! mkdir -- "$lock_dir"; then
@@ -462,7 +467,7 @@ deploy_gost() (
   backup="$stage/previous"
   mkdir -- "$backup" || exit 1
 
-  prepare_gost_binary "$stage/gost" || exit 1
+  prepare_gost_binary "$stage/gost" "$arch" || exit 1
   if ! chmod 755 "$stage/gost" || ! version=$("$stage/gost" -V) || [[ "$version" != gost\ * ]]; then
     echo "新 GOST 程序无法运行，请检查机器架构和安装包。" >&2
     exit 1
@@ -590,7 +595,6 @@ PYCONFIG
 install_gost() {
   echo "开始安装 GOST..."
   get_config_params
-  check_and_install_tcpkill
   deploy_gost install || return 1
   echo "安装完成，gost 服务已启动并设置为开机启动。"
   echo "配置目录: $INSTALL_DIR"
@@ -603,7 +607,6 @@ update_gost() {
     echo "GOST 未安装，请先选择安装。" >&2
     return 1
   fi
-  check_and_install_tcpkill
   deploy_gost update || return 1
   echo "更新完成，gost 服务已重新启动。"
 }

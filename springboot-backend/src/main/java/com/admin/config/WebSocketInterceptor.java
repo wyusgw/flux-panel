@@ -85,6 +85,7 @@ public class WebSocketInterceptor extends HttpSessionHandshakeInterceptor {
             attributes.put("id", JwtUtil.getUserIdFromToken(secret));
             attributes.put("roleId", user.getRoleId());
             attributes.put("demo", demo);
+            attributes.put("probeBatch", "1".equals(serverHttpRequest.getServletRequest().getParameter("probeBatch")));
             if (user.getSessionVersion() != null) {
                 attributes.put("sessionVersion", user.getSessionVersion());
             }

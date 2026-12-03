@@ -181,7 +181,7 @@ func NewWebSocketReporter(serverURL string, secret string) *WebSocketReporter {
 	return &WebSocketReporter{
 		url:            serverURL,
 		reconnectTime:  5 * time.Second,  // 重连间隔
-		pingInterval:   2 * time.Second,  // 发送间隔改为2秒
+		pingInterval:   time.Second,      // 系统信息上报间隔
 		configInterval: 10 * time.Minute, // 配置上报间隔
 		ctx:            ctx,
 		cancel:         cancel,
@@ -395,8 +395,7 @@ func (w *WebSocketReporter) handleConnection() {
 
 // collectSystemInfo 收集系统信息
 func (w *WebSocketReporter) collectSystemInfo() SystemInfo {
-	// 速度 = 两次上报的流量差 ÷ 间隔。开机时长只精确到秒，而且是在 CPU 采样（约 1 秒）之后才读的，
-	// 用它算间隔会偶尔差出一秒，速度翻倍或少三分之一；这里记下读网卡计数那一刻的毫秒时间
+	// 网速按两次网卡采样之间的毫秒间隔计算。
 	networkStats := getNetworkStats()
 	sampledAt := time.Now().UnixMilli()
 	cpuInfo := getCPUInfo()
@@ -1383,7 +1382,7 @@ var (
 	osInfoCache OSInfo
 )
 
-// getOSInfo 获取操作系统信息。这些信息运行期间不会变化，而系统信息每 2 秒上报一次，
+// getOSInfo 获取操作系统信息。这些信息运行期间不会变化，而系统信息每秒上报一次，
 // 所以只在第一次调用时读取并缓存，避免每次上报都去读 /etc/os-release、执行系统调用
 func getOSInfo() OSInfo {
 	osInfoOnce.Do(func() {
@@ -1483,8 +1482,8 @@ func getNetworkStats() *NetworkStats {
 func getCPUInfo() CPUInfo {
 	var cpuInfo CPUInfo
 
-	// 获取CPU使用率
-	percentages, err := cpu.Percent(time.Second, false)
+	// 按相邻采样的 CPU 时间差计算使用率，避免每次上报前阻塞一秒。
+	percentages, err := cpu.Percent(0, false)
 	if err == nil && len(percentages) > 0 {
 		cpuInfo.Usage = percentages[0]
 	}
@@ -1499,7 +1498,7 @@ var (
 	cpuModelCache string
 )
 
-// getCPUModel CPU 型号运行期间不会变，只在第一次读取并缓存（取不到时还要调用 lscpu，不能每 2 秒执行一次）。
+// getCPUModel CPU 型号运行期间不会变，只在第一次读取并缓存（取不到时还要调用 lscpu，避免重复执行）。
 // 先用 gopsutil 的结果；它在 ARM 上认不出的核心显示 Undefined、其它厂商为空，这时依次改用 lscpu、设备树里的开发板型号
 func getCPUModel() string {
 	cpuModelOnce.Do(func() {

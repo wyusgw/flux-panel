@@ -33,6 +33,9 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import javax.annotation.Resource;
+import javax.annotation.PreDestroy;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -86,6 +89,20 @@ public class WebSocketServer extends TextWebSocketHandler {
     // 存储所有活跃的 WebSocket 连接（
     private static final CopyOnWriteArraySet<WebSocketSession> activeSessions = new CopyOnWriteArraySet<>();
     
+    private static final ConcurrentHashMap<WebSocketSession, ProbeBatch> probeBatches = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService probeSender = Executors.newScheduledThreadPool(2);
+
+    private static class ProbeBatch {
+        final Object deliveryLock = new Object();
+        final Map<Long, JSONObject> samples = new LinkedHashMap<>();
+        boolean scheduled;
+    }
+
+    @PreDestroy
+    void stopProbeSender() {
+        probeSender.shutdownNow();
+    }
+
     // 存储节点ID和对应的WebSocket session映射
     private static final ConcurrentHashMap<Long, WebSocketSession> nodeSessions = new ConcurrentHashMap<>();
     
@@ -93,7 +110,7 @@ public class WebSocketServer extends TextWebSocketHandler {
     // 这种情况服务端收不到 close 事件，如果不主动检测，会一直把节点当作在线
     private static final ConcurrentHashMap<Long, Long> nodeLastSeen = new ConcurrentHashMap<>();
 
-    // 节点上报间隔约 2~3 秒；超过这个时间没收到任何消息就认为连接已死
+    // 未配置离线宽限期时使用的心跳超时
     private static final long NODE_HEARTBEAT_TIMEOUT_MILLIS = 20_000L;
     private static final long MIN_HEARTBEAT_GRACE_MILLIS = 3_000L;
     private static final long OFFLINE_WRITE_RETRY_SECONDS = 3L;
@@ -169,9 +186,24 @@ public class WebSocketServer extends TextWebSocketHandler {
             event.put("type", "info");
             event.put("data", info);
             event.put("version", session.getAttributes().get("nodeVersion"));
-            String broadcast = event.toJSONString();
+            String broadcast = null;
+            JSONObject sample = new JSONObject();
+            sample.put("id", nodeId.toString());
+            sample.put("data", payload);
+            sample.put("version", event.get("version"));
             for (WebSocketSession target : activeSessions) {
+                ProbeBatch batch = probeBatches.get(target);
+                if (batch != null) {
+                    synchronized (batch) {
+                        if (nodeSessions.get(nodeId) == session && probeBatches.get(target) == batch) {
+                            batch.samples.put(nodeId, sample);
+                            scheduleProbeBatch(target, batch);
+                        }
+                    }
+                    continue;
+                }
                 if (target.isOpen() && canSeeNode(target, nodeId)) {
+                    if (broadcast == null) broadcast = event.toJSONString();
                     boolean demo = Boolean.TRUE.equals(target.getAttributes().get("demo"));
                     sendToUser(target, demo ? DemoDataMasker.maskIps(broadcast) : broadcast);
                 }
@@ -296,6 +328,9 @@ public class WebSocketServer extends TextWebSocketHandler {
     public void afterConnectionEstablished(WebSocketSession session) {
         try {
             if (!"1".equals(session.getAttributes().get("type"))) {
+                if (Boolean.TRUE.equals(session.getAttributes().get("probeBatch"))) {
+                    probeBatches.put(session, new ProbeBatch());
+                }
                 activeSessions.add(session);
                 if (!isCurrentUserSession(session)) {
                     cleanupSession(session);
@@ -423,7 +458,7 @@ public class WebSocketServer extends TextWebSocketHandler {
             Long nodeId = Long.valueOf(session.getAttributes().get("id").toString());
             handleNodeSessionGone(nodeId, session);
         } else {
-            activeSessions.remove(session);
+            cleanupSession(session);
         }
     }
 
@@ -672,11 +707,66 @@ public class WebSocketServer extends TextWebSocketHandler {
         sessionLocks.remove(sessionId);
         
         activeSessions.remove(session);
+        probeBatches.remove(session);
+    }
+
+    // Called with the batch monitor held. Each viewer has at most one scheduled or active sender.
+    private void scheduleProbeBatch(WebSocketSession session, ProbeBatch batch) {
+        if (batch.scheduled) return;
+        batch.scheduled = true;
+        probeSender.schedule(() -> flushProbeBatch(session, batch), 100, TimeUnit.MILLISECONDS);
+    }
+
+    private void flushProbeBatch(WebSocketSession session, ProbeBatch batch) {
+        try {
+            synchronized (batch.deliveryLock) {
+                Map<Long, JSONObject> samples;
+                synchronized (batch) {
+                    if (batch.samples.isEmpty()) return;
+                    samples = new LinkedHashMap<>(batch.samples);
+                    batch.samples.clear();
+                }
+                if (probeBatches.get(session) != batch || !session.isOpen()) return;
+                List<JSONObject> visible = samples.entrySet().stream()
+                        .filter(entry -> canSeeNode(session, entry.getKey()))
+                        .map(Map.Entry::getValue).toList();
+                if (!visible.isEmpty()) sendProbeSamples(session, visible);
+            }
+        } finally {
+            synchronized (batch) {
+                batch.scheduled = false;
+                if (!batch.samples.isEmpty() && probeBatches.get(session) == batch && session.isOpen()) {
+                    scheduleProbeBatch(session, batch);
+                }
+            }
+        }
+    }
+
+    private void sendProbeSamples(WebSocketSession session, List<JSONObject> samples) {
+        JSONObject message = new JSONObject();
+        message.put("type", "infoBatch");
+        message.put("data", samples);
+        String frame = message.toJSONString();
+        sendToUser(session, Boolean.TRUE.equals(session.getAttributes().get("demo")) ? DemoDataMasker.maskIps(frame) : frame);
     }
 
     /** 节点消息只发给能看到这个节点的连接：普通用户不该收到隐藏节点和别人的自建节点 */
     private void broadcastNodeMessage(Long nodeId, String message) {
         for (WebSocketSession session : activeSessions) {
+            ProbeBatch batch = probeBatches.get(session);
+            if (batch != null) {
+                synchronized (batch.deliveryLock) {
+                    JSONObject pending;
+                    synchronized (batch) {
+                        pending = batch.samples.remove(nodeId);
+                    }
+                    if (probeBatches.get(session) == batch && canSeeNode(session, nodeId)) {
+                        if (pending != null) sendProbeSamples(session, List.of(pending));
+                        sendToUser(session, message);
+                    }
+                }
+                continue;
+            }
             if (canSeeNode(session, nodeId)) {
                 sendToUser(session, message);
             }
@@ -751,7 +841,7 @@ public class WebSocketServer extends TextWebSocketHandler {
         return visibleNodes(Integer.valueOf(userId.toString())).contains(nodeId);
     }
 
-    /** 节点每 2~3 秒上报一次，每条都查库太重，按用户缓存一小段时间；权限变化最多延迟这么久生效 */
+    /** 节点持续上报系统信息，每条都查库太重，按用户缓存一小段时间；权限变化最多延迟这么久生效 */
     private java.util.Set<Long> visibleNodes(Integer userId) {
         long now = System.currentTimeMillis();
         VisibleNodes cached = visibleNodesCache.get(userId);

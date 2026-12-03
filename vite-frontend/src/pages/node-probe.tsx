@@ -234,7 +234,7 @@ interface NodeRowProps {
   detailHandlers: (key: string) => DetailHandlers;
 }
 
-// 每个节点每 2 秒推送一次系统信息，之前整张表都在一个大 .map() 里内联渲染，
+// 节点持续推送系统信息，之前整张表都在一个大 .map() 里内联渲染，
 // 任何一个节点的数据更新都会导致所有行重新渲染，节点一多就会看起来卡顿。
 // 拆成独立的 memo 组件后，某个节点更新时只有它自己这一行会重渲染。
 const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers }: NodeRowProps) {
@@ -297,6 +297,56 @@ const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers
   );
 });
 
+interface ProbeGroupProps {
+  nodeGroup: NodeGroup & { members: number[] };
+  nodes: Node[];
+  regionCodes: Record<number, { v4?: string | null; v6?: string | null }>;
+  detailHandlers: NodeRowProps['detailHandlers'];
+}
+
+const ProbeGroup = memo(function ProbeGroup({ nodeGroup, nodes, regionCodes, detailHandlers }: ProbeGroupProps) {
+  const { members } = nodeGroup;
+  const totalSpeed = (direction: 'uploadSpeed' | 'downloadSpeed') => members.reduce<number | undefined>((sum, index) => {
+    const speed = nodes[index].systemInfo?.[direction];
+    return speed === undefined ? sum : (sum ?? 0) + speed;
+  }, undefined);
+  const up = totalSpeed('uploadSpeed');
+  const down = totalSpeed('downloadSpeed');
+  return (
+    <section className="probe-group" style={{ containIntrinsicBlockSize: `auto ${80 + members.length * 55}px` }}>
+      <div className="probe-group-head">
+        <span className="probe-title">{nodeGroup.name}<em> | ID: {nodeGroup.id}</em></span>
+        <div className="probe-totals"><span className="probe-total"><UploadIcon />{formatSpeed(up)}</span><span className="probe-total"><DownloadIcon />{formatSpeed(down)}</span></div>
+      </div>
+      <div className="probe-scroll">
+        <table className="probe-table">
+          <thead>
+            <tr><th>状态</th><th>系统</th><th>IPv4 地区</th><th>IPv6 地区</th><th>上行</th><th>下行</th><th>开机时长</th><th>流量</th><th>CPU</th><th>RAM</th><th>存储</th></tr>
+          </thead>
+          <tbody>
+            {members.map(index => {
+              const node = nodes[index];
+              return (
+                <NodeRow
+                  key={node.id}
+                  node={node}
+                  regionV4={regionCodes[node.id]?.v4 || undefined}
+                  regionV6={regionCodes[node.id]?.v6 || undefined}
+                  detailHandlers={detailHandlers}
+                />
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}, (prev, next) =>
+  prev.nodeGroup === next.nodeGroup && prev.regionCodes === next.regionCodes &&
+  prev.detailHandlers === next.detailHandlers &&
+  next.nodeGroup.members.every(index => prev.nodes[index] === next.nodes[index])
+);
+
 export default function NodeProbePage() {
   const navigate = useNavigate();
   const admin = isAdmin();
@@ -306,6 +356,7 @@ export default function NodeProbePage() {
   const [viewAsUser, setViewAsUser] = useState(false);
   const effectiveAdmin = admin && !viewAsUser;
   const [nodes, setNodes] = useState<Node[]>([]); const [loading, setLoading] = useState(true);
+  const [roster, setRoster] = useState<Node[]>([]);
   const [groups, setGroups] = useState<DeviceGroup[]>([]);
   const [userGroups, setUserGroups] = useState<UserGroup[]>([]);
   const [nodeGroups, setNodeGroups] = useState<NodeGroup[]>([]);
@@ -316,7 +367,7 @@ export default function NodeProbePage() {
   // 更新了（比如离线/上线），能跟着刷新，不用关掉重开才看得到新数据
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [detailRect, setDetailRect] = useState<{ top: number; left: number; bottom: number } | null>(null);
-  const [detailPinned, setDetailPinned] = useState(false);
+  const [pinnedDetailKey, setPinnedDetailKey] = useState<string | null>(null);
 
   const socketRef = useRef<WebSocket | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -347,6 +398,7 @@ export default function NodeProbePage() {
       const [nodeResponse, userGroupResponse] = await Promise.all([getNodeList(), getUserGroupNames(), loadNodeGroups(), loadDeviceGroups()]);
       if (request !== nodeListRequest.current) return;
       const visibleNodes: Node[] = nodeResponse.code === 0 ? (nodeResponse.data || []) : [];
+      setRoster(visibleNodes);
       // 离线但还在保留期内的节点，先显示离线前最后一次上报的状态
       const now = Date.now();
       setNodes(current => {
@@ -373,7 +425,7 @@ export default function NodeProbePage() {
     }
   }, [loadDeviceGroups, loadNodeGroups]);
 
-  const closeDetail = useCallback(() => { setDetailKey(null); setDetailRect(null); setDetailPinned(false); }, []);
+  const closeDetail = useCallback(() => { setDetailKey(null); setDetailRect(null); setPinnedDetailKey(null); }, []);
 
   // 设备离线保留期到了：清空离线设备保留的最后状态（每 15 秒检查一次，没有到期的不触发重新渲染）
   useEffect(() => {
@@ -412,35 +464,32 @@ export default function NodeProbePage() {
   }, [detailKey, detailRect]);
 
   useEffect(() => {
-    if (!detailPinned) return;
+    if (!pinnedDetailKey) return;
     document.addEventListener('click', closeDetail);
     window.addEventListener('scroll', closeDetail, true);
     return () => { document.removeEventListener('click', closeDetail); window.removeEventListener('scroll', closeDetail, true); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detailPinned]);
+  }, [pinnedDetailKey, closeDetail]);
 
   const userGroupNames = useCallback((ids?: number[]) => !ids || ids.length === 0 ? '所有用户可见' : ids.map(id => userGroups.find(g => g.id === id)?.name || `#${id}`).join('、'), [userGroups]);
 
   // 生成某个可点击/悬停单元格的事件处理器：桌面端悬停显示，桌面/移动端点击可"钉住"（再点一次关闭）。
-  // 包一层 useCallback，只在 detailPinned/detailKey 真正变化（用户实际交互）时才换新引用，
-  // 避免每个节点每 2 秒推送系统信息时，这个函数引用跟着变化，连带把所有 NodeRow 的 memo 都打破。
+  // 悬停切换详情时保持回调稳定，避免整张节点表重绘。
   const detailHandlers = useCallback((key: string): DetailHandlers => ({
     onMouseEnter: (e) => {
-      if (detailPinned) return;
+      if (pinnedDetailKey) return;
       const rect = e.currentTarget.getBoundingClientRect();
       setDetailRect({ top: rect.top, left: rect.left, bottom: rect.bottom });
       setDetailKey(key);
     },
-    onMouseLeave: () => { if (!detailPinned) closeDetail(); },
+    onMouseLeave: () => { if (!pinnedDetailKey) closeDetail(); },
     onClick: (e) => {
       e.stopPropagation();
-      if (detailPinned && detailKey === key) { closeDetail(); return; }
+      if (pinnedDetailKey === key) { closeDetail(); return; }
       const rect = e.currentTarget.getBoundingClientRect();
       setDetailRect({ top: rect.top, left: rect.left, bottom: rect.bottom });
-      setDetailKey(key); setDetailPinned(true);
+      setDetailKey(key); setPinnedDetailKey(key);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [detailPinned, detailKey, closeDetail]);
+  }), [pinnedDetailKey, closeDetail]);
 
   // 管理端 WebSocket：之前断线后不会自动重连，导致页面停留在断线前的旧数据（例如节点重启后开机时长看起来没变，
   // 实际上只是没再收到新的推送）。这里加上断线自动重连，并在重连前重新拉取一次最新状态。
@@ -448,9 +497,30 @@ export default function NodeProbePage() {
     let active = true;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
+    let frame: number | undefined;
+    let batchTimer: number | undefined;
+    let pending = new Map<number, { info: Record<string, unknown>; previous?: Record<string, unknown>; liveVersion?: string }>();
+    const flush = () => {
+      window.clearTimeout(batchTimer);
+      batchTimer = undefined;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+      if (!pending.size) return;
+      const updates = pending;
+      pending = new Map();
+      setNodes(current => current.map(node => {
+        const sample = updates.get(node.id);
+        if (!sample) return node;
+        const previous = sample.previous ? toSystemInfo(sample.previous, null) :
+          node.connectionStatus === 'online' ? node.systemInfo : null;
+        return { ...node, connectionStatus: 'online', retainedUntil: null,
+          systemInfo: toSystemInfo(sample.info, previous), liveVersion: sample.liveVersion };
+      }));
+    };
+
     const connect = () => {
       const baseUrl = axios.defaults.baseURL || (import.meta.env.VITE_API_BASE ? `${import.meta.env.VITE_API_BASE}/api/v1/` : '/api/v1/');
-      const url = baseUrl.replace(/^http/, 'ws').replace(/\/api\/v1\/$/, '') + `/system-info?type=0&secret=${localStorage.getItem('token')}`;
+      const url = baseUrl.replace(/^http/, 'ws').replace(/\/api\/v1\/$/, '') + `/system-info?type=0&probeBatch=1&secret=${localStorage.getItem('token')}`;
       const socket = new WebSocket(url);
       socketRef.current = socket;
 
@@ -471,17 +541,35 @@ export default function NodeProbePage() {
             void load().catch(() => {});
             return;
           }
-          const nodeId = Number(message.id);
-          if (message.type === 'info') {
-            const info = typeof message.data === 'string' ? JSON.parse(message.data) : message.data;
-            if (!info || typeof info !== 'object' || Array.isArray(info)) return;
-            const liveVersion = typeof message.version === 'string' ? message.version.trim() || undefined : undefined;
-            setNodes(current => current.map(node => node.id === nodeId
-              ? { ...node, connectionStatus: 'online', retainedUntil: null, systemInfo: toSystemInfo(info, node.connectionStatus === 'online' ? node.systemInfo : null), liveVersion }
-              : node));
+          if (message.type === 'info' || message.type === 'infoBatch') {
+            const samples = message.type === 'info' ? [message] : message.data;
+            if (!Array.isArray(samples)) return;
+            for (const sample of samples) {
+              if (!sample) continue;
+              const nodeId = Number(sample.id);
+              const info = typeof sample.data === 'string' ? JSON.parse(sample.data) : sample.data;
+              if (!info || typeof info !== 'object' || Array.isArray(info)) continue;
+              const liveVersion = typeof sample.version === 'string' ? sample.version.trim() || undefined : undefined;
+              pending.set(nodeId, { previous: pending.get(nodeId)?.info, info, liveVersion });
+            }
+            if (message.type === 'infoBatch') {
+              if (batchTimer !== undefined) window.clearTimeout(batchTimer);
+              batchTimer = undefined;
+              if (frame === undefined) frame = requestAnimationFrame(flush);
+              return;
+            }
+            // 节点错峰上报时也能合并更新；状态事件仍立即提交。
+            if (batchTimer === undefined && frame === undefined) {
+              batchTimer = window.setTimeout(() => {
+                batchTimer = undefined;
+                frame = requestAnimationFrame(flush);
+              }, 100);
+            }
             return;
           }
           if (message.type !== 'status') return;
+          const nodeId = Number(message.id);
+          flush();
           setNodes(current => current.map(node => {
             if (node.id !== nodeId) return node;
             if (message.data === 1) {
@@ -502,6 +590,7 @@ export default function NodeProbePage() {
 
       socket.onclose = () => {
         if (!active || socketRef.current !== socket) return;
+        flush();
         socketRef.current = null;
         setNodes(current => current.map(node => node.connectionStatus === 'online' ? {
           ...node, liveVersion: undefined,
@@ -517,6 +606,9 @@ export default function NodeProbePage() {
 
     return () => {
       active = false;
+      window.clearTimeout(batchTimer);
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      pending.clear();
       if (reconnectTimer) clearTimeout(reconnectTimer);
       socketRef.current?.close();
     };
@@ -552,42 +644,48 @@ export default function NodeProbePage() {
   // 只展示至少绑了一个节点的节点组，避免空组占位；沿用设备组的"在探针中隐藏"设置过滤非管理员不可见的节点
   const visibleNodeGroups = useMemo(() => {
     // 设备列表已按拖动顺序返回。一个节点只取首次出现的位置，未配置的节点排在末尾。
-    const remaining = new Map(nodes.map(node => [node.id, node]));
-    const orderedNodes: Node[] = [];
+    const remaining = new Map(roster.map((node, index) => [node.id, index]));
+    const ordered: number[] = [];
     for (const id of groupMetaByNodeId.keys()) {
-      const node = remaining.get(id);
-      if (node) {
-        orderedNodes.push(node);
+      const index = remaining.get(id);
+      if (index !== undefined) {
+        ordered.push(index);
         remaining.delete(id);
       }
     }
-    orderedNodes.push(...remaining.values());
-    return nodeGroups
-      .map(nodeGroup => ({
-        id: nodeGroup.id,
-        name: nodeGroup.name || `#${nodeGroup.id}`,
-        nodes: orderedNodes.filter(node => {
-          if (hiddenProbeNodeIds.has(node.id) || !(node.nodeGroupIds || []).includes(nodeGroup.id)) return false;
-          const meta = groupMetaByNodeId.get(node.id);
-          return effectiveAdmin || (meta?.hideInProbe ?? 0) === 0;
-        })
-      }))
-      .filter(nodeGroup => nodeGroup.nodes.length > 0);
-  }, [nodeGroups, nodes, groupMetaByNodeId, hiddenProbeNodeIds, effectiveAdmin]);
+    const members = new Map<number, number[]>();
+    for (const index of ordered.concat(Array.from(remaining.values()))) {
+      const node = roster[index];
+      if (hiddenProbeNodeIds.has(node.id) || (!effectiveAdmin && groupMetaByNodeId.get(node.id)?.hideInProbe)) continue;
+      for (const groupId of new Set(node.nodeGroupIds)) {
+        const indices = members.get(groupId);
+        if (indices) indices.push(index);
+        else members.set(groupId, [index]);
+      }
+    }
+    return nodeGroups.flatMap(group => {
+      const indices = members.get(group.id);
+      return indices ? [{ ...group, name: group.name || `#${group.id}`, members: indices }] : [];
+    });
+  }, [nodeGroups, roster, groupMetaByNodeId, hiddenProbeNodeIds, effectiveAdmin]);
 
   // 状态详情 popover 的实际内容：每次渲染都从当前最新的 nodes/groupMetaByNodeId 现算，
   // 而不是打开时存一份快照，这样弹窗开着的时候节点数据更新了也能跟着刷新
   const detailKind = detailKey ? detailKey.slice(0, detailKey.lastIndexOf('-')) : null;
   const detailNode = detailKey ? nodes.find(n => n.id === Number(detailKey.slice(detailKey.lastIndexOf('-') + 1))) : undefined;
-  const detailContent = detailNode && detailKind ? ({
-    status: buildStatusContent(detailNode, groupMetaByNodeId.get(detailNode.id), effectiveAdmin, userGroupNames),
-    os: buildOsContent(detailNode),
-    cpu: buildCpuContent(detailNode),
-    ram: buildRamContent(detailNode),
-    storage: buildStorageContent(detailNode),
-    'conn-recv': buildReceiveConnContent(detailNode),
-    'conn-send': buildSendConnContent(detailNode)
-  } as Record<string, React.ReactNode>)[detailKind] ?? null : null;
+  const detailContent = useMemo(() => {
+    if (!detailNode) return null;
+    switch (detailKind) {
+      case 'status': return buildStatusContent(detailNode, groupMetaByNodeId.get(detailNode.id), effectiveAdmin, userGroupNames);
+      case 'os': return buildOsContent(detailNode);
+      case 'cpu': return buildCpuContent(detailNode);
+      case 'ram': return buildRamContent(detailNode);
+      case 'storage': return buildStorageContent(detailNode);
+      case 'conn-recv': return buildReceiveConnContent(detailNode);
+      case 'conn-send': return buildSendConnContent(detailNode);
+      default: return null;
+    }
+  }, [detailNode, detailKind, groupMetaByNodeId, effectiveAdmin, userGroupNames]);
 
   return (
     <main className="probe-page min-h-screen">
@@ -626,40 +724,9 @@ export default function NodeProbePage() {
           </div>
         ) : (
           <div className="probe-groups">
-            {visibleNodeGroups.map(nodeGroup => {
-              const totalSpeed = (direction: 'uploadSpeed' | 'downloadSpeed') => nodeGroup.nodes.reduce<number | undefined>((sum, node) => {
-                const speed = node.systemInfo?.[direction];
-                return speed === undefined ? sum : (sum ?? 0) + speed;
-              }, undefined);
-              const up = totalSpeed('uploadSpeed');
-              const down = totalSpeed('downloadSpeed');
-              return (
-                <section className="probe-group" key={`nodegroup-${nodeGroup.id}`}>
-                  <div className="probe-group-head">
-                    <span className="probe-title">{nodeGroup.name}<em> | ID: {nodeGroup.id}</em></span>
-                    <div className="probe-totals"><span className="probe-total"><UploadIcon />{formatSpeed(up)}</span><span className="probe-total"><DownloadIcon />{formatSpeed(down)}</span></div>
-                  </div>
-                  <div className="probe-scroll">
-                    <table className="probe-table">
-                      <thead>
-                        <tr><th>状态</th><th>系统</th><th>IPv4 地区</th><th>IPv6 地区</th><th>上行</th><th>下行</th><th>开机时长</th><th>流量</th><th>CPU</th><th>RAM</th><th>存储</th></tr>
-                      </thead>
-                      <tbody>
-                        {nodeGroup.nodes.map(node => (
-                          <NodeRow
-                            key={node.id}
-                            node={node}
-                            regionV4={regionCodes[node.id]?.v4 || undefined}
-                            regionV6={regionCodes[node.id]?.v6 || undefined}
-                            detailHandlers={detailHandlers}
-                          />
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              );
-            })}
+            {visibleNodeGroups.map(nodeGroup => (
+              <ProbeGroup key={nodeGroup.id} nodeGroup={nodeGroup} nodes={nodes} regionCodes={regionCodes} detailHandlers={detailHandlers} />
+            ))}
           </div>
         )}
       </div>

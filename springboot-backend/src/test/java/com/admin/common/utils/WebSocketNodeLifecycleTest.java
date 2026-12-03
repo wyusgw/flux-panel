@@ -225,6 +225,61 @@ class WebSocketNodeLifecycleTest {
     }
 
     @Test
+    void batchProbeCombinesVisibleNodesAndMasksDemoTelemetry() throws Exception {
+        long userId = 49300L;
+        long first = 49301L, second = 49302L, hidden = 49303L;
+        var scheduler = mock(java.util.concurrent.ScheduledExecutorService.class);
+        ReflectionTestUtils.setField(server, "probeSender", scheduler);
+        server.userMapper = mock(UserMapper.class);
+        User user = new User();
+        user.setRoleId(1);
+        user.setStatus(1);
+        user.setDemoMode(1);
+        when(server.userMapper.selectById(userId)).thenReturn(user);
+        when(server.nodeService.getVisibleNodeIds((int) userId)).thenReturn(java.util.Set.of(first, second));
+        WebSocketSession probe = session(userId, Map.of("type", "0", "id", userId, "roleId", 1,
+                "demo", true, "probeBatch", true));
+
+        try {
+            server.afterConnectionEstablished(probe);
+            for (long id : List.of(first, second, hidden)) {
+                WebSocketSession source = nodeSession(id);
+                registerNodeSession(id, source, System.currentTimeMillis());
+                server.handleTextMessage(source, new TextMessage("{\"memory_usage\":10,\"ip\":\"192.0.2.1\"}"));
+            }
+            var task = ArgumentCaptor.forClass(Runnable.class);
+            verify(scheduler).schedule(task.capture(), org.mockito.ArgumentMatchers.eq(100L),
+                    org.mockito.ArgumentMatchers.eq(TimeUnit.MILLISECONDS));
+            task.getValue().run();
+            var frame = ArgumentCaptor.forClass(TextMessage.class);
+            verify(probe).sendMessage(frame.capture());
+            var event = JSONObject.parseObject(frame.getValue().getPayload());
+            assertEquals("infoBatch", event.getString("type"));
+            var samples = event.getJSONArray("data");
+            assertEquals(2, samples.size());
+            assertEquals(first, samples.getJSONObject(0).getLongValue("id"));
+            assertEquals(second, samples.getJSONObject(1).getLongValue("id"));
+            assertEquals("1.2.9", samples.getJSONObject(0).getString("version"));
+            assertEquals("***", samples.getJSONObject(0).getJSONObject("data").getString("ip"));
+
+            var source = (WebSocketSession) sessionMap("nodeSessions").get(first);
+            server.handleTextMessage(source, new TextMessage("{\"memory_usage\":20}"));
+            ReflectionTestUtils.invokeMethod(server, "broadcastNodeMessage", first,
+                    "{\"type\":\"status\",\"id\":\"49301\",\"data\":0}");
+            verify(scheduler, times(2)).schedule(task.capture(), org.mockito.ArgumentMatchers.eq(100L),
+                    org.mockito.ArgumentMatchers.eq(TimeUnit.MILLISECONDS));
+            task.getValue().run();
+            verify(probe, times(3)).sendMessage(frame.capture());
+            var sent = frame.getAllValues();
+            assertEquals("infoBatch", JSONObject.parseObject(sent.get(sent.size() - 2).getPayload()).getString("type"));
+            assertEquals("status", JSONObject.parseObject(sent.get(sent.size() - 1).getPayload()).getString("type"));
+        } finally {
+            server.afterConnectionClosed(probe, CloseStatus.NORMAL);
+            for (long id : List.of(first, second, hidden)) removeNodeSession(id);
+        }
+    }
+
+    @Test
     void probeReceivesTrafficInTheCorrectDirectionAndMissingSamplesKeepTheBaseline() throws Exception {
         long nodeId = 49110L;
         long adminId = 49111L;

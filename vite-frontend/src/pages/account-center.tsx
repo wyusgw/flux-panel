@@ -49,6 +49,7 @@ interface UserInfo {
   inFlow: number;
   outFlow: number;
   num: number;
+  ruleCount: number;
   walletBalance: number;
   autoRenew: number;
   telegramBound: boolean;
@@ -308,7 +309,7 @@ export default function AccountCenterPage() {
 
       if (userRes.code === 0 && userRes.data?.userInfo) {
         const info = userRes.data.userInfo;
-        setUserInfo(info);
+        setUserInfo({ ...info, ruleCount: userRes.data.forwards.length });
         setPaymentMode(info.notifyPaymentMode ?? 0);
         setDeviceMode(info.notifyDeviceMode ?? 0);
         setSelectedGroupIds(info.notifyDeviceGroupIds ?? []);
@@ -593,7 +594,6 @@ export default function AccountCenterPage() {
   const usedFlowGiB = (userInfo.inFlow + userInfo.outFlow) / GB;
   // 没有流量配额或已用完时用橙色提醒
   const unlimitedFlow = userInfo.flow === UNLIMITED_QUOTA;
-  const flowLimit = unlimitedFlow ? '不限流量' : `${userInfo.flow.toFixed(2)} GiB`;
   const flowWarning = !unlimitedFlow && (userInfo.flow <= 0 || usedFlowGiB >= userInfo.flow);
   // 套餐已过期、没配置到期时间（显示的 1970 年也是过去的时间）或流量用完时，套餐失效时间用橙色提醒
   const expiryWarning = !isTimeConfigured(userInfo.expTime) || userInfo.expTime < Date.now() || flowWarning;
@@ -626,8 +626,8 @@ export default function AccountCenterPage() {
               }
             />
           )}
-          <Row label="流量" value={`${usedFlowGiB.toFixed(2)} GiB / ${flowLimit}`} valueClassName={flowWarning ? 'text-orange-500' : undefined} />
-          <Row label="最大规则数" value={userInfo.num === UNLIMITED_QUOTA ? '不限' : String(userInfo.num)} />
+          <Row label="流量" value={`${usedFlowGiB.toFixed(2)} GiB / ${userInfo.flow.toFixed(2)} GiB`} valueClassName={flowWarning ? 'text-orange-500' : undefined} />
+          <Row label="规则数" value={`${userInfo.ruleCount} / ${userInfo.num}`} />
           <Row
             label="钱包余额"
             value={`${Number(userInfo.walletBalance ?? 0)} 元`}

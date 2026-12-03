@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { useTheme } from '@heroui/use-theme';
 import { StyleThemeToggle } from '@/components/style-theme';
 
@@ -14,13 +15,38 @@ export const ThemeSwitch = ({ className }: { className?: string }) => {
 
   const isDark = theme === 'dark';
 
-  const toggleTheme = () => {
+  const toggleTheme = (event: MouseEvent<HTMLButtonElement>) => {
+    const root = document.documentElement;
+    if (root.classList.contains('theme-reveal')) return;
     try {
       localStorage.setItem(MANUAL_PREFERENCE_KEY, 'true');
     } catch (error) {
       // 忽略无法访问 localStorage 的情况
     }
-    setTheme(isDark ? 'light' : 'dark');
+    const nextTheme = root.classList.contains('dark') ? 'light' : 'dark';
+    const applyTheme = () => {
+      setTheme(nextTheme);
+      root.style.colorScheme = nextTheme;
+    };
+    if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      applyTheme();
+      return;
+    }
+
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    root.style.setProperty('--theme-origin', `${x}px ${y}px`);
+    root.style.setProperty('--theme-radius', `${Math.ceil(radius)}px`);
+    root.classList.add('theme-reveal');
+    const transition = document.startViewTransition(() => flushSync(applyTheme));
+    const cleanup = () => {
+      root.classList.remove('theme-reveal');
+      root.style.removeProperty('--theme-origin');
+      root.style.removeProperty('--theme-radius');
+    };
+    void transition.finished.then(cleanup, cleanup);
   };
 
   if (!mounted) {
@@ -31,6 +57,7 @@ export const ThemeSwitch = ({ className }: { className?: string }) => {
     <>
       <StyleThemeToggle className={className} />
     <button
+      type="button"
       onClick={toggleTheme}
       className={`p-1.5 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-200 dark:hover:text-gray-200 transition-colors outline-none focus:outline-none focus-visible:outline-none active:bg-transparent [-webkit-tap-highlight-color:transparent] ${className || ''}`}
       title={isDark ? '切换到浅色模式' : '切换到深色模式'}

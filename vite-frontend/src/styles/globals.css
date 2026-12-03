@@ -823,3 +823,18 @@ html.dark:not(.theme-transparent) .hover-dropdown-content { background-color: #1
 .announcement-html blockquote { border-left: 3px solid hsl(var(--heroui-default-300)); padding-left: 0.8em; opacity: 0.85; }
 .announcement-html pre, .announcement-html code { font-family: ui-monospace, monospace; font-size: 0.9em; }
 .announcement-html pre { white-space: pre-wrap; }
+
+html.theme-reveal::view-transition-old(root),
+html.theme-reveal::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+html.theme-reveal::view-transition-new(root) {
+  animation: theme-reveal-circle 420ms ease-out both;
+}
+
+@keyframes theme-reveal-circle {
+  from { clip-path: circle(0px at var(--theme-origin)); }
+  to { clip-path: circle(var(--theme-radius) at var(--theme-origin)); }
+}

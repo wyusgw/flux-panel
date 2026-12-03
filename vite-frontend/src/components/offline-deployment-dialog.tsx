@@ -42,7 +42,7 @@ export function OfflineDeploymentDialog({ isOpen, onOpenChange, title, info, onC
                 onCopy={command => onCopy(command, "已复制离线对接命令")}
               />
               <div className="space-y-2 leading-relaxed text-default-600">
-                <p><strong className="font-medium text-foreground">使用方法</strong>　将离线包上传到目标机器并命名为 <code className="text-foreground">offline.zip</code>，进入离线包所在目录运行对接命令。</p>
+                <p><strong className="font-medium text-foreground">使用方法</strong>　将离线包上传到目标机器并命名为 <code className="text-foreground">offline.zip</code>，将下载的 <code className="text-foreground">offline.sh</code> 放在同一目录，然后运行对接命令。</p>
                 <p><strong className="font-medium text-foreground">提示</strong>　目标机器需安装 <code className="text-foreground">unzip</code>。</p>
               </div>
             </ModalBody>

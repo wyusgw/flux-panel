@@ -1,4 +1,5 @@
 #!/bin/bash
+# Flux Panel manager
 set -e
 
 # 解决 macOS 下 tr 可能出现的非法字节序列问题
@@ -13,16 +14,16 @@ DOCKER_COMPOSEV6_URL="https://github.com/wyusgw/flux-panel/releases/latest/downl
 INSTALL_SQL_URL="https://github.com/wyusgw/flux-panel/releases/latest/download/install.sql"
 UPDATE_SQL_URL="https://github.com/wyusgw/flux-panel/releases/latest/download/update.sql"
 
-COUNTRY=$(curl -s https://ipinfo.io/country)
-if [ "$COUNTRY" = "CN" ]; then
-    # 拼接 URL
-    DOCKER_COMPOSEV4_URL="https://ghfast.top/${DOCKER_COMPOSEV4_URL}"
-    DOCKER_COMPOSEV6_URL="https://ghfast.top/${DOCKER_COMPOSEV6_URL}"
-    INSTALL_SQL_URL="https://ghfast.top/${INSTALL_SQL_URL}"
-    UPDATE_SQL_URL="https://ghfast.top/${UPDATE_SQL_URL}"
-fi
-
-
+configure_downloads() {
+  COUNTRY=$(curl -fsS --max-time 5 https://ipinfo.io/country || true)
+  if [ "$COUNTRY" = "CN" ]; then
+      # 拼接 URL
+      DOCKER_COMPOSEV4_URL="https://ghfast.top/${DOCKER_COMPOSEV4_URL}"
+      DOCKER_COMPOSEV6_URL="https://ghfast.top/${DOCKER_COMPOSEV6_URL}"
+      INSTALL_SQL_URL="https://ghfast.top/${INSTALL_SQL_URL}"
+      UPDATE_SQL_URL="https://ghfast.top/${UPDATE_SQL_URL}"
+  fi
+}
 
 # 根据IPv6支持情况选择docker-compose URL
 get_docker_compose_url() {
@@ -47,6 +48,9 @@ check_docker() {
   fi
 
   echo "未检测到可用的 Docker 环境（docker / docker compose）。"
+  if [[ ${1:-} == existing ]]; then
+    return 1
+  fi
 
   if [[ "$(uname -s)" == "Darwin" ]]; then
     echo "错误：macOS 无法自动安装，请手动安装 Docker Desktop：https://www.docker.com/products/docker-desktop"
@@ -211,11 +215,18 @@ show_menu() {
   echo "          面板管理脚本"
   echo "==============================================="
   echo "请选择操作："
-  echo "1. 安装面板"
-  echo "2. 更新面板"
-  echo "3. 卸载面板"
-  echo "4. 导出备份"
-  echo "5. 退出"
+  echo "部署目录：$PWD"
+  echo "1. 更新面板"
+  echo "2. 编辑面板端口"
+  echo "3. 导出备份"
+  echo "4. 卸载面板"
+  echo "5. 查看容器状态"
+  echo "6. 进入容器"
+  echo "7. 查看容器日志"
+  echo "8. 启动面板"
+  echo "9. 停止面板"
+  echo "10. 重启面板"
+  echo "11. 退出"
   echo "==============================================="
 }
 
@@ -251,17 +262,6 @@ set_initial_admin_password() {
   mv "$install_sql_tmp" "$install_sql_file"
 }
 
-# 删除脚本自身
-delete_self() {
-  echo ""
-  echo "操作已完成，正在清理脚本文件..."
-  SCRIPT_PATH="$(readlink -f "$0" 2>/dev/null || realpath "$0" 2>/dev/null || echo "$0")"
-  sleep 1
-  rm -f "$SCRIPT_PATH" && echo "脚本文件已删除" || echo "删除脚本文件失败"
-}
-
-
-
 # 获取用户输入的配置参数
 get_config_params() {
   echo "请输入配置参数："
@@ -282,6 +282,7 @@ get_config_params() {
 
 # 安装功能
 install_panel() {
+  configure_downloads
   echo "开始安装面板..."
   check_docker
   get_config_params
@@ -289,7 +290,7 @@ install_panel() {
   echo "下载必要文件..."
   DOCKER_COMPOSE_URL=$(get_docker_compose_url)
   echo "选择配置文件：$(basename "$DOCKER_COMPOSE_URL")"
-  curl -L -o docker-compose.yml "$DOCKER_COMPOSE_URL"
+  curl -fL -o docker-compose.yml "$DOCKER_COMPOSE_URL"
 
   local database_dir="database"
   local install_sql_file="$database_dir/install.sql"
@@ -361,13 +362,14 @@ EOF
 
 # 更新功能
 update_panel() {
+  configure_downloads
   echo "开始更新面板..."
   check_docker
 
   echo "下载最新配置文件..."
   DOCKER_COMPOSE_URL=$(get_docker_compose_url)
   echo "选择配置文件：$(basename "$DOCKER_COMPOSE_URL")"
-  curl -L -o docker-compose.yml "$DOCKER_COMPOSE_URL"
+  curl -fL -o docker-compose.yml "$DOCKER_COMPOSE_URL"
   echo "下载完成"
 
   # 自动检测并配置 IPv6 支持
@@ -646,72 +648,236 @@ export_migration_sql() {
 
 # 卸载功能
 uninstall_panel() {
-  echo "开始卸载面板..."
-  check_docker
-
-  if [[ ! -f "docker-compose.yml" ]]; then
-    echo "未找到 docker-compose.yml 文件，正在下载以完成卸载..."
-    DOCKER_COMPOSE_URL=$(get_docker_compose_url)
-    echo "选择配置文件：$(basename "$DOCKER_COMPOSE_URL")"
-    curl -L -o docker-compose.yml "$DOCKER_COMPOSE_URL"
-    echo "docker-compose.yml 下载完成"
-  fi
-
-  read -p "确认卸载面板吗？此操作将停止并删除所有容器和数据 (y/N): " confirm
-  if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
+  local confirm="" marker=".flux-panel-uninstall-pending"
+  read -r -p "卸载面板并删除容器、数据卷、配置及 flux-panel 命令？已导出的 SQL 备份将保留。(y/N): " confirm || return 0
+  if [[ "$confirm" != [yY] ]]; then
     echo "取消卸载"
     return 0
   fi
 
-  echo "停止并删除容器、镜像、卷..."
-  $DOCKER_CMD down --rmi all --volumes --remove-orphans
-  echo "删除配置文件..."
-  rm -f docker-compose.yml .env database/install.sql database/update.sql
-  rmdir database 2>/dev/null || true
-  echo "卸载完成"
+  if [[ -f docker-compose.yml && -f .env ]]; then
+    check_docker existing || return 1
+    $DOCKER_CMD down --rmi all --volumes --remove-orphans || return 1
+    local remaining
+    remaining=$(docker volume ls --format '{{.Name}}') || return 1
+    if grep -Exq 'mysql_data|backend_logs' <<< "$remaining"; then
+      echo "面板数据卷仍存在，请检查是否被其他容器占用后重试。" >&2
+      return 1
+    fi
+    remaining=$(docker ps -a --format '{{.Names}}') || return 1
+    if grep -Exq 'gost-mysql|springboot-backend|vite-frontend' <<< "$remaining"; then
+      echo "面板容器仍存在，卸载中止。" >&2
+      return 1
+    fi
+    remaining=$(docker network ls --format '{{.Name}}') || return 1
+    if grep -Fxq 'gost-network' <<< "$remaining"; then
+      echo "面板网络仍存在，请检查占用后重试。" >&2
+      return 1
+    fi
+    mkdir -p -- "$marker" || return 1
+  fi
+  rm -f -- docker-compose.yml .env database/install.sql database/update.sql || return 1
+  if [[ -d database && -z "$(ls -A database)" ]]; then
+    rmdir database || return 1
+  fi
+  # 安装入口固定命令位置；直接从源码运行时保留源码。
+  if [[ -n "${installed_panel_command:-}" && "${BASH_SOURCE[0]}" -ef "$installed_panel_command" ]]; then
+    rm -- "$installed_panel_command" || return 1
+  fi
+  rmdir -- "$marker" || return 1
+  echo "面板卸载完成，已保留导出的 SQL 备份。"
 }
 
-# 主逻辑
-main() {
-
-  # 显示交互式菜单
+control_panel_containers() {
+  local label target choice service=""
+  local -a action
+  case "$1" in
+    8) action=(up -d); label="启动" ;;
+    9) action=(stop); label="停止" ;;
+    10) action=(restart); label="重启" ;;
+  esac
+  echo "请选择要${label}的容器："
   while true; do
-    show_menu
-    read -p "请输入选项 (1-5): " choice
-
-    case $choice in
-      1)
-        install_panel
-        delete_self
-        exit 0
-        ;;
-      2)
-        update_panel
-        delete_self
-        exit 0
-        ;;
-      3)
-        uninstall_panel
-        delete_self
-        exit 0
-        ;;
-      4)
-        export_migration_sql
-        delete_self
-        exit 0
-        ;;
-      5)
-        echo "退出脚本"
-        delete_self
-        exit 0
-        ;;
-      *)
-        echo "无效选项，请输入 1-5"
-        echo ""
-        ;;
+    printf '%s\n' '1. 全部服务' '2. 前端 (frontend)' '3. 后端 (backend)' '4. 数据库 (mysql)' '5. 返回主菜单'
+    read -r -p "请输入选项[1-5]:" choice || return 0
+    case "$choice" in
+      1) target="全部服务"; break ;;
+      2) target="前端"; service=frontend; break ;;
+      3) target="后端"; service=backend; break ;;
+      4) target="数据库"; service=mysql; break ;;
+      5|"") return 0 ;;
+      *) echo "无效选项，请输入 1-5" ;;
     esac
+  done
+  check_docker existing || return 1
+  if [[ -n "$service" ]]; then
+    if [[ "$1" == 8 ]]; then
+      action+=(--no-deps)
+    fi
+    action+=("$service")
+  fi
+  if $DOCKER_CMD "${action[@]}"; then
+    echo "${target}：${label}命令执行完成。"
+  else
+    echo "${target}：${label}失败，可通过选项 5 查看状态或选项 7 查看日志。" >&2
+    return 1
+  fi
+}
+
+enter_panel_container() {
+  local choice service
+  while true; do
+    printf '%s\n' '1. 前端 (frontend)' '2. 后端 (backend)' '3. 数据库 (mysql)' '4. 返回主菜单'
+    read -r -p "请输入选项[1-4]:" choice || return 0
+    case "$choice" in
+      1) service=frontend ;;
+      2) service=backend ;;
+      3) service=mysql ;;
+      4|"") return 0 ;;
+      *) echo "无效选项，请输入 1-4"; continue ;;
+    esac
+    echo "正在进入 $service 容器，输入 exit 返回主菜单。"
+    $DOCKER_CMD exec "$service" sh
+    return $?
   done
 }
 
-# 执行主函数
-main
+view_panel_logs() {
+  local choice lines ids id
+  local -a services=() options=(--timestamps)
+  while true; do
+    printf '%s\n' '1. 全部服务' '2. 前端 (frontend)' '3. 后端 (backend)' '4. 数据库 (mysql)' '5. 返回主菜单'
+    read -r -p "请输入选项[1-5]:" choice || return 0
+    case "$choice" in
+      1) break ;;
+      2) services=(frontend); break ;;
+      3) services=(backend); break ;;
+      4) services=(mysql); break ;;
+      5|"") return 0 ;;
+      *) echo "无效选项，请输入 1-5" ;;
+    esac
+  done
+  while true; do
+    printf '%s\n' '1. 最近 24 小时' '2. 完整日志' '3. 最后 N 行（每个容器）' '4. 返回主菜单'
+    read -r -p "请输入选项[1-4]:" choice || return 0
+    case "$choice" in
+      1)
+        # 旧版 docker-compose logs 无时间筛选；通过项目容器 ID 使用 Docker 的时间筛选。
+        ids=$($DOCKER_CMD ps -a -q "${services[@]}") || return 1
+        if [[ -z "$ids" ]]; then
+          echo "当前选择没有容器。"
+          return 0
+        fi
+        while IFS= read -r id; do
+          docker inspect --format '{{.Name}}' "$id" || return 1
+          docker logs --timestamps --since 24h "$id" || return 1
+        done <<< "$ids"
+        return 0
+        ;;
+      2) break ;;
+      3)
+        while true; do
+          read -r -p "请输入行数[1-10000]:" lines || return 0
+          [[ -n "$lines" ]] || return 0
+          if [[ "$lines" =~ ^[1-9][0-9]{0,4}$ ]] && (( lines <= 10000 )); then
+            options+=(--tail "$lines")
+            break
+          fi
+          echo "请输入 1 至 10000 之间的整数。"
+        done
+        break
+        ;;
+      4|"") return 0 ;;
+      *) echo "无效选项，请输入 1-4" ;;
+    esac
+  done
+  $DOCKER_CMD logs "${options[@]}" "${services[@]}"
+}
+
+edit_panel_ports() (
+  check_docker
+  local frontend backend value
+  frontend=$(sed -n 's/^FRONTEND_PORT=//p' .env)
+  backend=$(sed -n 's/^BACKEND_PORT=//p' .env)
+  [[ -n "$frontend" && -n "$backend" ]] || { echo ".env 缺少面板端口配置。" >&2; return 1; }
+  read -r -p "前端端口 [$frontend]: " value || return 1
+  frontend=${value:-$frontend}
+  read -r -p "后端端口 [$backend]: " value || return 1
+  backend=${value:-$backend}
+  for value in "$frontend" "$backend"; do
+    if [[ ! "$value" =~ ^[1-9][0-9]{0,4}$ ]] || (( value > 65535 )); then
+      echo "端口须为 1 至 65535 之间的整数。" >&2
+      return 1
+    fi
+  done
+  [[ "$frontend" != "$backend" ]] || { echo "前后端端口不能相同。" >&2; return 1; }
+  local stage
+  stage=$(mktemp -d ./.panel-ports.XXXXXX)
+  trap 'rm -rf -- "$stage"' EXIT
+  cp -p .env "$stage/original"
+  sed -e "s/^FRONTEND_PORT=.*/FRONTEND_PORT=$frontend/" -e "s/^BACKEND_PORT=.*/BACKEND_PORT=$backend/" "$stage/original" > "$stage/edited"
+  if cmp -s "$stage/original" "$stage/edited"; then
+    echo "端口未修改。"
+    return 0
+  fi
+  chmod 600 "$stage/edited"
+  $DOCKER_CMD --env-file "$stage/edited" config -q
+  mv "$stage/edited" .env
+  if ! $DOCKER_CMD up -d; then
+    mv "$stage/original" .env
+    echo "应用端口失败，已恢复原配置，正在恢复服务。" >&2
+    $DOCKER_CMD up -d
+    return 1
+  fi
+  echo "面板端口已更新。"
+)
+
+if [[ ${1:-} == install ]]; then
+  install_panel
+  exit
+fi
+
+while true; do
+  show_menu
+  read -r -p "请输入选项[1-11]:" choice || exit 0
+  case "$choice" in
+    11|"") exit 0 ;;
+    1|2|3|4|5|6|7|8|9|10)
+      if [[ ! -f docker-compose.yml || ! -f .env ]] && [[ "$choice" != 4 || ! -d .flux-panel-uninstall-pending ]]; then
+        echo "部署目录缺少 docker-compose.yml 或 .env：$PWD" >&2
+        case "$choice" in 8|9|10) continue ;; esac
+        exit 1
+      fi
+      case "$choice" in
+        1) update_panel ;;
+        2) edit_panel_ports ;;
+        3) export_migration_sql ;;
+        4) uninstall_panel ;;
+        5)
+          if check_docker existing; then
+            $DOCKER_CMD ps -a || echo "读取容器状态失败。" >&2
+          fi
+          continue
+          ;;
+        6)
+          if check_docker existing; then
+            enter_panel_container || echo "容器会话已结束（非零退出状态），可通过选项 5 查看运行状态。" >&2
+          fi
+          continue
+          ;;
+        7)
+          if check_docker existing; then
+            view_panel_logs || echo "读取容器日志失败。" >&2
+          fi
+          continue
+          ;;
+        8|9|10)
+          control_panel_containers "$choice" || continue
+          continue
+          ;;
+      esac
+      exit
+      ;;
+    *) echo "无效选项，请输入 1-11" ;;
+  esac
+done

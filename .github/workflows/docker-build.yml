@@ -79,9 +79,9 @@ jobs:
         run: |
           mkdir -p ./offline-${{ matrix.arch }}
           cp ./go-gost/gost-${{ matrix.arch }} ./offline-${{ matrix.arch }}/gost
-          cp ./offline.sh ./offline-${{ matrix.arch }}/offline.sh
-          chmod +x ./offline-${{ matrix.arch }}/gost ./offline-${{ matrix.arch }}/offline.sh
-          (cd ./offline-${{ matrix.arch }} && zip -j ../flux-panel-offline-${{ matrix.arch }}.zip gost offline.sh)
+          chmod +x ./offline-${{ matrix.arch }}/gost
+          (cd ./offline-${{ matrix.arch }} && zip -j ../flux-panel-offline-${{ matrix.arch }}.zip gost)
+          sha256sum ./go-gost/gost-${{ matrix.arch }} | cut -d' ' -f1 > ./go-gost/gost-${{ matrix.arch }}.sha256
 
       - name: Upload GOST binary to the Release
         uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # v2.11.5
@@ -91,55 +91,19 @@ jobs:
           tag: ${{ env.TAG }}
           overwrite: true
 
+      - name: Upload binary checksum
+        uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          file: ./go-gost/gost-${{ matrix.arch }}.sha256
+          tag: ${{ env.TAG }}
+          overwrite: true
+
       - name: Upload offline bundle to the Release
         uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # v2.11.5
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: ./flux-panel-offline-${{ matrix.arch }}.zip
-          tag: ${{ env.TAG }}
-          overwrite: true
-
-  # 校验链：面板命令校验 install.sh，install.sh 校验节点程序。要等两个架构的程序都上传后才能算出校验值
-  publish-node-scripts:
-    name: Publish Node Install Scripts
-    needs: build-gost
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    outputs:
-      install_sha256: ${{ steps.pin.outputs.install_sha256 }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.TAG }}
-
-      - name: Write release version and checksums into install.sh
-        id: pin
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          [[ "$TAG" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "tag 格式不支持: $TAG"; exit 1; }
-          mkdir -p ./release-node-scripts ./release-assets
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --clobber -D ./release-assets -p 'gost-amd64' -p 'gost-arm64'
-          AMD64_SHA=$(sha256sum ./release-assets/gost-amd64 | awk '{print $1}')
-          ARM64_SHA=$(sha256sum ./release-assets/gost-arm64 | awk '{print $1}')
-          sed -e "s/__RELEASE_TAG__/$TAG/" -e "s/__GOST_SHA256_AMD64__/$AMD64_SHA/" -e "s/__GOST_SHA256_ARM64__/$ARM64_SHA/" \
-            ./install.sh > ./release-node-scripts/install.sh
-          if grep -q '__RELEASE_TAG__\|__GOST_SHA256_' ./release-node-scripts/install.sh; then
-            echo "install.sh 里还有没替换的占位符"
-            exit 1
-          fi
-          cp ./offline.sh ./release-node-scripts/
-          echo "install_sha256=$(sha256sum ./release-node-scripts/install.sh | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-
-      - name: Upload node install scripts to the Release
-        uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # v2.11.5
-        with:
-          repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file_glob: true
-          file: ./release-node-scripts/*
           tag: ${{ env.TAG }}
           overwrite: true
 
@@ -180,7 +144,7 @@ jobs:
 
   build-java:
     name: Build & Push Spring Boot Backend
-    needs: publish-node-scripts
+    needs: build-gost
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -219,25 +183,24 @@ jobs:
       - name: Build and push Java Docker images
         env:
           DOCKER_USER: ${{ secrets.DOCKER_HUB_USERNAME }}
-          NODE_INSTALL_SHA256: ${{ needs.publish-node-scripts.outputs.install_sha256 }}
         run: |
           VERSION="$TAG"
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
             --push \
             --build-arg RELEASE_TAG="$TAG" \
-            --build-arg NODE_INSTALL_SHA256="$NODE_INSTALL_SHA256" \
+            --build-arg NODE_INSTALL_SHA256="$(sha256sum scripts/install.sh | cut -d' ' -f1)" \
             -t ${DOCKER_USER}/springboot-backend:latest \
             -t ${DOCKER_USER}/springboot-backend:${VERSION} \
             ./springboot-backend
 
-      - name: Collect panel scripts and config
+      - name: Collect panel configuration
         run: |
           mkdir -p ./release-panel-files
-          cp ./panel_install.sh ./docker-compose-v4.yml ./docker-compose-v6.yml ./release-panel-files/
+          cp ./docker-compose-v4.yml ./docker-compose-v6.yml ./release-panel-files/
           cp ./database/install.sql ./database/update.sql ./release-panel-files/
 
-      - name: Upload panel scripts and config to the Release
+      - name: Upload panel configuration to the Release
         uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # v2.11.5
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}

@@ -823,7 +823,9 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         boolean verified = isValidInstallPin(releaseTag, installScriptSha256);
         String releaseBase = "https://github.com/wyusgw/flux-panel/releases/"
                 + (verified ? "download/" + releaseTag : "latest/download");
-        String scriptUrl = releaseBase + "/install.sh";
+        String scriptBase = "https://raw.githubusercontent.com/wyusgw/flux-panel/refs/"
+                + (verified ? "tags/" + releaseTag : "heads/main") + "/scripts";
+        String scriptUrl = scriptBase + "/install.sh";
         // 自动探测路线：依次尝试多个加速镜像下载安装脚本，全部失败则回退到 GitHub 原始地址，
         // 适合大陆网络访问 GitHub 受限的服务器
         String[] mirrorPrefixes = {
@@ -836,7 +838,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         NodeSettingsSnapshot settings = NodeSettingsSnapshot.from(node);
         String installSettings = "GOST_INSTALL_SETTINGS=" + settings.revision() + "," + settings.http()
                 + "," + settings.tls() + "," + settings.socks() + "," + settings.ss();
-        String chmodAndRun = verifyScript + "chmod +x ./install.sh && " + installSettings + " ./install.sh"
+        String chmodAndRun = verifyScript + "chmod +x ./install.sh && " + (verified ? "FLUX_NODE_RELEASE=" + releaseTag + " " : "") + installSettings + " ./install.sh"
                 + " -a " + processedServerAddr   // 服务器地址
                 + " -s " + node.getSecret();     // 节点密钥
         Set<String> previousTokens = new LinkedHashSet<>(trafficSpoolAliases.previousTokens(node.getId()));
@@ -851,13 +853,13 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
 
         StringBuilder candidateUrls = new StringBuilder();
-        for (String prefix : mirrorPrefixes) {
+        for (String prefix : verified ? mirrorPrefixes : new String[0]) {
             candidateUrls.append("\"").append(prefix).append(scriptUrl).append("\" ");
         }
         candidateUrls.append("\"").append(scriptUrl).append("\"");
         String commandAuto = "(for u in " + candidateUrls
                 + "; do curl -fsSL \"$u\" -o ./install.sh && break; done) && " + chmodAndRun;
-        String commandOverseas = "curl -L " + scriptUrl + " -o ./install.sh && " + chmodAndRun;
+        String commandOverseas = "curl -fL " + scriptUrl + " -o ./install.sh && " + chmodAndRun;
 
         JSONObject result = new JSONObject();
         result.put("commandAuto", commandAuto);
@@ -868,7 +870,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         JSONObject downloadUrls = new JSONObject();
         downloadUrls.put("offlineAmd64", releaseBase + "/flux-panel-offline-amd64.zip");
         downloadUrls.put("offlineArm64", releaseBase + "/flux-panel-offline-arm64.zip");
-        downloadUrls.put("offlineScript", releaseBase + "/offline.sh");
+        downloadUrls.put("offlineScript", scriptBase + "/offline.sh");
         result.put("downloadUrls", downloadUrls);
 
         String offlineArgs = " -a \"" + processedServerAddr + "\" -s \"" + node.getSecret() + "\""
@@ -880,7 +882,9 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
 
     private static String buildOfflineCommand(String installSettings, String arguments) {
         String directory = "/run/flux-panel-offline";
-        return "unzip -d " + directory + " -o offline.zip gost offline.sh && "
+        return "unzip -d " + directory + " -o offline.zip gost && "
+                + "(if [ -f ./offline.sh ]; then install -m 700 ./offline.sh " + directory + "/offline.sh; "
+                + "else unzip -d " + directory + " -o offline.zip offline.sh; fi) && "
                 + installSettings + " bash " + directory + "/offline.sh" + arguments;
     }
 

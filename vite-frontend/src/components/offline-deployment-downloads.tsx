@@ -6,7 +6,7 @@ export interface OfflineDownloadUrls {
   offlineScript?: string;
 }
 
-const DEFAULT_OFFLINE_SCRIPT_URL = "https://github.com/wyusgw/flux-panel/releases/latest/download/offline.sh";
+const DEFAULT_OFFLINE_SCRIPT_URL = "https://raw.githubusercontent.com/wyusgw/flux-panel/refs/heads/main/scripts/offline.sh";
 
 const downloads = [
   { urlKey: "offlineAmd64", filename: "flux-panel-offline-amd64.zip", architecture: "x86_64" },
@@ -22,7 +22,7 @@ interface OfflineDeploymentDownloadsProps {
 export function OfflineDeploymentDownloads({ urls, onCopy }: OfflineDeploymentDownloadsProps) {
   return (
     <div className="space-y-1">
-      <p className="font-medium text-foreground">请按目标机器的架构下载离线包。</p>
+      <p className="font-medium text-foreground">请下载对应架构的离线包和 offline.sh。</p>
       <ul className="space-y-0.5">
         {downloads.map(({ urlKey, filename, architecture }) => {
           const url = urls?.[urlKey] || (urlKey === "offlineScript" ? DEFAULT_OFFLINE_SCRIPT_URL : undefined);

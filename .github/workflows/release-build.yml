@@ -113,26 +113,11 @@ jobs:
             CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -ldflags="-s -w -X main.buildTimestamp=$build_timestamp" -o "$bundle/gost"
             upx --best --lzma "$bundle/gost"
             upx -t "$bundle/gost"
-            install -m 755 ../offline.sh "$bundle/offline.sh"
-            zip -j "$archive" "$bundle/gost" "$bundle/offline.sh"
+            zip -j "$archive" "$bundle/gost"
             unzip -q "$archive" -d "$bundle/unpacked"
-            cmp "$bundle/offline.sh" "$bundle/unpacked/offline.sh"
-            bash -n "$bundle/unpacked/offline.sh"
+            test "$(unzip -Z1 "$archive")" = gost
             "$bundle/unpacked/gost" -V | grep -E "^gost [0-9]+\.[0-9]+\.[0-9]+\.$build_timestamp \([^ ]+ linux/$arch\)$"
           done
-
-      - name: Verify release installer checksum substitutions
-        run: |
-          amd64_sha=$(sha256sum "$RUNNER_TEMP/offline-amd64/gost" | cut -d ' ' -f 1)
-          arm64_sha=$(sha256sum "$RUNNER_TEMP/offline-arm64/gost" | cut -d ' ' -f 1)
-          installer="$RUNNER_TEMP/install.sh"
-          sed -e 's/__RELEASE_TAG__/ci-test/' \
-            -e "s/__GOST_SHA256_AMD64__/$amd64_sha/" \
-            -e "s/__GOST_SHA256_ARM64__/$arm64_sha/" install.sh > "$installer"
-          grep -Fx 'RELEASE_TAG="ci-test"' "$installer"
-          grep -Fx "GOST_SHA256_AMD64=\"$amd64_sha\"" "$installer"
-          grep -Fx "GOST_SHA256_ARM64=\"$arm64_sha\"" "$installer"
-          bash -n "$installer"
 
   deployment-config:
     name: Validate deployment files
@@ -152,8 +137,8 @@ jobs:
           BACKEND_PORT: 6365
           FRONTEND_PORT: 8080
         run: |
-          for script in install.sh offline.sh panel_install.sh; do
-            bash -n "$script"
+          for script in install.sh flux-node.sh offline.sh panel_install.sh flux-panel.sh; do
+            bash -n "scripts/$script"
           done
           for config in docker-compose-v4.yml docker-compose-v6.yml; do
             docker compose -f "$config" config --quiet

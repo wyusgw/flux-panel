@@ -97,7 +97,7 @@ class NodeProxyTest {
         ReflectionTestUtils.setField(service, "trafficSpoolAliases", aliases);
 
         JSONObject commands = (JSONObject) service.getInstallCommand(8L).getData();
-        assertEquals("https://github.com/wyusgw/flux-panel/releases/latest/download/offline.sh",
+        assertEquals("https://raw.githubusercontent.com/wyusgw/flux-panel/refs/heads/main/scripts/offline.sh",
                 commands.getJSONObject("downloadUrls").getString("offlineScript"));
         for (String key : List.of("commandAuto", "commandOverseas", "offlineCommand")) {
             String command = commands.getString(key);
@@ -106,7 +106,9 @@ class NodeProxyTest {
             assertFalse(command.contains("previous-secret"));
         }
         String offline = commands.getString("offlineCommand");
-        assertEquals("unzip -d /run/flux-panel-offline -o offline.zip gost offline.sh"
+        assertEquals("unzip -d /run/flux-panel-offline -o offline.zip gost"
+                + " && (if [ -f ./offline.sh ]; then install -m 700 ./offline.sh /run/flux-panel-offline/offline.sh; "
+                + "else unzip -d /run/flux-panel-offline -o offline.zip offline.sh; fi)"
                 + " && GOST_INSTALL_SETTINGS=120,1,0,0,1 bash /run/flux-panel-offline/offline.sh"
                 + " -a \"new-panel.invalid:8443\" -s \"current-secret\" -r " + String.join(",", previous), offline);
 
@@ -114,7 +116,7 @@ class NodeProxyTest {
         ReflectionTestUtils.setField(service, "installScriptSha256", "a".repeat(64));
         JSONObject urls = ((JSONObject) service.getInstallCommand(8L).getData()).getJSONObject("downloadUrls");
         String versionedBase = "https://github.com/wyusgw/flux-panel/releases/download/0.2.6/";
-        assertEquals(versionedBase + "offline.sh", urls.getString("offlineScript"));
+        assertEquals("https://raw.githubusercontent.com/wyusgw/flux-panel/refs/tags/0.2.6/scripts/offline.sh", urls.getString("offlineScript"));
         assertEquals(versionedBase + "flux-panel-offline-amd64.zip", urls.getString("offlineAmd64"));
         assertEquals(versionedBase + "flux-panel-offline-arm64.zip", urls.getString("offlineArm64"));
     }

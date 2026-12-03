@@ -1,4 +1,5 @@
 #!/bin/bash
+# Flux Panel node manager
 
 # 获取系统架构
 get_architecture() {
@@ -16,70 +17,39 @@ get_architecture() {
     esac
 }
 
-# 发布时由 CI 替换成实际版本和节点程序的校验值；直接从源码运行时保持占位符，不做校验
-RELEASE_TAG="__RELEASE_TAG__"
-GOST_SHA256_AMD64="__GOST_SHA256_AMD64__"
-GOST_SHA256_ARM64="__GOST_SHA256_ARM64__"
-
-# 构建下载地址：校验值只对应这个版本，所以要固定版本，不能用 latest
-build_download_url() {
-    local ARCH=$(get_architecture)
-    if [[ "$RELEASE_TAG" == __* ]]; then
-        echo "https://github.com/wyusgw/flux-panel/releases/latest/download/gost-${ARCH}"
-    else
-        echo "https://github.com/wyusgw/flux-panel/releases/download/${RELEASE_TAG}/gost-${ARCH}"
-    fi
-}
-
-# 校验下载的节点程序：程序可能来自第三方加速镜像，且以 root 运行，不一致就不能使用
-verify_download() {
-  local file="$1"
-  local expected
-  case "$(get_architecture)" in
-    arm64) expected="$GOST_SHA256_ARM64" ;;
-    *) expected="$GOST_SHA256_AMD64" ;;
-  esac
-  if [[ "$expected" == __* ]]; then
-    echo "警告：当前脚本没有校验值，跳过校验。"
-    return 0
-  fi
-  if ! command -v sha256sum >/dev/null 2>&1; then
-    echo "缺少 sha256sum，无法校验下载的文件。"
-    return 1
-  fi
-  local actual
-  actual=$(sha256sum "$file" | awk '{print $1}')
-  if [[ "$actual" != "$expected" ]]; then
-    echo "校验失败，已丢弃该文件。"
-    return 1
-  fi
-  return 0
-}
+# 安装或自更新时写入已选的发布标签。源码版使用 latest。
+RELEASE_TAG=""
 
 # GitHub 加速镜像列表，按顺序依次尝试，全部失败则回退到 GitHub 原始地址
 MIRROR_PREFIXES=("https://ghfast.top/" "https://gh-proxy.com/" "https://ghproxy.net/")
 
 # 下载地址
-RAW_DOWNLOAD_URL=$(build_download_url)
 INSTALL_DIR="/etc/gost"
 SERVICE_FILE="/etc/systemd/system/gost.service"
-COUNTRY=$(curl -s https://ipinfo.io/country)
+MENU_COMMAND="/usr/local/bin/flux-node"
 
 # 依次尝试镜像/原始地址下载，某个地址下载成功即停止
 download_with_fallback() {
   local output="$1"
-  local candidates=()
+  local candidates=() digest expected
+  local base="https://github.com/wyusgw/flux-panel/releases/latest/download"
+  [[ -z "$RELEASE_TAG" ]] || base="https://github.com/wyusgw/flux-panel/releases/download/$RELEASE_TAG"
+  local binary_url="$base/gost-$(get_architecture)"
+  expected=$(curl --proto '=https' --proto-redir '=https' -fsSL "$binary_url.sha256") || return 1
+  [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo "节点程序校验值无效。" >&2; return 1; }
 
-  if [ "$COUNTRY" = "CN" ]; then
+  local country
+  country=$(curl -fsS --max-time 5 https://ipinfo.io/country)
+  if [ "$country" = "CN" ]; then
     for prefix in "${MIRROR_PREFIXES[@]}"; do
-      candidates+=("${prefix}${RAW_DOWNLOAD_URL}")
+      candidates+=("${prefix}${binary_url}")
     done
   fi
-  candidates+=("$RAW_DOWNLOAD_URL")
+  candidates+=("$binary_url")
 
   for url in "${candidates[@]}"; do
     echo "尝试从以下地址下载: $url"
-    if curl -fL "$url" -o "$output" && [[ -s "$output" ]] && verify_download "$output"; then
+    if curl -fL "$url" -o "$output" && [[ -s "$output" ]] && digest=$(sha256sum "$output") && [[ "${digest%% *}" == "$expected" ]]; then
       return 0
     fi
     rm -f "$output"
@@ -89,27 +59,91 @@ download_with_fallback() {
 
 
 
+show_gost_status() {
+  local properties key value load="" active="" enabled=""
+  local runtime_label="无法查询" startup_label="无法查询"
+  if properties=$(systemctl show gost.service -p LoadState -p ActiveState -p UnitFileState 2>/dev/null); then
+    while IFS='=' read -r key value; do
+      case "$key" in
+        LoadState) load="$value" ;;
+        ActiveState) active="$value" ;;
+        UnitFileState) enabled="$value" ;;
+      esac
+    done <<< "$properties"
+
+    if [[ "$load" == not-found && "$active" == inactive ]]; then
+      runtime_label="未安装"
+      startup_label="不适用"
+    else
+      case "$active" in
+        active) runtime_label="运行中" ;;
+        inactive) runtime_label="已停止" ;;
+        failed) runtime_label="运行失败" ;;
+        activating) runtime_label="启动中" ;;
+        deactivating) runtime_label="停止中" ;;
+        reloading) runtime_label="重新加载中" ;;
+        ?*) runtime_label="$active" ;;
+      esac
+      case "$enabled" in
+        enabled) startup_label="已启用" ;;
+        disabled) startup_label="未启用" ;;
+        enabled-runtime) startup_label="仅本次启动有效" ;;
+        masked) startup_label="已屏蔽" ;;
+        masked-runtime) startup_label="本次启动已屏蔽" ;;
+        static) startup_label="静态服务（由依赖触发）" ;;
+        ?*) startup_label="$enabled" ;;
+      esac
+    fi
+  fi
+  printf 'GOST 运行状态：%s\n开机自启：%s\n' "$runtime_label" "$startup_label"
+}
+
 # 显示菜单
 show_menu() {
   echo "==============================================="
-  echo "              管理脚本"
+  echo "           Flux 节点管理菜单"
   echo "==============================================="
+  show_gost_status
   echo "请选择操作："
   echo "1. 安装"
-  echo "2. 更新"  
+  echo "2. 更新 GOST 节点程序"
   echo "3. 卸载"
-  echo "4. 退出"
+  echo "4. 更新管理脚本"
+  echo "5. 编辑节点配置"
+  echo "6. 查看节点日志"
+  echo "7. 启动节点"
+  echo "8. 停止节点"
+  echo "9. 重启节点"
+  echo "10. 退出"
   echo "==============================================="
 }
 
-# 删除脚本自身
-delete_self() {
-  echo ""
-  echo "操作已完成，正在清理脚本文件..."
-  SCRIPT_PATH="$(readlink -f "$0" 2>/dev/null || realpath "$0" 2>/dev/null || echo "$0")"
-  sleep 1
-  rm -f "$SCRIPT_PATH" && echo "脚本文件已删除" || echo "删除脚本文件失败"
-}
+# 只从项目正式发布地址更新菜单，保留发布脚本内固定的节点程序版本和校验值。
+update_menu_command() (
+  local latest tag url
+  latest=$(curl --proto '=https' --proto-redir '=https' -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/wyusgw/flux-panel/releases/latest) || return 1
+  tag=${latest##*/}
+  [[ "$latest" == "https://github.com/wyusgw/flux-panel/releases/tag/$tag" && "$tag" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+  url="https://raw.githubusercontent.com/wyusgw/flux-panel/refs/tags/$tag/scripts/flux-node.sh"
+  local staged
+  staged=$(mktemp "${MENU_COMMAND}.XXXXXX") || return 1
+  trap 'rm -f -- "$staged"' EXIT
+  if ! curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 10 --max-time 120 -o "$staged" "$url"; then
+    echo "下载管理脚本失败，已保留当前版本。" >&2
+    return 1
+  fi
+  if ! bash -n "$staged" || ! grep -Fqx '# Flux Panel node manager' "$staged"; then
+    echo "发布文件不是兼容的节点管理脚本，已保留当前版本。" >&2
+    return 1
+  fi
+  sed -i "s/^RELEASE_TAG=\"\"$/RELEASE_TAG=\"$tag\"/" "$staged" || return 1
+  if cmp -s "$staged" "$MENU_COMMAND"; then
+    echo "管理脚本已是最新发布版本。"
+    return 0
+  fi
+  chmod 755 "$staged" && mv -f -- "$staged" "$MENU_COMMAND" || return 1
+  echo "管理脚本已更新，输入 flux-node 即可打开新版菜单。"
+)
 
 # 检查并安装 tcpkill
 check_and_install_tcpkill() {
@@ -237,25 +271,6 @@ link_previous_traffic_spool() {
   mkdir -p -- "${aliases%/*}" && printf '%s\n' "$old_spool" >> "$aliases"
 }
 
-while getopts "a:s:p:r:" opt; do
-  case $opt in
-    a) SERVER_ADDR="$OPTARG" ;;
-    s) SECRET="$OPTARG" ;;
-    p) PROXY="$OPTARG" ;;
-    r) ROTATE_FROM="$OPTARG" ;;
-    *) echo "无效参数"; exit 1 ;;
-  esac
-done
-
-INSTALL_REVISION=""
-if [[ -n "${GOST_INSTALL_SETTINGS:-}" ]]; then
-  if [[ ! "$GOST_INSTALL_SETTINGS" =~ ^(0|[1-9][0-9]{0,18}),[01],[01],[01],[01]$ ]]; then
-    echo "面板安装设置格式不正确" >&2
-    exit 1
-  fi
-  IFS=, read -r INSTALL_REVISION INSTALL_HTTP INSTALL_TLS INSTALL_SOCKS INSTALL_SS <<< "$GOST_INSTALL_SETTINGS"
-fi
-
 prepare_install_files() {
   local CONFIG_FILE="$INSTALL_DIR/config.json" PROTOCOL_SETTINGS="" SETTINGS_REVISION=0
   local PREVIOUS_SECRET PREVIOUS_PROXY
@@ -340,7 +355,7 @@ backup_deployment_file() {
 
 start_gost_and_wait() {
   local pid
-  systemctl start gost || return 1
+  systemctl "${1:-start}" gost || return 1
   pid=$(systemctl show --property=MainPID gost) || return 1
   [[ "$pid" =~ ^MainPID=[1-9][0-9]*$ ]] || return 1
 
@@ -349,6 +364,23 @@ start_gost_and_wait() {
   systemctl is-active --quiet gost &&
     [[ "$(systemctl show --property=MainPID gost)" == "$pid" ]]
 }
+
+control_node_service() (
+  local action="$1" lock_dir="$INSTALL_DIR/.deploy-lock"
+  [[ -f "$SERVICE_FILE" ]] || { echo "未找到节点服务，请先安装 GOST。" >&2; return 1; }
+  mkdir -- "$lock_dir" || { echo "无法取得部署锁，请稍后重试。" >&2; return 1; }
+  trap 'rmdir -- "$lock_dir"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  if [[ "$action" == stop ]]; then
+    systemctl stop gost || return 1
+    [[ "$(systemctl show -p ActiveState gost)" == ActiveState=inactive ]] || return 1
+    echo "节点已停止。"
+  else
+    start_gost_and_wait "$action" || return 1
+    echo "节点已启动并正在运行。"
+  fi
+)
 
 rollback_deployment() {
   local failed=0 enable_failed=0 path saved
@@ -467,6 +499,81 @@ deploy_gost() (
   fi
 )
 
+# 编辑独立副本，在保存时复用部署锁和服务回滚流程。
+edit_node_config() (
+  local config="$INSTALL_DIR/config.json" editor="${VISUAL:-${EDITOR:-vi}}"
+  local mode=edit stage="" backup="" lock_dir="$INSTALL_DIR/.deploy-lock"
+  local previous_active=0 stop_attempted=0 restore_files=0 start_attempted=0 enable_attempted=0
+  local -a restore_paths=()
+
+  [[ -f "$config" ]] || { echo "找不到节点配置，请先安装 GOST。" >&2; return 1; }
+  command -v python3 >/dev/null || { echo "编辑配置需要 python3 校验 JSON。" >&2; return 1; }
+  umask 077
+  mkdir -- "$lock_dir" || { echo "无法取得 GOST 部署锁。" >&2; return 1; }
+  trap 'finish_deployment "$?"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  stage=$(mktemp -d "$INSTALL_DIR/.edit.XXXXXX") || return 1
+  backup="$stage/previous"
+  mkdir -- "$backup" && backup_deployment_file "$config" || return 1
+  cp -- "$backup/config.json" "$stage/config.json" || return 1
+  "$editor" "$stage/config.json" || return 1
+  if cmp -s "$backup/config.json" "$stage/config.json"; then
+    echo "配置未修改。"
+    return 0
+  fi
+
+  python3 - "$stage/config.json" <<'PYCONFIG' || return 1
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as source:
+        config = json.load(source)
+    if not isinstance(config, dict):
+        raise ValueError("配置必须是 JSON 对象")
+    for key in ("addr", "secret"):
+        if not isinstance(config.get(key), str) or not config[key].strip():
+            raise ValueError(f"{key} 必须是非空字符串")
+    if not isinstance(config.get("proxy", ""), str):
+        raise ValueError("proxy 必须是字符串")
+    for key in ("http", "tls", "socks", "ss"):
+        value = config.get(key, 0)
+        if type(value) is not int or value not in (0, 1):
+            raise ValueError(f"{key} 必须是 0 或 1")
+    revision = config.get("settingsRevision", 0)
+    if type(revision) is not int or not 0 <= revision < 2**63:
+        raise ValueError("settingsRevision 必须是非负的 64 位整数")
+except (ValueError, OSError) as error:
+    sys.exit(f"配置校验失败：{error}")
+PYCONFIG
+  chmod 600 "$stage/config.json" || return 1
+  local state
+  state=$(systemctl show -p ActiveState gost) || return 1
+  case "$state" in
+    ActiveState=active)
+      previous_active=1
+      stop_attempted=1
+      systemctl stop gost || return 1
+      ;;
+    ActiveState=inactive|ActiveState=failed) ;;
+    *) echo "服务状态正在变化或无法查询，请稍后重试。" >&2; return 1 ;;
+  esac
+  if ! cmp -s "$backup/config.json" "$config"; then
+    echo "节点配置在编辑期间已改变，请重新打开编辑。" >&2
+    return 1
+  fi
+  mv -f -- "$stage/config.json" "$config" || return 1
+  restore_files=1
+  if (( previous_active )); then
+    start_attempted=1
+    start_gost_and_wait || return 1
+    echo "配置已保存，GOST 已重新启动。"
+  else
+    echo "配置已保存，下次启动 GOST 时生效。"
+  fi
+)
+
 # 安装功能
 install_gost() {
   echo "开始安装 GOST..."
@@ -490,82 +597,149 @@ update_gost() {
 }
 
 # 卸载功能
-uninstall_gost() {
-  echo "开始卸载 GOST..."
-  
-  read -p "确认卸载 GOST 吗？此操作将删除所有相关文件 (y/N): " confirm
-  if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
+uninstall_gost() (
+  local confirm="" state fragment unit_status=0
+  local lock_dir="$INSTALL_DIR/.deploy-lock"
+  read -r -p "卸载 GOST 并删除节点配置、待补送流量及 flux-node 命令？(y/N): " confirm || return 0
+  if [[ "$confirm" != [yY] ]]; then
     echo "取消卸载"
     return 0
   fi
 
-  # 停止并禁用服务
-  if systemctl list-units --full -all | grep -Fq "gost.service"; then
-    echo "停止并禁用服务..."
-    systemctl stop gost 2>/dev/null
-    systemctl disable gost 2>/dev/null
+  mkdir -p -- "$INSTALL_DIR" || return 1
+  mkdir -- "$lock_dir" || { echo "无法取得部署锁，请等待当前操作结束。" >&2; return 1; }
+  trap 'rmdir -- "$lock_dir"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  state=$(systemctl show -p LoadState -p ActiveState -p FragmentPath gost.service) || unit_status=$?
+  if (( unit_status != 0 && unit_status != 4 )); then
+    echo "无法查询 GOST 服务状态，卸载中止。" >&2
+    return 1
   fi
-
-  # 删除服务文件
-  if [[ -f "/etc/systemd/system/gost.service" ]]; then
-    rm -f "/etc/systemd/system/gost.service"
-    echo "删除服务文件"
+  if ! grep -Fxq 'LoadState=not-found' <<< "$state" ||
+     ! grep -Fxq 'ActiveState=inactive' <<< "$state"; then
+    fragment=$(sed -n 's/^FragmentPath=//p' <<< "$state")
+    if [[ -n "$fragment" && "$fragment" != "$SERVICE_FILE" && ! "$fragment" -ef "$SERVICE_FILE" ]]; then
+      echo "gost.service 来自其他部署，卸载中止：$fragment" >&2
+      return 1
+    fi
+    systemctl stop gost.service || return 1
+    state=$(systemctl show -p ActiveState gost.service) || return 1
+    [[ "$state" == ActiveState=inactive ]] || { echo "GOST 尚未停止。" >&2; return 1; }
   fi
-
-  # 删除安装目录
-  if [[ -d "$INSTALL_DIR" ]]; then
-    rm -rf "$INSTALL_DIR"
-    echo "删除安装目录: $INSTALL_DIR"
+  if [[ -e "$SERVICE_FILE" || -L "$SERVICE_FILE" ]]; then
+    systemctl disable gost.service || return 1
+    rm -f -- "$SERVICE_FILE" || return 1
   fi
+  # 安装脚本的 WantedBy=multi-user.target；兼容旧卸载遗留的悬空链接。
+  local wants="${SERVICE_FILE%/*}/multi-user.target.wants/gost.service"
+  if [[ -L "$wants" && ! -e "$wants" ]]; then
+    rm -- "$wants" || return 1
+  fi
+  systemctl daemon-reload || return 1
+  find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name '.deploy-lock' -exec rm -rf -- {} + || return 1
+  rmdir -- "$lock_dir" || return 1
+  trap - EXIT
+  rmdir -- "$INSTALL_DIR" || return 1
+  rm -f -- "$MENU_COMMAND" || return 1
+  echo "节点服务、配置和管理命令已卸载。"
+)
 
-  # 重载 systemd
-  systemctl daemon-reload
-
-  echo "卸载完成"
+view_node_logs() {
+  local choice lines
+  local -a options=()
+  while true; do
+    printf '%s\n' '1. 最近 24 小时' '2. 完整日志' '3. 最后 N 行' '4. 返回主菜单'
+    read -r -p "请输入选项[1-4]:" choice || return 0
+    case "$choice" in
+      1) options=(--since "24 hours ago"); break ;;
+      2) break ;;
+      3)
+        while true; do
+          read -r -p "请输入行数[1-10000]:" lines || return 0
+          [[ -n "$lines" ]] || return 0
+          if [[ "$lines" =~ ^[1-9][0-9]{0,4}$ ]] && (( lines <= 10000 )); then
+            options=(-n "$lines")
+            break
+          fi
+          echo "请输入 1 至 10000 之间的整数。"
+        done
+        break
+        ;;
+      4|"") return 0 ;;
+      *) echo "无效选项，请输入 1-4" ;;
+    esac
+  done
+  journalctl -u gost.service --no-pager "${options[@]}"
 }
 
 # 主逻辑
 main() {
-  # 如果提供了命令行参数，直接执行安装
-  if [[ -n "$SERVER_ADDR" && -n "$SECRET" ]]; then
-    install_gost || exit $?
-    delete_self
-    exit 0
-  fi
-
   # 显示交互式菜单
   while true; do
     show_menu
-    read -p "请输入选项 (1-4): " choice
+    read -r -p "请输入选项[1-10]:" choice || return 0
 
     case $choice in
       1)
         install_gost || exit $?
-        delete_self
         exit 0
         ;;
       2)
         update_gost || exit $?
-        delete_self
         exit 0
         ;;
       3)
         uninstall_gost
-        delete_self
-        exit 0
+        return $?
         ;;
       4)
+        update_menu_command
+        return $?
+        ;;
+      5)
+        edit_node_config
+        return $?
+        ;;
+      6)
+        view_node_logs || echo "读取 GOST 服务日志失败。" >&2
+        ;;
+      7) control_node_service start || echo "启动失败，可通过选项 6 查看节点日志。" >&2 ;;
+      8) control_node_service stop || echo "停止失败，请检查节点状态。" >&2 ;;
+      9) control_node_service restart || echo "重启失败，可通过选项 6 查看节点日志。" >&2 ;;
+      10|"")
         echo "退出脚本"
-        delete_self
         exit 0
         ;;
       *)
-        echo "无效选项，请输入 1-4"
+        echo "无效选项，请输入 1-10"
         echo ""
         ;;
     esac
   done
 }
 
-# 执行主函数
-main
+if [[ ${1:-} == install ]]; then
+  shift
+  while getopts "a:s:p:r:" opt; do
+    case $opt in
+      a) SERVER_ADDR="$OPTARG" ;;
+      s) SECRET="$OPTARG" ;;
+      p) PROXY="$OPTARG" ;;
+      r) ROTATE_FROM="$OPTARG" ;;
+      *) echo "无效参数"; exit 1 ;;
+    esac
+  done
+
+  INSTALL_REVISION=""
+  if [[ -n "${GOST_INSTALL_SETTINGS:-}" ]]; then
+    if [[ ! "$GOST_INSTALL_SETTINGS" =~ ^(0|[1-9][0-9]{0,18}),[01],[01],[01],[01]$ ]]; then
+      echo "面板安装设置格式不正确" >&2
+      exit 1
+    fi
+    IFS=, read -r INSTALL_REVISION INSTALL_HTTP INSTALL_TLS INSTALL_SOCKS INSTALL_SS <<< "$GOST_INSTALL_SETTINGS"
+  fi
+  install_gost
+else
+  main
+fi

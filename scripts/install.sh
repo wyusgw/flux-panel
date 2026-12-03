@@ -1,0 +1,40 @@
+#!/bin/bash
+
+command_path="/usr/local/bin/flux-node"
+
+# 在下载和写入系统目录前检查安装参数，原样转交给节点安装流程。
+usage() {
+  echo "用法：bash install.sh [-a 面板地址] [-s 节点密钥] [-p 代理] [-r 旧凭证指纹]" >&2
+  exit 2
+}
+while getopts ":a:s:p:r:" opt; do
+  case "$opt" in
+    a|s|p|r) ;;
+    *) usage ;;
+  esac
+done
+(( OPTIND > $# )) || usage
+
+tag=${FLUX_NODE_RELEASE:-}
+if [[ -n "$tag" ]]; then
+  [[ "$tag" =~ ^[A-Za-z0-9._-]+$ ]] || exit 1
+  ref="refs/tags/$tag"
+else
+  branch=${FLUX_NODE_BRANCH:-main}
+  case "$branch" in main|beta) ;; *) echo "不支持的节点脚本分支" >&2; exit 1 ;; esac
+  ref="refs/heads/$branch"
+fi
+url="https://raw.githubusercontent.com/wyusgw/flux-panel/$ref/scripts/flux-node.sh"
+
+mkdir -p -- "${command_path%/*}" || exit 1
+[[ ! -d "$command_path" ]] || { echo "管理命令路径已被目录占用。" >&2; exit 1; }
+staged=$(mktemp "${command_path}.XXXXXX") || exit 1
+trap 'rm -f -- "$staged"' EXIT
+curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 10 --max-time 120 -o "$staged" "$url" || exit 1
+bash -n "$staged" && grep -Fqx '# Flux Panel node manager' "$staged" || exit 1
+if [[ -n "$tag" ]]; then
+  sed -i "s/^RELEASE_TAG=\"\"$/RELEASE_TAG=\"$tag\"/" "$staged" || exit 1
+fi
+chmod 755 "$staged" && mv -f -- "$staged" "$command_path" || exit 1
+echo "节点管理命令已安装，以后输入 flux-node 即可打开菜单。"
+exec "$command_path" install "$@"

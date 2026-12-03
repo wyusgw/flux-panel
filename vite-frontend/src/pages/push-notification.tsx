@@ -1,7 +1,7 @@
 import { HEADER_COLUMN_CLASS, HEADER_TABLE_CLASS_NAMES } from "@/components/table-header-filter";
 import { Collapse } from "@/components/collapse";
 import { InfoCircleFilled } from "@/components/ant-icons";
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -128,6 +128,7 @@ export default function PushNotificationPage() {
 
   // 发送记录
   const [logs, setLogs] = useState<TelegramLogRow[]>([]);
+  const latestLogRequest = useRef(0);
   const [logsLoading, setLogsLoading] = useState(false);
   const [logTypeFilter, setLogTypeFilter] = useState<string>('');
   const [logStatusFilter, setLogStatusFilter] = useState<string>('');
@@ -269,18 +270,21 @@ export default function PushNotificationPage() {
   };
 
   const loadLogs = async (type = logTypeFilter, status = logStatusFilter) => {
+    const request = ++latestLogRequest.current;
+    setLogs([]);
     setLogsLoading(true);
     try {
       const res = await getTelegramSendLogs({ type: type || undefined, status: status || undefined, limit: 100 });
+      if (request !== latestLogRequest.current) return;
       if (res.code === 0) {
         setLogs(res.data || []);
       } else {
         toast.error(res.msg || '获取发送记录失败');
       }
-    } catch (error) {
-      toast.error('获取发送记录失败');
+    } catch {
+      if (request === latestLogRequest.current) toast.error('获取发送记录失败');
     } finally {
-      setLogsLoading(false);
+      if (request === latestLogRequest.current) setLogsLoading(false);
     }
   };
 

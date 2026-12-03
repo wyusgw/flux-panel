@@ -21,24 +21,42 @@ interface BackendInfo {
 
 export default function HomePage() {
   const [announcement, setAnnouncement] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [announcementStatus, setAnnouncementStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [siteInfo, setSiteInfo] = useState<SiteInfo | null>(null);
   const [backendInfo, setBackendInfo] = useState<BackendInfo | null>(null);
 
-  useEffect(() => {
-    const loadAnnouncement = async () => {
-      try {
-        const response = await getConfigByName('site_announcement');
-        if (response.code === 0 && response.data?.value) {
-          setAnnouncement(response.data.value);
-        }
-      } catch (error) {
-        console.error('获取站点公告失败:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
+  const [backendError, setBackendError] = useState(false);
 
+  const loadAnnouncement = async () => {
+    setAnnouncementStatus('loading');
+    try {
+      const response = await getConfigByName('site_announcement');
+      if (response.code === 0 || response.msg === '配置不存在') {
+        setAnnouncement(response.data?.value || '');
+        setAnnouncementStatus('ready');
+      } else {
+        setAnnouncementStatus('error');
+      }
+    } catch {
+      setAnnouncementStatus('error');
+    }
+  };
+
+  const loadBackendInfo = async () => {
+    setBackendError(false);
+    try {
+      const response = await getBackendInfo();
+      if (response.code === 0 && response.data) {
+        setBackendInfo(response.data);
+      } else {
+        setBackendError(true);
+      }
+    } catch {
+      setBackendError(true);
+    }
+  };
+
+  useEffect(() => {
     const loadSiteInfo = async () => {
       try {
         const configs = await getCachedConfigs();
@@ -50,17 +68,6 @@ export default function HomePage() {
         });
       } catch (error) {
         console.error('获取站点信息失败:', error);
-      }
-    };
-
-    const loadBackendInfo = async () => {
-      try {
-        const response = await getBackendInfo();
-        if (response.code === 0 && response.data) {
-          setBackendInfo(response.data);
-        }
-      } catch (error) {
-        console.error('获取后端信息失败:', error);
       }
     };
 
@@ -81,11 +88,13 @@ export default function HomePage() {
             <h2 className="text-base font-semibold text-foreground">站点公告</h2>
           </CardHeader>
           <CardBody className="min-h-24 px-6 py-4">
-            {loading ? (
+            {announcementStatus === 'loading' ? (
               <div className="flex items-center gap-3 py-3 text-sm text-default-500">
                 <span className="animate-spin h-4 w-4 border-2 border-default-300 border-t-primary rounded-full" />
                 正在加载公告…
               </div>
+            ) : announcementStatus === 'error' ? (
+              <p role="alert">站点公告加载失败。<button className="text-primary" onClick={loadAnnouncement}>重试</button></p>
             ) : announcement ? (
               <AnnouncementContent value={announcement} className="text-base leading-7 text-foreground" />
             ) : (
@@ -111,9 +120,13 @@ export default function HomePage() {
             </pre>
           </AccordionItem>
           <AccordionItem key="backend-info" title="后端信息">
-            <pre className="text-xs font-mono text-default-600 bg-default-100 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-all">
-              {backendInfo ? JSON.stringify(backendInfo, null, 2) : '加载中...'}
-            </pre>
+            {backendError ? (
+              <p role="alert">后端信息加载失败。<button className="text-primary" onClick={loadBackendInfo}>重试</button></p>
+            ) : (
+              <pre className="text-xs font-mono text-default-600 bg-default-100 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-all">
+                {backendInfo ? JSON.stringify(backendInfo, null, 2) : '加载中...'}
+              </pre>
+            )}
           </AccordionItem>
         </Accordion>
       </section>

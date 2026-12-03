@@ -162,31 +162,39 @@ configure_docker_ipv6() {
 
   # 检查 Docker 配置文件
   if [ -f "$DOCKER_CONFIG" ]; then
-    # 检查是否已经配置了 IPv6
-    if grep -q '"ipv6"' "$DOCKER_CONFIG"; then
-      echo "Docker 已配置 IPv6 支持"
+    local updated stage
+    if command -v jq >/dev/null; then
+      updated=$($SUDO_CMD jq -s '
+        if length != 1 or (.[0] | type) != "object" then error("Docker 配置须为 JSON 对象")
+        else .[0] | select(.ipv6 != true) | .ipv6 = true | .["fixed-cidr-v6"] //= "fd00::/80" end
+      ' "$DOCKER_CONFIG") || return 1
+    elif command -v python3 >/dev/null; then
+      updated=$($SUDO_CMD python3 -c '
+import json, sys
+with open(sys.argv[1]) as config:
+    data = json.load(config)
+if data.get("ipv6") is not True:
+    data["ipv6"] = True
+    data.setdefault("fixed-cidr-v6", "fd00::/80")
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+' "$DOCKER_CONFIG") || return 1
     else
-      echo "更新 Docker 配置以启用 IPv6..."
-      # 备份原配置
-      $SUDO_CMD cp "$DOCKER_CONFIG" "${DOCKER_CONFIG}.backup"
+      echo "读取现有 Docker JSON 配置需要 jq 或 python3。" >&2
+      return 1
+    fi
+    if [[ -z "$updated" ]]; then
+      echo "Docker 已配置 IPv6 支持"
+      return 0
+    fi
 
-      # 使用 jq 或 sed 添加 IPv6 配置
-      if command -v jq &> /dev/null; then
-        $SUDO_CMD jq '. + {"ipv6": true, "fixed-cidr-v6": "fd00::/80"}' "$DOCKER_CONFIG" > /tmp/daemon.json && $SUDO_CMD mv /tmp/daemon.json "$DOCKER_CONFIG"
-      else
-        # 如果没有 jq，使用 sed
-        $SUDO_CMD sed -i 's/^{$/{\n  "ipv6": true,\n  "fixed-cidr-v6": "fd00::\/80",/' "$DOCKER_CONFIG"
-      fi
-
-      echo "重启 Docker 服务..."
-      if command -v systemctl &> /dev/null; then
-        $SUDO_CMD systemctl restart docker
-      elif command -v service &> /dev/null; then
-        $SUDO_CMD service docker restart
-      else
-        echo "请手动重启 Docker 服务"
-      fi
-      sleep 5
+    echo "更新 Docker 配置以启用 IPv6..."
+    $SUDO_CMD cp -p "$DOCKER_CONFIG" "${DOCKER_CONFIG}.backup" || return 1
+    stage=$($SUDO_CMD mktemp "${DOCKER_CONFIG}.XXXXXX") || return 1
+    if ! $SUDO_CMD cp -p "$DOCKER_CONFIG" "$stage" ||
+       ! printf '%s\n' "$updated" | $SUDO_CMD tee "$stage" > /dev/null ||
+       ! $SUDO_CMD mv "$stage" "$DOCKER_CONFIG"; then
+      $SUDO_CMD rm -f -- "$stage"
+      return 1
     fi
   else
     # 创建新的配置文件
@@ -197,16 +205,17 @@ configure_docker_ipv6() {
   "fixed-cidr-v6": "fd00::/80"
 }' | $SUDO_CMD tee "$DOCKER_CONFIG" > /dev/null
 
-    echo "重启 Docker 服务..."
-    if command -v systemctl &> /dev/null; then
-      $SUDO_CMD systemctl restart docker
-    elif command -v service &> /dev/null; then
-      $SUDO_CMD service docker restart
-    else
-      echo "请手动重启 Docker 服务"
-    fi
-    sleep 5
   fi
+
+  echo "重启 Docker 服务..."
+  if command -v systemctl &> /dev/null; then
+    $SUDO_CMD systemctl restart docker || return 1
+  elif command -v service &> /dev/null; then
+    $SUDO_CMD service docker restart || return 1
+  else
+    echo "请手动重启 Docker 服务"
+  fi
+  sleep 5
 }
 
 # 显示菜单
@@ -369,7 +378,15 @@ update_panel() {
   echo "下载最新配置文件..."
   DOCKER_COMPOSE_URL=$(get_docker_compose_url)
   echo "选择配置文件：$(basename "$DOCKER_COMPOSE_URL")"
-  curl -fL -o docker-compose.yml "$DOCKER_COMPOSE_URL"
+  (
+    local stage
+    stage=$(mktemp ./.panel-compose.XXXXXX) || exit 1
+    trap 'rm -f -- "$stage"' EXIT
+    cp -p docker-compose.yml "$stage" || exit 1
+    curl -fL -o "$stage" "$DOCKER_COMPOSE_URL" || exit $?
+    [[ -s "$stage" ]] && $DOCKER_CMD -f "$stage" config -q || exit 1
+    mv -f -- "$stage" docker-compose.yml
+  ) || return $?
   echo "下载完成"
 
   # 自动检测并配置 IPv6 支持
@@ -539,7 +556,7 @@ update_panel() {
 }
 
 # 导出数据库备份
-export_migration_sql() {
+export_migration_sql() (
   echo "开始导出数据库备份..."
 
   # 获取数据库配置信息
@@ -551,9 +568,9 @@ export_migration_sql() {
 
     # 从 .env 文件读取配置
     if [[ -f ".env" ]]; then
-      DB_NAME=$(grep "^DB_NAME=" .env | cut -d'=' -f2 2>/dev/null)
-      DB_PASSWORD=$(grep "^DB_PASSWORD=" .env | cut -d'=' -f2 2>/dev/null)
-      DB_USER=$(grep "^DB_USER=" .env | cut -d'=' -f2 2>/dev/null)
+      DB_NAME=$(grep "^DB_NAME=" .env | cut -d'=' -f2- 2>/dev/null)
+      DB_PASSWORD=$(grep "^DB_PASSWORD=" .env | cut -d'=' -f2- 2>/dev/null)
+      DB_USER=$(grep "^DB_USER=" .env | cut -d'=' -f2- 2>/dev/null)
 
       if [[ -n "$DB_NAME" && -n "$DB_PASSWORD" && -n "$DB_USER" ]]; then
         echo "从 .env 文件读取数据库配置成功"
@@ -570,18 +587,18 @@ export_migration_sql() {
     DB_INFO=$(docker exec springboot-backend env | grep "^DB_" 2>/dev/null || echo "")
 
     if [[ -n "$DB_INFO" ]]; then
-      DB_NAME=$(echo "$DB_INFO" | grep "^DB_NAME=" | cut -d'=' -f2)
-      DB_PASSWORD=$(echo "$DB_INFO" | grep "^DB_PASSWORD=" | cut -d'=' -f2)
-      DB_USER=$(echo "$DB_INFO" | grep "^DB_USER=" | cut -d'=' -f2)
+      DB_NAME=$(printf '%s\n' "$DB_INFO" | grep "^DB_NAME=" | cut -d'=' -f2-)
+      DB_PASSWORD=$(printf '%s\n' "$DB_INFO" | grep "^DB_PASSWORD=" | cut -d'=' -f2-)
+      DB_USER=$(printf '%s\n' "$DB_INFO" | grep "^DB_USER=" | cut -d'=' -f2-)
 
       echo "从容器环境变量读取数据库配置成功"
     else
       echo "无法从容器获取数据库配置，尝试从 .env 文件读取..."
 
       if [[ -f ".env" ]]; then
-        DB_NAME=$(grep "^DB_NAME=" .env | cut -d'=' -f2 2>/dev/null)
-        DB_PASSWORD=$(grep "^DB_PASSWORD=" .env | cut -d'=' -f2 2>/dev/null)
-        DB_USER=$(grep "^DB_USER=" .env | cut -d'=' -f2 2>/dev/null)
+        DB_NAME=$(grep "^DB_NAME=" .env | cut -d'=' -f2- 2>/dev/null)
+        DB_PASSWORD=$(grep "^DB_PASSWORD=" .env | cut -d'=' -f2- 2>/dev/null)
+        DB_USER=$(grep "^DB_USER=" .env | cut -d'=' -f2- 2>/dev/null)
 
         if [[ -n "$DB_NAME" && -n "$DB_PASSWORD" && -n "$DB_USER" ]]; then
           echo "从 .env 文件读取数据库配置成功"
@@ -614,36 +631,35 @@ export_migration_sql() {
     return 1
   fi
 
-  # 生成数据库备份文件
-  SQL_FILE="database_backup_$(date +%Y%m%d_%H%M%S).sql"
-  echo "导出数据库备份: $SQL_FILE"
+  local stage prefix sql_file suffix=0
+  stage=$(mktemp ./.panel-backup.XXXXXX) || return 1
+  trap 'rm -f -- "$stage"' EXIT
+  prefix="database_backup_$(date +%Y%m%d_%H%M%S)"
 
-  # 使用 mysqldump 导出数据库
   echo "正在导出数据库..."
-  if docker exec gost-mysql mysqldump -u "$DB_USER" -p"$DB_PASSWORD" --single-transaction --routines --triggers "$DB_NAME" > "$SQL_FILE" 2>/dev/null; then
-    echo "数据库导出成功"
-  else
+  if ! docker exec gost-mysql mysqldump -u "$DB_USER" -p"$DB_PASSWORD" --single-transaction --routines --triggers "$DB_NAME" > "$stage" 2>/dev/null; then
     echo "使用用户密码失败，尝试root密码..."
-    if docker exec gost-mysql mysqldump -u root -p"$DB_PASSWORD" --single-transaction --routines --triggers "$DB_NAME" > "$SQL_FILE" 2>/dev/null; then
-      echo "数据库导出成功"
-    else
+    if ! docker exec gost-mysql mysqldump -u root -p"$DB_PASSWORD" --single-transaction --routines --triggers "$DB_NAME" > "$stage" 2>/dev/null; then
       echo "数据库导出失败"
-      rm -f "$SQL_FILE"
       return 1
     fi
   fi
+  [[ -s "$stage" ]] || { echo "导出的文件为空"; return 1; }
 
-  # 检查文件大小
-  if [[ -f "$SQL_FILE" ]] && [[ -s "$SQL_FILE" ]]; then
-    FILE_SIZE=$(du -h "$SQL_FILE" | cut -f1)
-    echo "文件位置: $(pwd)/$SQL_FILE"
-    echo "文件大小: $FILE_SIZE"
-  else
-    echo "导出的文件为空或不存在"
-    rm -f "$SQL_FILE"
-    return 1
-  fi
-}
+  # ln 原子发布完整备份；并发导出时只有一个进程能取得同一文件名。
+  sql_file="$prefix.sql"
+  while [[ -e "$sql_file" || -L "$sql_file" ]] || ! ln "$stage" "$sql_file" 2>/dev/null; do
+    if [[ ! -e "$sql_file" && ! -L "$sql_file" ]]; then
+      echo "无法保存备份：$sql_file" >&2
+      return 1
+    fi
+    suffix=$((suffix + 1))
+    sql_file="${prefix}_${suffix}.sql"
+  done
+  echo "数据库导出成功"
+  echo "文件位置: $PWD/$sql_file"
+  echo "文件大小: $(du -h "$sql_file" | cut -f1)"
+)
 
 
 # Compose V2 在展开的配置中输出项目名。V1 通过同一部署目录读取

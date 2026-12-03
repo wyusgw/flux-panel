@@ -12,7 +12,7 @@ import { Input } from "@heroui/input";
 import { Textarea } from "@heroui/input";
 import { Tooltip } from "@heroui/tooltip";
 import { Select, SelectItem } from "@heroui/select";
-import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@heroui/modal";
+import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from "@heroui/table";
 import type { SortDescriptor } from "@heroui/table";
 import { TablePagination } from "@/components/table-pagination";
@@ -1839,7 +1839,7 @@ export default function ForwardPage() {
 
   return (
 
-      <div className="management-page px-4 lg:px-6 py-5 lg:py-6 forward-page">
+      <div className={`management-page pl-4 lg:pl-6 py-5 lg:py-6 forward-page ${isMobile ? "pr-4" : "pr-16"}`}>
         <Card className="management-table-card max-w-[1600px] mx-auto">
         {/* 页面头部：标题与搜索/刷新放在同一行，统计数据紧跟其后 */}
         <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
@@ -2776,15 +2776,15 @@ export default function ForwardPage() {
           <ModalContent>
             {(onClose) => (
               <>
-                <ModalBody className="pt-6 pb-2">
-                  <div className="flex items-start gap-3">
+                <ModalHeader className="items-start gap-3">
                     <svg className="w-6 h-6 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                       <circle cx="12" cy="12" r="11" fill="#6f9bff" />
                       <circle cx="12" cy="7.4" r="1.5" fill="#15161a" />
                       <rect x="10.7" y="10.2" width="2.6" height="7.6" rx="1.3" fill="#15161a" />
                     </svg>
                     <p className="text-sm font-medium text-foreground pt-0.5">统计数据，流量不计倍率。</p>
-                  </div>
+                </ModalHeader>
+                <ModalBody className="pb-2">
                   {dailyFlowLoading ? (
                     <div className="flex items-center justify-center py-6"><Spinner size="sm" /></div>
                   ) : (

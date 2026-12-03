@@ -2,7 +2,7 @@ import { AnnouncementContent } from "@/components/announcement-content";
 import { EmptyState } from "@/components/empty-state";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
-import { Modal, ModalContent, ModalHeader, ModalBody } from "@heroui/modal";
+import { Modal, ModalContent, ModalHeader, ModalBody } from "@/components/draggable-modal";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from 'react-hot-toast';

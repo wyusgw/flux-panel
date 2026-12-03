@@ -14,7 +14,7 @@ import {
   TableRow,
   TableCell
 } from "@heroui/table";
-import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@heroui/modal";
+import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Dropdown, DropdownTrigger, DropdownMenu, DropdownItem } from "@heroui/dropdown";
 import { Chip } from "@heroui/chip";
 import { Spinner } from "@heroui/spinner";

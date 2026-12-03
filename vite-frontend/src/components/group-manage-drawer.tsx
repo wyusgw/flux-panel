@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
-import { Modal, ModalBody, ModalContent, ModalHeader } from "@heroui/modal";
+import { Modal, ModalBody, ModalContent, ModalHeader } from "@/components/draggable-modal";
 
 import { CloseOutlined } from "@/components/ant-icons";
 import { EmptyState } from "@/components/empty-state";

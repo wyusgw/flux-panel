@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from '@heroui/modal';
+import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from '@/components/draggable-modal';
 import { Button } from '@heroui/button';
 import { ToastErrorIcon, ToastInfoIcon } from '@/components/toast-icons';
 

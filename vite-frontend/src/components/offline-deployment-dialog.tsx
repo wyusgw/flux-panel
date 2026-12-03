@@ -1,5 +1,5 @@
 import { Button } from "@heroui/button";
-import { Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from "@heroui/modal";
+import { Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from "@/components/draggable-modal";
 import { InfoCircleFilled } from "@/components/ant-icons";
 import { CopyableCommand } from "@/components/copyable-command";
 import { OfflineDeploymentDownloads, type OfflineDownloadUrls } from "@/components/offline-deployment-downloads";

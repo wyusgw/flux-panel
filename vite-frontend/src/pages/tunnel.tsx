@@ -93,7 +93,18 @@ const FLOW_OPTIONS = [
   { value: '1', label: '单向计算' },
   { value: '2', label: '双向计算' },
 ];
-const STATUS_OPTIONS = ['正常', '未同步', '禁用', '未知'].map(label => ({ value: label, label }));
+const statusStyles = {
+  在线: 'text-success border-success/40 bg-success/10',
+  离线: 'text-danger border-danger/40 bg-danger/10',
+  禁用: 'text-default-500 border-default-300 bg-default-100',
+  未知: 'text-warning border-warning/40 bg-warning/10',
+};
+type TunnelStatus = keyof typeof statusStyles;
+const STATUS_OPTIONS = Object.keys(statusStyles).map(label => ({ value: label, label }));
+
+function StatusTag({ status }: { status: TunnelStatus }) {
+  return <span className={`inline-flex items-center h-5 px-1.5 rounded border text-xs leading-none whitespace-nowrap ${statusStyles[status]}`}>{status}</span>;
+}
 const NO_NODE = 'no-node';
 
 const getExitNodeId = (tunnel: Tunnel) => tunnel.type === 1 ? tunnel.inNodeId : tunnel.outNodeId;
@@ -407,15 +418,15 @@ export default function TunnelPage() {
   };
 
   // 获取状态显示
-  const getStatusDisplay = (tunnel: Tunnel) => {
-    if (tunnel.status === 0) return { text: '禁用', className: 'text-default-500' };
-    if (tunnel.status !== 1 || nodeList === null) return { text: '未知', className: 'text-warning-600' };
+  const getStatusDisplay = (tunnel: Tunnel): TunnelStatus => {
+    if (tunnel.status === 0) return '禁用';
+    if (tunnel.status !== 1 || nodeList === null) return '未知';
 
     const entryOffline = nodesById.get(tunnel.inNodeId)?.status !== 1;
     const exitOffline = tunnel.type === 2 &&
       (tunnel.outNodeId == null || nodesById.get(tunnel.outNodeId)?.status !== 1);
-    if (entryOffline || exitOffline) return { text: '未同步', className: 'text-default-500' };
-    return { text: '正常', className: 'text-success-600' };
+    if (entryOffline || exitOffline) return '离线';
+    return '在线';
   };
 
   // 获取类型显示
@@ -469,7 +480,7 @@ export default function TunnelPage() {
     && matchesOption('entry', tunnel.inNodeId)
     && matchesOption('exit', getExitNodeId(tunnel))
     && matchesOption('flow', tunnel.flow)
-    && matchesOption('status', getStatusDisplay(tunnel).text)
+    && matchesOption('status', getStatusDisplay(tunnel))
   );
   if (sortDescriptor) {
     const direction = sortDescriptor.direction === 'descending' ? -1 : 1;
@@ -595,7 +606,7 @@ export default function TunnelPage() {
                           </TableCell>
                           <TableCell>{formatFlow(tunnel.usedFlow || 0)}</TableCell>
                           <TableCell>
-                            <span className={`whitespace-nowrap text-sm ${statusDisplay.className}`}>{statusDisplay.text}</span>
+                            <StatusTag status={statusDisplay} />
                           </TableCell>
                           <TableCell>
                             <div className="flex justify-end items-center gap-1">
@@ -742,13 +753,7 @@ export default function TunnelPage() {
                         >
                           <div className="flex items-center justify-between">
                             <span>{node.name}</span>
-                            <Chip 
-                              color={node.status === 1 ? 'success' : 'danger'} 
-                              variant="light" 
-                              size="sm"
-                            >
-                              {node.status === 1 ? '在线' : '离线'}
-                            </Chip>
+                            <StatusTag status={node.status === 1 ? '在线' : '离线'} />
                           </div>
                         </SelectItem>
                       ))}
@@ -850,13 +855,7 @@ export default function TunnelPage() {
                               <div className="flex items-center justify-between">
                                 <span>{node.name}</span>
                                 <div className="flex items-center gap-2">
-                                  <Chip
-                                    color={node.status === 1 ? 'success' : 'danger'}
-                                    variant="light"
-                                    size="sm"
-                                  >
-                                    {node.status === 1 ? '在线' : '离线'}
-                                  </Chip>
+                                  <StatusTag status={node.status === 1 ? '在线' : '离线'} />
                                   {form.inNodeId === node.id && (
                                     <Chip color="warning" variant="light" size="sm">
                                       已选为入口

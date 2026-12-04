@@ -192,6 +192,23 @@ interface DeviceGroupOption {
   directForwardMode?: number;
 }
 
+const MAX_RULE_NAME_LENGTH = 50;
+const COPY_NAME_SUFFIX = ' - 副本';
+
+const ruleNameError = (name: string): string | undefined => {
+  if (!name) return '名称不能为空';
+  if (name.length < 2 || name.length > MAX_RULE_NAME_LENGTH) {
+    return `转发名称长度应在2-${MAX_RULE_NAME_LENGTH}个字符之间`;
+  }
+};
+
+const copyRuleName = (name: string): string => {
+  // 截断时保留完整的 Unicode 码点。
+  const prefix = name.trim().slice(0, MAX_RULE_NAME_LENGTH - COPY_NAME_SUFFIX.length)
+    .replace(/[\uD800-\uDBFF]$/, '');
+  return prefix + COPY_NAME_SUFFIX;
+};
+
 // 入口设备组设置了「限制出口」（英文逗号分隔的出口设备组 ID）时，只能选择列表内的出口；为空表示不限制
 const isOutAllowedForEntry = (entry: DeviceGroupOption | undefined, outId: number): boolean => {
   const allowed = (entry?.allowedOutGroupIds || '').split(',').map(s => s.trim()).filter(Boolean);
@@ -669,12 +686,9 @@ export default function ForwardPage() {
   const validateForm = (): boolean => {
     const newErrors: {[key: string]: string} = {};
     
-    if (!form.name.trim()) {
-      newErrors.name = '名称不能为空';
-    } else if (form.name.length < 2 || form.name.length > 50) {
-      newErrors.name = '转发名称长度应在2-50个字符之间';
-    }
-    
+    const nameError = ruleNameError(form.name.trim());
+    if (nameError) newErrors.name = nameError;
+
     if (entryMode === 'tunnel') {
       if (!form.tunnelId) {
         newErrors.tunnelId = '关联隧道不能为空';
@@ -852,8 +866,9 @@ export default function ForwardPage() {
     }
     // 只有多个目标、轮询 / 随机策略时权重才有意义
     if (addresses.length <= 1 || !strategySupportsWeights(strategy)) weights = '';
-    const name = json.name !== undefined ? String(json.name).trim() : forward.name;
-    if (!name) return { error: 'name 不能为空' };
+    const name = json.name !== undefined ? String(json.name).trim() : forward.name.trim();
+    const nameError = ruleNameError(name);
+    if (nameError) return { error: nameError };
 
     const num = (key: string) => (json[key] != null ? json[key] : 0);
     return {
@@ -979,7 +994,7 @@ export default function ForwardPage() {
         const updateData = {
           id: form.id,
           userId: form.userId,
-          name: form.name,
+          name: form.name.trim(),
           ...entryFields,
           inPort: form.inPort,
           remoteAddr: processedRemoteAddr,
@@ -998,7 +1013,7 @@ export default function ForwardPage() {
         // 创建时不需要id和userId（后端会自动设置为当前登录用户）；
         // 管理员代用户创建时（isImpersonating）需显式带上目标用户ID
         const createData = {
-          name: form.name,
+          name: form.name.trim(),
           ...(isImpersonating ? { userId: impersonateUserId } : {}),
           ...entryFields,
           inPort: form.inPort,
@@ -1421,11 +1436,13 @@ export default function ForwardPage() {
           [remoteAddr, name, inPort] = parts;
         }
         
-        if (!remoteAddr.trim() || !name.trim()) {
+        name = name.trim();
+        const nameError = ruleNameError(name);
+        if (!remoteAddr.trim() || nameError) {
           setImportResults(prev => [{
             line,
             success: false,
-            message: '目标地址和转发名称不能为空'
+            message: nameError || '目标地址不能为空'
           }, ...prev]);
           continue;
         }
@@ -1477,7 +1494,7 @@ export default function ForwardPage() {
             ...jsonOverrides,
             ...rowOptions,
             ...(isImpersonating ? { userId: impersonateUserId } : {}),
-            name: name.trim(),
+            name,
             ...entryFields,
             inPort: portNumber,
             remoteAddr: remoteAddr.trim(),
@@ -1492,7 +1509,7 @@ export default function ForwardPage() {
               line,
               success: true,
               message,
-              forwardName: name.trim()
+              forwardName: name
             }, ...prev]);
           } else {
             setImportResults(prev => [{
@@ -1708,7 +1725,7 @@ export default function ForwardPage() {
     setIsEdit(false);
     setAdvancedOpen(false);
     setForm({
-      name: `${forward.name} - 副本`,
+      name: copyRuleName(forward.name),
       tunnelId: forward.tunnelId,
       inPort: null,
       remoteAddr: forward.remoteAddr.split(',').join('\n'),

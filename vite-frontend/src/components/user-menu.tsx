@@ -69,16 +69,15 @@ const ChipMenu = ({
           <span className="truncate">{label}</span>
         </button>
       ) : (
-        <div
+        <button type="button"
           className={`user-chip-name is-static${nameActive ? ' is-active' : ''}`}
           title={label}
-          tabIndex={0}
           onPointerDown={() => { setOpen(false); setNameActive(true); }}
           onFocus={() => { setOpen(false); setNameActive(true); }}
           onBlur={() => setNameActive(false)}
         >
           <span className="truncate">{label}</span>
-        </div>
+        </button>
       )}
       <div
         className="user-chip-menu"

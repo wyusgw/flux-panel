@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
@@ -50,6 +50,7 @@ interface RuleSearchModalProps {
 }
 
 export const RuleSearchModal = ({ isOpen, onOpenChange, title, filters, deviceGroups, loading, onConfirm }: RuleSearchModalProps) => {
+  const formId = useId();
   const [draft, setDraft] = useState(filters);
 
   // 每次打开都从已生效的条件开始，取消后不保留没有确定的修改
@@ -66,8 +67,8 @@ export const RuleSearchModal = ({ isOpen, onOpenChange, title, filters, deviceGr
           <>
             <ModalHeader>{title}</ModalHeader>
             <ModalBody className="py-0">
-              <div className="dialog-form space-y-3" onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') onConfirm(draft); }}>
-                <Input labelPlacement="outside-top" size="sm" autoComplete="off" autoFocus label="规则名称 (模糊)" variant="bordered" value={draft.name} onChange={(e) => setDraft(prev => ({ ...prev, name: e.target.value }))} />
+              <form id={formId} className="dialog-form space-y-3" onSubmit={(event) => { event.preventDefault(); onConfirm(draft); }}>
+                <Input labelPlacement="outside-top" size="sm" autoComplete="off" label="规则名称 (模糊)" variant="bordered" value={draft.name} onChange={(e) => setDraft(prev => ({ ...prev, name: e.target.value }))} />
                 <Select labelPlacement="outside-top" size="sm" label="入口" variant="bordered" listboxProps={{ emptyContent: <EmptyState compact /> }} selectedKeys={draft.inId ? [draft.inId] : []} onSelectionChange={(keys) => setDraft(prev => ({ ...prev, inId: pickKey(keys) }))}>
                   {deviceGroups.filter(g => g.direction === 'inbound' || g.direction === 'both').map(g => <SelectItem key={String(g.id)}>{g.name}</SelectItem>)}
                 </Select>
@@ -76,11 +77,11 @@ export const RuleSearchModal = ({ isOpen, onOpenChange, title, filters, deviceGr
                 </Select>
                 <Input labelPlacement="outside-top" size="sm" autoComplete="off" label="监听端口 (精确)" variant="bordered" value={draft.port} onChange={(e) => setDraft(prev => ({ ...prev, port: e.target.value }))} />
                 <Input labelPlacement="outside-top" size="sm" autoComplete="off" label="目标地址或端口 (模糊)" variant="bordered" value={draft.target} onChange={(e) => setDraft(prev => ({ ...prev, target: e.target.value }))} />
-              </div>
+              </form>
             </ModalBody>
             <ModalFooter>
               <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
-              <Button size="sm" color="primary" className="dialog-btn" isLoading={loading} onPress={() => onConfirm(draft)}>确定</Button>
+              <Button size="sm" color="primary" className="dialog-btn" isLoading={loading} type="submit" form={formId}>确定</Button>
             </ModalFooter>
           </>
         )}

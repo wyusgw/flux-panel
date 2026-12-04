@@ -114,7 +114,7 @@ export function ThirdPartyCaptcha({ provider, siteKey, onToken, onCancel, onErro
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
-      <div className="absolute inset-0 bg-black/60 dark:bg-black/80 backdrop-blur-sm captcha-backdrop-enter" onClick={onCancel} />
+      <button type="button" aria-label="取消验证" className="absolute inset-0 bg-black/60 dark:bg-black/80 backdrop-blur-sm captcha-backdrop-enter" onClick={onCancel} />
       <div ref={containerRef} className="relative flex justify-center" />
     </div>
   );

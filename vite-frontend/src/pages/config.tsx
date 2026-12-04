@@ -990,7 +990,7 @@ export default function ConfigPage() {
               <div className="payment-json-editor">
                 <pre ref={paymentJsonGutter} className="payment-json-gutter" aria-hidden="true">{paymentJsonDraft.split('\n').map((_, index) => index + 1).join('\n')}</pre>
                 <textarea aria-label="支付设置 JSON" aria-invalid={!!paymentJsonError} aria-describedby={paymentJsonError ? 'payment-json-error' : undefined}
-                  autoFocus autoComplete="off" autoCapitalize="off" spellCheck={false} wrap="off"
+                  autoComplete="off" autoCapitalize="off" spellCheck={false} wrap="off"
                   value={paymentJsonDraft}
                   onChange={(event) => { setPaymentJsonDraft(event.target.value); setPaymentJsonError(''); }}
                   onScroll={(event) => {

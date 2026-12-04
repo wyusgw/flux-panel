@@ -304,25 +304,25 @@ export default function PushNotificationPage() {
         </CardHeader>
         <CardBody className="p-4 lg:p-5 space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-center">
-            <label className="text-sm font-medium text-foreground">启用 Telegram Bot</label>
-            <div className="w-full max-w-2xl lg:justify-self-end"><Switch isSelected={telegramEnabled} onValueChange={setTelegramEnabled} /></div>
+            <label htmlFor="telegramEnabled" className="text-sm font-medium text-foreground">启用 Telegram Bot</label>
+            <div className="w-full max-w-2xl lg:justify-self-end"><Switch id="telegramEnabled" isSelected={telegramEnabled} onValueChange={setTelegramEnabled} /></div>
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-start">
-            <label className="text-sm font-medium text-foreground pt-2">Bot Token</label>
-            <Input size="sm" autoComplete="off" placeholder="请输入 Bot 的 Token" value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} variant="bordered" className="w-full max-w-2xl lg:justify-self-end" />
+            <label htmlFor="telegramToken" className="text-sm font-medium text-foreground pt-2">Bot Token</label>
+            <Input id="telegramToken" size="sm" autoComplete="off" placeholder="请输入 Bot 的 Token" value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} variant="bordered" className="w-full max-w-2xl lg:justify-self-end" />
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-start">
-            <label className="text-sm font-medium text-foreground pt-2 inline-flex items-center gap-1 leading-none">
+            <label htmlFor="telegramUsername" className="text-sm font-medium text-foreground pt-2 inline-flex items-center gap-1 leading-none">
               <HelpTooltip content="保存 Bot Token 后自动校验并回填，用于生成绑定跳转链接，无需手动填写">Bot 用户名</HelpTooltip>
             </label>
-            <Input size="sm" autoComplete="off" isReadOnly placeholder="保存 Bot Token 后自动填充" value={telegramUsername} variant="bordered" className="w-full max-w-2xl lg:justify-self-end" />
+            <Input id="telegramUsername" size="sm" autoComplete="off" isReadOnly placeholder="保存 Bot Token 后自动填充" value={telegramUsername} variant="bordered" className="w-full max-w-2xl lg:justify-self-end" />
           </div>
           <div>
             <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-start">
-              <label className="text-sm font-medium text-foreground pt-2 inline-flex items-center gap-1 leading-none">
+              <label htmlFor="telegramWebhookUrl" className="text-sm font-medium text-foreground pt-2 inline-flex items-center gap-1 leading-none">
                 <HelpTooltip content="可选。不填则使用长轮询（Poller）模式拉取消息；填写后 Telegram 会改为主动推送到此地址，保存时自动向 Telegram 注册/取消注册">Webhook URL</HelpTooltip>
               </label>
-              <Input
+              <Input id="telegramWebhookUrl"
                 size="sm"
                 autoComplete="off"
                 placeholder="留空则使用 Poller 模式"
@@ -380,17 +380,17 @@ export default function PushNotificationPage() {
             <h2 className="text-sm font-semibold text-foreground mb-3">全局默认设置</h2>
             <div className="space-y-3">
               <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-center">
-                <label className="text-sm text-foreground inline-flex items-center gap-1 leading-none"><HelpTooltip content="设备最后一次心跳超过该时间后才标记为离线">设备离线宽限期</HelpTooltip></label>
+                <label htmlFor="graceEnabled" className="text-sm text-foreground inline-flex items-center gap-1 leading-none"><HelpTooltip content="设备最后一次心跳超过该时间后才标记为离线">设备离线宽限期</HelpTooltip></label>
                 <div className="w-full max-w-2xl lg:justify-self-end flex items-center gap-2">
-                  <Switch size="sm" isSelected={graceEnabled} onValueChange={setGraceEnabled} />
-                  <Input autoComplete="off" type="number" min={3} isDisabled={!graceEnabled} value={graceSeconds} onChange={(e) => setGraceSeconds(e.target.value)} variant="bordered" size="sm" endContent={<span className="text-xs text-default-400">秒</span>} className="max-w-[160px]" />
+                  <Switch id="graceEnabled" size="sm" isSelected={graceEnabled} onValueChange={setGraceEnabled} />
+                  <Input aria-label="离线宽限期秒数" autoComplete="off" type="number" min={3} isDisabled={!graceEnabled} value={graceSeconds} onChange={(e) => setGraceSeconds(e.target.value)} variant="bordered" size="sm" endContent={<span className="text-xs text-default-400">秒</span>} className="max-w-[160px]" />
                 </div>
               </div>
               <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-center">
-                <label className="text-sm text-foreground inline-flex items-center gap-1 leading-none"><HelpTooltip content="设备离线后，最后一次状态信息继续保留展示的时长">设备离线保留期</HelpTooltip></label>
+                <label htmlFor="retainEnabled" className="text-sm text-foreground inline-flex items-center gap-1 leading-none"><HelpTooltip content="设备离线后，最后一次状态信息继续保留展示的时长">设备离线保留期</HelpTooltip></label>
                 <div className="w-full max-w-2xl lg:justify-self-end flex items-center gap-2">
-                  <Switch size="sm" isSelected={retainEnabled} onValueChange={setRetainEnabled} />
-                  <Input autoComplete="off" type="number" isDisabled={!retainEnabled} value={retainSeconds} onChange={(e) => setRetainSeconds(e.target.value)} variant="bordered" size="sm" endContent={<span className="text-xs text-default-400">秒</span>} className="max-w-[160px]" />
+                  <Switch id="retainEnabled" size="sm" isSelected={retainEnabled} onValueChange={setRetainEnabled} />
+                  <Input aria-label="离线保留期秒数" autoComplete="off" type="number" isDisabled={!retainEnabled} value={retainSeconds} onChange={(e) => setRetainSeconds(e.target.value)} variant="bordered" size="sm" endContent={<span className="text-xs text-default-400">秒</span>} className="max-w-[160px]" />
                 </div>
               </div>
             </div>
@@ -414,7 +414,7 @@ export default function PushNotificationPage() {
                         <TableCell>
                           <div className="flex items-center gap-2">
                             <Switch size="sm" isSelected={o.graceEnabled} onValueChange={(v) => updateGroupOverride(group.id, { graceEnabled: v })} />
-                            <Input autoComplete="off" type="number" min={3} isDisabled={!o.graceEnabled} value={o.graceSeconds} onChange={(e) => updateGroupOverride(group.id, { graceSeconds: e.target.value })} variant="bordered" size="sm" endContent={<span className="text-xs text-default-400">秒</span>} className="max-w-[140px]" />
+                            <Input aria-label="离线宽限期秒数" autoComplete="off" type="number" min={3} isDisabled={!o.graceEnabled} value={o.graceSeconds} onChange={(e) => updateGroupOverride(group.id, { graceSeconds: e.target.value })} variant="bordered" size="sm" endContent={<span className="text-xs text-default-400">秒</span>} className="max-w-[140px]" />
                           </div>
                         </TableCell>
                         <TableCell>
@@ -450,18 +450,18 @@ export default function PushNotificationPage() {
         <CardBody className="p-4 lg:p-5 space-y-5">
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="text-xs font-medium text-foreground mb-1 block">到期提醒阈值（天）</label>
-              <Input autoComplete="off" type="number" size="sm" variant="bordered" value={expiryReminderDays} onChange={(e) => setExpiryReminderDays(e.target.value)} />
+              <label htmlFor="expiryReminderDays" className="text-xs font-medium text-foreground mb-1 block">到期提醒阈值（天）</label>
+              <Input id="expiryReminderDays" autoComplete="off" type="number" size="sm" variant="bordered" value={expiryReminderDays} onChange={(e) => setExpiryReminderDays(e.target.value)} />
             </div>
             <div>
-              <label className="text-xs font-medium text-foreground mb-1 block">流量提醒阈值（%）</label>
-              <Input autoComplete="off" type="number" size="sm" variant="bordered" value={flowReminderPercent} onChange={(e) => setFlowReminderPercent(e.target.value)} />
+              <label htmlFor="flowReminderPercent" className="text-xs font-medium text-foreground mb-1 block">流量提醒阈值（%）</label>
+              <Input id="flowReminderPercent" autoComplete="off" type="number" size="sm" variant="bordered" value={flowReminderPercent} onChange={(e) => setFlowReminderPercent(e.target.value)} />
             </div>
             <div>
-              <label className="text-xs font-medium text-foreground mb-1 block inline-flex items-center gap-1">
+              <label htmlFor="reminderHour" className="text-xs font-medium text-foreground mb-1 block inline-flex items-center gap-1">
                 <HelpTooltip content="0-23 的整数，例如 9 表示每天 9:00 左右检查并推送到期/流量提醒">每日推送时间（小时）</HelpTooltip>
               </label>
-              <Input autoComplete="off" type="number" size="sm" variant="bordered" value={reminderHour} onChange={(e) => setReminderHour(e.target.value)} />
+              <Input id="reminderHour" autoComplete="off" type="number" size="sm" variant="bordered" value={reminderHour} onChange={(e) => setReminderHour(e.target.value)} />
             </div>
           </div>
 
@@ -469,7 +469,7 @@ export default function PushNotificationPage() {
             {TEMPLATE_META.map((meta) => (
               <div key={meta.key} className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <label className="text-sm font-medium text-foreground">{meta.title}</label>
+                  <label htmlFor={meta.key} className="text-sm font-medium text-foreground">{meta.title}</label>
                   <button
                     type="button"
                     className="text-xs font-medium text-default-500 hover:text-foreground"
@@ -478,7 +478,7 @@ export default function PushNotificationPage() {
                     恢复默认
                   </button>
                 </div>
-                <Textarea
+                <Textarea id={meta.key}
                   autoComplete="off"
                   size="sm"
                   variant="bordered"

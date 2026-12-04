@@ -268,13 +268,13 @@ export default function RedeemCodePage() {
                 {(code: RedeemCodeItem) => (
                   <TableRow key={code.id}>
                     <TableCell>
-                      <span
+                      <button type="button"
                         className="font-mono text-xs cursor-pointer hover:text-primary"
                         title="点击复制"
                         onClick={() => handleCopy(code.code)}
                       >
                         {code.code}
-                      </span>
+                      </button>
                     </TableCell>
                     <TableCell>
                       <Chip color={getTypeColor(code.type)} size="sm" variant="light">{getTypeLabel(code.type)}</Chip>

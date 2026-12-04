@@ -58,7 +58,6 @@ export const TableHeaderFilter = (props: FilterProps) => {
           <div className="p-2 min-w-[160px] font-normal">
             {props.type === 'text' ? (
               <Input
-                autoFocus
                 size="sm"
                 variant="bordered"
                 autoComplete="off"

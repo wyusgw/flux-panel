@@ -122,7 +122,7 @@ export default function H5Layout({
         className={`fixed inset-0 z-40 transition-opacity duration-200 ${menuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
         aria-hidden={!menuOpen}
       >
-        <div
+        <button type="button" aria-label="关闭菜单" tabIndex={menuOpen ? 0 : -1}
           className="absolute inset-0 bg-black/40 backdrop-blur-sm"
           onClick={() => setMenuOpen(false)}
         />

@@ -217,7 +217,7 @@ function RankTable({ title, rows: allRows, kind }: { title: string; rows: { name
                     <PopoverContent>
                       <div className="p-2 w-48">
                         <Input
-                          aria-label={`筛选${noun}`} size="sm" variant="bordered" autoComplete="off" isClearable autoFocus
+                          aria-label={`筛选${noun}`} size="sm" variant="bordered" autoComplete="off" isClearable
                           placeholder={`输入${noun}名称`}
                           value={keyword} onValueChange={setKeyword}
                         />

@@ -465,9 +465,12 @@ export default function NodeProbePage() {
 
   useEffect(() => {
     if (!pinnedDetailKey) return;
-    document.addEventListener('click', closeDetail);
+    const closeOutside = (event: MouseEvent) => {
+      if (event.target instanceof Node && !popoverRef.current?.contains(event.target)) closeDetail();
+    };
+    document.addEventListener('click', closeOutside);
     window.addEventListener('scroll', closeDetail, true);
-    return () => { document.removeEventListener('click', closeDetail); window.removeEventListener('scroll', closeDetail, true); };
+    return () => { document.removeEventListener('click', closeOutside); window.removeEventListener('scroll', closeDetail, true); };
   }, [pinnedDetailKey, closeDetail]);
 
   const userGroupNames = useCallback((ids?: number[]) => !ids || ids.length === 0 ? '所有用户可见' : ids.map(id => userGroups.find(g => g.id === id)?.name || `#${id}`).join('、'), [userGroups]);
@@ -732,7 +735,7 @@ export default function NodeProbePage() {
       </div>
 
       {detailKey && detailRect && createPortal(
-        <div ref={popoverRef} className="probe-node-popover open" style={{ position: 'fixed', top: detailRect.bottom + 8, left: detailRect.left, maxWidth: 'calc(100vw - 16px)' }} onClick={(e) => e.stopPropagation()}>
+        <div ref={popoverRef} className="probe-node-popover open" style={{ position: 'fixed', top: detailRect.bottom + 8, left: detailRect.left, maxWidth: 'calc(100vw - 16px)' }}>
           {detailContent}
         </div>,
         document.body

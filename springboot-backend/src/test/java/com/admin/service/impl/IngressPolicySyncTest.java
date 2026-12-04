@@ -14,6 +14,7 @@ import com.admin.entity.Tunnel;
 import com.admin.entity.User;
 import com.admin.mapper.ForwardMapper;
 import com.admin.mapper.TaskQueueMapper;
+import com.admin.mapper.TaskQueueNodeMapper;
 import com.admin.service.DemoChangeService;
 import com.admin.service.DeviceGroupService;
 import com.admin.service.FlowBillingHistory;
@@ -171,6 +172,270 @@ class IngressPolicySyncTest {
         locks.remove("ingress-policy-" + ENTRY_ID);
         locks.remove("ingress-policy-" + EXIT_ID);
         locks.remove("ingress-policy-" + NEW_EXIT_ID);
+    }
+
+    @Test
+    void reconnectAuditScanAndNodeRetryDeliverPendingConfigurationOnce() throws Exception {
+        checkReconnectAttempts(false, true);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void reconnectAuditFailureConsumesOnlyOneAttemptAndCanRetryLater(boolean alreadyQueued) throws Exception {
+        checkReconnectAttempts(true, alreadyQueued);
+    }
+
+    private TaskQueueServiceImpl reconnectQueue(JdbcTemplate jdbc, NodeSettingsSyncTaskHandler settings, boolean rejectUpdate)
+            throws Exception {
+        jdbc.execute("CREATE TABLE task_queue (id BIGINT AUTO_INCREMENT PRIMARY KEY, task_type VARCHAR(50), "
+                + "dedup_key VARCHAR(100), payload TEXT, status VARCHAR(20), retry_count INT, last_error TEXT, "
+                + "created_time BIGINT, updated_time BIGINT, completed_time BIGINT)");
+        jdbc.execute("CREATE TABLE task_queue_node (id BIGINT AUTO_INCREMENT PRIMARY KEY, task_queue_id BIGINT, node_id BIGINT)");
+        var config = new MybatisConfiguration();
+        config.addMapper(TaskQueueMapper.class);
+        config.addMapper(TaskQueueNodeMapper.class);
+        var factory = new MybatisSqlSessionFactoryBean();
+        factory.setDataSource(database);
+        factory.setConfiguration(config);
+        var sql = new SqlSessionTemplate(factory.getObject());
+        var queue = new TaskQueueServiceImpl();
+        var links = new TaskQueueNodeServiceImpl();
+        ReflectionTestUtils.setField(queue, "baseMapper", sql.getMapper(TaskQueueMapper.class));
+        ReflectionTestUtils.setField(links, "baseMapper", sql.getMapper(TaskQueueNodeMapper.class));
+        ReflectionTestUtils.setField(queue, "taskQueueNodeService", links);
+        var handler = new ForwardSyncTaskHandler();
+        ReflectionTestUtils.setField(handler, "forwardService", forwards);
+        when(settings.handle(any())).thenReturn(R.ok());
+        ReflectionTestUtils.setField(queue, "handlerMap", Map.of("FORWARD_SYNC", handler,
+                NodeSettingsSyncTaskHandler.TASK_TYPE, settings));
+        ReflectionTestUtils.setField(forwards, "taskQueueService", queue);
+        rule.setTunnelId(9);
+        rule.setInDeviceGroupId(null);
+        rule.setOutDeviceGroupId(null);
+        Tunnel direct = resolver.resolveTunnel(null, GROUP_ID, null);
+        when(resolver.resolveTunnel(rule)).thenReturn(direct);
+        doReturn(rule).when(forwards).getById(rule.getId());
+        if (rejectUpdate) {
+            nodeReply = command -> "UpdateService".equals(command.getString("type")) ? "listener unavailable" : "OK";
+            doReturn(true).when(forwards).updateById(any(Forward.class));
+            ReflectionTestUtils.setField(queue, "taskErrorLogService", mock(com.admin.service.TaskErrorLogService.class));
+        }
+        return queue;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void reconnectAuditOverlappingScheduledDispatch(boolean rejectUpdate) throws Exception {
+        var jdbc = new JdbcTemplate(database);
+        var queue = reconnectQueue(jdbc, mock(NodeSettingsSyncTaskHandler.class), rejectUpdate);
+        jdbc.execute("ALTER TABLE task_queue ADD next_run_at BIGINT GENERATED ALWAYS AS "
+                + "(updated_time + CASE retry_count WHEN 0 THEN 0 WHEN 1 THEN 300000 ELSE 600000 END)");
+        // Keep both production workers queued until the scheduler and the reconnect scan have selected the same revision.
+        var workers = new java.util.concurrent.LinkedBlockingQueue<Runnable>();
+        var pool = mock(java.util.concurrent.ExecutorService.class);
+        doAnswer(call -> {
+            workers.add(call.getArgument(0, Runnable.class));
+            return null;
+        }).when(pool).submit(any(Runnable.class));
+        ReflectionTestUtils.setField(queue, "dispatchExecutor", pool);
+        try {
+            long id = queue.enqueue("FORWARD_SYNC", "77", "{\"forwardId\":77}", List.of(ENTRY_ID), null);
+            queue.wakePendingTasks();
+            Runnable scheduled = workers.poll(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertNotNull(scheduled);
+            assertEquals(Set.of(id), forwards.queueOnlineNodeForwards(ENTRY_ID));
+            Runnable reconnect = workers.poll(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertNotNull(reconnect);
+            scheduled.run();
+            assertEquals(1, commands.stream().filter(cmd -> "UpdateService".equals(cmd.getString("type"))).count());
+            if (rejectUpdate) {
+                assertTrue(jdbc.queryForObject("SELECT next_run_at FROM task_queue WHERE id=?", Long.class, id)
+                        > System.currentTimeMillis());
+            }
+            reconnect.run();
+            assertEquals(rejectUpdate ? 2 : 1,
+                    commands.stream().filter(cmd -> "UpdateService".equals(cmd.getString("type"))).count());
+            assertEquals(rejectUpdate ? 2 : 0, queue.getById(id).getRetryCount());
+        } finally {
+            ReflectionTestUtils.invokeMethod(queue, "shutdownDispatchExecutor");
+        }
+    }
+
+    private void checkReconnectAttempts(boolean rejectUpdate, boolean alreadyQueued) throws Exception {
+        var jdbc = new JdbcTemplate(database);
+        var settings = mock(NodeSettingsSyncTaskHandler.class);
+        var queue = reconnectQueue(jdbc, settings, rejectUpdate);
+        try {
+            Long related = queue.enqueue(NodeSettingsSyncTaskHandler.TASK_TYPE, "entry-settings", "{}", List.of(ENTRY_ID), null);
+            Long unrelated = queue.enqueue(NodeSettingsSyncTaskHandler.TASK_TYPE, "exit-settings", "{}", List.of(EXIT_ID), null);
+            Long existing = alreadyQueued
+                    ? queue.enqueue("FORWARD_SYNC", "77", "{\"forwardId\":77}", List.of(ENTRY_ID), null)
+                    : null;
+            Set<Long> dispatched = forwards.queueOnlineNodeForwards(ENTRY_ID);
+            assertEquals(1, dispatched.size());
+            Long first = dispatched.iterator().next();
+            if (alreadyQueued) assertEquals(existing, first);
+            if (rejectUpdate) {
+                // Allow the configuration worker to finish before the reconnect retry worker reads the queue.
+                long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+                while (queue.getById(first).getRetryCount() == 0 || queue.executingTaskIds().contains(first)) {
+                    assertTrue(System.nanoTime() < deadline, "first dispatch did not finish");
+                    Thread.sleep(10);
+                }
+            }
+            queue.retryByNodeId(ENTRY_ID, dispatched);
+            var executor = (java.util.concurrent.ExecutorService) ReflectionTestUtils.getField(queue, "nodeRetryExecutor");
+            executor.submit(() -> {}).get(5, java.util.concurrent.TimeUnit.SECONDS);
+            if (rejectUpdate) {
+                TaskQueue pending = queue.getById(first);
+                assertEquals("PENDING", pending.getStatus());
+                assertEquals(1, pending.getRetryCount());
+                assertTrue(pending.getLastError().contains("listener unavailable"));
+            } else {
+                waitForSuccessfulSync(jdbc, first);
+                assertEquals("SUCCESS", queue.getById(first).getStatus());
+            }
+            assertEquals(1, commands.stream()
+                    .filter(cmd -> "UpdateService".equals(cmd.getString("type"))).count());
+
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM task_queue WHERE task_type='FORWARD_SYNC'", Integer.class));
+            assertEquals("SUCCESS", queue.getById(related).getStatus());
+            assertEquals("PENDING", queue.getById(unrelated).getStatus());
+            verify(settings, times(1)).handle(any());
+            if (rejectUpdate) {
+                nodeReply = command -> "OK";
+                doReturn(true).when(forwards).update(isNull(), any());
+                Set<Long> nextDispatch = forwards.queueOnlineNodeForwards(ENTRY_ID);
+                assertEquals(Set.of(first), nextDispatch);
+                queue.retryByNodeId(ENTRY_ID, nextDispatch);
+                executor.submit(() -> {}).get(5, java.util.concurrent.TimeUnit.SECONDS);
+                waitForSuccessfulSync(jdbc, first);
+                assertEquals("SUCCESS", queue.getById(first).getStatus());
+                verify(settings, times(1)).handle(any());
+                assertEquals(2, commands.stream().filter(cmd -> "UpdateService".equals(cmd.getString("type"))).count());
+            }
+        } finally {
+            ReflectionTestUtils.invokeMethod(queue, "shutdownDispatchExecutor");
+        }
+    }
+
+    private void waitForSuccessfulSync(JdbcTemplate jdbc, long taskId) throws InterruptedException {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        while (jdbc.queryForObject("SELECT COUNT(*) FROM task_queue WHERE id = ? AND status='SUCCESS'",
+                Integer.class, taskId) == 0) {
+            assertTrue(System.nanoTime() < deadline, "sync task did not complete");
+            Thread.sleep(10);
+        }
+    }
+
+    @Test
+    void reconnectAuditErrorRuleIsQueuedWithoutExistingTask() throws Exception {
+        JdbcTemplate jdbc = new JdbcTemplate(database);
+        jdbc.execute("CREATE TABLE forward (id BIGINT PRIMARY KEY, status INT, updated_time BIGINT)");
+        jdbc.update("INSERT INTO forward (id, status) VALUES (77, -1)");
+        var config = new MybatisConfiguration();
+        config.addMapper(ForwardMapper.class);
+        var factory = new MybatisSqlSessionFactoryBean();
+        factory.setConfiguration(config);
+        factory.setDataSource(database);
+        ReflectionTestUtils.setField(forwards, "baseMapper", new SqlSessionTemplate(factory.getObject()).getMapper(ForwardMapper.class));
+        doCallRealMethod().when(forwards).list(any());
+        doReturn(rule).when(forwards).getById(77L);
+        rule.setStatus(-1);
+        rule.setOutDeviceGroupId(null);
+        group.setDirectForwardMode(1);
+        Tunnel direct = resolver.resolveTunnel(null, GROUP_ID, null);
+        when(resolver.resolveTunnel(rule)).thenReturn(direct);
+
+        forwards.queueOnlineNodeForwards(ENTRY_ID);
+        var payload = ArgumentCaptor.forClass(String.class);
+        verify(tasks).enqueue(eq("FORWARD_SYNC"), eq("77"), payload.capture(), eq(List.of(ENTRY_ID)), isNull());
+        verify(tasks).dispatch(8L);
+        R result = handleTask(payload.getValue());
+        assertEquals(0, result.getCode(), result.getMsg());
+        assertTrue(sent("UpdateService", ENTRY_ID));
+        assertEquals(1, jdbc.queryForObject("SELECT status FROM forward WHERE id=77", Integer.class));
+    }
+
+    @Test
+    void reconnectScanSkipsDeletedAndPausedRulesAndReusesPendingWork() {
+        doReturn(null, rule, rule).when(forwards).getById(rule.getId());
+        forwards.queueOnlineNodeForwards(ENTRY_ID);
+        rule.setStatus(0);
+        forwards.queueOnlineNodeForwards(ENTRY_ID);
+        verifyNoInteractions(tasks);
+
+        rule.setStatus(1);
+        TaskQueue existing = new TaskQueue();
+        existing.setId(18L);
+        when(tasks.getOne(any())).thenReturn(existing);
+        forwards.queueOnlineNodeForwards(ENTRY_ID);
+        verify(tasks).dispatch(18L);
+        verify(tasks, never()).enqueue(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void portForwardOnReinstalledEntryNeedsNoExitSession() {
+        rule.setTunnelId(9);
+        rule.setInDeviceGroupId(null);
+        rule.setOutDeviceGroupId(null);
+        Tunnel direct = resolver.resolveTunnel(null, GROUP_ID, null);
+        when(resolver.resolveTunnel(rule)).thenReturn(direct);
+        doReturn(rule).when(forwards).getById(rule.getId());
+        sessions.remove(EXIT_ID);
+        nodeReply = command -> "UpdateService".equals(command.getString("type")) ? "not found" : "OK";
+
+        forwards.queueOnlineNodeForwards(ENTRY_ID);
+        var payload = ArgumentCaptor.forClass(String.class);
+        verify(tasks).enqueue(eq("FORWARD_SYNC"), eq("77"), payload.capture(), eq(List.of(ENTRY_ID)), isNull());
+        R result = handleTask(payload.getValue());
+        assertEquals(0, result.getCode(), result.getMsg());
+        assertTrue(sent("AddService", ENTRY_ID));
+        assertTrue(commands.stream().allMatch(command -> command.getLongValue("nodeId") == ENTRY_ID));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void reconnectScanIncludesRecordedBackupAndIntermediateHop(boolean chained) {
+        doReturn(rule).when(forwards).getById(rule.getId());
+        Tunnel tunnel = resolver.resolveTunnel(rule);
+        if (chained) {
+            tunnel.setChainHops(List.of(new ChainExitHop(NEW_EXIT_ID, 93L, 15002, "tls", "192.0.2.3"),
+                    new ChainExitHop(EXIT_ID, 92L, 15001, "tls", "192.0.2.2")));
+        } else {
+            tunnel.setBackupOutNodeIds(List.of(NEW_EXIT_ID));
+        }
+        forwards.queueOnlineNodeForwards(NEW_EXIT_ID);
+        verify(tasks).enqueue(eq("FORWARD_SYNC"), eq("77"), anyString(),
+                eq(List.of(ENTRY_ID, EXIT_ID, NEW_EXIT_ID)), isNull());
+        verify(tasks).dispatch(8L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {ENTRY_ID, EXIT_ID})
+    void onlineNodeQueuesRuleAndRebuildsMissingServices(long onlineId) {
+        group.setDirectForwardMode(1);
+        Tunnel tunnel = resolver.resolveTunnel(rule);
+        tunnel.setProtocol("wss");
+        tunnel.setOutIp("192.0.2.2");
+        tunnel.setTcpListenAddr("");
+        tunnel.setUdpListenAddr("");
+        doReturn(rule).when(forwards).getById(rule.getId());
+        nodeReply = command -> command.getLongValue("nodeId") == onlineId
+                && command.getString("type").startsWith("Update") ? "not found" : "OK";
+
+        forwards.queueOnlineNodeForwards(NEW_EXIT_ID);
+        verify(tasks, never()).dispatch(anyLong());
+        forwards.queueOnlineNodeForwards(onlineId);
+        var payload = ArgumentCaptor.forClass(String.class);
+        verify(tasks).enqueue(eq("FORWARD_SYNC"), eq("77"), payload.capture(), eq(List.of(ENTRY_ID, EXIT_ID)), isNull());
+        verify(tasks).dispatch(8L);
+        R result = handleTask(payload.getValue());
+        assertEquals(0, result.getCode(), result.getMsg());
+        assertTrue(sent("UpdateService", ENTRY_ID));
+        assertTrue(sent("UpdateService", EXIT_ID));
+        assertTrue(sent("AddService", onlineId));
+        assertEquals(onlineId == ENTRY_ID, sent("AddChains", ENTRY_ID));
     }
 
     @ParameterizedTest

@@ -7,6 +7,7 @@ import com.admin.entity.ViteConfig;
 import com.admin.mapper.UserMapper;
 import com.admin.service.DeviceGroupService;
 import com.admin.service.NodeService;
+import com.admin.service.ForwardService;
 import com.admin.service.TaskQueueNodeService;
 import com.admin.service.TaskQueueService;
 import com.admin.service.ViteConfigService;
@@ -48,6 +49,7 @@ class WebSocketNodeLifecycleTest {
 
     @BeforeEach
     void setUp() {
+        server.forwardService = mock(ForwardService.class);
         server.nodeService = mock(NodeService.class);
         server.notificationUtil = mock(NotificationUtil.class);
         server.deviceGroupService = mock(DeviceGroupService.class);
@@ -203,7 +205,11 @@ class WebSocketNodeLifecycleTest {
 
         try {
             server.afterConnectionEstablished(probe);
+            when(server.forwardService.queueOnlineNodeForwards(nodeId)).thenReturn(java.util.Set.of(77L));
             server.afterConnectionEstablished(connected);
+            var order = org.mockito.Mockito.inOrder(server.forwardService, server.taskQueueService);
+            order.verify(server.forwardService, timeout(2000)).queueOnlineNodeForwards(nodeId);
+            order.verify(server.taskQueueService, timeout(2000)).retryByNodeId(nodeId, java.util.Set.of(77L));
             server.handleTextMessage(connected, new TextMessage("{\"memory_usage\":10}"));
 
             var saved = ArgumentCaptor.forClass(Node.class);

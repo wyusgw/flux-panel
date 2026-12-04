@@ -21,13 +21,13 @@ public interface ForwardMapper extends BaseMapper<Forward> {
      * 查询所有转发信息（包含隧道信息）
      * @return 转发信息列表
      */
-    List<ForwardWithTunnelDto> selectAllForwardsWithTunnel();
+    List<ForwardWithTunnelDto> selectAllForwardsWithTunnel(@Param("executingIds") List<Long> executingIds, @Param("retryLimit") int retryLimit);
 
     /**
      * 根据用户ID查询转发信息（包含隧道信息）
      * @param userId 用户ID
      * @return 转发信息列表
      */
-    List<ForwardWithTunnelDto> selectForwardsWithTunnelByUserId(@Param("userId") Integer userId);
+    List<ForwardWithTunnelDto> selectForwardsWithTunnelByUserId(@Param("userId") Integer userId, @Param("executingIds") List<Long> executingIds, @Param("retryLimit") int retryLimit);
 
 }

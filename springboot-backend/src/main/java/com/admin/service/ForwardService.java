@@ -44,6 +44,9 @@ public interface ForwardService extends IService<Forward> {
     /** 隧道配置变化或上次同步未完成时，推送该规则当前配置。 */
     R syncForwardForTunnel(Long forwardId, Integer tunnelId, boolean configurationChanged);
 
+    /** 返回本次上线已派送的队列项 ID，供节点重试流程去重。 */
+    Set<Long> queueOnlineNodeForwards(Long nodeId);
+
     void queueTunnelForwardSync(Forward forward, Tunnel tunnel);
 
     boolean queueIngressPolicySync(Long groupId, Long entryNodeId, int directMode, boolean policyChanged, Long demoUserId);

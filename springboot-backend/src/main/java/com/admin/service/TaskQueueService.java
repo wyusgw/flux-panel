@@ -5,8 +5,14 @@ import com.admin.entity.TaskQueue;
 import com.baomidou.mybatisplus.extension.service.IService;
 
 import java.util.List;
+import java.util.Set;
 
 public interface TaskQueueService extends IService<TaskQueue> {
+
+    /** 通用自动重试上限；到期续费由处理器在续费期限结束时收尾。 */
+    int MAX_AUTO_RETRY = 20;
+
+    List<Long> executingTaskIds();
 
     long RECONCILE_INTERVAL_MS = 5 * 60 * 1000L;
 
@@ -41,7 +47,7 @@ public interface TaskQueueService extends IService<TaskQueue> {
     /**
      * 某个节点重新上线时调用：在后台依序重试与该节点关联的队列项
      */
-    void retryByNodeId(Long nodeId);
+    void retryByNodeId(Long nodeId, Set<Long> alreadyDispatched);
 
     List<String> pendingForwardPayloads(Long nodeId, String keyPrefix);
 

@@ -371,11 +371,12 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     public R getAllForwards() {
         UserInfo currentUser = getCurrentUserInfo();
 
+        List<Long> executingIds = taskQueueService.executingTaskIds();
         List<ForwardWithTunnelDto> forwardList;
         if (currentUser.getRoleId() != ADMIN_ROLE_ID) {
-            forwardList = baseMapper.selectForwardsWithTunnelByUserId(currentUser.getUserId());
+            forwardList = baseMapper.selectForwardsWithTunnelByUserId(currentUser.getUserId(), executingIds, TaskQueueService.MAX_AUTO_RETRY);
         } else {
-            forwardList = baseMapper.selectAllForwardsWithTunnel();
+            forwardList = baseMapper.selectAllForwardsWithTunnel(executingIds, TaskQueueService.MAX_AUTO_RETRY);
         }
 
         return R.ok(forwardList);
@@ -394,16 +395,56 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     @Override
+    public Set<Long> queueOnlineNodeForwards(Long nodeId) {
+        Set<Long> dispatched = new HashSet<>();
+        List<Forward> candidates = list(new QueryWrapper<Forward>().select("id")
+                .in("status", FORWARD_STATUS_ACTIVE, FORWARD_STATUS_ERROR));
+        for (Forward candidate : candidates) {
+            try {
+                synchronized (portAllocationLock) {
+                    Forward rule = getById(candidate.getId());
+                    if (rule == null || (!Objects.equals(rule.getStatus(), FORWARD_STATUS_ACTIVE)
+                            && !Objects.equals(rule.getStatus(), FORWARD_STATUS_ERROR))) {
+                        continue;
+                    }
+                    Tunnel tunnel = resolveTunnelForStatus(rule);
+                    if (tunnel != null && forwardingNodeIds(tunnel).contains(nodeId)) {
+                        Long taskId = transactionTemplate.execute(status -> {
+                            TaskQueue pending = taskQueueService.getOne(new QueryWrapper<TaskQueue>()
+                                    .eq("task_type", "FORWARD_SYNC").eq("dedup_key", String.valueOf(rule.getId()))
+                                    .eq("status", "PENDING"));
+                            if (pending == null) {
+                                return dispatchNewForwardSync(rule, tunnel, null);
+                            }
+                            taskQueueService.dispatch(pending.getId());
+                            return pending.getId();
+                        });
+                        dispatched.add(taskId);
+                    }
+                }
+            } catch (RuntimeException e) {
+                log.error("节点 {} 上线时登记转发 {} 同步失败", nodeId, candidate.getId(), e);
+            }
+        }
+        return dispatched;
+    }
+
+    @Override
     public void queueTunnelForwardSync(Forward forward, Tunnel tunnel) {
         TaskQueue pending = taskQueueService.getOne(new QueryWrapper<TaskQueue>()
                 .eq("task_type", "FORWARD_SYNC").eq("dedup_key", String.valueOf(forward.getId())).eq("status", "PENDING"));
         String reportedServiceName = pending == null || pending.getPayload() == null ? null
                 : JSONObject.parseObject(pending.getPayload()).getString("reportedServiceName");
+        dispatchNewForwardSync(forward, tunnel, reportedServiceName);
+    }
+
+    private Long dispatchNewForwardSync(Forward forward, Tunnel tunnel, String reportedServiceName) {
         Long taskId = enqueueForwardSyncTask(forward, tunnel, null, reportedServiceName);
         if (taskId == null) {
             throw new IllegalStateException("无法登记转发 " + forward.getId() + " 的同步任务");
         }
         taskQueueService.dispatch(taskId);
+        return taskId;
     }
 
     @Override

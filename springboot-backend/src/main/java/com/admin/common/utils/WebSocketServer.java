@@ -9,6 +9,8 @@ import com.admin.entity.Node;
 import com.admin.entity.NodeTrafficCycle;
 import com.admin.entity.ViteConfig;
 import com.admin.service.DeviceGroupService;
+import com.admin.service.ForwardService;
+import org.springframework.context.annotation.Lazy;
 import com.admin.service.TaskQueueService;
 import com.admin.service.NodeService;
 import com.admin.service.NodeTrafficCycleService;
@@ -36,6 +38,7 @@ import javax.annotation.Resource;
 import javax.annotation.PreDestroy;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -71,6 +74,10 @@ public class WebSocketServer extends TextWebSocketHandler {
 
     /** 各节点最后一次上报的状态（带周期流量），离线时写进节点记录 */
     private static final java.util.Map<Long, String> lastNodeInfo = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @Lazy
+    @Resource
+    ForwardService forwardService;
 
     @Resource
     TaskQueueService taskQueueService;
@@ -400,7 +407,19 @@ public class WebSocketServer extends TextWebSocketHandler {
             if (wasOffline) {
                 notificationUtil.notifyDeviceStatus(node, true);
             }
-            taskQueueService.retryByNodeId(nodeId);
+            CompletableFuture.runAsync(() -> {
+                if (nodeSessions.get(nodeId) == session) {
+                    Set<Long> dispatched = Set.of();
+                    try {
+                        dispatched = forwardService.queueOnlineNodeForwards(nodeId);
+                    } finally {
+                        taskQueueService.retryByNodeId(nodeId, dispatched);
+                    }
+                }
+            }).exceptionally(error -> {
+                log.error("节点 {} 上线时扫描转发规则失败", nodeId, error);
+                return null;
+            });
         } catch (Exception e) {
             log.info("建立连接时发生异常: {}", e.getMessage(), e);
             closeNodeSession(session, CloseStatus.SERVER_ERROR);

@@ -57,8 +57,10 @@ import java.util.stream.Collectors;
 @Service
 public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue> implements TaskQueueService {
 
-    /** 通用自动重试上限；到期续费由处理器在续费期限结束时收尾。 */
-    private static final int MAX_AUTO_RETRY = 20;
+    @Override
+    public List<Long> executingTaskIds() {
+        return List.copyOf(inFlight);
+    }
 
     private static final int DISPATCH_BATCH_SIZE = 8;
     private static final long DISPATCH_ERROR_RETRY_MS = 5000L;
@@ -319,25 +321,29 @@ public class TaskQueueServiceImpl extends ServiceImpl<TaskQueueMapper, TaskQueue
     }
 
     @Override
-    public void retryByNodeId(Long nodeId) {
+    public void retryByNodeId(Long nodeId, Set<Long> alreadyDispatched) {
         if (nodeId == null) {
             return;
         }
         nodeRetryExecutor.submit(() -> {
             try {
-                retryPendingNodeTasks(nodeId);
+                retryPendingNodeTasks(nodeId, alreadyDispatched);
             } catch (Exception e) {
                 log.warn("节点 {} 上线后重试任务队列异常: {}", nodeId, e.getMessage(), e);
             }
         });
     }
 
-    private void retryPendingNodeTasks(Long nodeId) {
+    private void retryPendingNodeTasks(Long nodeId, Set<Long> alreadyDispatched) {
         List<TaskQueueNode> links = taskQueueNodeService.list(new QueryWrapper<TaskQueueNode>().eq("node_id", nodeId));
         if (links.isEmpty()) {
             return;
         }
         Set<Long> taskIds = links.stream().map(TaskQueueNode::getTaskQueueId).collect(Collectors.toSet());
+        taskIds.removeAll(alreadyDispatched);
+        if (taskIds.isEmpty()) {
+            return;
+        }
         List<TaskQueue> items = this.listByIds(taskIds).stream()
                 .filter(item -> STATUS_PENDING.equals(item.getStatus()))
                 // Release abandoned exit ports before attempting to install any new listeners.

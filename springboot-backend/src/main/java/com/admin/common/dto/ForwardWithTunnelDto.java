@@ -39,7 +39,11 @@ public class ForwardWithTunnelDto {
      * 转发状态
      */
     private Integer status;
-    private boolean syncPending;
+    private String syncStage;
+
+    public boolean isSyncPending() {
+        return syncStage != null;
+    }
     
     /**
      * 创建时间

@@ -1,7 +1,7 @@
 import { TipButton } from "@/components/tip-button";
 import { Collapse } from "@/components/collapse";
 import { QuestionCircleOutlined, DeleteOutlined, EditOutlined } from "@/components/ant-icons";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { ToolbarAddIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from "@heroui/table";
@@ -124,6 +124,8 @@ export default function TunnelPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [diagnosisModalOpen, setDiagnosisModalOpen] = useState(false);
+  const diagnosisRequestId = useRef(0);
+  useEffect(() => () => { diagnosisRequestId.current++; }, []);
   const [isEdit, setIsEdit] = useState(false);
   const [submitLoading, setSubmitLoading] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -350,6 +352,7 @@ export default function TunnelPage() {
       toast.error('隧道未处于启用状态，暂不能诊断');
       return;
     }
+    const requestId = ++diagnosisRequestId.current;
     setCurrentDiagnosisTunnel(tunnel);
     setDiagnosisModalOpen(true);
     setDiagnosisLoading(true);
@@ -357,6 +360,7 @@ export default function TunnelPage() {
 
     try {
       const response = await diagnoseTunnel(tunnel.id);
+      if (requestId !== diagnosisRequestId.current) return;
       if (response.code === 0) {
         setDiagnosisResult(response.data);
       } else {
@@ -377,6 +381,7 @@ export default function TunnelPage() {
         });
       }
     } catch (error) {
+      if (requestId !== diagnosisRequestId.current) return;
       console.error('诊断失败:', error);
       toast.error('网络错误，请重试');
       setDiagnosisResult({
@@ -394,7 +399,7 @@ export default function TunnelPage() {
         }]
       });
     } finally {
-      setDiagnosisLoading(false);
+      if (requestId === diagnosisRequestId.current) setDiagnosisLoading(false);
     }
   };
 
@@ -901,7 +906,10 @@ export default function TunnelPage() {
 
         <DiagnosisResultDialog
           isOpen={diagnosisModalOpen}
-          onOpenChange={setDiagnosisModalOpen}
+          onOpenChange={open => {
+            if (!open) diagnosisRequestId.current++;
+            setDiagnosisModalOpen(open);
+          }}
           title={`诊断结果${currentDiagnosisTunnel ? ` (#${currentDiagnosisTunnel.id})` : ''}`}
         >
           {diagnosisLoading ? (

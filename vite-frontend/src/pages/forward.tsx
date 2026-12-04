@@ -452,6 +452,8 @@ export default function ForwardPage() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [addressModalOpen, setAddressModalOpen] = useState(false);
   const [diagnosisModalOpen, setDiagnosisModalOpen] = useState(false);
+  const diagnosisRequestId = useRef(0);
+  useEffect(() => () => { diagnosisRequestId.current++; }, []);
   const [isEdit, setIsEdit] = useState(false);
   const [submitLoading, setSubmitLoading] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -1104,6 +1106,7 @@ export default function ForwardPage() {
       toast.error('转发规则未处于正常状态，暂不能诊断');
       return;
     }
+    const requestId = ++diagnosisRequestId.current;
     setCurrentDiagnosisForward(forward);
     setDiagnosisModalOpen(true);
     setDiagnosisLoading(true);
@@ -1111,6 +1114,7 @@ export default function ForwardPage() {
 
     try {
       const response = await diagnoseForward(forward.id);
+      if (requestId !== diagnosisRequestId.current) return;
       if (response.code === 0) {
         setDiagnosisResult(response.data);
       } else {
@@ -1119,11 +1123,12 @@ export default function ForwardPage() {
         setDiagnosisResult({ forwardName: forward.name, timestamp: Date.now(), results: [] });
       }
     } catch (error) {
+      if (requestId !== diagnosisRequestId.current) return;
       console.error('诊断失败:', error);
       toast.error('网络错误，请重试');
       setDiagnosisResult({ forwardName: forward.name, timestamp: Date.now(), results: [] });
     } finally {
-      setDiagnosisLoading(false);
+      if (requestId === diagnosisRequestId.current) setDiagnosisLoading(false);
     }
   };
 
@@ -2770,7 +2775,10 @@ export default function ForwardPage() {
 
         <DiagnosisResultDialog
           isOpen={diagnosisModalOpen}
-          onOpenChange={setDiagnosisModalOpen}
+          onOpenChange={open => {
+            if (!open) diagnosisRequestId.current++;
+            setDiagnosisModalOpen(open);
+          }}
           title={`诊断结果${currentDiagnosisForward ? ` (#${currentDiagnosisForward.id})` : ''}`}
         >
           {diagnosisLoading ? (

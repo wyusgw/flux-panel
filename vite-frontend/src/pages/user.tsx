@@ -1,4 +1,3 @@
-import { ResetFlowDialog } from "@/components/reset-flow-dialog";
 import { formatFlow } from "@/utils/format-flow";
 import { TipButton } from "@/components/tip-button";
 import { Collapse } from "@/components/collapse";
@@ -1673,16 +1672,14 @@ export default function UserPage() {
         onConfirm={handleConfirmResetFlow}
         loading={resetFlowLoading}
       />
-      <ResetFlowDialog
+      <ConfirmDialog
         title="重置隧道流量"
-        usage={tunnelToReset}
         isOpen={isResetTunnelFlowModalOpen}
-        onClose={onResetTunnelFlowModalClose}
+        onOpenChange={(open) => { if (!open) onResetTunnelFlowModalClose(); }}
+        message={<>你确定要重置用户 <strong>{currentUser?.user}</strong> 在隧道 <strong>{tunnelToReset?.tunnelName}</strong> 的已用流量吗？</>}
         onConfirm={handleConfirmResetTunnelFlow}
         loading={resetTunnelFlowLoading}
-      >
-        仅重置用户 <strong>{currentUser?.user}</strong> 在隧道 <strong>{tunnelToReset?.tunnelName}</strong> 的已用流量。
-      </ResetFlowDialog>
+      />
       </div>
     
   );

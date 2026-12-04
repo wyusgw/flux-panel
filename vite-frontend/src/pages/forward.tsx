@@ -1,4 +1,3 @@
-import { ResetFlowDialog } from "@/components/reset-flow-dialog";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch } from "@/components/rule-search-modal";
@@ -92,10 +91,10 @@ function isBracketedIpv6Target(address: string): boolean {
 }
 
 // 右侧浮动工具列上的一个图示按钮：图示 + 文字标签
-const RailButton = ({ icon, label, onPress, disabled, danger, loading }: { icon: React.ReactNode; label: string; onPress: () => void; disabled?: boolean; danger?: boolean; loading?: boolean }) => (
+const RailButton = ({ icon, label, onPress, disabled, danger }: { icon: React.ReactNode; label: string; onPress: () => void; disabled?: boolean; danger?: boolean }) => (
   <button
     type="button"
-    disabled={disabled || loading}
+    disabled={disabled}
     onClick={onPress}
     className={`rail-btn ${danger ? 'rail-btn-danger' : ''}`}
   >
@@ -124,6 +123,7 @@ interface Forward {
   weights?: string;
   status: number;
   syncPending?: boolean;
+  syncStage?: 'queued' | 'syncing' | 'retry' | 'exhausted' | null;
   inFlow: number;
   outFlow: number;
   serviceRunning: boolean;
@@ -252,6 +252,7 @@ const formatUpdateTime = (value?: number | string | null): string => {
 
 // 状态列直接显示彩色文字
 const STATUS_TEXT_STYLES: Record<string, string> = {
+  primary: 'text-primary',
   success: 'text-success',
   warning: 'text-warning',
   danger: 'text-danger',
@@ -326,7 +327,7 @@ export default function ForwardPage() {
   // 状态列筛选：空数组表示不过滤（显示全部状态），否则只显示选中状态的规则
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [pageSize, setPageSize] = useState(10);
-  const [batchLoading, setBatchLoading] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
 
   // 右侧浮动工具列：可拖动到任意位置，位置记住在本地，下次打开还在原地；
   // 平时收起为一个小圆点，点击（非拖动）展开为完整工具条，再点击一次收起
@@ -1063,7 +1064,7 @@ export default function ForwardPage() {
       if (res.code === 0) {
         setForwards(prev => prev.map(f => 
           f.id === forward.id 
-            ? { ...f, status: targetState ? 1 : 0, syncPending: res.data?.syncPending === true }
+            ? { ...f, status: targetState ? 1 : 0, syncStage: null, syncPending: res.data?.syncPending === true }
             : f
         ));
       } else {
@@ -1531,8 +1532,18 @@ export default function ForwardPage() {
         return { color: 'warning', text: '已暂停' };
       case '-1':
         return { color: 'danger', text: '异常' };
-      case 'unsynced':
-        return { color: 'default', text: '未同步' };
+      case 'queued':
+        return { color: 'default', text: '待同步' };
+      case 'syncing':
+        return { color: 'primary', text: '同步中' };
+      case 'retry':
+        return { color: 'warning', text: '等待重试' };
+      case 'exhausted':
+        return { color: 'danger', text: '重试已达上限' };
+      case 'unbound':
+        return { color: 'warning', text: '等待绑定设备' };
+      case 'offline':
+        return { color: 'warning', text: '等待设备上线' };
       default:
         return { color: 'default', text: '未知' };
     }
@@ -1619,15 +1630,16 @@ export default function ForwardPage() {
   // 根据设备组 ID 查找设备组（用于表格里入口/出口的名称、是否已配置设备、流量倍率标签）
   const findDeviceGroup = (id?: number | null) => (id ? deviceGroups.find(g => g.id === id) : undefined);
 
-  // 规则状态：在后端状态（1 正常 / 0 暂停 / -1 异常）基础上，应当运行的规则若入口或出口设备组离线、没有设备，
-  // 配置推送不到节点（等节点上线后由同步重试队列补推），显示为「未同步」
+  // 已暂停的规则优先显示暂停状态。
   const getRuleStatusKey = (forward: Forward): string => {
-    if (forward.syncPending) return 'unsynced';
+    if (forward.status === 0) return '0';
+    if (forward.syncStage && forward.syncStage !== 'queued') return forward.syncStage;
     if (forward.status === 1) {
       const groups = [findDeviceGroup(forward.inDeviceGroupId), findDeviceGroup(forward.outDeviceGroupId)].filter(Boolean) as DeviceGroupOption[];
-      if (groups.some(group => !isDeviceGroupOnline(group))) return 'unsynced';
+      if (groups.some(group => deviceStatusTag(group).text === '无设备')) return 'unbound';
+      if (groups.some(group => !isDeviceGroupOnline(group))) return 'offline';
     }
-    return String(forward.status);
+    return forward.syncStage === 'queued' || forward.syncPending ? 'queued' : String(forward.status);
   };
 
   // 当前页要显示的规则：先按表头排序（若点击过），再按分页截取
@@ -1638,6 +1650,7 @@ export default function ForwardPage() {
       const dir = sortDescriptor.direction === 'descending' ? -1 : 1;
       const valueOf = (f: Forward): string | number => {
         switch (sortDescriptor.column) {
+          case 'id': return f.id;
           case 'name': return f.name.toLowerCase();
           case 'in': return (findDeviceGroup(f.inDeviceGroupId)?.name || f.tunnelName || '').toLowerCase();
           case 'out': return (findDeviceGroup(f.outDeviceGroupId)?.name || f.remoteAddr || '').toLowerCase();
@@ -1717,38 +1730,41 @@ export default function ForwardPage() {
     setModalOpen(true);
   };
 
-  // 批量切换（每条规则各自在运行/暂停之间切换）
-  const handleBatchToggle = async () => {
-    const ids = getSelectedIds();
-    if (ids.length === 0) return;
-    setBatchLoading(true);
-    try {
-      const results = await Promise.all(ids.map(id => {
-        const f = forwards.find(x => x.id === id);
-        return f?.serviceRunning ? pauseForwardService(id) : resumeForwardService(id);
-      }));
-      const failed = results.filter(r => r.code !== 0).length;
-      const pending = results.filter(r => r.code === 0 && r.data?.syncPending === true).length;
-      toast[failed > 0 ? 'error' : 'success'](failed > 0 ? `${failed} 条操作失败` : pending > 0 ? `${pending} 条等待节点同步` : '批量切换成功');
-      loadData();
-    } finally {
-      setBatchLoading(false);
+  // 未指定目标状态时逐条切换，显式启动或暂停时跳过已是目标状态的规则。
+  const handleBatchServiceChange = async (running?: boolean) => {
+    const selected = new Set(getSelectedIds());
+    if (selected.size === 0 || batchBusy) return;
+    const rules = forwards.filter(rule => selected.has(rule.id));
+    const targets = running === undefined ? rules : rules.filter(rule => rule.status !== Number(running));
+    const skipped = rules.length - targets.length;
+    if (targets.length === 0) {
+      toast(`已跳过 ${skipped} 条目标状态相同的规则`);
+      return;
     }
-  };
 
-  // 批量启动/暂停（统一设为同一状态）
-  const handleBatchSetRunning = async (running: boolean) => {
-    const ids = getSelectedIds();
-    if (ids.length === 0) return;
-    setBatchLoading(true);
+    setBatchBusy(true);
     try {
-      const results = await Promise.all(ids.map(id => running ? resumeForwardService(id) : pauseForwardService(id)));
-      const failed = results.filter(r => r.code !== 0).length;
-      const pending = results.filter(r => r.code === 0 && r.data?.syncPending === true).length;
-      toast[failed > 0 ? 'error' : 'success'](failed > 0 ? `${failed} 条操作失败` : pending > 0 ? `${pending} 条等待节点同步` : (running ? '已批量启动' : '已批量暂停'));
-      loadData();
+      const results = await Promise.allSettled(targets.map(rule => {
+        const start = running ?? !rule.serviceRunning;
+        return start ? resumeForwardService(rule.id) : pauseForwardService(rule.id);
+      }));
+      let failed = 0;
+      let pending = 0;
+      for (const result of results) {
+        if (result.status === 'rejected' || result.value.code !== 0) failed++;
+        else if (result.value.data?.syncPending === true) pending++;
+      }
+      const completed = targets.length - failed - pending;
+      const summary = [
+        completed && `${completed} 条已完成`,
+        pending && `${pending} 条等待节点同步`,
+        failed && `${failed} 条操作失败`,
+        skipped && `${skipped} 条已跳过`,
+      ].filter(Boolean).join('，');
+      toast[failed ? 'error' : 'success'](summary);
+      await loadData(false);
     } finally {
-      setBatchLoading(false);
+      setBatchBusy(false);
     }
   };
 
@@ -1760,9 +1776,8 @@ export default function ForwardPage() {
   };
   const confirmBatchDelete = async () => {
     const ids = getSelectedIds();
-    setBatchDeleteOpen(false);
-    if (ids.length === 0) return;
-    setBatchLoading(true);
+    if (ids.length === 0 || batchBusy) return;
+    setBatchBusy(true);
     try {
       // 与单条删除一致：常规删除失败的直接强制删除（不验证节点端是否已删除对应的转发服务）
       const results = await Promise.all(ids.map(async id => {
@@ -1771,10 +1786,11 @@ export default function ForwardPage() {
       }));
       const failed = results.filter(r => r.code !== 0).length;
       toast[failed > 0 ? 'error' : 'success'](failed > 0 ? `${failed} 条删除失败` : '删除成功');
+      setBatchDeleteOpen(false);
       setSelectedKeys(new Set([]));
-      loadData();
+      await loadData(false);
     } finally {
-      setBatchLoading(false);
+      setBatchBusy(false);
     }
   };
 
@@ -1824,16 +1840,7 @@ export default function ForwardPage() {
   const myForwardsAll = forwards.filter(f => f.userId === scopeUserId);
   const scopedForwardGroups = forwardGroups.filter(g => g.userId === scopeUserId);
   const selectedIds = getSelectedIds();
-  const selectedRuleUsage = { inFlow: 0, outFlow: 0 };
-  if (clearFlowOpen) {
-    const ids = new Set(selectedIds);
-    for (const rule of displayForwards) {
-      if (ids.has(rule.id)) {
-        selectedRuleUsage.inFlow += rule.inFlow ?? 0;
-        selectedRuleUsage.outFlow += rule.outFlow ?? 0;
-      }
-    }
-  }
+  const batchActionsDisabled = selectedIds.length === 0 || batchBusy;
   const GB = 1024 * 1024 * 1024;
   const usedGiB = ((packageInfo?.inFlow || 0) + (packageInfo?.outFlow || 0)) / GB;
 
@@ -1916,9 +1923,11 @@ export default function ForwardPage() {
           <Button size="sm" variant="bordered" startContent={<IconAddSingle />} onPress={handleAdd}>添加规则</Button>
           <Button size="sm" variant="bordered" startContent={<IconImport />} onPress={handleImport}>批量导入</Button>
           <Button size="sm" variant="bordered" startContent={<IconExport />} isDisabled={selectedIds.length === 0} onPress={handleExport}>批量导出</Button>
-          <Button size="sm" variant="bordered" startContent={<IconToggle />} isDisabled={selectedIds.length === 0} isLoading={batchLoading} onPress={handleBatchToggle}>批量切换</Button>
+          <Button size="sm" variant="bordered" startContent={<IconToggle />} isDisabled={batchActionsDisabled} onPress={() => handleBatchServiceChange()}>批量切换</Button>
+          <Button size="sm" variant="bordered" startContent={<IconPause />} isDisabled={batchActionsDisabled} onPress={() => handleBatchServiceChange(false)}>批量暂停</Button>
+          <Button size="sm" variant="bordered" startContent={<IconPlay />} isDisabled={batchActionsDisabled} onPress={() => handleBatchServiceChange(true)}>批量启动</Button>
           <Button size="sm" variant="bordered" startContent={<IconFlow />} isDisabled={selectedIds.length === 0} onPress={handleBatchClearFlow}>重置流量</Button>
-          <Button size="sm" variant="bordered" startContent={<IconDelete />} isDisabled={selectedIds.length === 0} isLoading={batchLoading} onPress={handleBatchDelete}>删除选中</Button>
+          <Button size="sm" variant="bordered" startContent={<IconDelete />} isDisabled={batchActionsDisabled} onPress={handleBatchDelete}>删除选中</Button>
         </div>
 
         {/* 规则列表 */}
@@ -1936,6 +1945,7 @@ export default function ForwardPage() {
                   classNames={{ base: "w-full", table: "w-full management-table-selectable forward-table", th: "management-table-heading", td: "management-table-cell", sortIcon: "hidden" }}
                 >
                   <TableHeader>
+                    <TableColumn key="id" allowsSorting><SortableHeader label="ID" columnKey="id" sort={sortDescriptor} /></TableColumn>
                     <TableColumn key="name" allowsSorting><SortableHeader label="规则名" columnKey="name" sort={sortDescriptor} /></TableColumn>
                     <TableColumn key="in" allowsSorting><SortableHeader label="入口" columnKey="in" sort={sortDescriptor} /></TableColumn>
                     <TableColumn key="out" allowsSorting><SortableHeader label="出口" columnKey="out" sort={sortDescriptor} /></TableColumn>
@@ -1965,7 +1975,9 @@ export default function ForwardPage() {
                                 <Checkbox value="1">正常</Checkbox>
                                 <Checkbox value="0">已暂停</Checkbox>
                                 <Checkbox value="-1">异常</Checkbox>
-                                <Checkbox value="unsynced">未同步</Checkbox>
+                                {['queued', 'syncing', 'unbound', 'offline', 'retry', 'exhausted'].map(key => (
+                                  <Checkbox key={key} value={key}>{getStatusDisplay(key).text}</Checkbox>
+                                ))}
                               </CheckboxGroup>
                               <Button size="sm" variant="light" className="mt-2 w-full" isDisabled={statusFilter.length === 0} onPress={() => { setStatusFilter([]); setPage(1); }}>清除筛选</Button>
                             </div>
@@ -1983,12 +1995,13 @@ export default function ForwardPage() {
                       const outGroup = findDeviceGroup(forward.outDeviceGroupId);
                       return (
                         <TableRow key={forward.id}>
+                          <TableCell className="whitespace-nowrap tabular-nums">#{forward.id}</TableCell>
                           <TableCell>
                             <span className="inline-flex items-center gap-1.5 text-sm text-foreground whitespace-nowrap">
                               {canDragSort && (
                                 <RowReorderHandle id={forward.id} name={forward.name} />
                               )}
-                              {forward.name} (#{forward.id})
+                              {forward.name}
                             </span>
                           </TableCell>
                           <TableCell>
@@ -2003,12 +2016,13 @@ export default function ForwardPage() {
                                   </>
                                 )}
                               </div>
-                              <div
-                                className={`text-sm text-foreground break-all ${hasMultipleAddresses(forward.inIp) ? 'cursor-pointer hover:text-primary' : ''}`}
-                                onClick={() => hasMultipleAddresses(forward.inIp) && showAddressModal(forward.inIp, forward.inPort, '入口地址')}
+                              <button type="button"
+                                className={`w-full text-left disabled:cursor-text text-sm text-foreground break-all ${hasMultipleAddresses(forward.inIp) ? 'cursor-pointer hover:text-primary' : ''}`}
+                                disabled={!hasMultipleAddresses(forward.inIp)}
+                                onClick={() => showAddressModal(forward.inIp, forward.inPort, '入口地址')}
                               >
                                 {formatInAddress(forward.inIp, forward.inPort) || (forward.inPort ? `端口: ${forward.inPort}` : '—')}
-                              </div>
+                              </button>
                             </div>
                           </TableCell>
                           <TableCell>
@@ -2026,12 +2040,13 @@ export default function ForwardPage() {
                                   <RuleTag color={strategyDisplay.color}>{strategyDisplay.text}</RuleTag>
                                 )}
                               </div>
-                              <div
-                                className={`text-sm text-foreground break-all ${hasMultipleAddresses(forward.remoteAddr) ? 'cursor-pointer hover:text-primary' : ''}`}
-                                onClick={() => hasMultipleAddresses(forward.remoteAddr) && showAddressModal(forward.remoteAddr, null, '目标地址')}
+                              <button type="button"
+                                className={`w-full text-left disabled:cursor-text text-sm text-foreground break-all ${hasMultipleAddresses(forward.remoteAddr) ? 'cursor-pointer hover:text-primary' : ''}`}
+                                disabled={!hasMultipleAddresses(forward.remoteAddr)}
+                                onClick={() => showAddressModal(forward.remoteAddr, null, '目标地址')}
                               >
                                 {formatRemoteAddress(forward.remoteAddr)}
-                              </div>
+                              </button>
                             </div>
                           </TableCell>
                           {/* 已用流量统一按 GiB 显示两位小数，与顶部流量信息一致 */}
@@ -2116,11 +2131,11 @@ export default function ForwardPage() {
                 <RailButton icon={<IconAddSingle />} label="单条" onPress={handleAdd} />
                 <RailButton icon={<IconImport />} label="批量" onPress={handleImport} />
                 <RailButton icon={<IconExport />} label="导出" onPress={handleExport} disabled={selectedIds.length === 0} />
-                <RailButton icon={<IconToggle />} label="切换" onPress={handleBatchToggle} disabled={selectedIds.length === 0} loading={batchLoading} />
+                <RailButton icon={<IconToggle />} label="切换" onPress={() => handleBatchServiceChange()} disabled={batchActionsDisabled} />
                 <RailButton icon={<IconFlow />} label="流量" onPress={handleBatchClearFlow} disabled={selectedIds.length === 0} />
-                <RailButton icon={<IconPause />} label="暂停" onPress={() => handleBatchSetRunning(false)} disabled={selectedIds.length === 0} loading={batchLoading} />
-                <RailButton icon={<IconPlay />} label="启动" onPress={() => handleBatchSetRunning(true)} disabled={selectedIds.length === 0} loading={batchLoading} />
-                <RailButton icon={<IconDelete />} label="删除" onPress={handleBatchDelete} disabled={selectedIds.length === 0} loading={batchLoading} danger />
+                <RailButton icon={<IconPause />} label="暂停" onPress={() => handleBatchServiceChange(false)} disabled={batchActionsDisabled} />
+                <RailButton icon={<IconPlay />} label="启动" onPress={() => handleBatchServiceChange(true)} disabled={batchActionsDisabled} />
+                <RailButton icon={<IconDelete />} label="删除" onPress={handleBatchDelete} disabled={batchActionsDisabled} danger />
               </div>
             </Collapse>
           </div>
@@ -2522,16 +2537,14 @@ export default function ForwardPage() {
           loading={deleteLoading}
         />
 
-        <ResetFlowDialog
+        <ConfirmDialog
           isOpen={clearFlowOpen}
-          onClose={() => setClearFlowOpen(false)}
+          onOpenChange={setClearFlowOpen}
           title="重置规则流量"
-          usage={selectedRuleUsage}
+          message={<>你确定要重置选中的 <strong>{selectedIds.length} 条规则</strong> 的已用流量吗？</>}
           onConfirm={confirmClearFlow}
           loading={clearFlowLoading}
-        >
-          仅重置选中的 <strong>{selectedIds.length} 条规则</strong> 的已用流量，账号流量额度不变。
-        </ResetFlowDialog>
+        />
 
         <ConfirmDialog
           isOpen={batchDeleteOpen}
@@ -2539,6 +2552,7 @@ export default function ForwardPage() {
           title="删除规则"
           message={<>你确定要删除选中的 {selectedIds.length} 条规则吗？</>}
           confirmText="确定"
+          confirmDisabled={batchBusy}
           onConfirm={confirmBatchDelete}
         />
 

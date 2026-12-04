@@ -1,4 +1,3 @@
-import { ResetFlowDialog } from "@/components/reset-flow-dialog";
 import { Collapse } from "@/components/collapse";
 import { OfflineDeploymentDialog } from "@/components/offline-deployment-dialog";
 import type { OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
@@ -695,16 +694,14 @@ export default function SingleTunnelPage() {
         loading={resetLoading}
       />
 
-      <ResetFlowDialog
+      <ConfirmDialog
         isOpen={clearFlowOpen}
-        onClose={() => setClearFlowOpen(false)}
+        onOpenChange={setClearFlowOpen}
         title="重置设备流量"
-        usage={selectedDevices.reduce((total, device) => total + (device.usedFlow ?? 0), 0)}
+        message={<>你确定要重置选中的 <strong>{selectedDevices.length} 台设备</strong> 的已用流量吗？</>}
         onConfirm={confirmClearFlow}
         loading={clearFlowLoading}
-      >
-        仅重置选中的 <strong>{selectedDevices.length} 台设备</strong> 的已用流量，账号流量额度不变。
-      </ResetFlowDialog>
+      />
 
       <GroupManageDrawer
         isOpen={groupManageModalOpen}

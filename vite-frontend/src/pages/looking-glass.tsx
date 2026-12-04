@@ -75,7 +75,8 @@ const TARGET_PLACEHOLDERS: Record<DiagnosisType, string> = {
 };
 
 export default function LookingGlassPage() {
-  const [loading, setLoading] = useState(true);
+  const [nodeListStatus, setNodeListStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [nodes, setNodes] = useState<NodeOption[]>([]);
   const [nodeId, setNodeId] = useState<number | null>(null);
   const [type, setType] = useState<DiagnosisType>('ping');
@@ -85,19 +86,23 @@ export default function LookingGlassPage() {
   const [items, setItems] = useState<TargetRun[]>([]);
 
   useEffect(() => {
+    let active = true;
     (async () => {
       try {
         const res = await getNodeList();
+        if (!active) return;
         if (res.code === 0) {
           setNodes(res.data || []);
+          setNodeListStatus('ready');
+        } else {
+          setNodeListStatus('error');
         }
       } catch {
-        // 忽略，下方列表为空时会提示无节点
-      } finally {
-        setLoading(false);
+        if (active) setNodeListStatus('error');
       }
     })();
-  }, []);
+    return () => { active = false; };
+  }, [loadAttempt]);
 
   const handleRun = async () => {
     if (!nodeId) {
@@ -167,7 +172,7 @@ export default function LookingGlassPage() {
     </TerminalBox>
   );
 
-  if (loading) {
+  if (nodeListStatus === 'loading') {
     return (
       <div className="flex items-center justify-center h-64">
         <div className="flex items-center gap-3">
@@ -187,7 +192,15 @@ export default function LookingGlassPage() {
             <h2 className="text-sm font-semibold">发起诊断</h2>
           </CardHeader>
           <CardBody className="px-6 py-5 space-y-4">
-            {nodes.length === 0 ? (
+            {nodeListStatus === 'error' ? (
+              <div className="flex items-center justify-between gap-3">
+                <span role="alert">节点列表加载失败</span>
+                <Button size="sm" variant="bordered" onPress={() => {
+                  setNodeListStatus('loading');
+                  setLoadAttempt(attempt => attempt + 1);
+                }}>重试</Button>
+              </div>
+            ) : nodes.length === 0 ? (
               <EmptyState text="暂无可用节点" />
             ) : (
               <>

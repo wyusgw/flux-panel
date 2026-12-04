@@ -501,10 +501,10 @@ export default function ForwardPage() {
 
   // 表单验证错误
   const [errors, setErrors] = useState<{[key: string]: string}>({});
-  const [selectedTunnel, setSelectedTunnel] = useState<Tunnel | null>(null);
 
   // 入口/出口设备组模式（对齐 demo：转发规则直接选设备组，不需要预先建隧道）
   const [entryMode, setEntryMode] = useState<'device' | 'tunnel'>('device');
+  const selectedTunnel = entryMode === 'tunnel' ? tunnels.find(t => t.id === form.tunnelId) : undefined;
   const [deviceGroups, setDeviceGroups] = useState<DeviceGroupOption[]>([]);
   const entryGroup = deviceGroups.find(group => group.id === form.inDeviceGroupId);
   const entryDirectMode = getDirectMode(entryGroup);
@@ -765,7 +765,6 @@ export default function ForwardPage() {
       inDeviceGroupId: null,
       outDeviceGroupId: null
     });
-    setSelectedTunnel(null);
     setEntryMode('device');
     setErrors({});
     setModalOpen(true);
@@ -795,8 +794,6 @@ export default function ForwardPage() {
       inDeviceGroupId: forward.inDeviceGroupId ?? null,
       outDeviceGroupId: forward.outDeviceGroupId ?? null
     });
-    const tunnel = tunnels.find(t => t.id === forward.tunnelId);
-    setSelectedTunnel(tunnel || null);
     // 该规则最初通过设备组创建时沿用设备组模式，否则沿用旧版隧道模式
     setEntryMode(forward.inDeviceGroupId ? 'device' : 'tunnel');
     setErrors({});
@@ -960,8 +957,6 @@ export default function ForwardPage() {
 
   // 处理隧道选择变化
   const handleTunnelChange = (tunnelId: string) => {
-    const tunnel = tunnels.find(t => t.id === parseInt(tunnelId));
-    setSelectedTunnel(tunnel || null);
     setForm(prev => ({ ...prev, tunnelId: parseInt(tunnelId) }));
   };
 
@@ -1741,7 +1736,6 @@ export default function ForwardPage() {
       inDeviceGroupId: forward.inDeviceGroupId ?? null,
       outDeviceGroupId: forward.outDeviceGroupId ?? null
     });
-    setSelectedTunnel(tunnels.find(t => t.id === forward.tunnelId) || null);
     setEntryMode(forward.inDeviceGroupId ? 'device' : 'tunnel');
     setErrors({});
     setModalOpen(true);

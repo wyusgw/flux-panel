@@ -1570,6 +1570,25 @@ export default function ForwardPage() {
     return value > 0 ? value : 1;
   };
 
+  const updateRemoteAddresses = (remoteAddr: string) => {
+    setForm(prev => {
+      if (!prev.weights) return { ...prev, remoteAddr };
+
+      const targets = (text: string) => text.split('\n').map(line => line.trim()).filter(Boolean);
+      const previous = targets(prev.remoteAddr);
+      const weights = prev.weights.split(',');
+      const byAddress = new Map<string, string[]>();
+      // 同一地址可重复出现，按原来的出现次序取回各自的权重。
+      for (let i = previous.length - 1; i >= 0; i--) {
+        const address = previous[i];
+        if (!byAddress.has(address)) byAddress.set(address, []);
+        byAddress.get(address)!.push(weights[i] || '1');
+      }
+      const nextWeights = targets(remoteAddr).map(address => byAddress.get(address)?.pop() || '1');
+      return { ...prev, remoteAddr, weights: nextWeights.join(',') };
+    });
+  };
+
   const updateWeight = (index: number, count: number, value: number) => {
     setForm(prev => {
       const next = Array.from({ length: count }, (_, i) => weightAt(prev.weights, i));
@@ -2326,7 +2345,7 @@ export default function ForwardPage() {
                       label="目标地址"
                       placeholder={"一行一个，空行会被忽略，格式如下：\n\n1.2.3.4:5678\n[2001::]:80\nexample.com:443"}
                       value={form.remoteAddr}
-                      onChange={(e) => setForm(prev => ({ ...prev, remoteAddr: e.target.value }))}
+                      onChange={(e) => updateRemoteAddresses(e.target.value)}
                       isInvalid={!!errors.remoteAddr}
                       errorMessage={errors.remoteAddr}
                       variant="bordered"

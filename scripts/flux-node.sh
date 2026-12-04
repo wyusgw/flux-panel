@@ -591,6 +591,29 @@ PYCONFIG
   fi
 )
 
+show_usage() {
+  cat <<'USAGE'
+------------------------------------------
+管理脚本使用方法:
+------------------------------------------
+flux-node                       - 显示管理菜单 (功能更多)
+flux-node start                 - 启动节点
+flux-node stop                  - 停止节点
+flux-node restart               - 重启节点
+flux-node status                - 查看节点状态
+flux-node enable                - 设置节点开机自启
+flux-node disable               - 取消节点开机自启
+flux-node log                   - 查看节点日志
+flux-node generate > rules.json - 从当前转发配置生成 JSON 文件
+flux-node update                - 更新节点
+flux-node update x.x.x          - 更新到指定发布标签
+flux-node install               - 安装节点
+flux-node uninstall             - 卸载节点
+flux-node version               - 查看节点版本
+------------------------------------------
+USAGE
+}
+
 # 安装功能
 install_gost() {
   echo "开始安装 GOST..."
@@ -598,6 +621,7 @@ install_gost() {
   deploy_gost install || return 1
   echo "安装完成，gost 服务已启动并设置为开机启动。"
   echo "配置目录: $INSTALL_DIR"
+  show_usage
 }
 
 # 更新功能
@@ -756,5 +780,29 @@ if [[ ${1:-} == install ]]; then
   fi
   install_gost
 else
-  main
+  case "${1:-}" in
+    "") main ;;
+    update)
+      if (( $# > 2 )) || [[ $# == 2 && ! $2 =~ ^[A-Za-z0-9._-]+$ ]]; then
+        echo "用法：flux-node update [发布标签]" >&2
+        exit 2
+      fi
+      if (( $# == 2 )); then RELEASE_TAG=$2; fi
+      update_gost
+      ;;
+    *)
+      (( $# == 1 )) || { show_usage >&2; exit 2; }
+      case "$1" in
+        start|stop|restart) control_node_service "$1" ;;
+        status) show_gost_status ;;
+        enable|disable) systemctl "$1" gost.service ;;
+        log) view_node_logs ;;
+        generate) python3 -m json.tool "$INSTALL_DIR/gost.json" ;;
+        uninstall) uninstall_gost ;;
+        version) "$INSTALL_DIR/gost" -V ;;
+        help|-h|--help) show_usage ;;
+        *) show_usage >&2; exit 2 ;;
+      esac
+      ;;
+  esac
 fi

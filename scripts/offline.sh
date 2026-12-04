@@ -294,3 +294,17 @@ echo "开始离线部署 GOST..."
 deploy_gost install || exit $?
 echo "离线部署完成，gost 服务已启动并设置为开机启动。"
 echo "配置目录: $INSTALL_DIR"
+cat <<'USAGE'
+------------------------------------------
+离线节点管理方法:
+------------------------------------------
+systemctl start gost         - 启动节点
+systemctl stop gost          - 停止节点
+systemctl restart gost       - 重启节点
+systemctl status gost        - 查看节点状态
+systemctl enable gost        - 设置节点开机自启
+systemctl disable gost       - 取消节点开机自启
+journalctl -u gost -f        - 实时查看节点日志
+/etc/gost/gost -V            - 查看节点版本
+------------------------------------------
+USAGE

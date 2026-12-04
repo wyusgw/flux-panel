@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { ToolbarAddIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
@@ -49,6 +49,7 @@ export default function InviteCodePage() {
   const [codes, setCodes] = useState<InviteCodeItem[]>([]);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const draftVersion = useRef(0);
   const [submitLoading, setSubmitLoading] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [codeToDelete, setCodeToDelete] = useState<InviteCodeItem | null>(null);
@@ -79,6 +80,7 @@ export default function InviteCodePage() {
   };
 
   const handleAdd = () => {
+    draftVersion.current++;
     setForm(DEFAULT_FORM);
     setErrors({});
     setModalOpen(true);
@@ -93,7 +95,8 @@ export default function InviteCodePage() {
   };
 
   const handleSubmit = async () => {
-    if (!validateForm()) return;
+    if (submitLoading || !validateForm()) return;
+    const submittedDraft = draftVersion.current;
 
     const codesList = form.codesText
       .split('\n')
@@ -108,8 +111,8 @@ export default function InviteCodePage() {
       });
       if (res.code === 0) {
         toast.success('创建成功');
-        setModalOpen(false);
-        loadData();
+        if (submittedDraft === draftVersion.current) setModalOpen(false);
+        loadData(false);
       } else {
         toast.error(res.msg || '创建失败');
       }

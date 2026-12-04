@@ -447,6 +447,7 @@ export default function ForwardPage() {
 
   // 模态框状态
   const [modalOpen, setModalOpen] = useState(false);
+  const draftVersion = useRef(0);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const advancedPanelId = useId();
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -748,6 +749,7 @@ export default function ForwardPage() {
 
   // 新增转发
   const handleAdd = () => {
+    draftVersion.current++;
     setIsEdit(false);
     setAdvancedOpen(false);
     setForm({
@@ -774,6 +776,7 @@ export default function ForwardPage() {
 
   // 编辑转发
   const handleEdit = (forward: Forward) => {
+    draftVersion.current++;
     setIsEdit(true);
     setAdvancedOpen(false);
     setForm({
@@ -964,7 +967,8 @@ export default function ForwardPage() {
 
   // 提交表单
   const handleSubmit = async () => {
-    if (!validateForm()) return;
+    if (submitLoading || !validateForm()) return;
+    const submittedDraft = draftVersion.current;
     
     setSubmitLoading(true);
     try {
@@ -1036,8 +1040,8 @@ export default function ForwardPage() {
         } else {
           toast.success(isEdit ? '修改成功' : '创建成功');
         }
-        setModalOpen(false);
-        loadData();
+        if (submittedDraft === draftVersion.current) setModalOpen(false);
+        loadData(false);
       } else {
         showApiFailure(isEdit ? '规则更新' : '规则创建', res);
       }
@@ -1741,6 +1745,7 @@ export default function ForwardPage() {
 
   // 复制规则：以现有规则为模板打开"新增"弹窗，端口留空以便重新分配
   const handleCopyRule = (forward: Forward) => {
+    draftVersion.current++;
     setIsEdit(false);
     setAdvancedOpen(false);
     setForm({

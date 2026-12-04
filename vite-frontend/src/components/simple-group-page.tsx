@@ -1,5 +1,5 @@
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
-import { useState, useEffect, ReactNode } from "react";
+import { useState, useEffect, useRef, ReactNode } from "react";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
@@ -64,6 +64,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
   const [groups, setGroups] = useState<GroupItem[]>([]);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const draftVersion = useRef(0);
   const [helpOpen, setHelpOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [editing, setEditing] = useState<GroupItem | null>(null);
@@ -129,6 +130,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
   };
 
   const handleAdd = () => {
+    draftVersion.current++;
     setEditing(null);
     setForm({ id: '', name: '', extra: [] });
     setErrors({});
@@ -136,6 +138,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
   };
 
   const handleEdit = (group: GroupItem) => {
+    draftVersion.current++;
     setEditing(group);
     setForm({ id: String(group.id), name: group.name ?? '', extra: extraField ? (group[extraField.key] || []).map(String) : [] });
     setErrors({});
@@ -192,7 +195,8 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
   };
 
   const handleSubmit = async () => {
-    if (!validateForm()) return;
+    if (submitLoading || !validateForm()) return;
+    const submittedDraft = draftVersion.current;
 
     setSubmitLoading(true);
     try {
@@ -206,8 +210,8 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
 
       if (res.code === 0) {
         toast.success(editing ? '修改成功' : '创建成功');
-        setModalOpen(false);
-        loadData();
+        if (submittedDraft === draftVersion.current) setModalOpen(false);
+        loadData(false);
       } else {
         toast.error(res.msg || '操作失败');
       }

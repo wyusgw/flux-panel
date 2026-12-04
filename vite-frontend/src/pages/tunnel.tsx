@@ -122,6 +122,7 @@ export default function TunnelPage() {
   
   // 模态框状态
   const [modalOpen, setModalOpen] = useState(false);
+  const draftVersion = useRef(0);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [diagnosisModalOpen, setDiagnosisModalOpen] = useState(false);
   const diagnosisRequestId = useRef(0);
@@ -242,6 +243,7 @@ export default function TunnelPage() {
 
   // 新增隧道
   const handleAdd = () => {
+    draftVersion.current++;
     setIsEdit(false);
     setForm({
       name: '',
@@ -262,6 +264,7 @@ export default function TunnelPage() {
 
   // 编辑隧道 - 只能修改部分字段
   const handleEdit = (tunnel: Tunnel) => {
+    draftVersion.current++;
     setIsEdit(true);
     setForm({
       id: tunnel.id,
@@ -321,7 +324,8 @@ export default function TunnelPage() {
 
   // 提交表单
   const handleSubmit = async () => {
-    if (!validateForm()) return;
+    if (submitLoading || !validateForm()) return;
+    const submittedDraft = draftVersion.current;
     
     setSubmitLoading(true);
     try {
@@ -333,8 +337,8 @@ export default function TunnelPage() {
         
       if (response.code === 0) {
         toast.success(isEdit && typeof response.data === 'string' ? response.data : isEdit ? '更新成功' : '创建成功');
-        setModalOpen(false);
-        loadData();
+        if (submittedDraft === draftVersion.current) setModalOpen(false);
+        loadData(false);
       } else {
         toast.error(response.msg || (isEdit ? '更新失败' : '创建失败'));
       }

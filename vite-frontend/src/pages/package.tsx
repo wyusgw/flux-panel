@@ -1,7 +1,7 @@
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
 import { Collapse } from "@/components/collapse";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { ToolbarAddIcon, ToolbarDeleteIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
@@ -103,6 +103,7 @@ export default function PackagePlanPage() {
   const [groups, setGroups] = useState<UserGroupItem[]>([]);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const draftVersion = useRef(0);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [isEdit, setIsEdit] = useState(false);
   const [submitLoading, setSubmitLoading] = useState(false);
@@ -172,6 +173,7 @@ export default function PackagePlanPage() {
   };
 
   const handleAdd = () => {
+    draftVersion.current++;
     setIsEdit(false);
     setForm(DEFAULT_FORM);
     setCustomReset(false);
@@ -180,6 +182,7 @@ export default function PackagePlanPage() {
   };
 
   const handleEdit = (plan: PackagePlanItem) => {
+    draftVersion.current++;
     setIsEdit(true);
     setForm({
       id: plan.id,
@@ -276,7 +279,8 @@ export default function PackagePlanPage() {
   };
 
   const handleSubmit = async () => {
-    if (!validateForm()) return;
+    if (submitLoading || !validateForm()) return;
+    const submittedDraft = draftVersion.current;
 
     setSubmitLoading(true);
     try {
@@ -284,8 +288,8 @@ export default function PackagePlanPage() {
 
       if (res.code === 0) {
         toast.success(isEdit ? '修改成功' : '创建成功');
-        setModalOpen(false);
-        loadData();
+        if (submittedDraft === draftVersion.current) setModalOpen(false);
+        loadData(false);
       } else {
         showApiFailure(isEdit ? '套餐更新' : '套餐创建', res);
       }

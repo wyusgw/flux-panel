@@ -237,17 +237,7 @@ func (p *program) reloadConfig() error {
 	if err != nil {
 		return err
 	}
-	config.Set(cfg)
-
-	if err := loader.Load(cfg); err != nil {
-		return err
-	}
-
-	if err := p.run(cfg); err != nil {
-		return err
-	}
-
-	return nil
+	return loader.Reload(cfg, p.run)
 }
 
 func buildApiService(cfg *config.APIConfig) (service.Service, error) {

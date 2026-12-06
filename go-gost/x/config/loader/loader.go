@@ -1,7 +1,12 @@
 package loader
 
 import (
+	"errors"
+	"fmt"
 	"net"
+	"reflect"
+	"strings"
+	"sync"
 
 	"github.com/go-gost/core/logger"
 	"github.com/go-gost/core/service"
@@ -25,15 +30,100 @@ import (
 	"github.com/go-gost/x/registry"
 )
 
-var (
-	defaultLoader *loader = &loader{}
-)
+var defaultLoader loader
 
+// Load prepares the registries for initial startup.
 func Load(cfg *config.Config) error {
+	if err := validateServices(cfg); err != nil {
+		return err
+	}
 	return defaultLoader.Load(cfg)
 }
 
-type loader struct{}
+type loader struct{ reloadMu sync.Mutex }
+
+// Reload publishes the configuration only after the candidate services start.
+// Listener initialization can fail only after releasing an existing port, so
+// rebuild and start the previous configuration when that step fails.
+func Reload(cfg *config.Config, start func(*config.Config) error) error {
+	return reload(cfg, start, false)
+}
+
+// ReloadServices reloads the registry-backed services managed by the HTTP endpoint.
+func ReloadServices(cfg *config.Config, start func(*config.Config) error) error {
+	return reload(cfg, start, true)
+}
+
+func reload(cfg *config.Config, start func(*config.Config) error, servicesOnly bool) error {
+	defaultLoader.reloadMu.Lock()
+	defer defaultLoader.reloadMu.Unlock()
+	if err := validateServices(cfg); err != nil {
+		return err
+	}
+	previous := config.Global()
+	if servicesOnly {
+		var changed []string
+		if !reflect.DeepEqual(cfg.API, previous.API) {
+			changed = append(changed, "API")
+		}
+		if !reflect.DeepEqual(cfg.Metrics, previous.Metrics) {
+			changed = append(changed, "metrics")
+		}
+		if !reflect.DeepEqual(cfg.Profiling, previous.Profiling) {
+			changed = append(changed, "profiling")
+		}
+		if len(changed) > 0 {
+			return fmt.Errorf("%s settings changed: send SIGHUP to reload process listeners", strings.Join(changed, ", "))
+		}
+	}
+	activate := func(candidate *config.Config) error {
+		if err := defaultLoader.Load(candidate); err != nil {
+			return err
+		}
+		return start(candidate)
+	}
+	if err := activate(cfg); err != nil {
+		if restoreErr := activate(previous); restoreErr != nil {
+			return errors.Join(err, fmt.Errorf("restore previous configuration: %w", restoreErr))
+		}
+		return err
+	}
+	config.Set(cfg)
+	return nil
+}
+
+func validateServices(cfg *config.Config) error {
+	if cfg == nil {
+		return errors.New("missing configuration")
+	}
+	names := make(map[string]bool, len(cfg.Services))
+	for _, svc := range cfg.Services {
+		if svc == nil || svc.Name == "" {
+			return errors.New("missing service name")
+		}
+		if names[svc.Name] {
+			return fmt.Errorf("duplicate service: %s", svc.Name)
+		}
+		names[svc.Name] = true
+		if svc.Metadata["paused"] == true {
+			continue
+		}
+		listenerType, handlerType := "tcp", "auto"
+		if svc.Listener != nil && strings.TrimSpace(svc.Listener.Type) != "" {
+			listenerType = svc.Listener.Type
+		}
+		if svc.Handler != nil && strings.TrimSpace(svc.Handler.Type) != "" {
+			handlerType = svc.Handler.Type
+		}
+		if registry.ListenerRegistry().Get(listenerType) == nil {
+			return fmt.Errorf("unknown listener: %s", listenerType)
+		}
+		if registry.HandlerRegistry().Get(handlerType) == nil {
+			return fmt.Errorf("unknown handler: %s", handlerType)
+		}
+	}
+	return nil
+}
 
 func (l *loader) Load(cfg *config.Config) error {
 	logCfg := cfg.Log

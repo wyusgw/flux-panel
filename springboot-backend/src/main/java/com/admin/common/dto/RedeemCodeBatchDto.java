@@ -4,6 +4,7 @@ import lombok.Data;
 
 import javax.validation.constraints.NotEmpty;
 import javax.validation.constraints.NotNull;
+import javax.validation.constraints.Digits;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
 
@@ -29,6 +30,7 @@ public class RedeemCodeBatchDto {
     @Max(value = 100, message = "折扣比例需在1-100之间")
     private Integer discountRatio;
 
+    @Digits(integer = 8, fraction = 2, message = "到账金额最多 8 位整数、2 位小数")
     private BigDecimal amount;
 
     @NotNull(message = "可用次数不能为空")

@@ -14,6 +14,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -39,6 +40,7 @@ public class RedeemCodeServiceImpl extends ServiceImpl<RedeemCodeMapper, RedeemC
     private PackagePlanService packagePlanService;
 
     @Override
+    @Transactional
     public R batchCreate(RedeemCodeBatchDto dto) {
         String type = StringUtils.isBlank(dto.getType()) ? TYPE_DISCOUNT : dto.getType();
         if (!TYPE_DISCOUNT.equals(type) && !TYPE_PACKAGE.equals(type) && !TYPE_BALANCE.equals(type)) {
@@ -53,7 +55,7 @@ public class RedeemCodeServiceImpl extends ServiceImpl<RedeemCodeMapper, RedeemC
             if (dto.getPackageId() == null) {
                 return R.err("请选择套餐");
             }
-            PackagePlan packagePlan = packagePlanService.getById(dto.getPackageId());
+            PackagePlan packagePlan = packagePlanService.lockPlan(dto.getPackageId());
             if (packagePlan == null) {
                 return R.err(ERROR_PACKAGE_NOT_FOUND);
             }
@@ -76,8 +78,11 @@ public class RedeemCodeServiceImpl extends ServiceImpl<RedeemCodeMapper, RedeemC
 
         // 去重、去空白
         Set<String> uniqueCodes = new HashSet<>();
-        for (String raw : dto.getCodes()) {
-            String code = raw.trim();
+        for (int i = 0; i < dto.getCodes().size(); i++) {
+            String code = StringUtils.trimToEmpty(dto.getCodes().get(i));
+            if (code.codePointCount(0, code.length()) > 100) {
+                return R.err("第 " + (i + 1) + " 行的代码超过 100 个字符");
+            }
             if (StringUtils.isNotBlank(code)) {
                 uniqueCodes.add(code);
             }

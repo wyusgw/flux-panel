@@ -50,7 +50,8 @@ export default function InviteCodePage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const draftVersion = useRef(0);
-  const [submitLoading, setSubmitLoading] = useState(false);
+  const [savingDraft, setSavingDraft] = useState<number | null>(null);
+  const submitLoading = savingDraft !== null;
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [codeToDelete, setCodeToDelete] = useState<InviteCodeItem | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -90,6 +91,8 @@ export default function InviteCodePage() {
     const newErrors: { [key: string]: string } = {};
     if (form.usesRemaining < 1) newErrors.usesRemaining = '可用次数至少为1';
     if (!form.codesText.trim()) newErrors.codesText = '请输入邀请代码';
+    const longLine = form.codesText.split('\n').findIndex(line => Array.from(line.trim()).length > 100);
+    if (longLine >= 0) newErrors.codesText = `第 ${longLine + 1} 行的代码超过 100 个字符`;
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -103,7 +106,7 @@ export default function InviteCodePage() {
       .map(c => c.trim())
       .filter(c => c);
 
-    setSubmitLoading(true);
+    setSavingDraft(submittedDraft);
     try {
       const res = await batchCreateInviteCodes({
         usesRemaining: form.usesRemaining,
@@ -119,7 +122,7 @@ export default function InviteCodePage() {
     } catch (error) {
       toast.error('创建失败');
     } finally {
-      setSubmitLoading(false);
+      setSavingDraft(null);
     }
   };
 
@@ -225,7 +228,9 @@ export default function InviteCodePage() {
                 <h2 className="text-base font-semibold">批量添加邀请码</h2>
               </ModalHeader>
               <ModalBody className="py-0">
-                <div className="dialog-form space-y-3">
+                <div className="dialog-form space-y-3" ref={element => {
+                  if (element) element.inert = savingDraft === draftVersion.current;
+                }}>
                   <Input labelPlacement="outside-top" autoComplete="off"
                     size="sm"
                     label={<HelpTooltip content="每个邀请代码可被使用的次数">可用次数</HelpTooltip>}

@@ -1,3 +1,4 @@
+import { fitsMoneyColumn } from "@/utils/money";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
 import { Collapse } from "@/components/collapse";
@@ -106,7 +107,8 @@ export default function PackagePlanPage() {
   const draftVersion = useRef(0);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [isEdit, setIsEdit] = useState(false);
-  const [submitLoading, setSubmitLoading] = useState(false);
+  const [savingDraft, setSavingDraft] = useState<number | null>(null);
+  const submitLoading = savingDraft !== null;
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [planToDelete, setPlanToDelete] = useState<PackagePlanItem | null>(null);
 
@@ -154,6 +156,7 @@ export default function PackagePlanPage() {
   const validateForm = (): boolean => {
     const messages: string[] = [];
     if (!form.name.trim()) messages.push('套餐名称不能为空');
+    if (!fitsMoneyColumn(form.price)) messages.push('价格最多 8 位整数、2 位小数');
     if (form.price < 0) messages.push('价格不能小于 0');
     if (!form.type) messages.push('请选择套餐类型');
     if (isDurationType(form.type) && !(form.durationDays >= 1)) messages.push('时长倍数至少为 1');
@@ -282,7 +285,7 @@ export default function PackagePlanPage() {
     if (submitLoading || !validateForm()) return;
     const submittedDraft = draftVersion.current;
 
-    setSubmitLoading(true);
+    setSavingDraft(submittedDraft);
     try {
       const res = isEdit ? await updatePackagePlan(form) : await createPackagePlan(form);
 
@@ -297,7 +300,7 @@ export default function PackagePlanPage() {
       console.error('提交失败:', error);
       showApiFailure(isEdit ? '套餐更新' : '套餐创建', null);
     } finally {
-      setSubmitLoading(false);
+      setSavingDraft(null);
     }
   };
 
@@ -423,7 +426,9 @@ export default function PackagePlanPage() {
             <>
               <ModalHeader>{isEdit ? '编辑套餐' : '添加套餐'}</ModalHeader>
               <ModalBody className="py-0">
-                <div className="dialog-form space-y-3">
+                <div className="dialog-form space-y-3" ref={element => {
+                  if (element) element.inert = savingDraft === draftVersion.current;
+                }}>
                   <Input labelPlacement="outside-top"
                     size="sm" autoComplete="off"
                     label="名称"

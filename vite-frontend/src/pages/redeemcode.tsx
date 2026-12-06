@@ -1,3 +1,4 @@
+import { fitsMoneyColumn } from "@/utils/money";
 import { useState, useEffect, useRef } from "react";
 import { Collapse } from "@/components/collapse";
 import { ToolbarAddIcon } from "@/components/toolbar-icons";
@@ -96,7 +97,8 @@ export default function RedeemCodePage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const draftVersion = useRef(0);
-  const [submitLoading, setSubmitLoading] = useState(false);
+  const [savingDraft, setSavingDraft] = useState<number | null>(null);
+  const submitLoading = savingDraft !== null;
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [codeToDelete, setCodeToDelete] = useState<RedeemCodeItem | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -151,10 +153,14 @@ export default function RedeemCodePage() {
       const amountNum = Number(form.amount);
       if (form.amount === '' || Number.isNaN(amountNum) || amountNum <= 0) {
         newErrors.amount = '请填写正确的到账金额';
+      } else if (!fitsMoneyColumn(amountNum)) {
+        newErrors.amount = '到账金额最多 8 位整数、2 位小数';
       }
     }
     if (form.usesRemaining < 1) newErrors.usesRemaining = '可用次数至少为1';
     if (!form.codesText.trim()) newErrors.codesText = '请输入兑换代码';
+    const longLine = form.codesText.split('\n').findIndex(line => Array.from(line.trim()).length > 100);
+    if (longLine >= 0) newErrors.codesText = `第 ${longLine + 1} 行的代码超过 100 个字符`;
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -168,7 +174,7 @@ export default function RedeemCodePage() {
       .map(c => c.trim())
       .filter(c => c);
 
-    setSubmitLoading(true);
+    setSavingDraft(submittedDraft);
     try {
       const res = await batchCreateRedeemCodes({
         type: form.type,
@@ -188,7 +194,7 @@ export default function RedeemCodePage() {
     } catch (error) {
       toast.error('创建失败');
     } finally {
-      setSubmitLoading(false);
+      setSavingDraft(null);
     }
   };
 
@@ -310,7 +316,9 @@ export default function RedeemCodePage() {
                 <h2 className="text-base font-semibold">批量添加兑换码</h2>
               </ModalHeader>
               <ModalBody className="py-0">
-                <div className="dialog-form space-y-3">
+                <div className="dialog-form space-y-3" ref={element => {
+                  if (element) element.inert = savingDraft === draftVersion.current;
+                }}>
                   <div>
                     <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                       size="sm"

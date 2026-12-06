@@ -8,9 +8,11 @@ import com.admin.common.dto.PackagePlanUpdateDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.JwtUtil;
 import com.admin.entity.PackagePlan;
+import com.admin.entity.RedeemCode;
 import com.admin.entity.User;
 import com.admin.entity.UserGroup;
 import com.admin.mapper.PackagePlanMapper;
+import com.admin.mapper.RedeemCodeMapper;
 import com.admin.service.ForwardService;
 import com.admin.service.PackagePlanService;
 import com.admin.service.UserGroupService;
@@ -59,6 +61,9 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
     @Autowired
     @Lazy
     private UserService userService;
+
+    @Autowired
+    private RedeemCodeMapper redeemCodeMapper;
 
     @Override
     public R createPackagePlan(PackagePlanDto packagePlanDto) {
@@ -163,6 +168,11 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
     private R deleteUnusedPlans(List<Long> ids) {
         if (userService.count(new QueryWrapper<User>().in("package_id", ids)) > 0) {
             return R.err("所选套餐仍有用户使用，请改为隐藏，或先为用户更换套餐");
+        }
+        long activeCodes = redeemCodeMapper.selectCount(new QueryWrapper<RedeemCode>()
+                .in("package_id", ids).gt("uses_remaining", 0));
+        if (activeCodes > 0) {
+            return R.err("所选套餐仍有 " + activeCodes + " 个可用兑换码，请先处理兑换码或隐藏套餐");
         }
         boolean result = this.removeByIds(ids);
         return result ? R.ok(SUCCESS_DELETE_MSG) : R.err("套餐删除失败");

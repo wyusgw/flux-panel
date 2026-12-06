@@ -3,6 +3,7 @@ package com.admin.common.dto;
 import lombok.Data;
 
 import javax.validation.constraints.NotBlank;
+import javax.validation.constraints.Digits;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
 import javax.validation.constraints.NotNull;
@@ -36,6 +37,8 @@ public class PackagePlanUpdateDto {
     private Integer maxRules;
 
     @NotNull(message = "价格不能为空")
+    @Min(value = 0, message = "价格不能小于 0")
+    @Digits(integer = 8, fraction = 2, message = "价格最多 8 位整数、2 位小数")
     private BigDecimal price;
 
     private Integer hidden;

@@ -25,8 +25,11 @@ public class InviteCodeServiceImpl extends ServiceImpl<InviteCodeMapper, InviteC
     @Override
     public R batchCreate(InviteCodeBatchDto dto) {
         Set<String> uniqueCodes = new HashSet<>();
-        for (String raw : dto.getCodes()) {
-            String code = raw.trim();
+        for (int i = 0; i < dto.getCodes().size(); i++) {
+            String code = StringUtils.trimToEmpty(dto.getCodes().get(i));
+            if (code.codePointCount(0, code.length()) > 100) {
+                return R.err("第 " + (i + 1) + " 行的代码超过 100 个字符");
+            }
             if (StringUtils.isNotBlank(code)) {
                 uniqueCodes.add(code);
             }

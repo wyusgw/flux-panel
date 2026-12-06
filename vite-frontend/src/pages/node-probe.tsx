@@ -45,7 +45,7 @@ type Node = {
     uptime: number;
   } | null;
 };
-type DeviceGroup = { id: number; name: string; nodeId: number; nodeName?: string; node?: Node; userGroupIds?: number[]; ownerUserId?: number | null; singleTunnelGroupName?: string | null; ratio?: number; remark?: string; hideInProbe?: number };
+type DeviceGroup = { id: number; name: string; direction?: string; nodeId: number; nodeName?: string; node?: Node; userGroupIds?: number[]; ownerUserId?: number | null; singleTunnelGroupName?: string | null; ratio?: number; remark?: string; hideInProbe?: number };
 type UserGroup = { id: number; name: string };
 type NodeGroup = { id: number; name: string };
 
@@ -141,23 +141,21 @@ const PopRow = ({ children }: { children: React.ReactNode }) => <div className="
 // 哪个弹窗开着，内容就跟着 WebSocket 推送实时刷新，交互方式（点击/悬停才展开）本身不变
 const buildStatusContent = (node: Node, groupMeta: DeviceGroup | undefined, effectiveAdmin: boolean, userGroupNames: (ids?: number[]) => string) => {
   const isOnline = node.connectionStatus === 'online';
-  return effectiveAdmin ? (
+  const monitorOnly = groupMeta?.direction === 'monitor';
+  return (
     <>
       <PopRow><b>{node.name}</b></PopRow>
       <PopRow>服务器：{node.serverIp || '—'}</PopRow>
-      <PopRow>入口：{node.ip || '—'}</PopRow>
-      <PopRow>端口：{node.portSta ?? '—'} - {node.portEnd ?? '—'}</PopRow>
-      <PopRow>可见用户组：{userGroupNames(groupMeta?.userGroupIds)}</PopRow>
-      <PopRow>流量倍率：{groupMeta?.ratio ?? '—'}</PopRow>
-      <PopRow>备注：{groupMeta?.remark || '—'}</PopRow>
-      {!isOnline && node.retainedUntil && <PopRow>最后状态保留至：{formatRetainedUntil(node.retainedUntil)}</PopRow>}
-    </>
-  ) : (
-    <>
-      <PopRow><b>{node.name}</b></PopRow>
-      <PopRow>服务器：{node.serverIp || '—'}</PopRow>
-      <PopRow>流量倍率：{groupMeta?.ratio ?? '—'}</PopRow>
-      <PopRow>状态：{isOnline ? '在线' : '离线'}</PopRow>
+      {effectiveAdmin && !monitorOnly && (
+        <>
+          <PopRow>入口：{node.ip || '—'}</PopRow>
+          <PopRow>端口：{node.portSta ?? '—'} - {node.portEnd ?? '—'}</PopRow>
+        </>
+      )}
+      {effectiveAdmin && <PopRow>可见用户组：{userGroupNames(groupMeta?.userGroupIds)}</PopRow>}
+      {!monitorOnly && <PopRow>流量倍率：{groupMeta?.ratio ?? '—'}</PopRow>}
+      {effectiveAdmin && <PopRow>备注：{groupMeta?.remark || '—'}</PopRow>}
+      {(!effectiveAdmin || monitorOnly) && <PopRow>状态：{isOnline ? '在线' : '离线'}</PopRow>}
       {!isOnline && node.retainedUntil && <PopRow>最后状态保留至：{formatRetainedUntil(node.retainedUntil)}</PopRow>}
     </>
   );

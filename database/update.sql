@@ -650,10 +650,20 @@ SET @sql = (
         AND table_name = 'user'
         AND column_name = 'wallet_balance'
     ),
-    'ALTER TABLE `user` ADD COLUMN `wallet_balance` DECIMAL(10,2) NOT NULL DEFAULT 0.00 COMMENT "钱包余额";',
+    'ALTER TABLE `user` ADD COLUMN `wallet_balance` DECIMAL(20,2) NOT NULL DEFAULT 0.00 COMMENT "钱包余额";',
     'SELECT "Column `wallet_balance` already exists in `user`";'
   )
 );
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- 已经付款的旧订单（含面板取消后仍到账的付款）需要足够的余额空间。
+SET @sql = IF(EXISTS (
+  SELECT 1 FROM information_schema.COLUMNS
+  WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'wallet_balance'
+    AND numeric_precision < 20 AND numeric_scale = 2
+), 'ALTER TABLE `user` MODIFY COLUMN `wallet_balance` DECIMAL(20,2) NOT NULL DEFAULT 0.00 COMMENT "钱包余额"', 'SELECT 1');
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;

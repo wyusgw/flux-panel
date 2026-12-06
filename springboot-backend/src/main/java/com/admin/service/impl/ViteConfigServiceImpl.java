@@ -222,6 +222,10 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
                     return "支付渠道 ID 不能重复";
                 }
                 boolean epay = RechargeServiceImpl.TYPE_EPAY.equals(channel.path("type").textValue());
+                if (RechargeServiceImpl.TYPE_TOKENPAY.equals(channel.path("type").textValue())
+                        && RechargeServiceImpl.exceedsPayTypeLength(config.path("currency").asText())) {
+                    return "TokenPay 币种不能超过 " + RechargeServiceImpl.MAX_PAY_TYPE_LENGTH + " 个字符";
+                }
                 if (epay && payTypes.size() > 1) {
                     return "每个易支付渠道只能设置一种付款方式";
                 }
@@ -236,8 +240,8 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
                     if (!payType.isTextual()) {
                         return "支付渠道的付款方式格式有误";
                     }
-                    if (epay && RechargeServiceImpl.exceedsEpayPayTypeLength(payType.textValue())) {
-                        return "付款方式值不能超过 " + RechargeServiceImpl.MAX_EPAY_PAY_TYPE_LENGTH + " 个字符";
+                    if (epay && RechargeServiceImpl.exceedsPayTypeLength(payType.textValue())) {
+                        return "付款方式值不能超过 " + RechargeServiceImpl.MAX_PAY_TYPE_LENGTH + " 个字符";
                     }
                 }
             }

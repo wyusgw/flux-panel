@@ -21,6 +21,7 @@ import java.math.BigDecimal;
 public class User extends BaseEntity {
 
     private static final long serialVersionUID = 1L;
+    public static final BigDecimal WALLET_LIMIT = new BigDecimal("99999999.99");
     public static final long UNLIMITED_TRAFFIC_GB = 99999L;
     public static final int UNLIMITED_RULES = 99999;
     public static final long BYTES_PER_GB = 1024L * 1024 * 1024;

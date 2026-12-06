@@ -58,6 +58,11 @@ public class RechargeController {
         return rechargeService.getRechargeOrderStatus(body == null ? null : body.get("orderNo"));
     }
 
+    @PostMapping("/cancelUnrecoverable")
+    public R cancelUnrecoverable(@RequestBody Map<String, String> body) {
+        return rechargeService.cancelUnrecoverable(body == null ? null : body.get("orderNo"));
+    }
+
     @PostMapping("/resume")
     public R resume(@RequestBody Map<String, String> body) {
         return rechargeService.resumeRechargeOrder(body == null ? null : body.get("orderNo"));

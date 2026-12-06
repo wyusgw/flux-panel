@@ -101,6 +101,8 @@ class RechargeConsistencyTest {
         var channels = new ViteConfig();
         channels.setValue("""
                 [{"id":"main","name":"main","type":"epay","enabled":true,"config":{"url":"https://gateway.invalid/pay/","pid":"1","secret":"fixture"}},
+                 {"id":"long-token","name":"TokenPay","type":"tokenpay","enabled":true,"config":{"url":"https://gateway.invalid/pay","secret":"fixture","currency":"ABCDEFGHIJKLMNOPQRSTU"}},
+                 {"id":"fee","name":"fee","type":"epay","enabled":true,"config":{"url":"https://gateway.invalid/pay","pid":"1","secret":"fixture","feeRate":"1"}},
                  {"id":"alias","name":"alias","type":"epay","enabled":true,"config":{"url":"https://GATEWAY.invalid/pay","pid":"1","secret":"fixture"}},
                  {"id":"other","name":"other","type":"epay","enabled":true,"config":{"url":"https://gateway.invalid/pay","pid":"2","secret":"fixture"}}]
                 """);
@@ -118,6 +120,46 @@ class RechargeConsistencyTest {
 
         ReflectionTestUtils.setField(JwtUtil.class, "SECRET_KEY", "local-test-only-recharge");
         login(5L);
+    }
+
+    @Test
+    void rejectsUnrepresentableAmountsBeforeCheckout() {
+        var dto = new RechargeDto();
+        dto.setChannelId("fee");
+        dto.setRequestId(FIRST_REQUEST);
+        dto.setAmount(new BigDecimal("100000000"));
+        assertEquals("充值金额不能超过 99999999.99 元", recharge.createRechargeOrder(dto, "").getMsg());
+        dto.setAmount(new BigDecimal("99999999.99"));
+        assertEquals("含手续费的实付金额不能超过 99999999.99 元", recharge.createRechargeOrder(dto, "").getMsg());
+        assertEquals(0, orderCount());
+    }
+
+    @Test
+    void checksWalletCapacityAcrossPendingOrdersAndReplays() {
+        jdbc.update("UPDATE user SET wallet_balance=99999979.99 WHERE id=5");
+        String first = checkout("main", FIRST_REQUEST, null).getString("orderNo");
+        String second = checkout("other", SECOND_REQUEST, null).getString("orderNo");
+        assertEquals(first, checkout("main", THIRD_REQUEST, null).getString("orderNo"));
+        assertEquals("钱包余额与待支付充值合计不能超过 99999999.99 元", create("alias", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", null).getMsg());
+        assertEquals("success", settle(second, "2", "trade-2"));
+        assertEquals("success", settle(first, "1", "trade-1"));
+        assertEquals(new BigDecimal("99999999.99"), balance());
+        assertEquals(2, orderCount());
+    }
+
+    @Test
+    void creditsPreviouslyIssuedOrdersEvenWhenTheWalletHasReachedItsCheckoutLimit() {
+        String first = checkout("main", FIRST_REQUEST, null).getString("orderNo");
+        jdbc.update("UPDATE user SET wallet_balance=99999999.50 WHERE id=5");
+        assertEquals("success", settle(first, "1", "trade-1"));
+        assertEquals("success", settle(first, "1", "trade-1"));
+        assertEquals(new BigDecimal("100000009.50"), balance());
+    }
+
+    @Test
+    void rejectsLegacyTokenPayCurrencyBeforeContactingTheGateway() {
+        assertEquals("TokenPay 币种不能超过 20 个字符", create("long-token", FIRST_REQUEST, null).getMsg());
+        assertEquals(0, orderCount());
     }
 
     private void login(long userId) {
@@ -149,6 +191,32 @@ class RechargeConsistencyTest {
         assertEquals(1, paid.getIntValue("orderStatus"));
         assertFalse(paid.containsKey("payUrl"));
         assertEquals(1, orderCount());
+    }
+
+    @Test
+    void brokenCheckoutCanBeReplacedAndALateCallbackStillCreditsItOnce() {
+        String original = checkout("main", FIRST_REQUEST, null).getString("orderNo");
+        assertNotEquals(0, recharge.cancelUnrecoverable(original).getCode());
+        JSONObject snapshot = JSONObject.parseObject(jdbc.queryForObject(
+                "SELECT payment_verification FROM orders WHERE order_no=?", String.class, original));
+        snapshot.remove("checkout");
+        jdbc.update("UPDATE orders SET payment_verification=? WHERE order_no=?", snapshot.toJSONString(), original);
+        R warning = create("main", SECOND_REQUEST, null);
+        assertEquals(409, warning.getCode());
+        assertEquals(original, ((Map<?, ?>) warning.getData()).get("unrecoverableOrderNo"));
+        assertEquals(409, recharge.resumeRechargeOrder(original).getCode());
+        jdbc.update("INSERT INTO user (id,user,pwd,role_id,flow,flow_reset_time,num,created_time,status,wallet_balance) "
+                + "VALUES (6,'second','unused',1,1,-1,10,0,1,30.00)");
+        login(6L);
+        assertNotEquals(0, recharge.cancelUnrecoverable(original).getCode());
+        login(5L);
+        assertEquals(0, recharge.cancelUnrecoverable(original).getCode());
+        assertEquals(0, recharge.cancelUnrecoverable(original).getCode());
+        assertNotEquals(original, checkout("main", SECOND_REQUEST, original).getString("orderNo"));
+        assertEquals("success", settle(original, "1", "late"));
+        assertEquals("success", settle(original, "1", "late"));
+        assertEquals(1, ((JSONObject) recharge.cancelUnrecoverable(original).getData()).getIntValue("orderStatus"));
+        assertEquals(new BigDecimal("40.00"), balance());
     }
 
     @Test

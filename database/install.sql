@@ -343,7 +343,7 @@ CREATE TABLE `user` (
   `disable_reason` int(10) NOT NULL DEFAULT '0' COMMENT '停用原因：0-未停用，1-管理员禁用，2-账号到期',
   `group_id` bigint(20) DEFAULT NULL,
   `package_id` bigint(20) DEFAULT NULL,
-  `wallet_balance` decimal(10,2) NOT NULL DEFAULT '0.00',
+  `wallet_balance` decimal(20,2) NOT NULL DEFAULT '0.00',
   `auto_renew` int(10) NOT NULL DEFAULT '0',
   `telegram_chat_id` varchar(64) DEFAULT NULL,
   `telegram_bind_code` varchar(16) DEFAULT NULL,

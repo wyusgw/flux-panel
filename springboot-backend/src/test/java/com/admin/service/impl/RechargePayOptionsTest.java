@@ -74,8 +74,8 @@ class RechargePayOptionsTest {
         assertEquals("usdt.tron", RechargeServiceImpl.configuredEpayPayType(
                 JSONObject.parseObject("{\"payTypes\":[\" usdt.tron \"]}")));
         assertNull(RechargeServiceImpl.configuredEpayPayType(JSONObject.parseObject("{\"payTypes\":[\" \"]}")));
-        assertFalse(RechargeServiceImpl.exceedsEpayPayTypeLength(" " + "😀".repeat(20) + " "));
-        assertTrue(RechargeServiceImpl.exceedsEpayPayTypeLength("😀".repeat(21)));
+        assertFalse(RechargeServiceImpl.exceedsPayTypeLength(" " + "😀".repeat(20) + " "));
+        assertTrue(RechargeServiceImpl.exceedsPayTypeLength("😀".repeat(21)));
     }
 
     @Test
@@ -85,7 +85,10 @@ class RechargePayOptionsTest {
         var users = mock(UserService.class);
         ReflectionTestUtils.setField(recharge, "viteConfigService", configs);
         ReflectionTestUtils.setField(recharge, "userService", users);
-        ReflectionTestUtils.setField(recharge, "jdbc", mock(JdbcTemplate.class));
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(org.mockito.ArgumentMatchers.startsWith("SELECT COALESCE(SUM(amount)"),
+                org.mockito.ArgumentMatchers.eq(BigDecimal.class), any(), any(), any())).thenReturn(BigDecimal.ZERO);
+        ReflectionTestUtils.setField(recharge, "jdbc", jdbc);
         var config = new ViteConfig();
         config.setValue("""
                 [{"id":"gateway","name":"台灣，账单 A","type":"epay","enabled":true,
@@ -94,6 +97,7 @@ class RechargePayOptionsTest {
         when(configs.getOne(any())).thenReturn(null, config);
         var user = new User();
         user.setId(1L);
+        user.setWalletBalance(BigDecimal.ZERO);
         when(users.getOne(any())).thenReturn(user);
         doReturn(true).when(recharge).save(any(Order.class));
         doReturn(null).when(recharge).getOne(any());

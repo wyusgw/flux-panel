@@ -54,6 +54,8 @@ public class UserDto {
     /**
      * 钱包余额（元）
      */
+    @javax.validation.constraints.DecimalMax(value = "99999999.99", message = "钱包余额不能超过 99999999.99 元")
+    @javax.validation.constraints.DecimalMin(value = "-99999999.99", message = "钱包余额不能低于 -99999999.99 元")
     private BigDecimal walletBalance;
 
     /**

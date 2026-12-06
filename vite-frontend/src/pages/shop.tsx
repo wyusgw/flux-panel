@@ -8,7 +8,7 @@ import { Spinner } from "@heroui/spinner";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import toast from 'react-hot-toast';
 
-import { getPackagePlanList, purchasePackage, getUserPackageInfo, redeemPackageCode, createRechargeOrder, getRechargeOrderStatus } from "@/api";
+import { getPackagePlanList, purchasePackage, getUserPackageInfo, redeemPackageCode, createRechargeOrder, cancelUnrecoverable, getRechargeOrderStatus } from "@/api";
 import { getCachedConfigs } from "@/config/site";
 import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -91,10 +91,17 @@ export default function ShopPage() {
 
   const [rechargeAmount, setRechargeAmount] = useState('100.00');
   const [rechargeLoadingKey, setRechargeLoadingKey] = useState<string | null>(null);
+  const rechargeBusy = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [replacementCheckout, setReplacementCheckout] = useState<{
     channel: PaymentChannel;
     amount: number;
     cancelledOrderNo: string;
+    needsCancellation?: boolean;
   } | null>(null);
   const [minRechargeAmount, setMinRechargeAmount] = useState(0);
   const [paymentChannels, setPaymentChannels] = useState<PaymentChannel[]>([]);
@@ -206,14 +213,34 @@ export default function ShopPage() {
       toast.error('请输入有效的充值金额');
       return;
     }
+    if (amount > 99_999_999.99) {
+      toast.error('充值金额不能超过 99999999.99 元');
+      return;
+    }
     if (amount < minRechargeAmount) {
       toast.error(`充值金额不能低于最小充值金额 ${minRechargeAmount} 元`);
       return;
     }
 
+    if (rechargeBusy.current) return;
+    rechargeBusy.current = true;
     setRechargeLoadingKey(channel.id);
     try {
+      if (replacement?.needsCancellation) {
+        const cancelled = await cancelUnrecoverable(replacement.cancelledOrderNo);
+        if (!mounted.current) return;
+        if (cancelled.code !== 0) {
+          toast.error(cancelled.msg || '取消订单失败');
+          return;
+        }
+        if (cancelled.data?.orderStatus !== 2) {
+          toast('订单状态已变化，请查看订单');
+          void loadData(false);
+          return;
+        }
+      }
       const res = await createRechargeOrder(amount, channel.id, undefined, replacement?.cancelledOrderNo);
+      if (!mounted.current) return;
       if (res.code === 0 && res.data?.payUrl && res.data?.qrCode) {
         const payment: QrPayment = {
           orderNo: res.data.orderNo,
@@ -229,6 +256,8 @@ export default function ShopPage() {
       } else if (res.code === 0 && res.data?.orderStatus === 1) {
         toast.success('该充值订单已支付');
         void loadData(false);
+      } else if (res.code === 409 && res.data?.unrecoverableOrderNo) {
+        setReplacementCheckout({ channel, amount, cancelledOrderNo: res.data.unrecoverableOrderNo, needsCancellation: true });
       } else if (res.code === 409 && res.data?.cancelledOrderNo) {
         setReplacementCheckout({ channel, amount, cancelledOrderNo: res.data.cancelledOrderNo });
       } else if (res.code === 0 && res.data?.orderStatus === 2 && res.data?.orderNo) {
@@ -239,7 +268,8 @@ export default function ShopPage() {
     } catch (error) {
       toast.error('创建充值订单失败');
     } finally {
-      setRechargeLoadingKey(null);
+      rechargeBusy.current = false;
+      if (mounted.current) setRechargeLoadingKey(null);
     }
   };
 
@@ -356,7 +386,7 @@ export default function ShopPage() {
               {paymentChannels.length > 0 ? (
                 <div className="mt-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                   {paymentChannels.map(channel => (
-                    <Button key={channel.id} size="sm" radius="sm" variant="bordered" isLoading={rechargeLoadingKey === channel.id}
+                    <Button key={channel.id} size="sm" radius="sm" variant="bordered" isDisabled={rechargeLoadingKey !== null} isLoading={rechargeLoadingKey === channel.id}
                       onPress={() => handleRecharge(channel)}>
                       {channel.name || PAYMENT_TYPE_LABELS[channel.type]}
                     </Button>
@@ -437,7 +467,7 @@ export default function ShopPage() {
         isOpen={replacementCheckout !== null}
         onOpenChange={(open) => { if (!open) setReplacementCheckout(null); }}
         title="确认另开充值订单"
-        message={replacementCheckout && `订单 ${replacementCheckout.cancelledOrderNo} 仅在面板取消，原链接仍可能付款。如果已经付款，请先查看订单，避免再付一笔。`}
+        message={replacementCheckout && `订单 ${replacementCheckout.cancelledOrderNo} ${replacementCheckout.needsCancellation ? "缺少付款链接，确认后将在面板取消" : "已在面板取消"}，原链接仍可能付款。如果已经付款，请先查看订单，避免再付一笔。`}
         confirmText="另开一笔"
         onConfirm={() => {
           if (!replacementCheckout) return;

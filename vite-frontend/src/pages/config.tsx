@@ -48,7 +48,7 @@ interface PaymentChannel {
   config?: Record<string, string>;
 }
 
-const MAX_EPAY_PAY_TYPE_LENGTH = 20;
+const MAX_PAY_TYPE_LENGTH = 20;
 
 function parsePaymentChannelDraft(text: string): PaymentChannel[] {
   const channels = JSON.parse(text);
@@ -66,13 +66,16 @@ function parsePaymentChannelDraft(text: string): PaymentChannel[] {
     }
     if (ids.has(channel.id)) throw new Error(`第 ${index + 1} 个渠道的 ID 重复`);
     ids.add(channel.id);
+    if (channel.type === 'tokenpay' && Array.from(String(channel.config?.currency ?? '').trim()).length > MAX_PAY_TYPE_LENGTH) {
+      throw new Error(`第 ${index + 1} 个渠道的 TokenPay 币种不能超过 ${MAX_PAY_TYPE_LENGTH} 个字符`);
+    }
     if (channel.type === 'epay') {
       const payTypes: string[] = channel.payTypes ?? [];
       if (payTypes.length > 1) {
         throw new Error(`第 ${index + 1} 个易支付渠道只能设置一种付款方式`);
       }
-      if (payTypes.some(value => Array.from(value.trim()).length > MAX_EPAY_PAY_TYPE_LENGTH)) {
-        throw new Error(`第 ${index + 1} 个易支付渠道的付款方式值不能超过 ${MAX_EPAY_PAY_TYPE_LENGTH} 个字符`);
+      if (payTypes.some(value => Array.from(value.trim()).length > MAX_PAY_TYPE_LENGTH)) {
+        throw new Error(`第 ${index + 1} 个易支付渠道的付款方式值不能超过 ${MAX_PAY_TYPE_LENGTH} 个字符`);
       }
     }
     if (typeof channel.name !== 'string' || !channel.name.trim() || Array.from(channel.name).length > 100) {
@@ -184,7 +187,7 @@ function EPayPaymentOptions({ selection, onChange, customValue, onCustomChange }
         {selection === CUSTOM_EPAY_PAY_TYPE && (
           <Input label="付款方式值" labelPlacement="outside-top" size="sm" variant="bordered"
             autoComplete="off" value={customValue} onValueChange={onCustomChange}
-            description={`輸入易支付服務商提供的 type 值，最多 ${MAX_EPAY_PAY_TYPE_LENGTH} 個字符`} />
+            description={`輸入易支付服務商提供的 type 值，最多 ${MAX_PAY_TYPE_LENGTH} 個字符`} />
         )}
       </Collapse>
     </div>
@@ -602,10 +605,14 @@ export default function ConfigPage() {
     }
     if (configuringChannel.type === 'epay' && epayPayTypeSelection === CUSTOM_EPAY_PAY_TYPE) {
       const value = configuringChannel.payTypes?.[0]?.trim();
-      if (!value || Array.from(value).length > MAX_EPAY_PAY_TYPE_LENGTH) {
-        toast.error(`請輸入 1 至 ${MAX_EPAY_PAY_TYPE_LENGTH} 個字符的自定義付款方式值`);
+      if (!value || Array.from(value).length > MAX_PAY_TYPE_LENGTH) {
+        toast.error(`請輸入 1 至 ${MAX_PAY_TYPE_LENGTH} 個字符的自定義付款方式值`);
         return;
       }
+    }
+    if (configuringChannel.type === 'tokenpay' && Array.from((configuringChannel.config?.currency || '').trim()).length > MAX_PAY_TYPE_LENGTH) {
+      toast.error(`TokenPay 币种不能超过 ${MAX_PAY_TYPE_LENGTH} 个字符`);
+      return;
     }
     if (configuringChannel.type === 'wechatnative' && new TextEncoder().encode(configuringChannel.config?.apiV3Key?.trim() ?? '').length !== 32) {
       toast.error('APIv3 密钥应为 32 个字符');

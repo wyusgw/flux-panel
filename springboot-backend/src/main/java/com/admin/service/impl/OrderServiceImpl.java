@@ -539,6 +539,10 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             return R.err("兑换码不存在、已失效或已用完");
         }
 
+        BigDecimal balance = user.getWalletBalance() == null ? BigDecimal.ZERO : user.getWalletBalance();
+        if (balance.add(redeemCodeEntity.getAmount()).compareTo(User.WALLET_LIMIT) > 0) {
+            return R.err("兑换后钱包余额不能超过 99999999.99 元");
+        }
         // 原子扣减，避免并发重复兑换
         if (!redeemCodeService.consumeRedeemCode(redeemCodeEntity.getId())) {
             return R.err("兑换码已被使用完，请重试");

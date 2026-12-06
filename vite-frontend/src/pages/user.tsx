@@ -1,10 +1,11 @@
+import { UNLIMITED_QUOTA } from "@/utils/package-type";
 import { formatFlow } from "@/utils/format-flow";
 import { TipButton } from "@/components/tip-button";
 import { Collapse } from "@/components/collapse";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch, RuleSearchFilters } from "@/components/rule-search-modal";
 import { getDeviceGroupList, getForwardList } from "@/api";
 import { ControlOutlined, DeleteOutlined, DisconnectOutlined, FireOutlined, PaperClipOutlined, RightOutlined, SafetyCertificateOutlined, SettingOutlined, ShoppingOutlined, UserAddOutlined } from "@/components/ant-icons";
-import React, { useState, useEffect, useId, useMemo } from 'react';
+import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Input } from "@heroui/input";
@@ -197,6 +198,7 @@ export default function UserPage() {
   const [isEdit, setIsEdit] = useState(false);
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
   const accountSettingsId = useId();
+  const originalWallet = useRef<number | null>(null);
   // 流量重置日期是否选了「自定义」（仅界面状态：自定义时额外显示重置日期与重置时刻输入）
   const [customReset, setCustomReset] = useState(false);
   const [userForm, setUserForm] = useState<UserForm>({
@@ -434,6 +436,7 @@ export default function UserPage() {
   };
 
   const handleEdit = (user: User) => {
+    originalWallet.current = user.walletBalance ?? 0;
     setInvalidExpiry(false);
     setIsEdit(true);
     setAccountSettingsOpen(false);
@@ -600,6 +603,9 @@ export default function UserPage() {
         expTime: userForm.expTime ? userForm.expTime.getTime() : null
       };
 
+      if (isEdit && submitData.walletBalance === originalWallet.current) {
+        delete submitData.walletBalance;
+      }
       if (isEdit && !submitData.pwd) {
         delete submitData.pwd;
       }
@@ -909,7 +915,7 @@ export default function UserPage() {
     const expStatus = isTimeConfigured(user.expTime) ? getExpireStatus(user.expTime) : null;
     const usedFlow = calculateUserTotalUsedFlow(user);
     // 没有流量配额（0）或已用完时用橙色提醒
-    const flowWarning = user.flow <= 0 || usedFlow >= user.flow * 1024 * 1024 * 1024;
+    const flowWarning = user.flow !== UNLIMITED_QUOTA && (user.flow <= 0 || usedFlow >= user.flow * 1024 * 1024 * 1024);
     switch (key) {
       case 'id':
         return String(user.id);

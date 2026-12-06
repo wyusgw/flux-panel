@@ -118,6 +118,7 @@ public final class MenuPermission {
         gate(new String[]{"orders"}, "order/list");
         gate(new String[]{"shop"}, "order/redeem", "recharge/create", "recharge/status");
         gate(new String[]{"orders"}, "recharge/resume");
+        gate(new String[]{"shop", "orders"}, "recharge/cancelUnrecoverable");
         gate(new String[]{"package"}, "package/create", "package/update", "package/delete", "package/batchDelete", "package/reorder", "package/pushUpdate");
         gate(new String[]{"redeemCode"}, "redeemCode/batchCreate", "redeemCode/delete", "redeemCode/list");
         gate(new String[]{"inviteCode"}, "inviteCode/batchCreate", "inviteCode/delete", "inviteCode/list");

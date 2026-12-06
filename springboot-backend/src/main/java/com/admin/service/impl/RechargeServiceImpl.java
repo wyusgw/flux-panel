@@ -56,7 +56,7 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
     static final int ORDER_STATUS_CANCELLED = 2;
 
     static final String TYPE_EPAY = "epay";
-    static final int MAX_EPAY_PAY_TYPE_LENGTH = 20;
+    static final int MAX_PAY_TYPE_LENGTH = 20;
     static final String TYPE_EPUSDT = "epusdt";
     static final String TYPE_TOKENPAY = "tokenpay";
     static final String TYPE_CRYPTOMUS = "cryptomus";
@@ -104,6 +104,10 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         if (dto.getAmount() == null || dto.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
             return R.err("充值金额必须大于0");
         }
+        BigDecimal maxOrderAmount = User.WALLET_LIMIT;
+        if (dto.getAmount().compareTo(maxOrderAmount) > 0) {
+            return R.err("充值金额不能超过 99999999.99 元");
+        }
         BigDecimal amount = dto.getAmount().setScale(2, RoundingMode.HALF_UP);
         if (amount.compareTo(BigDecimal.ZERO) <= 0) {
             return R.err("充值金额必须大于0");
@@ -143,9 +147,11 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         Order pending = this.getOne(matchingCheckouts(userId, dto, amount).eq("order_status", ORDER_STATUS_PENDING)
                 .orderByDesc("id").last("LIMIT 1"));
         if (pending != null) {
+            R checkout = checkoutResult(pending, true);
+            if (checkout.getCode() != 0) return checkout;
             jdbc.update("INSERT INTO recharge_checkout_request (request_no, request_hash, order_id) VALUES (?, ?, ?)",
                     orderNo, requestHash, pending.getId());
-            return checkoutResult(pending, true);
+            return checkout;
         }
 
         Order latest = this.getOne(matchingCheckouts(userId, dto, amount).orderByDesc("id").last("LIMIT 1"));
@@ -189,14 +195,17 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         String payType = null;
         if (TYPE_EPAY.equals(type)) {
             payType = configuredEpayPayType(channel);
-            if (exceedsEpayPayTypeLength(payType)) {
-                return R.err("付款方式值不能超过 " + MAX_EPAY_PAY_TYPE_LENGTH + " 个字符");
+            if (exceedsPayTypeLength(payType)) {
+                return R.err("付款方式值不能超过 " + MAX_PAY_TYPE_LENGTH + " 个字符");
             }
             if (payType != null && StringUtils.isNotBlank(dto.getPayType()) && !payType.equals(dto.getPayType())) {
                 return R.err("该支付渠道不支持此付款方式");
             }
         } else if (TYPE_TOKENPAY.equals(type)) {
             payType = config.getString("currency").trim();
+            if (exceedsPayTypeLength(payType)) {
+                return R.err("TokenPay 币种不能超过 " + MAX_PAY_TYPE_LENGTH + " 个字符");
+            }
         }
 
         BigDecimal feeRate = parseFeeRate(config.getString("feeRate"));
@@ -204,6 +213,17 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
             return R.err("该支付渠道的费率配置有误");
         }
         BigDecimal payAmount = payAmountOf(amount, feeRate);
+        if (payAmount.compareTo(maxOrderAmount) > 0) {
+            return R.err("含手续费的实付金额不能超过 99999999.99 元");
+        }
+
+        // The user row lock serializes checkout creation with other credits and settlements.
+        BigDecimal pendingCredits = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(amount), 0) FROM orders WHERE user_id = ? AND type = ? AND order_status = ?",
+                BigDecimal.class, userId, ORDER_TYPE_RECHARGE, ORDER_STATUS_PENDING);
+        if (user.getWalletBalance().add(pendingCredits).add(amount).compareTo(maxOrderAmount) > 0) {
+            return R.err("钱包余额与待支付充值合计不能超过 99999999.99 元");
+        }
 
         String host = StringUtils.isNotBlank(callbackHost) ? stripTrailingSlash(callbackHost) : baseUrl;
         String notifyUrl = host + "/api/v1/recharge/notify/" + type;
@@ -510,6 +530,25 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         return readRechargeOrder(orderNo, true);
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public R cancelUnrecoverable(String orderNo) {
+        Integer userId = JwtUtil.getUserIdFromToken();
+        if (userId == null || StringUtils.isBlank(orderNo)) return R.err("缺少用户或订单号");
+        userService.getOne(new QueryWrapper<User>().eq("id", userId).last("FOR UPDATE"));
+        Order order = getOne(new QueryWrapper<Order>().eq("order_no", orderNo).eq("user_id", userId)
+                .eq("type", ORDER_TYPE_RECHARGE).last("FOR UPDATE"));
+        if (order == null) return R.err("订单不存在");
+        if (!Integer.valueOf(ORDER_STATUS_PENDING).equals(order.getOrderStatus())) return checkoutResult(order, false);
+        if (checkoutResult(order, true).getCode() != 409) return R.err("该订单仍可继续付款");
+        if (!update(new UpdateWrapper<Order>().eq("id", order.getId()).eq("order_status", ORDER_STATUS_PENDING)
+                .set("order_status", ORDER_STATUS_CANCELLED).set("updated_time", System.currentTimeMillis()))) {
+            return R.err("订单状态已变化，请刷新");
+        }
+        order.setOrderStatus(ORDER_STATUS_CANCELLED);
+        return checkoutResult(order, false);
+    }
+
     private R readRechargeOrder(String orderNo, boolean includeCheckout) {
         Integer userId = JwtUtil.getUserIdFromToken();
         if (userId == null) {
@@ -539,7 +578,9 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
             String url = checkout == null ? null : checkout.getString("payUrl");
             boolean qrCode = checkout != null && checkout.getBooleanValue("qrCode");
             if (StringUtils.isBlank(url) || (!qrCode && !url.matches("(?i)^https?://.+"))) {
-                return R.err("该订单没有可恢复的支付信息");
+                R error = R.err(409, "该订单没有可恢复的支付信息");
+                error.setData(Map.of("unrecoverableOrderNo", order.getOrderNo()));
+                return error;
             }
             result.put("payUrl", url);
             result.put("qrCode", qrCode);
@@ -940,12 +981,12 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         return null;
     }
 
-    static boolean exceedsEpayPayTypeLength(String value) {
+    static boolean exceedsPayTypeLength(String value) {
         if (value == null) {
             return false;
         }
         String normalized = value.trim();
-        return normalized.codePointCount(0, normalized.length()) > MAX_EPAY_PAY_TYPE_LENGTH;
+        return normalized.codePointCount(0, normalized.length()) > MAX_PAY_TYPE_LENGTH;
     }
 
     /** 费率（百分比），留空为 0；不是 0～100 之间的数字返回 null */

@@ -118,6 +118,7 @@ export const purchasePackage = (packageId: number, redeemCode?: string, renewalS
 export const redeemPackageCode = (redeemCode: string, previousOrderNo?: string) =>
   submitWalletOrder('/order/redeem', { redeemCode: redeemCode.trim() }, { previousOrderNo });
 export const getRechargeOrderStatus = (orderNo: string) => Network.post("/recharge/status", { orderNo });
+export const cancelUnrecoverable = (orderNo: string) => Network.post("/recharge/cancelUnrecoverable", { orderNo });
 export const resumeRechargeOrder = (orderNo: string) => Network.post("/recharge/resume", { orderNo });
 export const createRechargeOrder = (amount: number, channelId: string, payType?: string, replaceCancelledOrderNo?: string) =>
   submitWalletOrder('/recharge/create', { amount, channelId, payType }, { replaceCancelledOrderNo });

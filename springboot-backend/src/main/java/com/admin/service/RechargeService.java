@@ -46,6 +46,8 @@ public interface RechargeService {
     /** 查询当前用户某笔充值订单的状态，供当面付扫码页轮询 */
     R getRechargeOrderStatus(String orderNo);
 
+    R cancelUnrecoverable(String orderNo);
+
     R resumeRechargeOrder(String orderNo);
 
     /**

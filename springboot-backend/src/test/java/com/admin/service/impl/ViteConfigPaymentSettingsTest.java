@@ -40,6 +40,7 @@ class ViteConfigPaymentSettingsTest {
         ReflectionTestUtils.setField(service, "transactionTemplate", transaction);
         for (String invalid : List.of("[", "{}", "[null]", "[] {}", "[{'name':'test'}]",
                 "[" + CHANNEL + "," + CHANNEL + "]",
+                "[" + CHANNEL.replace("epay", "tokenpay").replace("\"url\"", "\"currency\":\"" + "😀".repeat(21) + "\",\"url\"") + "]",
                 "[" + CHANNEL.replace("\"enabled\":true", "\"enabled\":true,\"payTypes\":[\"alipay\",\"wxpay\"]") + "]",
                 "[" + CHANNEL.replace("易支付", "😀".repeat(101)) + "]")) {
             assertNotEquals(0, service.updateConfigs(Map.of(CHANNELS, invalid)).getCode());

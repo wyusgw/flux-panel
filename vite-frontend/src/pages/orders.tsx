@@ -18,7 +18,8 @@ import toast from 'react-hot-toast';
 import { getOrderName, type OrderSummary } from "@/utils/order-name";
 import { EmptyState } from "@/components/empty-state";
 import { TablePagination } from "@/components/table-pagination";
-import { getOrderList, resumeRechargeOrder } from "@/api";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { cancelUnrecoverable, getOrderList, resumeRechargeOrder } from "@/api";
 import { useOrderTableFilters } from "@/components/order-table-filters";
 import { HEADER_COLUMN_CLASS, HEADER_TABLE_CLASS_NAMES } from "@/components/table-header-filter";
 
@@ -70,6 +71,7 @@ export default function OrdersPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [resuming, setResuming] = useState<string | null>(null);
+  const [brokenOrder, setBrokenOrder] = useState<string | null>(null);
   const [checkout, setCheckout] = useState<{ orderNo: string; code: string; amount: number } | null>(null);
 
   useEffect(() => {
@@ -98,7 +100,9 @@ export default function OrdersPage() {
     setResuming(orderNo);
     try {
       const res = await resumeRechargeOrder(orderNo);
-      if (res.code !== 0) {
+      if (res.code === 409 && res.data?.unrecoverableOrderNo === orderNo) {
+        setBrokenOrder(orderNo);
+      } else if (res.code !== 0) {
         toast.error(res.msg || '获取支付信息失败');
       } else if (res.data?.orderStatus !== 0) {
         setCheckout(null);
@@ -194,6 +198,22 @@ export default function OrdersPage() {
           />
         </CardBody>
       </Card>
+      <ConfirmDialog isOpen={brokenOrder !== null} onOpenChange={open => { if (!open) setBrokenOrder(null); }}
+        title="取消缺少付款链接的订单" confirmText="确认取消" loading={resuming !== null}
+        message={`订单 ${brokenOrder} 缺少付款链接。取消后可返回商店重新充值。原链接仍可能付款，如已付款请等待到账。`}
+        onConfirm={async () => {
+          if (!brokenOrder) return;
+          setResuming(brokenOrder);
+          try {
+            const res = await cancelUnrecoverable(brokenOrder);
+            if (res.code !== 0) { toast.error(res.msg || '取消失败'); return; }
+            setBrokenOrder(null);
+            setCheckout(null);
+            toast(res.data?.orderStatus === 2 ? '订单已取消，可返回商店重新充值' : '订单状态已变化');
+            await loadData(false);
+          } finally { setResuming(null); }
+        }}
+      />
       <Modal isOpen={checkout !== null} onOpenChange={open => { if (!open) setCheckout(null); }} placement="center">
         <ModalContent>
           <ModalHeader>扫码支付</ModalHeader>

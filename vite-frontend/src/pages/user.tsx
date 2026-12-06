@@ -1042,7 +1042,7 @@ export default function UserPage() {
       <div>
         <FieldLabel>流量重置日期</FieldLabel>
         <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
-          aria-label="流量重置日期" variant="bordered"
+          aria-label="流量重置日期" variant="bordered" className="w-full max-w-32"
           selectedKeys={[customReset ? 'custom' : userForm.flowResetTime.toString()]}
           onSelectionChange={(keys) => {
             const value = Array.from(keys)[0] as string;

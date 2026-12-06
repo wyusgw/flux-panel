@@ -733,6 +733,7 @@ ALTER TABLE `tunnel`
 --
 ALTER TABLE `user`
   ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uk_user_login` (`user`),
   ADD UNIQUE KEY `uk_user_sub_token` (`sub_token`);
 
 --

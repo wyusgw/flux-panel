@@ -70,6 +70,12 @@ public class GlobalExceptionHandler {
         return R.err(400, e.getMessage());
     }
 
+    @ExceptionHandler(org.springframework.dao.DuplicateKeyException.class)
+    public R handleDuplicateKey(org.springframework.dao.DuplicateKeyException e) {
+        String detail = e.getMostSpecificCause().getMessage();
+        return R.err(409, detail != null && detail.contains("uk_user_login") ? "用户名已存在" : "记录已存在");
+    }
+
     @ExceptionHandler(value = Exception.class)
     public R Exception(Exception e){
         log.info("异常：----------------{}", e.getMessage());

@@ -799,6 +799,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 return R.ok(data);
             }
             return R.ok();
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw e;
         } catch (Exception e) {
             e.printStackTrace();
             return R.err("重置密码时发生错误：" + e.getMessage());

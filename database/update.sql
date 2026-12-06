@@ -1,3 +1,13 @@
+-- Preserve account identities. If duplicate login names exist, resolve them by user ID before retrying.
+-- SELECT `user`, GROUP_CONCAT(id ORDER BY id) FROM `user` GROUP BY `user` HAVING COUNT(*) > 1;
+SET @sql = IF(EXISTS (
+    SELECT 1 FROM information_schema.statistics
+    WHERE table_schema = DATABASE() AND table_name = 'user' AND index_name = 'uk_user_login'
+), 'SELECT 1', 'ALTER TABLE `user` ADD UNIQUE KEY `uk_user_login` (`user`)');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
 -- 資料庫結構升級腳本。
 -- 請指定目標資料庫後執行，例如：mysql -u <user> -p <database> < database/update.sql
 -- 每項變更都會先檢查目前結構，可重複執行。

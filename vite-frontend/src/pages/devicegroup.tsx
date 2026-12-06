@@ -347,6 +347,7 @@ export default function DeviceGroupPage() {
   const [nodeGroups, setNodeGroups] = useState<NodeGroupItem[]>([]);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const formDraftVersion = useRef(0);
   const [isEdit, setIsEdit] = useState(false);
   // 新增设备组时，类型选择之前只显示名称、用户组、类型、探针隐藏、备注；选择类型后才显示该类型对应的选项（编辑时始终已有类型）
   const [typeChosen, setTypeChosen] = useState(false);
@@ -354,11 +355,13 @@ export default function DeviceGroupPage() {
   const [jsonText, setJsonText] = useState('{}');
   const [jsonError, setJsonError] = useState('');
   const [jsonLoading, setJsonLoading] = useState(false);
+  const jsonDraftVersion = useRef(0);
   const [chainPanelOpen, setChainPanelOpen] = useState(false);
   const chainPanelId = useId();
   // 端口范围用单个输入框「起始-结束」填写，这里保存输入框里的原始文字
   const [portRangeText, setPortRangeText] = useState('');
-  const [submitLoading, setSubmitLoading] = useState(false);
+  const [savingDraft, setSavingDraft] = useState<number | null>(null);
+  const submitLoading = savingDraft !== null;
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [groupToDelete, setGroupToDelete] = useState<DeviceGroupItem | null>(null);
   const [deleteNodeModalOpen, setDeleteNodeModalOpen] = useState(false);
@@ -366,7 +369,11 @@ export default function DeviceGroupPage() {
   const [deleteNodeLoading, setDeleteNodeLoading] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
-  const [form, setForm] = useState<DeviceGroupForm>(DEFAULT_FORM);
+  const [form, setFormState] = useState<DeviceGroupForm>(DEFAULT_FORM);
+  const setForm: typeof setFormState = (value) => {
+    formDraftVersion.current++;
+    setFormState(value);
+  };
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const showChainPanel = chainPanelOpen || form.chainHops.length > 0 || Boolean(errors.chainHops);
   const showInboundOptions = typeChosen && (form.direction === 'inbound' || form.direction === 'both');
@@ -554,22 +561,23 @@ export default function DeviceGroupPage() {
   };
 
   const handleSubmit = async () => {
-    if (!validateForm()) return;
+    if (submitLoading || !validateForm()) return;
+    const submittedDraft = formDraftVersion.current;
 
-    setSubmitLoading(true);
+    setSavingDraft(submittedDraft);
     try {
       const res = await persistGroupForm(form, isEdit);
       if (res.code === 0) {
         toast.success(res.msg && res.msg !== '操作成功' ? res.msg : isEdit ? '修改成功' : '创建成功');
-        setModalOpen(false);
-        loadData();
+        if (submittedDraft === formDraftVersion.current) setModalOpen(false);
+        loadData(false);
       } else {
         toast.error(res.msg || '操作失败');
       }
     } catch (error) {
       toast.error('操作失败');
     } finally {
-      setSubmitLoading(false);
+      setSavingDraft(null);
     }
   };
 
@@ -655,13 +663,15 @@ export default function DeviceGroupPage() {
 
   // 高级编辑：以 JSON 编辑设备组本身的设置，保存与编辑弹窗走同一套接口，立即生效
   const handleOpenJsonEdit = (group: DeviceGroupItem) => {
+    jsonDraftVersion.current++;
     setJsonTarget(group);
     setJsonText(JSON.stringify(formToAdvancedJson(groupToForm(group)), null, 2));
     setJsonError('');
   };
 
   const submitJsonEdit = async () => {
-    if (!jsonTarget) return;
+    if (!jsonTarget || jsonLoading) return;
+    const submittedDraft = jsonDraftVersion.current;
     const { form: next, error } = applyAdvancedJson(groupToForm(jsonTarget), jsonText);
     if (error || !next) {
       setJsonError(error || '保存失败');
@@ -671,14 +681,14 @@ export default function DeviceGroupPage() {
     try {
       const res = await persistGroupForm(next, true);
       if (res.code !== 0) {
-        setJsonError(res.msg || '保存失败');
+        if (submittedDraft === jsonDraftVersion.current) setJsonError(res.msg || '保存失败');
         return;
       }
       toast.success(res.msg && res.msg !== '操作成功' ? res.msg : '保存成功');
-      setJsonTarget(null);
+      if (submittedDraft === jsonDraftVersion.current) setJsonTarget(null);
       loadData(false);
     } catch (error) {
-      setJsonError('保存失败');
+      if (submittedDraft === jsonDraftVersion.current) setJsonError('保存失败');
     } finally {
       setJsonLoading(false);
     }
@@ -909,7 +919,7 @@ export default function DeviceGroupPage() {
             <>
               <ModalHeader>{isEdit ? '编辑设备组' : '添加设备组'}</ModalHeader>
               <ModalBody className="py-0">
-                <div className="dialog-form space-y-3">
+                <div className="dialog-form space-y-3" ref={element => { if (element) element.inert = !isEdit && savingDraft === formDraftVersion.current; }}>
                   <Input labelPlacement="outside-top"
                     size="sm" autoComplete="off"
                     label="名称"
@@ -1028,6 +1038,7 @@ export default function DeviceGroupPage() {
                           value={portRangeText}
                           onChange={(e) => {
                             const text = e.target.value;
+                            formDraftVersion.current++;
                             setPortRangeText(text);
                             // 输入形如「起始-结束」时同步到表单；格式不对时保留文字，提交校验时再提示
                             const parsed = parsePortRange(text);
@@ -1257,7 +1268,11 @@ export default function DeviceGroupPage() {
             <>
               <ModalHeader>{jsonTarget?.name} (#{jsonTarget?.id})</ModalHeader>
               <ModalBody className="py-0">
-                <JsonEditor ariaLabel="设备组 JSON 配置" value={jsonText} onChange={(value) => { setJsonText(value); setJsonError(''); }} />
+                <JsonEditor ariaLabel="设备组 JSON 配置" value={jsonText} onChange={(value) => {
+                  jsonDraftVersion.current++;
+                  setJsonText(value);
+                  setJsonError('');
+                }} />
                 {jsonError && <p className="break-words text-xs text-danger">{jsonError}</p>}
               </ModalBody>
               <ModalFooter>

@@ -483,7 +483,8 @@ export default function ForwardPage() {
     message: string;
     forwardName?: string;
   }>>([]);
-  const importRequests = useRef(new Map<string, { id: string; successMessage?: string }>());
+  const importRequests = useRef(new Map<string, string>());
+  const completedImportRows = useRef(new Map<string, string>());
   
   // 表单状态
   const [form, setForm] = useState<ForwardForm>({
@@ -813,6 +814,7 @@ export default function ForwardPage() {
   const [jsonTarget, setJsonTarget] = useState<Forward | null>(null);
   const [jsonText, setJsonText] = useState('');
   const [jsonLoading, setJsonLoading] = useState(false);
+  const jsonDraftVersion = useRef(0);
 
   const forwardToAdvancedJson = (forward: Forward): Record<string, unknown> => {
     const json: Record<string, unknown> = {
@@ -830,6 +832,7 @@ export default function ForwardPage() {
   };
 
   const handleOpenJsonEdit = (forward: Forward) => {
+    jsonDraftVersion.current++;
     setJsonTarget(forward);
     setJsonText(JSON.stringify(forwardToAdvancedJson(forward)));
   };
@@ -897,7 +900,8 @@ export default function ForwardPage() {
   };
 
   const submitJsonEdit = async () => {
-    if (!jsonTarget) return;
+    if (!jsonTarget || jsonLoading) return;
+    const submittedDraft = jsonDraftVersion.current;
     const { data, error } = parseAdvancedJson(jsonTarget, jsonText);
     if (error || !data) {
       showApiFailure('规则更新', { code: 400, msg: error });
@@ -912,8 +916,8 @@ export default function ForwardPage() {
         } else {
           toast.success('修改成功');
         }
-        setJsonTarget(null);
-        loadData();
+        if (submittedDraft === jsonDraftVersion.current) setJsonTarget(null);
+        loadData(false);
       } else {
         showApiFailure('规则更新', res);
       }
@@ -1272,6 +1276,11 @@ export default function ForwardPage() {
       toast.error('请先勾选要导出的规则');
       return;
     }
+    const groupNames = new Map(forwardGroups.map(group => [group.id, group.name]));
+    if (rules.some(rule => rule.groupId != null && !groupNames.has(rule.groupId))) {
+      toast.error('部分规则的分组信息缺失，请刷新页面后重新导出');
+      return;
+    }
     const text = rules
       .map(f => JSON.stringify({
         strategy: 'fifo',
@@ -1286,7 +1295,7 @@ export default function ForwardPage() {
         listen_port: f.inPort,
         name: f.name,
         paused: f.status !== 1,
-        group: f.groupId == null ? null : forwardGroups.find(group => group.id === f.groupId)?.name ?? null,
+        group: f.groupId == null ? null : groupNames.get(f.groupId),
       }))
       .join('\n');
     const success = await copyText(text).catch(() => false);
@@ -1300,6 +1309,7 @@ export default function ForwardPage() {
   // 导入转发数据
   const handleImport = () => {
     importRequests.current.clear();
+    completedImportRows.current.clear();
     setImportData('');
     setImportResults([]);
     setSelectedTunnelForImport(null);
@@ -1356,15 +1366,13 @@ export default function ForwardPage() {
     try {
       const lines = importData.trim().split('\n').filter(line => line.trim());
       const occurrences = new Map<string, number>();
-      const context = JSON.stringify([entryFields, jsonOverrides, scopeUserId]);
       
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i].trim();
         const occurrence = (occurrences.get(line) ?? 0) + 1;
         occurrences.set(line, occurrence);
-        const requestKey = JSON.stringify([context, line, occurrence]);
-        const previousRequest = importRequests.current.get(requestKey);
-        const previousMessage = previousRequest?.successMessage;
+        const rowKey = JSON.stringify([scopeUserId, line, occurrence]);
+        const previousMessage = completedImportRows.current.get(rowKey);
         if (previousMessage) {
           setImportResults(prev => [{ line, success: true, message: previousMessage }, ...prev]);
           continue;
@@ -1488,12 +1496,8 @@ export default function ForwardPage() {
 
           // 调用创建转发接口
           // 优先级：默认值 < JSON 设置 < 每行配置；入口、出口以对话框里选的为准
-          const request = previousRequest ?? {
-            id: Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''),
-          };
           const startPaused = (rowOptions.startPaused ?? jsonOverrides.startPaused) === true;
-          importRequests.current.set(requestKey, request);
-          const response = await createForward({
+          const payload = {
             strategy: 'fifo',
             ...jsonOverrides,
             ...rowOptions,
@@ -1502,13 +1506,19 @@ export default function ForwardPage() {
             ...entryFields,
             inPort: portNumber,
             remoteAddr: remoteAddr.trim(),
-            importRequestId: request.id,
-          });
+          };
+          // 同一行的请求参数不变时复用 ID，包括已提交但响应丢失的情况。
+          const fields = Object.entries(payload).sort(([a], [b]) => a.localeCompare(b));
+          const requestKey = JSON.stringify([rowKey, fields]);
+          const requestId = importRequests.current.get(requestKey) ??
+            Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+          importRequests.current.set(requestKey, requestId);
+          const response = await createForward({ ...payload, importRequestId: requestId });
 
           if (response.code === 0) {
             const message = response.data?.syncPending === true ? '已创建，等待节点同步'
               : startPaused ? '已创建，保持暂停' : '创建成功';
-            request.successMessage = message;
+            completedImportRows.current.set(rowKey, message);
             setImportResults(prev => [{
               line,
               success: true,
@@ -2555,7 +2565,10 @@ export default function ForwardPage() {
               <>
                 <ModalHeader>{jsonTarget?.name} (#{jsonTarget?.id})</ModalHeader>
                 <ModalBody className="py-0">
-                  <JsonEditor ariaLabel="规则 JSON 配置" value={jsonText} onChange={setJsonText} />
+                  <JsonEditor ariaLabel="规则 JSON 配置" value={jsonText} onChange={(value) => {
+                    jsonDraftVersion.current++;
+                    setJsonText(value);
+                  }} />
                 </ModalBody>
                 <ModalFooter>
                   <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>

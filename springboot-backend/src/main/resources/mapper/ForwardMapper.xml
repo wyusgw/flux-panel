@@ -5,7 +5,7 @@
     <sql id="pendingSync">
         (
             SELECT CASE MAX(CASE
-                <if test="executingIds != null and !executingIds.isEmpty()">
+                <if test="executingIds != null and executingIds.size > 0">
                     WHEN q.id IN
                     <foreach collection="executingIds" item="id" open="(" separator="," close=")">#{id}</foreach>
                     THEN 4

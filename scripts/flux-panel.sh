@@ -8,21 +8,61 @@ export LC_ALL=C
 
 
 
-# 全局下载地址配置
-DOCKER_COMPOSEV4_URL="https://github.com/wyusgw/flux-panel/releases/latest/download/docker-compose-v4.yml"
-DOCKER_COMPOSEV6_URL="https://github.com/wyusgw/flux-panel/releases/latest/download/docker-compose-v6.yml"
-INSTALL_SQL_URL="https://github.com/wyusgw/flux-panel/releases/latest/download/install.sql"
-UPDATE_SQL_URL="https://github.com/wyusgw/flux-panel/releases/latest/download/update.sql"
-
 configure_downloads() {
+  local releases="https://github.com/wyusgw/flux-panel/releases" mirror="https://ghfast.top/"
+  local base resolved tag=${FLUX_PANEL_RELEASE:-} prefix
+  local tag_pattern='^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
   COUNTRY=$(curl -fsS --max-time 5 https://ipinfo.io/country || true)
-  if [ "$COUNTRY" = "CN" ]; then
-      # 拼接 URL
-      DOCKER_COMPOSEV4_URL="https://ghfast.top/${DOCKER_COMPOSEV4_URL}"
-      DOCKER_COMPOSEV6_URL="https://ghfast.top/${DOCKER_COMPOSEV6_URL}"
-      INSTALL_SQL_URL="https://ghfast.top/${INSTALL_SQL_URL}"
-      UPDATE_SQL_URL="https://ghfast.top/${UPDATE_SQL_URL}"
+  local sources=("" "$mirror")
+  if [[ "$COUNTRY" == CN ]]; then sources=("$mirror" ""); fi
+  if [[ -n "$tag" && ! "$tag" =~ $tag_pattern ]]; then
+    echo "FLUX_PANEL_RELEASE 不是有效的发布标签。" >&2
+    return 1
   fi
+  for prefix in "${sources[@]}"; do
+    if [[ -z "$tag" ]]; then
+      if [[ -n "$prefix" ]]; then
+        tag=$(curl --proto '=https' --proto-redir '=https' -fsSL --max-time 30 "${prefix}$releases/latest/download/panel-release-tag.txt") || tag=""
+      else
+        resolved=$(curl --proto '=https' --proto-redir '=https' -fsSLI --max-time 30 -o /dev/null -w '%{url_effective}' "$releases/latest") || resolved=""
+        tag=${resolved##*/}
+        [[ "$resolved" == "$releases/tag/$tag" ]] || tag=""
+      fi
+    fi
+    if [[ "$tag" =~ $tag_pattern ]]; then
+      base="${prefix}$releases/download/$tag"
+      break
+    fi
+    tag=""
+  done
+  if [[ -z "$tag" ]]; then
+    echo "无法确定面板发布版本，可通过 FLUX_PANEL_RELEASE 指定已有发布标签。" >&2
+    return 1
+  fi
+  PANEL_RELEASE_TAG=$tag
+  DOCKER_COMPOSEV4_URL="$base/docker-compose-v4.yml"
+  DOCKER_COMPOSEV6_URL="$base/docker-compose-v6.yml"
+  INSTALL_SQL_URL="$base/install.sql"
+  UPDATE_SQL_URL="$base/update.sql"
+}
+
+download_panel_asset() {
+  local url="$1" target="$2" mirror="https://ghfast.top/" fallback candidate
+  if [[ "$url" == "$mirror"* ]]; then fallback=${url#"$mirror"}; else fallback="$mirror$url"; fi
+  for candidate in "$url" "$fallback"; do
+    if curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 10 -o "$target" "$candidate" && [[ -s "$target" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# 旧发布附件仍使用 latest，将两个面板镜像固定到本次选定的版本。
+download_panel_compose() {
+  local target="$1" url="$2"
+  download_panel_asset "$url" "$target.download" || return 1
+  sed -E 's#/(vite-frontend|springboot-backend):latest([[:space:]]*)$#/\1:'"$PANEL_RELEASE_TAG"'\2#' "$target.download" > "$target" || return 1
+  rm -f -- "$target.download"
 }
 
 # 根据IPv6支持情况选择docker-compose URL
@@ -271,7 +311,17 @@ set_initial_admin_password() {
   mv "$install_sql_tmp" "$install_sql_file"
 }
 
-# 获取用户输入的配置参数
+validate_panel_ports() {
+  local frontend="$1" backend="$2" value
+  for value in "$frontend" "$backend"; do
+    if [[ ! "$value" =~ ^[1-9][0-9]{0,4}$ ]] || (( value > 65535 )); then
+      echo "端口须为 1 至 65535 之间的整数。" >&2
+      return 1
+    fi
+  done
+  [[ "$frontend" != "$backend" ]] || { echo "前后端端口不能相同。" >&2; return 1; }
+}
+
 get_config_params() {
   echo "请输入配置参数："
 
@@ -291,10 +341,22 @@ get_config_params() {
 
 # 安装功能
 install_panel() (
-  configure_downloads
+  configure_downloads || return 1
   echo "开始安装面板..."
   check_docker
+  local volumes
+  local docker_cli=(docker)
+  if [[ $DOCKER_CMD == sudo\ * ]]; then docker_cli=(sudo docker); fi
+  volumes=$("${docker_cli[@]}" volume ls --filter name=mysql_data --format '{{.Name}}') || {
+    echo "无法检查 Docker 数据卷，请确认 Docker 可用后重试。" >&2
+    return 1
+  }
+  if grep -Fxq mysql_data <<< "$volumes"; then
+    echo "检测到已有 mysql_data 数据卷。请恢复原部署的 .env 和 docker-compose.yml，再从原部署目录运行 panel_install.sh。" >&2
+    return 1
+  fi
   get_config_params
+  validate_panel_ports "$FRONTEND_PORT" "$BACKEND_PORT" || return 1
 
   echo "下载必要文件..."
   DOCKER_COMPOSE_URL=$(get_docker_compose_url)
@@ -302,7 +364,7 @@ install_panel() (
   local stage
   stage=$(mktemp -d ./.panel-install.XXXXXX) || return 1
   trap 'rm -rf -- "$stage"' EXIT
-  curl -fL -o "$stage/docker-compose.yml" "$DOCKER_COMPOSE_URL" || return $?
+  download_panel_compose "$stage/docker-compose.yml" "$DOCKER_COMPOSE_URL" || return $?
   [[ -s "$stage/docker-compose.yml" ]] || { echo "下载的 Compose 配置为空。" >&2; return 1; }
 
   local database_dir="database"
@@ -319,32 +381,14 @@ install_panel() (
     fi
   fi
 
-  # 检查数据库初始化文件是否已存在
-  if [[ -f "$install_sql_file" ]]; then
-    echo "跳过下载: $install_sql_file (使用当前位置的文件)"
-  else
-    echo "下载数据库初始化文件..."
-    local install_sql_tmp="$database_dir/.install.sql.download.$$"
-    if ! curl -fL -o "$install_sql_tmp" "$INSTALL_SQL_URL"; then
-      rm -f "$install_sql_tmp"
-      echo "数据库初始化文件下载失败"
-      return 1
-    fi
-    mv "$install_sql_tmp" "$install_sql_file"
-  fi
-  set_initial_admin_password "$install_sql_file" || return 1
+  download_panel_asset "$INSTALL_SQL_URL" "$stage/install.sql" || return 1
+  set_initial_admin_password "$stage/install.sql" || return 1
   echo "文件准备完成"
 
   # 自动检测并配置 IPv6 支持
   if check_ipv6_support; then
     echo "系统支持 IPv6，自动启用 IPv6 配置..."
     configure_docker_ipv6
-  fi
-
-  # 数据卷已存在时 MySQL 不会重新执行初始化文件，新生成的密码不会生效
-  local db_volume_exists=false
-  if docker volume inspect mysql_data &> /dev/null; then
-    db_volume_exists=true
   fi
 
   cat > "$stage/.env" <<EOF
@@ -357,43 +401,82 @@ BACKEND_PORT=$BACKEND_PORT
 EOF
 
   $DOCKER_CMD --project-directory "$PWD" --env-file "$stage/.env" -f "$stage/docker-compose.yml" config -q || return 1
-  mv -- "$stage/docker-compose.yml" docker-compose.yml || return 1
-  mv -- "$stage/.env" .env || return 1
+  (umask 077; printf '%s\n' "$ADMIN_PASSWORD" > "$stage/admin-password") || return 1
+  mv -- "$stage" .flux-panel-install-pending || return 1
+  finish_panel_install
+)
 
-  echo "启动 docker 服务..."
-  $DOCKER_CMD up -d
-
-  echo "部署完成"
-  echo "访问地址: http://服务器IP:$FRONTEND_PORT"
-  echo "部署完成后请阅读下使用文档，求求了啊，不要上去就是一顿操作"
-  if [[ "$db_volume_exists" == "true" ]]; then
-    echo "检测到已有数据卷 mysql_data，数据库没有重新初始化，管理员账号密码保持不变"
-  else
-    echo "管理员账号: admin"
-    echo "管理员密码: $ADMIN_PASSWORD"
-    echo "密码只显示这一次，请立即保存；登录后可自行修改"
+finish_panel_install() (
+  local pending=.flux-panel-install-pending file
+  for file in docker-compose.yml .env; do
+    if [[ -f "$pending/$file" ]]; then
+      mv -- "$pending/$file" "$file" || return 1
+    fi
+    [[ -s "$file" ]] || return 1
+  done
+  if [[ -f "$pending/install.sql" ]]; then
+    mv -f -- "$pending/install.sql" database/install.sql || return 1
   fi
-
-
+  [[ -s database/install.sql ]] || return 1
+  echo "启动 docker 服务..."
+  $DOCKER_CMD up -d || { echo "启动失败，排除原因后请重新运行 panel_install.sh。" >&2; return 1; }
+  local frontend
+  frontend=$(sed -n 's/^FRONTEND_PORT=//p' .env)
+  echo "部署完成"
+  echo "访问地址: http://服务器IP:$frontend"
+  echo "管理员账号: admin"
+  printf '管理员密码: '
+  cat "$pending/admin-password" || return 1
+  echo "请立即保存密码；登录后可自行修改"
+  rm -f -- "$pending/admin-password" && rmdir -- "$pending"
 )
 
 # 更新功能
 update_panel() {
-  configure_downloads
+  configure_downloads || return 1
   echo "开始更新面板..."
   check_docker
 
   echo "下载最新配置文件..."
   DOCKER_COMPOSE_URL=$(get_docker_compose_url)
   echo "选择配置文件：$(basename "$DOCKER_COMPOSE_URL")"
+  local update_sql_file="database/update.sql"
   (
     local stage
-    stage=$(mktemp ./.panel-compose.XXXXXX) || exit 1
-    trap 'rm -f -- "$stage"' EXIT
-    cp -p docker-compose.yml "$stage" || exit 1
-    curl -fL -o "$stage" "$DOCKER_COMPOSE_URL" || exit $?
-    [[ -s "$stage" ]] && $DOCKER_CMD -f "$stage" config -q || exit 1
-    mv -f -- "$stage" docker-compose.yml
+    stage=$(mktemp -d ./.panel-update.XXXXXX) || exit 1
+    trap 'rm -rf -- "$stage"' EXIT
+    cp -p docker-compose.yml "$stage/docker-compose.yml" || exit 1
+    download_panel_compose "$stage/docker-compose.yml" "$DOCKER_COMPOSE_URL" || exit 1
+    [[ -s "$stage/docker-compose.yml" ]] || { echo "下载的 Compose 配置为空。" >&2; exit 1; }
+    local compose_args=(--project-directory "$PWD" --env-file .env -f "$stage/docker-compose.yml")
+    $DOCKER_CMD "${compose_args[@]}" config -q || exit 1
+
+    echo "下载数据库更新文件..."
+    download_panel_asset "$UPDATE_SQL_URL" "$stage/update.sql" || exit 1
+    [[ -s "$stage/update.sql" ]] || { echo "下载的数据库更新文件为空。" >&2; exit 1; }
+    mkdir -p database || exit 1
+    if [[ -d "$update_sql_file" ]]; then
+      rmdir "$update_sql_file" || { echo "请检查路径冲突：$update_sql_file" >&2; exit 1; }
+    fi
+
+    # 在停机前发现旧库的重名账号，让管理员仍能在原面板里处理。
+    local running_mysql duplicate_ids
+    running_mysql=$(docker ps --filter name=^/gost-mysql$ --format '{{.ID}}') || exit 1
+    if [[ -n "$running_mysql" ]]; then
+      duplicate_ids=$($DOCKER_CMD exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -N -B -u "$MYSQL_USER" "$MYSQL_DATABASE"' <<'SQL'
+SELECT GROUP_CONCAT(id ORDER BY id) FROM `user` GROUP BY `user` HAVING COUNT(*) > 1;
+SQL
+      ) || exit 1
+      if [[ -n "$duplicate_ids" ]]; then
+        printf '请先为以下同名账号设置不同的用户名（每行一组用户 ID）：\n%s\n' "$duplicate_ids" >&2
+        exit 1
+      fi
+    fi
+
+    echo "拉取最新镜像..."
+    $DOCKER_CMD "${compose_args[@]}" pull || exit 1
+    mv -f -- "$stage/update.sql" "$update_sql_file" || exit 1
+    mv -f -- "$stage/docker-compose.yml" docker-compose.yml
   ) || return $?
   echo "下载完成"
 
@@ -405,9 +488,6 @@ update_panel() {
 
   echo "停止当前服务..."
   $DOCKER_CMD down || return 1
-
-  echo "拉取最新镜像..."
-  $DOCKER_CMD pull || return 1
 
   echo "启动数据库，等待结构更新完成后再启动面板..."
   $DOCKER_CMD up -d mysql || return 1
@@ -471,34 +551,6 @@ update_panel() {
   # 执行数据库字段变更
   echo "执行数据库结构更新..."
 
-  # 所有資料庫結構更新集中於 database/update.sql。每次更新都重新下載覆蓋本地文件——
-  # 之前是"本地已存在就跳过下载"，导致只有第一次更新会真正拉取迁移文件，后续每次
-  # "更新面板"其实都在用第一次下载的旧版本重跑，新加的迁移语句永远不会被执行到。
-  local update_sql_file="database/update.sql"
-  mkdir -p database
-  if [[ -d "$update_sql_file" ]]; then
-    if [[ -z "$(find "$update_sql_file" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
-      rmdir "$update_sql_file"
-    else
-      echo "路径冲突：$update_sql_file 是非空目录，请先备份并移除该目录后重试。"
-      return 1
-    fi
-  fi
-  echo "下載資料庫更新檔..."
-  local update_sql_tmp="database/.update.sql.download.$$"
-  if ! curl -fL -o "$update_sql_tmp" "$UPDATE_SQL_URL"; then
-    rm -f "$update_sql_tmp"
-    if [[ -f "$update_sql_file" ]]; then
-      echo "下載資料庫更新檔失敗，將使用本地已存在的 $update_sql_file 繼續（可能不是最新版本）"
-    else
-      echo "找不到且無法下載資料庫更新檔：$update_sql_file"
-      echo "更新終止"
-      return 1
-    fi
-  else
-    mv "$update_sql_tmp" "$update_sql_file"
-  fi
-
   # 检查数据库容器
   if ! docker ps --format "{{.Names}}" | grep -q "^gost-mysql$"; then
     echo "数据库容器 gost-mysql 未运行"
@@ -513,7 +565,7 @@ update_panel() {
     echo "数据库结构更新完成"
   else
     echo "使用用户密码失败，尝试root密码..."
-    if docker exec -i gost-mysql mysql -u root -p"$DB_PASSWORD" "$DB_NAME" < "$update_sql_file" 2>/dev/null; then
+    if docker exec -i gost-mysql mysql -u root -p"$DB_PASSWORD" "$DB_NAME" < "$update_sql_file"; then
       echo "数据库结构更新完成"
     else
       echo "数据库结构更新失败，请手动执行 database/update.sql"
@@ -874,13 +926,7 @@ edit_panel_ports() (
   frontend=${value:-$frontend}
   read -r -p "后端端口 [$backend]: " value || return 1
   backend=${value:-$backend}
-  for value in "$frontend" "$backend"; do
-    if [[ ! "$value" =~ ^[1-9][0-9]{0,4}$ ]] || (( value > 65535 )); then
-      echo "端口须为 1 至 65535 之间的整数。" >&2
-      return 1
-    fi
-  done
-  [[ "$frontend" != "$backend" ]] || { echo "前后端端口不能相同。" >&2; return 1; }
+  validate_panel_ports "$frontend" "$backend" || return 1
   local stage
   stage=$(mktemp -d ./.panel-ports.XXXXXX)
   trap 'rm -rf -- "$stage"' EXIT
@@ -903,7 +949,12 @@ edit_panel_ports() (
 )
 
 if [[ ${1:-} == install ]]; then
-  install_panel
+  if [[ -d .flux-panel-install-pending ]]; then
+    check_docker
+    finish_panel_install
+  else
+    install_panel
+  fi
   exit
 fi
 

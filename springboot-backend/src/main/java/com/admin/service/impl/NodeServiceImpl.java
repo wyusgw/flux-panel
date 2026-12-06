@@ -109,6 +109,9 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     @Value("${NODE_INSTALL_SHA256:}")
     private String installScriptSha256;
 
+    @Value("${NODE_RELEASE_PINS:}")
+    private String nodeReleasePins;
+
     @Resource
     private TunnelMapper tunnelMapper;
 
@@ -838,7 +841,9 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         NodeSettingsSnapshot settings = NodeSettingsSnapshot.from(node);
         String installSettings = "GOST_INSTALL_SETTINGS=" + settings.revision() + "," + settings.http()
                 + "," + settings.tls() + "," + settings.socks() + "," + settings.ss();
-        String chmodAndRun = verifyScript + "chmod +x ./install.sh && " + (verified ? "FLUX_NODE_RELEASE=" + releaseTag + " " : "") + installSettings + " ./install.sh"
+        String pins = verified && nodeReleasePins != null && nodeReleasePins.matches("[0-9a-f]{64}(,[0-9a-f]{64}){2}")
+                ? "FLUX_NODE_RELEASE_PINS=" + nodeReleasePins + " " : "";
+        String chmodAndRun = "chmod +x ./install.sh && " + (verified ? "FLUX_NODE_RELEASE=" + releaseTag + " " : "") + pins + installSettings + " ./install.sh"
                 + " -a " + processedServerAddr   // 服务器地址
                 + " -s " + node.getSecret();     // 节点密钥
         Set<String> previousTokens = new LinkedHashSet<>(trafficSpoolAliases.previousTokens(node.getId()));
@@ -858,8 +863,9 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
         candidateUrls.append("\"").append(scriptUrl).append("\"");
         String commandAuto = "(for u in " + candidateUrls
-                + "; do curl -fsSL \"$u\" -o ./install.sh && break; done) && " + chmodAndRun;
-        String commandOverseas = "curl -fL " + scriptUrl + " -o ./install.sh && " + chmodAndRun;
+                + "; do curl --connect-timeout 10 --max-time 120 -fsSL \"$u\" -o ./install.sh && " + verifyScript
+                + "exit 0; done; exit 1) && " + chmodAndRun;
+        String commandOverseas = "curl --connect-timeout 10 --max-time 120 -fL " + scriptUrl + " -o ./install.sh && " + verifyScript + chmodAndRun;
 
         JSONObject result = new JSONObject();
         result.put("commandAuto", commandAuto);

@@ -30,10 +30,33 @@ mkdir -p -- "${command_path%/*}" || exit 1
 [[ ! -d "$command_path" ]] || { echo "管理命令路径已被目录占用。" >&2; exit 1; }
 staged=$(mktemp "${command_path}.XXXXXX") || exit 1
 trap 'rm -f -- "$staged"' EXIT
-curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 10 --max-time 120 -o "$staged" "$url" || exit 1
+candidates=("$url")
+pins=${FLUX_NODE_RELEASE_PINS:-}
+if [[ -n "$pins" ]]; then
+  [[ -n "$tag" && "$pins" =~ ^[0-9a-f]{64},[0-9a-f]{64},[0-9a-f]{64}$ ]] || exit 1
+  IFS=, read -r manager_sha amd64_sha arm64_sha <<< "$pins"
+  for prefix in https://ghfast.top/ https://gh-proxy.com/ https://ghproxy.net/; do
+    candidates+=("$prefix$url")
+  done
+fi
+downloaded=false
+for candidate in "${candidates[@]}"; do
+  curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 10 --max-time 120 -o "$staged" "$candidate" || continue
+  if [[ -n "$pins" ]]; then
+    digest=$(sha256sum "$staged") && [[ "${digest%% *}" == "$manager_sha" ]] || continue
+  fi
+  downloaded=true
+  break
+done
+[[ "$downloaded" == true ]] || exit 1
 bash -n "$staged" && grep -Fqx '# Flux Panel node manager' "$staged" || exit 1
 if [[ -n "$tag" ]]; then
   sed -i "s/^RELEASE_TAG=\"\"$/RELEASE_TAG=\"$tag\"/" "$staged" || exit 1
+fi
+if [[ -n "$pins" ]]; then
+  sed -i -e "s/^PINNED_TAG=.*/PINNED_TAG=\"$tag\"/" \
+    -e "s/^AMD64_SHA=.*/AMD64_SHA=\"$amd64_sha\"/" \
+    -e "s/^ARM64_SHA=.*/ARM64_SHA=\"$arm64_sha\"/" "$staged" || exit 1
 fi
 chmod 755 "$staged" && mv -f -- "$staged" "$command_path" || exit 1
 echo "节点管理命令已安装，以后输入 flux-node 即可打开菜单。"

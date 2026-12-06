@@ -21,8 +21,11 @@ get_architecture() {
 
 # 安装或自更新时写入已选的发布标签。源码版使用 latest。
 RELEASE_TAG=""
+PINNED_TAG=""
+AMD64_SHA=""
+ARM64_SHA=""
 
-# GitHub 加速镜像列表，按顺序依次尝试，全部失败则回退到 GitHub 原始地址
+# GitHub 原始下载失败时依次尝试以下镜像。
 MIRROR_PREFIXES=("https://ghfast.top/" "https://gh-proxy.com/" "https://ghproxy.net/")
 
 # 下载地址
@@ -32,38 +35,43 @@ MENU_COMMAND="/usr/local/bin/flux-node"
 
 # 依次尝试镜像/原始地址下载，某个地址下载成功即停止
 download_with_fallback() {
-  local output="$1"
-  local candidates=() digest expected
-  local asset="gost-$2"
-  local release_api="https://api.github.com/repos/wyusgw/flux-panel/releases"
-  local release_path="latest" base="https://github.com/wyusgw/flux-panel/releases/latest/download"
-  if [[ -n "$RELEASE_TAG" ]]; then
-    release_path="tags/$RELEASE_TAG"
-    base="https://github.com/wyusgw/flux-panel/releases/download/$RELEASE_TAG"
+  local output="$1" arch="$2" tag="$RELEASE_TAG" expected="" digest prefix url metadata pair
+  local asset="gost-$arch" releases="https://github.com/wyusgw/flux-panel/releases"
+  local release_path="latest" checksum_path="latest/download"
+  local candidates=() curl_opts=(--proto '=https' --proto-redir '=https' --connect-timeout 10)
+  if [[ -n "$tag" ]]; then
+    release_path="tags/$tag"
+    checksum_path="download/$tag"
+    if [[ "$tag" == "$PINNED_TAG" ]]; then
+      case "$arch" in amd64) expected="$AMD64_SHA" ;; arm64) expected="$ARM64_SHA" ;; esac
+    fi
   fi
-  local binary_url="$base/$asset" metadata
-  command -v python3 >/dev/null || { echo "下载节点程序需要 python3 读取 Release 校验值。" >&2; return 1; }
-  metadata=$(curl --proto '=https' --proto-redir '=https' -fsSL "$release_api/$release_path") || return 1
-  expected=$(python3 -c '
+  if [[ -z "$expected" ]]; then
+    if ! pair=$(curl "${curl_opts[@]}" -fsSL --max-time 20 "$releases/$checksum_path/$asset.sha256"); then
+      metadata=$(curl "${curl_opts[@]}" -fsSL --max-time 20 "https://api.github.com/repos/wyusgw/flux-panel/releases/$release_path") || return 1
+      pair=$(python3 -c '
 import json, sys
-assets = json.load(sys.stdin)["assets"]
-print(next((asset.get("digest") for asset in assets if asset["name"] == sys.argv[1]), ""))
+release = json.load(sys.stdin)
+digest = next(a["digest"] for a in release["assets"] if a["name"] == sys.argv[1])
+assert digest.startswith("sha256:")
+print(release["tag_name"], digest[7:])
 ' "$asset" <<< "$metadata") || return 1
-  [[ "$expected" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "节点程序校验值无效。" >&2; return 1; }
-  expected=${expected#sha256:}
-
-  local country
-  country=$(curl -fsS --max-time 5 https://ipinfo.io/country)
-  if [ "$country" = "CN" ]; then
-    for prefix in "${MIRROR_PREFIXES[@]}"; do
-      candidates+=("${prefix}${binary_url}")
-    done
+    fi
+    local checksum_tag
+    read -r checksum_tag expected <<< "$pair"
+    [[ -z "$tag" || "$checksum_tag" == "$tag" ]] || return 1
+    tag="$checksum_tag"
   fi
+  [[ "$tag" =~ ^[A-Za-z0-9._-]+$ && "$expected" =~ ^[0-9a-f]{64}$ ]] || return 1
+  local binary_url="$releases/download/$tag/$asset"
   candidates+=("$binary_url")
+  for prefix in "${MIRROR_PREFIXES[@]}"; do
+    candidates+=("$prefix$binary_url")
+  done
 
   for url in "${candidates[@]}"; do
     echo "尝试从以下地址下载: $url"
-    if curl -fL "$url" -o "$output" && [[ -s "$output" ]] && digest=$(sha256sum "$output") && [[ "${digest%% *}" == "$expected" ]]; then
+    if curl "${curl_opts[@]}" --max-time 180 -fL "$url" -o "$output" && [[ -s "$output" ]] && digest=$(sha256sum "$output") && [[ "${digest%% *}" == "$expected" ]]; then
       return 0
     fi
     rm -f "$output"
@@ -151,6 +159,11 @@ update_menu_command() (
     return 1
   fi
   sed -i "s/^RELEASE_TAG=\"\"$/RELEASE_TAG=\"$tag\"/" "$staged" || return 1
+  if [[ "$tag" == "$PINNED_TAG" && "$AMD64_SHA" =~ ^[0-9a-f]{64}$ && "$ARM64_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+    sed -i -e "s/^PINNED_TAG=.*/PINNED_TAG=\"$tag\"/" \
+      -e "s/^AMD64_SHA=.*/AMD64_SHA=\"$AMD64_SHA\"/" \
+      -e "s/^ARM64_SHA=.*/ARM64_SHA=\"$ARM64_SHA\"/" "$staged" || return 1
+  fi
   if cmp -s "$staged" "$MENU_COMMAND"; then
     echo "管理脚本已是最新发布版本。"
     return 0
@@ -534,7 +547,17 @@ edit_node_config() (
   backup="$stage/previous"
   mkdir -- "$backup" && backup_deployment_file "$config" || return 1
   cp -- "$backup/config.json" "$stage/config.json" || return 1
-  "$editor" "$stage/config.json" || return 1
+  python3 -c '
+import os, shlex, shutil, sys
+editor, filename = sys.argv[1:]
+try:
+    args = [editor] if shutil.which(editor) else shlex.split(editor)
+    if not args:
+        raise ValueError("编辑器命令为空")
+    os.execvp(args[0], args + [filename])
+except (OSError, ValueError) as error:
+    sys.exit(f"无法启动编辑器：{error}")
+' "$editor" "$stage/config.json" || return 1
   if cmp -s "$backup/config.json" "$stage/config.json"; then
     echo "配置未修改。"
     return 0

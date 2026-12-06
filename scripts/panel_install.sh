@@ -7,7 +7,9 @@ url="https://raw.githubusercontent.com/wyusgw/flux-panel/refs/heads/$branch/scri
 
 deployment=$(pwd -P)
 existing=false
-if [[ -e docker-compose.yml || -e .env ]]; then
+if [[ -d .flux-panel-install-pending ]]; then
+  echo "继续上次未完成的面板安装。"
+elif [[ -e docker-compose.yml || -e .env ]]; then
   if [[ -f docker-compose.yml && -f .env ]] && grep -q 'container_name: gost-mysql' docker-compose.yml &&
       grep -q '^FRONTEND_PORT=' .env && grep -q '^BACKEND_PORT=' .env; then
     existing=true
@@ -27,9 +29,18 @@ command_path="$bin_dir/flux-panel"
 [[ ! -d "$command_path" ]] || { echo "管理命令路径已被目录占用。" >&2; exit 1; }
 stage=$(mktemp -d "$bin_dir/.flux-panel.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
-curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 10 --max-time 120 -o "$stage/manager" "$url"
-grep -Fxq '# Flux Panel manager' "$stage/manager"
-bash -n "$stage/manager"
+download_manager() {
+  local candidate
+  for candidate in "$url" "https://ghfast.top/$url"; do
+    if curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 10 --max-time 120 -o "$stage/manager" "$candidate" &&
+       grep -Fxq '# Flux Panel manager' "$stage/manager" && bash -n "$stage/manager"; then
+      return 0
+    fi
+  done
+  echo "无法下载有效的面板管理脚本。" >&2
+  return 1
+}
+download_manager
 # 固定 Compose 工作目录，避免从其他目录调用时创建不同的项目。
 {
   head -n 1 "$stage/manager"

@@ -11,9 +11,11 @@ WORKDIR /app
 # 发布版本和 install.sh 校验值，面板生成节点安装命令时使用；不传时命令不做校验
 ARG RELEASE_TAG=""
 ARG NODE_INSTALL_SHA256=""
+ARG NODE_RELEASE_PINS=""
 # apt 镜像，默认使用官方 HTTPS 源；可传同时提供 ubuntu 和 ubuntu-ports 的镜像主机名
 ARG APT_MIRROR=""
 ENV RELEASE_TAG=$RELEASE_TAG
+ENV NODE_RELEASE_PINS=$NODE_RELEASE_PINS
 ENV NODE_INSTALL_SHA256=$NODE_INSTALL_SHA256
 ENV JAVA_OPTS="-Xmx512m -Xms256m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai"
 ENV LANG=en_US.UTF-8

@@ -27,7 +27,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    name: Test backend and node
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-java@v6
+        with:
+          java-version: 21
+          distribution: temurin
+          cache: maven
+      - name: Run backend tests
+        working-directory: springboot-backend
+        env:
+          JWT_SECRET: release-tests-only
+          SPRING_DATASOURCE_URL: 'jdbc:h2:mem:release_tests;MODE=MySQL;DB_CLOSE_DELAY=-1'
+          SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.h2.Driver
+          SPRING_DATASOURCE_USERNAME: sa
+        run: mvn -B test
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go-gost/go.mod
+          cache-dependency-path: |
+            go-gost/go.sum
+            go-gost/x/go.sum
+      - run: go test ./...
+        working-directory: go-gost
+      - run: go test ./...
+        working-directory: go-gost/x
+
   build-gost:
+    needs: verify
     name: Build & Upload GOST Binary (${{ matrix.arch }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -90,6 +122,15 @@ jobs:
           tag: ${{ env.TAG }}
           overwrite: true
 
+      - name: Publish versioned node checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          digest=$(sha256sum "go-gost/gost-$ARCH" | cut -d' ' -f1)
+          echo "$TAG $digest" > "gost-$ARCH.sha256"
+          gh release upload "$TAG" "gost-$ARCH.sha256" --clobber
+
       - name: Upload offline bundle to the Release
         uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # v2.11.5
         with:
@@ -99,6 +140,7 @@ jobs:
           overwrite: true
 
   build-vite:
+    needs: verify
     name: Build & Push Vite Frontend
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -129,7 +171,6 @@ jobs:
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
             --push \
-            -t ${DOCKER_USER}/vite-frontend:latest \
             -t ${DOCKER_USER}/vite-frontend:${VERSION} \
             ./vite-frontend
 
@@ -173,23 +214,34 @@ jobs:
 
       - name: Build and push Java Docker images
         env:
+          GH_TOKEN: ${{ github.token }}
           DOCKER_USER: ${{ secrets.DOCKER_HUB_USERNAME }}
         run: |
           VERSION="$TAG"
+          pins=$(sha256sum scripts/flux-node.sh | cut -d' ' -f1)
+          gh release download "$TAG" --pattern 'gost-*.sha256' --dir "$RUNNER_TEMP/node-pins"
+          for arch in amd64 arm64; do
+            read -r checksum_tag digest < "$RUNNER_TEMP/node-pins/gost-$arch.sha256"
+            [[ "$checksum_tag" == "$TAG" && "$digest" =~ ^[0-9a-f]{64}$ ]]
+            pins="$pins,$digest"
+          done
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
             --push \
             --build-arg RELEASE_TAG="$TAG" \
+            --build-arg NODE_RELEASE_PINS="$pins" \
             --build-arg NODE_INSTALL_SHA256="$(sha256sum scripts/install.sh | cut -d' ' -f1)" \
-            -t ${DOCKER_USER}/springboot-backend:latest \
             -t ${DOCKER_USER}/springboot-backend:${VERSION} \
             ./springboot-backend
 
       - name: Collect panel configuration
         run: |
           mkdir -p ./release-panel-files
-          cp ./docker-compose-v4.yml ./docker-compose-v6.yml ./release-panel-files/
+          for config in docker-compose-v4.yml docker-compose-v6.yml; do
+            sed "s|/vite-frontend:latest|/vite-frontend:$TAG|; s|/springboot-backend:latest|/springboot-backend:$TAG|" "$config" > "./release-panel-files/$config"
+          done
           cp ./database/install.sql ./database/update.sql ./release-panel-files/
+          printf '%s\n' "$TAG" > ./release-panel-files/panel-release-tag.txt
 
       - name: Upload panel configuration to the Release
         uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # v2.11.5
@@ -199,3 +251,31 @@ jobs:
           file: ./release-panel-files/*
           tag: ${{ env.TAG }}
           overwrite: true
+
+  publish-latest:
+    name: Promote current release images
+    needs: [build-vite, build-java]
+    if: github.event_name != 'release' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    concurrency:
+      group: promote-panel-latest
+      cancel-in-progress: false
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.DOCKER_HUB_TOKEN }}
+
+      - name: Promote versioned images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOCKER_USER: ${{ secrets.DOCKER_HUB_USERNAME }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$TAG" == "$latest" ]]; then
+            for component in vite-frontend springboot-backend; do
+              image="$DOCKER_USER/$component"
+              docker buildx imagetools create --tag "$image:latest" "$image:$TAG"
+            done
+          fi

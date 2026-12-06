@@ -58,17 +58,18 @@ const readCachedPermissions = (token: string): string[] | null | undefined => {
 const loadPermissions = (): Promise<string[] | null> => {
   const token = localStorage.getItem('token') || '';
   if (!cached || cached.token !== token) {
-    const previous = readCachedPermissions(token);
     cached = {
       token,
-      // 接口成功后更新缓存；失败时沿用当前登录态上次取得的权限。
       // 缓存只影响菜单显示，实际权限仍由后端校验。
       result: getMyMenuPermissions().then(res => {
-        if (res.code !== 0) return previous ?? null;
+        if (res.code !== 0) throw new Error(res.msg);
         const permissions = res.data?.permissions ?? null;
         try { localStorage.setItem(permissionCacheKey(token), JSON.stringify(permissions)); } catch { /* 忽略缓存写入失败 */ }
         return permissions;
-      }).catch(() => previous ?? null),
+      }).catch(error => {
+        if (cached?.token === token) cached = null;
+        throw error;
+      }),
     };
   }
   return cached.result;
@@ -78,14 +79,27 @@ export const useMenuPermissions = () => {
   const [state, setState] = useState<{ loaded: boolean; permissions: string[] | null }>(() => {
     const permissions = readCachedPermissions(localStorage.getItem('token') || '');
     // 导航可立即使用缓存，但路由保护仍等本次登录态的服务端校验完成，避免旧缓存拦住刚获授权的页面。
-    return { loaded: false, permissions: permissions ?? null };
+    return { loaded: false, permissions: permissions === undefined ? [] : permissions };
   });
   useEffect(() => {
     let active = true;
-    loadPermissions().then(permissions => {
-      if (active) setState({ loaded: true, permissions });
-    });
-    return () => { active = false; };
+    let timer: number;
+    const refresh = async () => {
+      try {
+        const permissions = await loadPermissions();
+        if (active) setState({ loaded: true, permissions });
+      } catch {
+        if (!active) return;
+        const previous = readCachedPermissions(localStorage.getItem('token') || '');
+        setState({ loaded: previous !== undefined, permissions: previous === undefined ? [] : previous });
+        timer = window.setTimeout(refresh, 5000);
+      }
+    };
+    void refresh();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, []);
   return state;
 };

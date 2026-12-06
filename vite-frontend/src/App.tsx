@@ -100,7 +100,7 @@ const ProtectedRoute = ({ children, skipLayout = false }: { children: React.Reac
   if (!authenticated || !permissionsLoaded || !pageAllowed) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-white dark:bg-black">
-        <div className="text-lg text-gray-700 dark:text-gray-200"></div>
+        <div role="status" className="text-lg text-gray-700 dark:text-gray-200">{authenticated && !permissionsLoaded ? '正在获取页面权限…' : ''}</div>
       </div>
     );
   }

@@ -268,6 +268,8 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
             if (routeChanged) {
                 R result = forwardService.migrateTunnelForward(forward, previous, existingTunnel);
                 if (result.getCode() != 0) return result;
+                flowBillingHistory.recordRouteChange(forward.getId(), FlowBillingHistory.Route.of(forward, previous),
+                        FlowBillingHistory.Route.of(forward, existingTunnel), existingTunnel.getUpdatedTime());
             }
             forwardService.queueTunnelForwardSync(forward, existingTunnel);
         }

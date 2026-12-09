@@ -124,6 +124,8 @@ class OfflineTunnelCreationTest {
         when(service.nodeService.getById(2L)).thenReturn(entry);
         when(service.nodeService.getById(3L)).thenReturn(exit);
         Forward rule = new Forward();
+        rule.setId(9L);
+        rule.setTunnelId(7);
         when(forwards.list(any())).thenReturn(List.of(rule));
         when(forwards.migrateTunnelForward(eq(rule), any(), eq(tunnel))).thenReturn(R.ok());
 
@@ -145,6 +147,8 @@ class OfflineTunnelCreationTest {
         ArgumentCaptor<Tunnel> previous = ArgumentCaptor.forClass(Tunnel.class);
         verify(forwards).migrateTunnelForward(eq(rule), previous.capture(), eq(tunnel));
         assertEquals(1L, previous.getValue().getInNodeId());
+        verify(service.flowBillingHistory).recordRouteChange(9L,
+                FlowBillingHistory.Route.of(rule, previous.getValue()), FlowBillingHistory.Route.of(rule, tunnel), tunnel.getUpdatedTime());
         verify(forwards).queueTunnelForwardSync(rule, tunnel);
     }
 

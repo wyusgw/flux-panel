@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Textarea } from "@heroui/input";
-import { Select, SelectItem } from "@heroui/select";
+import { Select, SelectItem } from "@/components/select";
 import { Spinner } from "@heroui/spinner";
 import { Chip } from "@heroui/chip";
 import toast from 'react-hot-toast';

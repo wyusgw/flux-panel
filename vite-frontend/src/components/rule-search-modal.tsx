@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
-import { Select, SelectItem } from "@heroui/select";
+import { Select, SelectItem } from "@/components/select";
 import { EmptyState } from "@/components/empty-state";
 
 /** 搜索规则的条件：名称和目标地址模糊匹配，入口、出口、监听端口精确匹配，空值表示不限 */

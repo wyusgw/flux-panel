@@ -1,5 +1,5 @@
 import { LeftOutlined, RightOutlined } from "@/components/ant-icons";
-import { Select, SelectItem } from "@heroui/select";
+import { Select, SelectItem } from "@/components/select";
 import { Button } from "@heroui/button";
 
 interface TablePaginationProps {

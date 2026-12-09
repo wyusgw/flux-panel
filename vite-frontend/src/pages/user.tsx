@@ -26,7 +26,7 @@ import {
   ModalFooter,
   useDisclosure 
 } from "@/components/draggable-modal";
-import { Select, SelectItem } from "@heroui/select";
+import { Select, SelectItem } from "@/components/select";
 import { Switch } from "@heroui/switch";
 import { Checkbox } from "@heroui/checkbox";
 import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";

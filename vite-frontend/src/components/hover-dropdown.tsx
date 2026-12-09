@@ -1,5 +1,5 @@
 import { ReactElement, ReactNode, useEffect, useRef, useState } from "react";
-import { Dropdown, DropdownTrigger } from "@heroui/dropdown";
+import { Dropdown, DropdownTrigger } from "@/components/dropdown";
 
 const OPEN_DELAY_MS = 100;
 const CLOSE_DELAY_MS = 200;

@@ -8,7 +8,7 @@ import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 
 import type { SortDescriptor } from "@heroui/table";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
-import { Select, SelectItem } from "@heroui/select";
+import { Select, SelectItem } from "@/components/select";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Chip } from "@heroui/chip";
 import { Spinner } from "@heroui/spinner";

@@ -216,12 +216,12 @@ html.theme-transparent .home-accordion {
   }
 }
 
-/* 通用展开收起（components/collapse.tsx）：和导航栏「管理」分组同一条先快后慢的曲线，
+/* 通用展开收起（components/collapse.tsx）：先平缓起步再减速，
    高度 0fr↔1fr 过渡，内容淡入并轻微下滑；收起动画结束后才隐藏，隐藏后不可聚焦。
    展开动画结束后加 is-settled 放开裁剪，里面的下拉框才能超出面板 */
 .collapse-panel,
 .collapse-chevron {
-  --collapse-ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --collapse-ease: cubic-bezier(0.33, 0, 0.22, 1);
 }
 .collapse-chevron {
   transition: transform 0.32s var(--collapse-ease);
@@ -249,7 +249,7 @@ html.theme-transparent .home-accordion {
   overflow: visible;
 }
 .collapse-panel > * > * {
-  transform: translateY(-6px);
+  transform: translateY(-3px);
   transition: transform 0.32s var(--collapse-ease);
 }
 .collapse-panel.is-open > * > * {

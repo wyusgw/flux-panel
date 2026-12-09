@@ -16,6 +16,12 @@ public class TunnelUpdateDto {
     
     @NotNull(message = "隧道ID不能为空")
     private Long id;
+
+    @Min(1)
+    @Max(2)
+    private Integer type;
+    private Long inNodeId;
+    private Long outNodeId;
     
     @NotBlank(message = "隧道名称不能为空")
     private String name;

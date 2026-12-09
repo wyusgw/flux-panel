@@ -3,6 +3,9 @@ package com.admin.service.impl;
 import com.admin.common.dto.TunnelDto;
 import com.admin.common.dto.TunnelUpdateDto;
 import com.admin.common.utils.GostUtil;
+import com.admin.common.lang.R;
+import com.admin.entity.Forward;
+import java.util.function.Supplier;
 import com.admin.entity.Node;
 import com.admin.entity.Tunnel;
 import com.admin.service.FlowBillingHistory;
@@ -75,6 +78,7 @@ class OfflineTunnelCreationTest {
         doReturn(true).when(service).updateById(any(Tunnel.class));
         ReflectionTestUtils.setField(service, "flowBillingHistory", mock(FlowBillingHistory.class));
         ForwardService forwards = mock(ForwardService.class);
+        when(forwards.runTunnelUpdate(any())).thenAnswer(call -> call.<Supplier<R>>getArgument(0).get());
         when(forwards.list(any())).thenReturn(List.of());
         ReflectionTestUtils.setField(service, "forwardService", forwards);
         TunnelUpdateDto dto = new TunnelUpdateDto();
@@ -93,6 +97,55 @@ class OfflineTunnelCreationTest {
         assertEquals(0, service.updateTunnel(dto).getCode());
         assertEquals("[::1]", existing.getTcpListenAddr());
         assertEquals("[::]", existing.getUdpListenAddr());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1,2,3", "2,1,2"})
+    void editingRouteUpdatesBothEndpointsAndSchedulesExistingForward(int oldType, int newType, long expectedExit) {
+        TunnelServiceImpl service = spy(new TunnelServiceImpl());
+        service.nodeService = mock(NodeService.class);
+        service.flowBillingHistory = mock(FlowBillingHistory.class);
+        ForwardService forwards = mock(ForwardService.class);
+        service.forwardService = forwards;
+        when(forwards.runTunnelUpdate(any())).thenAnswer(call -> call.<Supplier<R>>getArgument(0).get());
+
+        Tunnel tunnel = new Tunnel();
+        tunnel.setId(7L);
+        tunnel.setType(oldType);
+        tunnel.setInNodeId(1L);
+        tunnel.setOutNodeId(oldType == 1 ? 1L : 3L);
+        doReturn(tunnel, (Tunnel) null).when(service).getOne(any());
+        doReturn(true).when(service).updateById(any(Tunnel.class));
+        Node entry = new Node();
+        entry.setIp("192.0.2.1");
+        entry.setServerIp("192.0.2.2");
+        Node exit = new Node();
+        exit.setServerIp("192.0.2.3");
+        when(service.nodeService.getById(2L)).thenReturn(entry);
+        when(service.nodeService.getById(3L)).thenReturn(exit);
+        Forward rule = new Forward();
+        when(forwards.list(any())).thenReturn(List.of(rule));
+        when(forwards.migrateTunnelForward(eq(rule), any(), eq(tunnel))).thenReturn(R.ok());
+
+        TunnelUpdateDto dto = new TunnelUpdateDto();
+        dto.setId(7L);
+        dto.setType(newType);
+        dto.setFlow(1);
+        dto.setInNodeId(2L);
+        dto.setOutNodeId(newType == 2 ? 3L : null);
+        dto.setProtocol("tls");
+        dto.setTcpListenAddr("::");
+        dto.setUdpListenAddr("::");
+        assertEquals(0, service.updateTunnel(dto).getCode());
+        assertEquals(newType, tunnel.getType());
+        assertEquals(2L, tunnel.getInNodeId());
+        assertEquals(expectedExit, tunnel.getOutNodeId());
+        assertEquals(entry.getIp(), tunnel.getInIp());
+        assertEquals(newType == 1 ? entry.getServerIp() : exit.getServerIp(), tunnel.getOutIp());
+        ArgumentCaptor<Tunnel> previous = ArgumentCaptor.forClass(Tunnel.class);
+        verify(forwards).migrateTunnelForward(eq(rule), previous.capture(), eq(tunnel));
+        assertEquals(1L, previous.getValue().getInNodeId());
+        verify(forwards).queueTunnelForwardSync(rule, tunnel);
     }
 
     @Test

@@ -440,6 +440,47 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     @Override
+    public R runTunnelUpdate(Supplier<R> update) {
+        synchronized (portAllocationLock) {
+            return transactionTemplate.execute(status -> {
+                R result = update.get();
+                if (result.getCode() != 0) status.setRollbackOnly();
+                return result;
+            });
+        }
+    }
+
+    @Override
+    public R migrateTunnelForward(Forward forward, Tunnel previous, Tunnel updated) {
+        User owner = userService.getById(forward.getUserId());
+        if (owner != null && !Objects.equals(targetDialNodeId(previous), targetDialNodeId(updated))) {
+            String blocked = forwardTargetBlockReason(new UserInfo(forward.getUserId(), owner.getRoleId(), owner.getUser()),
+                    forward.getRemoteAddr(), updated);
+            if (blocked != null) return R.err(blocked);
+        }
+        if (forward.getInPort() == null || !isNodePortAvailable(updated.getInNodeId(), forward.getInPort(), forward.getId())) {
+            return R.err("转发「" + forward.getName() + "」的入口端口已被占用或不在允许范围内");
+        }
+        Integer outPort = null;
+        if (updated.getType() == TUNNEL_TYPE_TUNNEL_FORWARD) {
+            Integer previousPort = forward.getOutPort();
+            outPort = previousPort != null && isNodePortAvailable(updated.getOutNodeId(), previousPort, forward.getId())
+                    ? previousPort : allocateOutPort(updated, forward.getId());
+            if (outPort == null) return R.err("转发「" + forward.getName() + "」的出口没有可用端口");
+        }
+
+        UserTunnel grant = tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
+        String serviceName = buildServiceName(forward.getId(), forward.getUserId(), grant);
+        if (!queueRetiredPathCleanup(forward, previous, serviceName, true)) return R.err("无法登记旧节点清理任务");
+        if (!Objects.equals(forward.getOutPort(), outPort)
+                && !this.update(null, new UpdateWrapper<Forward>().eq("id", forward.getId()).set("out_port", outPort))) {
+            return R.err("更新转发出口端口失败");
+        }
+        forward.setOutPort(outPort);
+        return R.ok();
+    }
+
+    @Override
     public void queueTunnelForwardSync(Forward forward, Tunnel tunnel) {
         TaskQueue pending = taskQueueService.getOne(new QueryWrapper<TaskQueue>()
                 .eq("task_type", "FORWARD_SYNC").eq("dedup_key", String.valueOf(forward.getId())).eq("status", "PENDING"));
@@ -2411,7 +2452,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
         if (specifiedInPort != null) {
             // 用户指定了入口端口，需要检查是否可用
-            if (!isInPortAvailable(tunnel, specifiedInPort, excludeForwardId)) {
+            if (!isNodePortAvailable(tunnel.getInNodeId(), specifiedInPort, excludeForwardId)) {
                 return PortAllocation.error("指定的入口端口 " + specifiedInPort + " 已被占用或不在允许范围内");
             }
             inPort = specifiedInPort;
@@ -3456,20 +3497,20 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     /**
      * 检查指定的入口端口是否可用（可排除指定的转发ID）
      */
-    private boolean isInPortAvailable(Tunnel tunnel, Integer port, Long excludeForwardId) {
-        // 获取入口节点信息
-        Node inNode = nodeService.getNodeById(tunnel.getInNodeId());
-        if (inNode == null) {
+    private boolean isNodePortAvailable(Long nodeId, Integer port, Long excludeForwardId) {
+        // 获取节点信息
+        Node node = nodeService.getNodeById(nodeId);
+        if (node == null) {
             return false;
         }
 
         // 检查端口是否在节点允许的范围内
-        if (port < inNode.getPortSta() || port > inNode.getPortEnd()) {
+        if (port < node.getPortSta() || port > node.getPortEnd()) {
             return false;
         }
 
         // 获取该节点上所有已被占用的端口（包括作为入口和出口使用的端口）
-        Set<Integer> usedPorts = getAllUsedPortsOnNode(tunnel.getInNodeId(), excludeForwardId);
+        Set<Integer> usedPorts = getAllUsedPortsOnNode(nodeId, excludeForwardId);
 
         // 检查端口是否已被占用（在节点级别检查，考虑入口和出口端口）
         return !usedPorts.contains(port);

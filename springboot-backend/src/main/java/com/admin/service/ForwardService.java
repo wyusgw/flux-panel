@@ -49,6 +49,10 @@ public interface ForwardService extends IService<Forward> {
     /** 返回本次上线已派送的队列项 ID，供节点重试流程去重。 */
     Set<Long> queueOnlineNodeForwards(Long nodeId);
 
+    R runTunnelUpdate(java.util.function.Supplier<R> update);
+
+    R migrateTunnelForward(Forward forward, Tunnel previous, Tunnel updated);
+
     void queueTunnelForwardSync(Forward forward, Tunnel tunnel);
 
     boolean queueIngressPolicySync(Long groupId, Long entryNodeId, int directMode, boolean policyChanged, Long demoUserId);

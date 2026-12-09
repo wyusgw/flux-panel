@@ -28,7 +28,6 @@ import lombok.Data;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.Resource;
 import java.math.BigDecimal;
@@ -184,14 +183,17 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
     }
 
     /**
-     * 更新隧道（只允许修改名称、流量计费、端口范围）
+     * 更新隧道及关联转发配置
      * 
      * @param tunnelUpdateDto 更新数据传输对象
      * @return 更新结果响应
      */
     @Override
-    @Transactional
     public R updateTunnel(TunnelUpdateDto tunnelUpdateDto) {
+        return forwardService.runTunnelUpdate(() -> saveTunnelUpdate(tunnelUpdateDto));
+    }
+
+    private R saveTunnelUpdate(TunnelUpdateDto tunnelUpdateDto) {
         // 1. 验证隧道是否存在
         Tunnel existingTunnel = this.getOne(new QueryWrapper<Tunnel>().eq("id", tunnelUpdateDto.getId()).last("FOR UPDATE"));
         if (existingTunnel == null) {
@@ -212,7 +214,29 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
         } catch (IllegalArgumentException e) {
             return R.err(e.getMessage());
         }
-        boolean configurationChanged = !Objects.equals(existingTunnel.getTcpListenAddr(), tcpListenAddr)
+        Integer type = tunnelUpdateDto.getType() == null ? existingTunnel.getType() : tunnelUpdateDto.getType();
+        Long inNodeId = tunnelUpdateDto.getInNodeId() == null ? existingTunnel.getInNodeId() : tunnelUpdateDto.getInNodeId();
+        Long outNodeId = Objects.equals(type, TUNNEL_TYPE_PORT_FORWARD) ? inNodeId
+                : tunnelUpdateDto.getOutNodeId() == null ? existingTunnel.getOutNodeId() : tunnelUpdateDto.getOutNodeId();
+        Tunnel previous = new Tunnel();
+        BeanUtils.copyProperties(existingTunnel, previous);
+        boolean routeChanged = !Objects.equals(type, previous.getType()) || !Objects.equals(inNodeId, previous.getInNodeId())
+                || !Objects.equals(outNodeId, previous.getOutNodeId());
+        if (routeChanged) {
+            Node entry = nodeService.getById(inNodeId);
+            if (entry == null) return R.err(ERROR_IN_NODE_NOT_FOUND);
+            TunnelDto route = new TunnelDto();
+            route.setType(type);
+            route.setInNodeId(inNodeId);
+            route.setOutNodeId(outNodeId);
+            route.setProtocol(tunnelUpdateDto.getProtocol());
+            R result = setupOutNodeParameters(existingTunnel, route, entry.getServerIp());
+            if (result.getCode() != 0) return result;
+            existingTunnel.setType(type);
+            existingTunnel.setInNodeId(inNodeId);
+            existingTunnel.setInIp(entry.getIp());
+        }
+        boolean configurationChanged = routeChanged || !Objects.equals(existingTunnel.getTcpListenAddr(), tcpListenAddr)
                 || !Objects.equals(existingTunnel.getUdpListenAddr(), udpListenAddr)
                 || !Objects.equals(existingTunnel.getProtocol(), tunnelUpdateDto.getProtocol())
                 || !StringUtils.defaultString(existingTunnel.getInterfaceName()).equals(interfaceName);
@@ -241,6 +265,10 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
 
         List<Forward> forwards = forwardService.list(new QueryWrapper<Forward>().eq("tunnel_id", existingTunnel.getId()));
         for (Forward forward : forwards) {
+            if (routeChanged) {
+                R result = forwardService.migrateTunnelForward(forward, previous, existingTunnel);
+                if (result.getCode() != 0) return result;
+            }
             forwardService.queueTunnelForwardSync(forward, existingTunnel);
         }
         return R.ok(forwards.isEmpty() ? "隧道更新成功"

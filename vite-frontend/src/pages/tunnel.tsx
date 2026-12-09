@@ -102,8 +102,9 @@ const statusStyles = {
 type TunnelStatus = keyof typeof statusStyles;
 const STATUS_OPTIONS = Object.keys(statusStyles).map(label => ({ value: label, label }));
 
+const tagBaseClass = 'inline-flex items-center h-5 px-1.5 rounded border text-xs leading-none whitespace-nowrap';
 function StatusTag({ status }: { status: TunnelStatus }) {
-  return <span className={`inline-flex items-center h-5 px-1.5 rounded border text-xs leading-none whitespace-nowrap ${statusStyles[status]}`}>{status}</span>;
+  return <span className={`${tagBaseClass} ${statusStyles[status]}`}>{status}</span>;
 }
 const NO_NODE = 'no-node';
 
@@ -262,7 +263,7 @@ export default function TunnelPage() {
     setModalOpen(true);
   };
 
-  // 编辑隧道 - 只能修改部分字段
+  // 编辑隧道
   const handleEdit = (tunnel: Tunnel) => {
     draftVersion.current++;
     setIsEdit(true);
@@ -271,7 +272,7 @@ export default function TunnelPage() {
       name: tunnel.name,
       type: tunnel.type,
       inNodeId: tunnel.inNodeId,
-      outNodeId: tunnel.outNodeId || null,
+      outNodeId: tunnel.type === 2 ? tunnel.outNodeId || null : null,
       protocol: tunnel.protocol || 'tls',
       tcpListenAddr: tunnel.tcpListenAddr || '[::]',
       udpListenAddr: tunnel.udpListenAddr || '[::]',
@@ -689,7 +690,6 @@ export default function TunnelPage() {
                       isInvalid={!!errors.type}
                       errorMessage={errors.type}
                       variant="bordered"
-                      isDisabled={isEdit}
                     >
                       <SelectItem key="1">端口转发</SelectItem>
                       <SelectItem key="2">隧道转发</SelectItem>
@@ -753,7 +753,6 @@ export default function TunnelPage() {
                       isInvalid={!!errors.inNodeId}
                       errorMessage={errors.inNodeId}
                       variant="bordered"
-                      isDisabled={isEdit}
                     >
                       {nodes.map((node) => (
                         <SelectItem 
@@ -854,7 +853,6 @@ export default function TunnelPage() {
                           isInvalid={!!errors.outNodeId}
                           errorMessage={errors.outNodeId}
                           variant="bordered"
-                          isDisabled={isEdit}
                         >
                           {nodes.map((node) => (
                             <SelectItem
@@ -866,9 +864,7 @@ export default function TunnelPage() {
                                 <div className="flex items-center gap-2">
                                   <StatusTag status={node.status === 1 ? '在线' : '离线'} />
                                   {form.inNodeId === node.id && (
-                                    <Chip color="warning" variant="light" size="sm">
-                                      已选为入口
-                                    </Chip>
+                                    <span className={`${tagBaseClass} text-warning border-warning/40 bg-warning/10`}>已选为入口</span>
                                   )}
                                 </div>
                               </div>

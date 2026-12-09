@@ -152,6 +152,21 @@ class OfflineTunnelCreationTest {
         verify(forwards).queueTunnelForwardSync(rule, tunnel);
     }
 
+    @ParameterizedTest
+    @CsvSource({"0,false", "0.04,false", "0.1,true", "1.20,true", "1.25,false", "100,true", "100.1,false"})
+    void createAndUpdateAcceptOnlyRepresentablePositiveRatios(String value, boolean valid) {
+        try (var factory = javax.validation.Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            var ratio = new java.math.BigDecimal(value);
+            TunnelDto create = new TunnelDto();
+            create.setTrafficRatio(ratio);
+            TunnelUpdateDto update = new TunnelUpdateDto();
+            update.setTrafficRatio(ratio);
+            assertEquals(valid, validator.validateProperty(create, "trafficRatio").isEmpty());
+            assertEquals(valid, validator.validateProperty(update, "trafficRatio").isEmpty());
+        }
+    }
+
     @Test
     void existingUnbracketedIpv6IsNormalizedWhenPushedToEitherListener() {
         assertEquals("0.0.0.0", GostUtil.normalizeListenHost("[0.0.0.0]"));

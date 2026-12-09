@@ -68,7 +68,7 @@ interface TunnelForm {
   udpListenAddr: string;
   interfaceName?: string;
   flow: number;
-  trafficRatio: number;
+  trafficRatio: string;
   status: number;
 }
 
@@ -147,7 +147,7 @@ export default function TunnelPage() {
     udpListenAddr: '[::]',
     interfaceName: '',
     flow: 1,
-    trafficRatio: 1.0,
+    trafficRatio: '1.0',
     status: 1
   });
   
@@ -221,8 +221,9 @@ export default function TunnelPage() {
       newErrors.udpListenAddr = '请输入UDP 监听地址';
     }
     
-    if (form.trafficRatio < 0.0 || form.trafficRatio > 100.0) {
-      newErrors.trafficRatio = '流量倍率必须在0.0-100.0之间';
+    const ratio = Number(form.trafficRatio);
+    if (ratio < 0.1 || ratio > 100 || !Number.isInteger(ratio * 10)) {
+      newErrors.trafficRatio = '流量倍率须在 0.1 到 100 之间，最多一位小数';
     }
     
     // 隧道转发时的验证
@@ -257,7 +258,7 @@ export default function TunnelPage() {
       udpListenAddr: '[::]',
       interfaceName: '',
       flow: 1,
-      trafficRatio: 1.0,
+      trafficRatio: '1.0',
       status: 1
     });
     setAdvancedOpen(false);
@@ -280,7 +281,7 @@ export default function TunnelPage() {
       udpListenAddr: tunnel.udpListenAddr || '[::]',
       interfaceName: tunnel.interfaceName || '',
       flow: tunnel.flow,
-      trafficRatio: tunnel.trafficRatio,
+      trafficRatio: String(tunnel.trafficRatio),
       status: tunnel.status
     });
     setAdvancedOpen(false);
@@ -333,7 +334,7 @@ export default function TunnelPage() {
     
     setSubmitLoading(true);
     try {
-      const data = { ...form };
+      const data = { ...form, trafficRatio: Number(form.trafficRatio) };
       
       const response = isEdit 
         ? await updateTunnel(data)
@@ -778,11 +779,11 @@ export default function TunnelPage() {
                         label="流量倍率"
                         placeholder="请输入流量倍率"
                         type="number"
-                        value={form.trafficRatio.toString()}
-                        onChange={(e) => setForm(prev => ({
-                          ...prev,
-                          trafficRatio: parseFloat(e.target.value) || 0
-                        }))}
+                        min={0.1}
+                        max={100}
+                        step={0.1}
+                        value={form.trafficRatio}
+                        onValueChange={trafficRatio => setForm(prev => ({ ...prev, trafficRatio }))}
                         isInvalid={!!errors.trafficRatio}
                         errorMessage={errors.trafficRatio}
                         variant="bordered"

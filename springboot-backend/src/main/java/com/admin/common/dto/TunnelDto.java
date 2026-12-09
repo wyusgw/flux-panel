@@ -6,6 +6,7 @@ import javax.validation.constraints.NotNull;
 import javax.validation.constraints.Min;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.DecimalMin;
+import javax.validation.constraints.Digits;
 import javax.validation.constraints.DecimalMax;
 import java.math.BigDecimal;
 
@@ -28,9 +29,14 @@ public class TunnelDto {
     private Integer flow;
     
     // 流量倍率，默认为1.0
-    @DecimalMin(value = "0.0", inclusive = false, message = "流量倍率必须大于0.0")
+    @DecimalMin(value = "0.1", message = "流量倍率不能小于0.1")
+    @Digits(integer = 3, fraction = 1, message = "流量倍率最多支持一位小数")
     @DecimalMax(value = "100.0", message = "流量倍率不能大于100.0")
     private BigDecimal trafficRatio;
+
+    public void setTrafficRatio(BigDecimal trafficRatio) {
+        this.trafficRatio = trafficRatio == null ? null : trafficRatio.stripTrailingZeros();
+    }
 
     private String interfaceName;
     

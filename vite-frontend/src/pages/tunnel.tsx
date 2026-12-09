@@ -1,6 +1,6 @@
 import { TipButton } from "@/components/tip-button";
 import { Collapse } from "@/components/collapse";
-import { QuestionCircleOutlined, DeleteOutlined, EditOutlined } from "@/components/ant-icons";
+import { RightOutlined, SwapOutlined, QuestionCircleOutlined, DeleteOutlined, EditOutlined } from "@/components/ant-icons";
 import { useState, useEffect, useRef } from "react";
 import { ToolbarAddIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -12,7 +12,6 @@ import { Select, SelectItem } from "@/components/select";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Chip } from "@heroui/chip";
 import { Spinner } from "@heroui/spinner";
-import { Divider } from "@heroui/divider";
 import toast from 'react-hot-toast';
 import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -128,6 +127,7 @@ export default function TunnelPage() {
   const [diagnosisModalOpen, setDiagnosisModalOpen] = useState(false);
   const diagnosisRequestId = useRef(0);
   useEffect(() => () => { diagnosisRequestId.current++; }, []);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [isEdit, setIsEdit] = useState(false);
   const [submitLoading, setSubmitLoading] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -214,11 +214,11 @@ export default function TunnelPage() {
     }
     
     if (!form.tcpListenAddr.trim()) {
-      newErrors.tcpListenAddr = '请输入TCP监听地址';
+      newErrors.tcpListenAddr = '请输入TCP 监听地址';
     }
     
     if (!form.udpListenAddr.trim()) {
-      newErrors.udpListenAddr = '请输入UDP监听地址';
+      newErrors.udpListenAddr = '请输入UDP 监听地址';
     }
     
     if (form.trafficRatio < 0.0 || form.trafficRatio > 100.0) {
@@ -238,6 +238,7 @@ export default function TunnelPage() {
       }
     }
     
+    if (newErrors.tcpListenAddr || newErrors.udpListenAddr || newErrors.protocol) setAdvancedOpen(true);
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -259,6 +260,7 @@ export default function TunnelPage() {
       trafficRatio: 1.0,
       status: 1
     });
+    setAdvancedOpen(false);
     setErrors({});
     setModalOpen(true);
   };
@@ -281,6 +283,7 @@ export default function TunnelPage() {
       trafficRatio: tunnel.trafficRatio,
       status: tunnel.status
     });
+    setAdvancedOpen(false);
     setErrors({});
     setModalOpen(true);
   };
@@ -649,8 +652,8 @@ export default function TunnelPage() {
         <Modal
           isOpen={modalOpen}
           onOpenChange={setModalOpen}
-          size="2xl"
-          scrollBehavior="inside"
+          classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}
+          scrollBehavior="outside"
           backdrop="opaque"
           placement="center"
           hideCloseButton
@@ -658,42 +661,97 @@ export default function TunnelPage() {
           <ModalContent>
             {(onClose) => (
               <>
-                <ModalHeader>
-                  <h2 className="text-base font-semibold">
-                    {isEdit ? '编辑隧道' : '新增隧道'}
-                  </h2>
-                </ModalHeader>
+                <ModalHeader>{isEdit ? '编辑隧道' : '新增隧道'}</ModalHeader>
                 <ModalBody className="py-0">
-                  <div className="dialog-form space-y-3">
-                    <Input labelPlacement="outside-top"
-                      size="sm" autoComplete="off"
-                      label="隧道名称"
-                      placeholder="请输入隧道名称"
-                      value={form.name}
-                      onChange={(e) => setForm(prev => ({ ...prev, name: e.target.value }))}
-                      isInvalid={!!errors.name}
-                      errorMessage={errors.name}
-                      variant="bordered"
-                    />
-                    
-                    <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
-                      size="sm"
-                      label="隧道类型"
-                      placeholder="请选择隧道类型"
-                      selectedKeys={[form.type.toString()]}
-                      onSelectionChange={(keys) => {
-                        const selectedKey = Array.from(keys)[0] as string;
-                        if (selectedKey) {
-                          handleTypeChange(parseInt(selectedKey));
-                        }
-                      }}
-                      isInvalid={!!errors.type}
-                      errorMessage={errors.type}
-                      variant="bordered"
-                    >
-                      <SelectItem key="1">端口转发</SelectItem>
-                      <SelectItem key="2">隧道转发</SelectItem>
-                    </Select>
+                  <div className="dialog-form flex flex-col gap-4">
+                    <div>
+                      <div className="mb-1 flex items-center gap-x-8 text-sm">
+                        <label htmlFor="tunnel-name" className="font-semibold">隧道名称</label>
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 rounded-sm text-primary hover:underline focus-visible:outline-primary"
+                          aria-label={form.type === 1 ? '切换为隧道转发' : '切换为端口转发'}
+                          onClick={() => handleTypeChange(form.type === 1 ? 2 : 1)}
+                        >
+                          <SwapOutlined className="size-3.5" />
+                          {form.type === 1 ? '端口转发' : '隧道转发'}
+                        </button>
+                      </div>
+                      <Input id="tunnel-name"
+                        size="sm" autoComplete="off"
+                        value={form.name}
+                        onChange={(e) => setForm(prev => ({ ...prev, name: e.target.value }))}
+                        isInvalid={!!errors.name}
+                        errorMessage={errors.name}
+                        variant="bordered"
+                      />
+                    </div>
+
+                    <div>
+                      <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
+                        size="sm"
+                        label="入口节点"
+                        placeholder="请选择入口节点"
+                        selectedKeys={form.inNodeId ? [form.inNodeId.toString()] : []}
+                        onSelectionChange={(keys) => {
+                          const selectedKey = Array.from(keys)[0] as string;
+                          if (selectedKey) {
+                            setForm(prev => ({ ...prev, inNodeId: parseInt(selectedKey) }));
+                          }
+                        }}
+                        isInvalid={!!errors.inNodeId}
+                        errorMessage={errors.inNodeId}
+                        renderValue={items => items.map(item => <div key={item.key}>{item.rendered}</div>)}
+                        variant="bordered"
+                      >
+                        {nodes.map((node) => (
+                          <SelectItem
+                            key={node.id}
+                            textValue={`${node.name} (${node.status === 1 ? '在线' : '离线'})`}
+                          >
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span className="truncate">{node.name}</span>
+                              <StatusTag status={node.status === 1 ? '在线' : '离线'} />
+                            </div>
+                          </SelectItem>
+                        ))}
+                      </Select>
+                      <Collapse isOpen={form.type === 2} contentClassName="pt-4">
+                        <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
+                          size="sm"
+                          label="出口节点"
+                          placeholder="请选择出口节点"
+                          selectedKeys={form.outNodeId ? [form.outNodeId.toString()] : []}
+                          onSelectionChange={(keys) => {
+                            const selectedKey = Array.from(keys)[0] as string;
+                            if (selectedKey) {
+                              setForm(prev => ({ ...prev, outNodeId: parseInt(selectedKey) }));
+                            }
+                          }}
+                          isInvalid={!!errors.outNodeId}
+                          errorMessage={errors.outNodeId}
+                          renderValue={items => items.map(item => <div key={item.key}>{item.rendered}</div>)}
+                          variant="bordered"
+                        >
+                          {nodes.map((node) => (
+                            <SelectItem
+                              key={node.id}
+                              textValue={`${node.name} (${node.status === 1 ? '在线' : '离线'})`}
+                            >
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <span className="truncate">{node.name}</span>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  <StatusTag status={node.status === 1 ? '在线' : '离线'} />
+                                  {form.inNodeId === node.id && (
+                                    <span className={`${tagBaseClass} text-warning border-warning/40 bg-warning/10`}>已选为入口</span>
+                                  )}
+                                </div>
+                              </div>
+                            </SelectItem>
+                          ))}
+                        </Select>
+                      </Collapse>
+                    </div>
 
                     <div className="grid grid-cols-2 gap-3">
                       <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
@@ -721,8 +779,8 @@ export default function TunnelPage() {
                         placeholder="请输入流量倍率"
                         type="number"
                         value={form.trafficRatio.toString()}
-                        onChange={(e) => setForm(prev => ({ 
-                          ...prev, 
+                        onChange={(e) => setForm(prev => ({
+                          ...prev,
                           trafficRatio: parseFloat(e.target.value) || 0
                         }))}
                         isInvalid={!!errors.trafficRatio}
@@ -736,144 +794,79 @@ export default function TunnelPage() {
                       />
                     </div>
 
-                    <Divider />
-                    <h3 className="text-lg font-semibold">入口配置</h3>
+                    <div className="overflow-hidden rounded-lg border border-default-300">
+                      <button
+                        type="button"
+                        aria-expanded={advancedOpen}
+                        aria-controls="tunnel-advanced-options"
+                        onClick={() => setAdvancedOpen(open => !open)}
+                        className="flex min-h-[46px] w-full cursor-pointer items-center gap-2 bg-default-100 px-4 text-left text-sm font-medium focus-visible:outline-offset-[-3px]"
+                      >
+                        <RightOutlined aria-hidden="true" className="collapse-chevron size-3 shrink-0" />
+                        高级选项
+                      </button>
+                      <Collapse id="tunnel-advanced-options" isOpen={advancedOpen}>
+                        <div className="border-t border-default-300 bg-content1 p-4 dark:bg-[#141414]">
+                          <div className="grid grid-cols-2 gap-3">
+                            <Input labelPlacement="outside-top"
+                              size="sm" autoComplete="off"
+                              label={<HelpTooltip content="IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。">TCP 监听地址</HelpTooltip>}
+                              placeholder="请输入TCP 监听地址"
+                              value={form.tcpListenAddr}
+                              onChange={(e) => setForm(prev => ({ ...prev, tcpListenAddr: e.target.value }))}
+                              isInvalid={!!errors.tcpListenAddr}
+                              errorMessage={errors.tcpListenAddr}
+                              variant="bordered"
+                            />
 
-                    <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
-                      size="sm"
-                      label="入口节点"
-                      placeholder="请选择入口节点"
-                      selectedKeys={form.inNodeId ? [form.inNodeId.toString()] : []}
-                      onSelectionChange={(keys) => {
-                        const selectedKey = Array.from(keys)[0] as string;
-                        if (selectedKey) {
-                          setForm(prev => ({ ...prev, inNodeId: parseInt(selectedKey) }));
-                        }
-                      }}
-                      isInvalid={!!errors.inNodeId}
-                      errorMessage={errors.inNodeId}
-                      variant="bordered"
-                    >
-                      {nodes.map((node) => (
-                        <SelectItem 
-                          key={node.id}
-                          textValue={`${node.name} (${node.status === 1 ? '在线' : '离线'})`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span>{node.name}</span>
-                            <StatusTag status={node.status === 1 ? '在线' : '离线'} />
+                            <Input labelPlacement="outside-top"
+                              size="sm" autoComplete="off"
+                              label={<HelpTooltip content="IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。">UDP 监听地址</HelpTooltip>}
+                              placeholder="请输入UDP 监听地址"
+                              value={form.udpListenAddr}
+                              onChange={(e) => setForm(prev => ({ ...prev, udpListenAddr: e.target.value }))}
+                              isInvalid={!!errors.udpListenAddr}
+                              errorMessage={errors.udpListenAddr}
+                              variant="bordered"
+                            />
                           </div>
-                        </SelectItem>
-                      ))}
-                    </Select>
-
-                    <div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <Input labelPlacement="outside-top"
-                          size="sm" autoComplete="off"
-                          label={<HelpTooltip content="IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。">TCP监听地址</HelpTooltip>}
-                          placeholder="请输入TCP监听地址"
-                          value={form.tcpListenAddr}
-                          onChange={(e) => setForm(prev => ({ ...prev, tcpListenAddr: e.target.value }))}
-                          isInvalid={!!errors.tcpListenAddr}
-                          errorMessage={errors.tcpListenAddr}
-                          variant="bordered"
-                          startContent={
-                            <div className="pointer-events-none flex items-center">
-                              <span className="text-default-400 text-small">TCP</span>
-                            </div>
-                          }
-                        />
-
-                        <Input labelPlacement="outside-top"
-                          size="sm" autoComplete="off"
-                          label={<HelpTooltip content="IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。">UDP监听地址</HelpTooltip>}
-                          placeholder="请输入UDP监听地址"
-                          value={form.udpListenAddr}
-                          onChange={(e) => setForm(prev => ({ ...prev, udpListenAddr: e.target.value }))}
-                          isInvalid={!!errors.udpListenAddr}
-                          errorMessage={errors.udpListenAddr}
-                          variant="bordered"
-                          startContent={
-                            <div className="pointer-events-none flex items-center">
-                              <span className="text-default-400 text-small">UDP</span>
-                            </div>
-                          }
-                        />
-                      </div>
-
-                      <Collapse isOpen={form.type === 2} contentClassName="space-y-3 pt-3">
-                        <Input labelPlacement="outside-top"
-                          size="sm" autoComplete="off"
-                          label={<HelpTooltip content="用于多IP服务器指定使用那个IP和出口服务器通讯，不懂的默认为空就行">出口网卡名或IP</HelpTooltip>}
-                          placeholder="请输入出口网卡名或IP"
-                          value={form.interfaceName}
-                          onChange={(e) => setForm(prev => ({ ...prev, interfaceName: e.target.value }))}
-                          isInvalid={!!errors.interfaceName}
-                          errorMessage={errors.interfaceName}
-                          variant="bordered"
-                        />
-                        <Divider />
-                        <h3 className="text-lg font-semibold">出口配置</h3>
-
-                        <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
-                          size="sm"
-                          label="协议类型"
-                          placeholder="请选择协议类型"
-                          selectedKeys={[form.protocol]}
-                          onSelectionChange={(keys) => {
-                            const selectedKey = Array.from(keys)[0] as string;
-                            if (selectedKey) {
-                              setForm(prev => ({ ...prev, protocol: selectedKey }));
-                            }
-                          }}
-                          isInvalid={!!errors.protocol}
-                          errorMessage={errors.protocol}
-                          variant="bordered"
-                        >
-                          <SelectItem key="tls">TLS</SelectItem>
-                          <SelectItem key="wss">WSS</SelectItem>
-                          <SelectItem key="tcp">TCP</SelectItem>
-                          <SelectItem key="mtls">MTLS</SelectItem>
-                          <SelectItem key="mwss">MWSS</SelectItem>
-                          <SelectItem key="mtcp">MTCP</SelectItem>
-                        </Select>
-
-                        <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
-                          size="sm"
-                          label="出口节点"
-                          placeholder="请选择出口节点"
-                          selectedKeys={form.outNodeId ? [form.outNodeId.toString()] : []}
-                          onSelectionChange={(keys) => {
-                            const selectedKey = Array.from(keys)[0] as string;
-                            if (selectedKey) {
-                              setForm(prev => ({ ...prev, outNodeId: parseInt(selectedKey) }));
-                            }
-                          }}
-                          isInvalid={!!errors.outNodeId}
-                          errorMessage={errors.outNodeId}
-                          variant="bordered"
-                        >
-                          {nodes.map((node) => (
-                            <SelectItem
-                              key={node.id}
-                              textValue={`${node.name} (${node.status === 1 ? '在线' : '离线'})`}
+                          <Collapse isOpen={form.type === 2} contentClassName="flex flex-col gap-4 pt-4">
+                            <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
+                              size="sm"
+                              label="协议类型"
+                              placeholder="请选择协议类型"
+                              selectedKeys={[form.protocol]}
+                              onSelectionChange={(keys) => {
+                                const selectedKey = Array.from(keys)[0] as string;
+                                if (selectedKey) {
+                                  setForm(prev => ({ ...prev, protocol: selectedKey }));
+                                }
+                              }}
+                              isInvalid={!!errors.protocol}
+                              errorMessage={errors.protocol}
+                              variant="bordered"
                             >
-                              <div className="flex items-center justify-between">
-                                <span>{node.name}</span>
-                                <div className="flex items-center gap-2">
-                                  <StatusTag status={node.status === 1 ? '在线' : '离线'} />
-                                  {form.inNodeId === node.id && (
-                                    <span className={`${tagBaseClass} text-warning border-warning/40 bg-warning/10`}>已选为入口</span>
-                                  )}
-                                </div>
-                              </div>
-                            </SelectItem>
-                          ))}
-                        </Select>
+                              <SelectItem key="tls">TLS</SelectItem>
+                              <SelectItem key="wss">WSS</SelectItem>
+                              <SelectItem key="tcp">TCP</SelectItem>
+                              <SelectItem key="mtls">MTLS</SelectItem>
+                              <SelectItem key="mwss">MWSS</SelectItem>
+                              <SelectItem key="mtcp">MTCP</SelectItem>
+                            </Select>
+                            <Input labelPlacement="outside-top"
+                              size="sm" autoComplete="off"
+                              label={<HelpTooltip content="多 IP 服务器可指定连接出口节点时使用的网卡或 IP，留空使用默认路由。">出口网卡名或IP</HelpTooltip>}
+                              placeholder="请输入出口网卡名或IP"
+                              value={form.interfaceName}
+                              onChange={(e) => setForm(prev => ({ ...prev, interfaceName: e.target.value }))}
+                              isInvalid={!!errors.interfaceName}
+                              errorMessage={errors.interfaceName}
+                              variant="bordered"
+                            />
+                          </Collapse>
+                        </div>
                       </Collapse>
                     </div>
-
                   </div>
                 </ModalBody>
                 <ModalFooter>
@@ -885,7 +878,7 @@ export default function TunnelPage() {
                     onPress={handleSubmit}
                     isLoading={submitLoading}
                   >
-                    {submitLoading ? (isEdit ? '更新中...' : '创建中...') : (isEdit ? '更新' : '创建')}
+                    {isEdit ? '保存修改' : '确定'}
                   </Button>
                 </ModalFooter>
               </>

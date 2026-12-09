@@ -42,8 +42,9 @@ public class MenuPermissionController {
     @PostMapping("/mine")
     public R mine() {
         User me = userService.getById(JwtUtil.getUserIdFromToken());
+        if (me == null) return R.err(401, "无效的token或token已过期");
         Map<String, Object> result = new HashMap<>();
-        result.put("permissions", me == null || me.getMenuPermissions() == null ? null : MenuPermission.parse(me.getMenuPermissions()));
+        result.put("permissions", me.getMenuPermissions() == null ? null : MenuPermission.parse(me.getMenuPermissions()));
         return R.ok(result);
     }
 

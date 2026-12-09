@@ -6,6 +6,10 @@ import App from "./App.tsx";
 import { Provider } from "./provider.tsx";
 import "@/styles/globals.css";
 
+import { migrateWalletStorage } from "@/api/wallet-requests";
+
+migrateWalletStorage();
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <BrowserRouter>
     <Provider>

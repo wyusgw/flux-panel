@@ -1,15 +1,23 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { matchRoutes, useLocation } from 'react-router-dom';
 import { getMyMenuPermissions } from '@/api';
+import { getToken, isAdmin } from './auth';
 
-/** 页面路径需要的权限，有其中任一项即可。不在这里的页面（主页、个人中心）所有账号都能用，和后端 MenuPermission 对应 */
-const PATH_PERMISSIONS: Record<string, string[]> = {
+/** 空数组表示所有已登录账号都能访问，其余页面需要至少一项列出的权限。 */
+const USER_PAGE_PERMISSIONS: Record<string, string[]> = {
+  '/dashboard': [],
+  '/accountCenter': [],
   '/forward': ['forward'],
-  '/user-forward': ['forward', 'user'],
   '/shop': ['shop'],
   '/orders': ['orders'],
   '/single-tunnel': ['singleTunnel'],
   '/looking-glass': ['lookingGlass'],
   '/node': ['nodeProbe'],
+};
+
+const PATH_PERMISSIONS: Record<string, string[]> = {
+  ...USER_PAGE_PERMISSIONS,
+  '/user-forward': ['forward', 'user'],
   '/admin/dashboard': ['adminDashboard'],
   '/config': ['config'],
   '/push-notification': ['pushNotification'],
@@ -26,80 +34,85 @@ const PATH_PERMISSIONS: Record<string, string[]> = {
   '/task-queue': ['taskQueue'],
 };
 
+const permissionRoutes = Object.keys(PATH_PERMISSIONS).map(path => ({ path }));
+
 /** permissions 为 null 表示全部页面 */
 export const canAccessPath = (path: string, permissions: string[] | null): boolean => {
-  const required = PATH_PERMISSIONS[path];
-  return !permissions || !required || required.some(code => permissions.includes(code));
+  // 菜单使用标准路径；直接打开的地址按页面路由相同的规则匹配。
+  const canonicalPath = Object.prototype.hasOwnProperty.call(PATH_PERMISSIONS, path)
+    ? path
+    : matchRoutes(permissionRoutes, { pathname: path })?.[0].route.path;
+  if (!canonicalPath) return false;
+  if (!Object.prototype.hasOwnProperty.call(USER_PAGE_PERMISSIONS, canonicalPath) && !isAdmin()) return false;
+  const required = PATH_PERMISSIONS[canonicalPath];
+  return required.length === 0 || permissions === null || required.some(code => permissions.includes(code));
 };
 
-// 同一次登录只请求一次，换账号（令牌变化）时重新请求
-let cached: { token: string; result: Promise<string[] | null> } | null = null;
+interface PermissionState {
+  loaded: boolean;
+  interrupted: boolean;
+  permissions: string[] | null;
+}
 
-const permissionCacheKey = (token: string) => {
-  // 不把令牌本身放进 localStorage key；用轻量 hash 将缓存绑定到当前登录态。
-  let hash = 2166136261;
-  for (let i = 0; i < token.length; i++) hash = Math.imul(hash ^ token.charCodeAt(i), 16777619);
-  return `menu_permissions_${(hash >>> 0).toString(36)}`;
-};
+const pending: PermissionState = { loaded: false, interrupted: false, permissions: [] };
+export const MenuPermissionContext = createContext<PermissionState>(pending);
+export const useMenuPermissions = () => useContext(MenuPermissionContext);
 
-const readCachedPermissions = (token: string): string[] | null | undefined => {
-  try {
-    const value = localStorage.getItem(permissionCacheKey(token));
-    if (value === null) return undefined;
-    const parsed: unknown = JSON.parse(value);
-    return parsed === null || (Array.isArray(parsed) && parsed.every(item => typeof item === 'string'))
-      ? parsed as string[] | null
-      : undefined;
-  } catch {
-    return undefined;
-  }
-};
+function subscribeToTokenChanges(notify: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === 'token' || event.key === null) notify();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => window.removeEventListener('storage', onStorage);
+}
 
-const loadPermissions = (): Promise<string[] | null> => {
-  const token = localStorage.getItem('token') || '';
-  if (!cached || cached.token !== token) {
-    cached = {
-      token,
-      // 缓存只影响菜单显示，实际权限仍由后端校验。
-      result: getMyMenuPermissions().then(res => {
-        if (res.code !== 0) throw new Error(res.msg);
-        const permissions = res.data?.permissions ?? null;
-        try { localStorage.setItem(permissionCacheKey(token), JSON.stringify(permissions)); } catch { /* 忽略缓存写入失败 */ }
-        return permissions;
-      }).catch(error => {
-        if (cached?.token === token) cached = null;
-        throw error;
-      }),
-    };
-  }
-  return cached.result;
-};
+// 路由、菜单和页面操作共用当前会话的一份服务端权限结果。
+export function useServerMenuPermissions(): PermissionState {
+  const token = useSyncExternalStore(subscribeToTokenChanges, getToken);
+  const location = useLocation();
+  // 即使浏览器后退到同一条历史记录，这也是一次新的导航。
+  const visit = useMemo(() => ({ token, location }), [token, location]);
+  const [snapshot, setSnapshot] = useState<{ visit: typeof visit; state: PermissionState }>();
 
-export const useMenuPermissions = () => {
-  const [state, setState] = useState<{ loaded: boolean; permissions: string[] | null }>(() => {
-    const permissions = readCachedPermissions(localStorage.getItem('token') || '');
-    // 导航可立即使用缓存，但路由保护仍等本次登录态的服务端校验完成，避免旧缓存拦住刚获授权的页面。
-    return { loaded: false, permissions: permissions === undefined ? [] : permissions };
-  });
   useEffect(() => {
+    const { token, location } = visit;
+    if (!token) return;
+    let previouslyAllowed = false;
     let active = true;
+    let inFlight = false;
     let timer: number;
     const refresh = async () => {
+      if (!active || inFlight) return;
+      window.clearTimeout(timer);
+      inFlight = true;
+      let state = pending;
       try {
-        const permissions = await loadPermissions();
-        if (active) setState({ loaded: true, permissions });
+        const res = await getMyMenuPermissions();
+        const permissions: unknown = res.data?.permissions;
+        if (res.code === 0 && (permissions === null ||
+            (Array.isArray(permissions) && permissions.every(code => typeof code === 'string')))) {
+          state = { loaded: true, interrupted: false, permissions };
+        }
       } catch {
-        if (!active) return;
-        const previous = readCachedPermissions(localStorage.getItem('token') || '');
-        setState({ loaded: previous !== undefined, permissions: previous === undefined ? [] : previous });
-        timer = window.setTimeout(refresh, 5000);
+        // 查询失败时收起受限内容，稍后重新校验。
+      } finally {
+        inFlight = false;
+        if (active && getToken() === token) {
+          if (state.loaded) previouslyAllowed = canAccessPath(location.pathname, state.permissions);
+          else if (previouslyAllowed) state = { ...pending, interrupted: true };
+          setSnapshot({ visit, state });
+          timer = window.setTimeout(refresh, state.loaded ? 30000 : 5000);
+        }
       }
     };
     void refresh();
+    window.addEventListener('focus', refresh);
     return () => {
       active = false;
       window.clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
     };
-  }, []);
-  return state;
-};
+  }, [visit]);
+
+  return snapshot?.visit === visit ? snapshot.state : pending;
+}

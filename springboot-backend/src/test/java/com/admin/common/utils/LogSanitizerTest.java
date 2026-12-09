@@ -1,6 +1,7 @@
 package com.admin.common.utils;
 
 import com.admin.common.dto.LoginDto;
+import com.admin.common.dto.RedeemCodeBatchDto;
 import com.admin.common.lang.R;
 import com.admin.entity.Node;
 import com.admin.entity.ViteConfig;
@@ -129,6 +130,16 @@ class LogSanitizerTest {
                 "redeemCode", "RC1234", "code", "BC5678", "telegramBindCode", "654321")));
 
         assertHidden(json, "RC1234", "BC5678", "654321");
+    }
+
+    @Test
+    void batchRedeemCodeRequestIsMasked() {
+        RedeemCodeBatchDto batch = new RedeemCodeBatchDto();
+        batch.setCodes(Arrays.asList("fixture-first", "fixture-second"));
+        batch.setUsesRemaining(2);
+        String json = LogSanitizer.toSafeJson(batch);
+        assertHidden(json, "fixture-first", "fixture-second");
+        assertEquals(2, JSON.parseObject(json).getIntValue("usesRemaining"));
     }
 
     @Test

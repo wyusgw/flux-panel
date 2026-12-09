@@ -1,6 +1,7 @@
 import Network from './network';
-import { JwtUtil } from '@/utils/jwt';
-import { completeWalletRequest, getWalletRequest, type WalletRequest } from './wallet-requests';
+import { getToken } from '@/utils/auth';
+import { getUserIdFromToken } from '@/utils/jwt';
+import { completeWalletRequest, getWalletRequest, walletStorageKey, type WalletRequest } from './wallet-requests';
 
 // 登陆相关接口
 export interface LoginData {
@@ -45,9 +46,9 @@ export const refreshUserLimits = (id: number) => Network.post("/user/refreshLimi
 export const deleteUser = (id: number) => Network.post("/user/delete", { id });
 export const getUserPackageInfo = () => Network.post("/user/package");
 export const updateAutoRenew = (autoRenew: boolean) => Network.post("/user/autoRenew", { autoRenew });
-export const getSubscriptionToken = () => Network.post("/user/subscriptionToken");
-export const resetSubscriptionToken = () => Network.post("/user/resetSubscriptionToken");
-export const resetPassword = (currentPassword: string, newPassword?: string, newUsername?: string) => Network.post("/user/resetPassword", { currentPassword, newPassword, newUsername });
+export const getSubscriptionToken = (session = getToken()) => Network.post("/user/subscriptionToken", {}, undefined, session);
+export const resetSubscriptionToken = (session = getToken()) => Network.post("/user/resetSubscriptionToken", {}, undefined, session);
+export const resetPassword = (currentPassword: string, newPassword?: string, newUsername?: string, session = getToken()) => Network.post("/user/resetPassword", { currentPassword, newPassword, newUsername }, undefined, session);
 export interface NotifySettingsPayload {
   paymentMode: number;
   deviceMode: number;
@@ -57,8 +58,8 @@ export interface NotifySettingsPayload {
   flowMode?: number;
 }
 export const updateNotifySettings = (data: NotifySettingsPayload) => Network.post("/user/notifySettings", data);
-export const getTelegramBindCode = () => Network.post("/user/telegram/bindCode");
-export const unbindTelegram = () => Network.post("/user/telegram/unbind");
+export const getTelegramBindCode = (session = getToken()) => Network.post("/user/telegram/bindCode", {}, undefined, session);
+export const unbindTelegram = (session = getToken()) => Network.post("/user/telegram/unbind", {}, undefined, session);
 export const testTelegramNotify = () => Network.post("/user/telegram/test");
 
 // 用户组CRUD操作 - 全部使用POST请求
@@ -99,10 +100,12 @@ export const reorderPackagePlans = (plans: Array<{ id: number; sort: number }>) 
 export const pushPackagePlanUpdate = (data: { id: number; flow: boolean; group: boolean; rules: boolean; limits: boolean }) => Network.post("/package/pushUpdate", data);
 
 // 订单相关操作 - 全部使用POST请求
-async function submitWalletOrder(path: string, details: object, checkout?: Omit<WalletRequest, 'requestId'>) {
-  const storageKey = `wallet-order:${JwtUtil.getUserIdFromToken()}:${path}:${JSON.stringify(details)}`;
+async function submitWalletOrder(path: string, details: object, checkout: Omit<WalletRequest, 'requestId'>, session: string | null) {
+  const sessionChanged = { code: 401, data: null, msg: '登录状态已改变，请重新操作' };
+  if (!session || getToken() !== session) return sessionChanged;
+  const storageKey = walletStorageKey(`wallet-order:${getUserIdFromToken(session)}:${path}:${JSON.stringify(details)}`);
   const request = await getWalletRequest(storageKey, checkout);
-  const result = await Network.post(path, { ...details, ...request });
+  const result = await Network.post(path, { ...details, ...request }, undefined, session);
   if (!result || typeof result.code !== 'number' || result.deliveryUnknown) {
     return { code: -1, data: null, msg: '暂时无法确认订单结果，请重新提交同一操作以查询结果' };
   }
@@ -110,18 +113,18 @@ async function submitWalletOrder(path: string, details: object, checkout?: Omit<
   if (!result.data?.pending && !pendingCheckout && ![401, 403, 429].includes(result.code)) {
     await completeWalletRequest(storageKey, request.requestId);
   }
-  return result;
+  return getToken() === session ? result : sessionChanged;
 }
 
-export const purchasePackage = (packageId: number, redeemCode?: string, renewalState?: string, previousOrderNo?: string) =>
-  submitWalletOrder('/order/purchase', { packageId, redeemCode: redeemCode?.trim() || undefined }, { renewalState, previousOrderNo });
-export const redeemPackageCode = (redeemCode: string, previousOrderNo?: string) =>
-  submitWalletOrder('/order/redeem', { redeemCode: redeemCode.trim() }, { previousOrderNo });
+export const purchasePackage = (packageId: number, redeemCode?: string, renewalState?: string, previousOrderNo?: string, session = getToken()) =>
+  submitWalletOrder('/order/purchase', { packageId, redeemCode: redeemCode?.trim() || undefined }, { renewalState, previousOrderNo }, session);
+export const redeemPackageCode = (redeemCode: string, previousOrderNo?: string, session = getToken()) =>
+  submitWalletOrder('/order/redeem', { redeemCode: redeemCode.trim() }, { previousOrderNo }, session);
 export const getRechargeOrderStatus = (orderNo: string) => Network.post("/recharge/status", { orderNo });
-export const cancelUnrecoverable = (orderNo: string) => Network.post("/recharge/cancelUnrecoverable", { orderNo });
-export const resumeRechargeOrder = (orderNo: string) => Network.post("/recharge/resume", { orderNo });
-export const createRechargeOrder = (amount: number, channelId: string, payType?: string, replaceCancelledOrderNo?: string) =>
-  submitWalletOrder('/recharge/create', { amount, channelId, payType }, { replaceCancelledOrderNo });
+export const cancelUnrecoverable = (orderNo: string, session = getToken()) => Network.post("/recharge/cancelUnrecoverable", { orderNo }, undefined, session);
+export const resumeRechargeOrder = (orderNo: string, session = getToken()) => Network.post("/recharge/resume", { orderNo }, undefined, session);
+export const createRechargeOrder = (amount: number, channelId: string, payType?: string, replaceCancelledOrderNo?: string, session = getToken()) =>
+  submitWalletOrder('/recharge/create', { amount, channelId, payType }, { replaceCancelledOrderNo }, session);
 export const getOrderList = () => Network.post("/order/list");
 export const getAdminOrderList = () => Network.post("/order/admin/list");
 export const createManualOrder = (data: { userId: number; info: string; amount: number }) => Network.post("/order/manualCreate", data);

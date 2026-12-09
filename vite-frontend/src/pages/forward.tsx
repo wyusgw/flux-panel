@@ -4,7 +4,7 @@ import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch } 
 import { Collapse } from "@/components/collapse";
 import { QuestionCircleOutlined, BarChartOutlined, CheckSquareOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExclamationCircleFilled, FileAddOutlined, FilterFilled, FireOutlined, FolderAddOutlined, InfoCircleOutlined, PauseCircleOutlined, PlayCircleOutlined, SearchOutlined, SettingOutlined, SwapOutlined, RightOutlined, EditFilled } from "@/components/ant-icons";
 import { useState, useEffect, useId, useLayoutEffect, useRef } from "react";
-import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
@@ -291,15 +291,13 @@ interface DiagnosisResult {
   results: DiagnosisResultItem[];
 }
 
-export default function ForwardPage() {
+export default function ForwardPage({ isManagePage = false }: { isManagePage?: boolean }) {
   const navigate = useNavigate();
-  const location = useLocation();
   const [searchParams] = useSearchParams();
   // 本组件同时挂载在两个独立路由下：/forward 是每个用户自己的"我的转发规则"，
   // /user-forward 是管理员从"用户管理"页点击"管理转发规则"进入的专属页面，带 ?userId=&userName=，
   // 用来代该用户查看/新增/编辑/删除转发规则。只有落在 /user-forward 这个专属页面时才会进入代管模式，
   // 避免 /forward 这个所有人都能访问的自助页面因为 URL 上恰好带了同名参数就被误切换
-  const isManagePage = location.pathname === '/user-forward';
   const impersonateUserId = isManagePage && isAdmin() && searchParams.get('userId') ? Number(searchParams.get('userId')) : null;
   const impersonateUserName = searchParams.get('userName') || '';
   const isImpersonating = impersonateUserId !== null;

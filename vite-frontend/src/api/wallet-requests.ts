@@ -1,3 +1,6 @@
+import { sha256 } from '@noble/hashes/sha2';
+import { bytesToHex } from '@noble/hashes/utils';
+
 export interface WalletRequest {
   requestId: string;
   renewalState?: string;
@@ -19,7 +22,10 @@ const tabRequests = new Map<string, WalletRequest>();
 let database: Promise<IDBDatabase> | undefined;
 
 function readRequest(storage: Storage, key: string): WalletRequest | undefined {
-  const value = storage.getItem(key);
+  return parseRequest(storage.getItem(key));
+}
+
+function parseRequest(value: string | null): WalletRequest | undefined {
   if (!value) return undefined;
   // Earlier clients stored just the request ID in sessionStorage.
   if (/^[0-9a-f]{32}$/.test(value)) return { requestId: value };
@@ -27,11 +33,78 @@ function readRequest(storage: Storage, key: string): WalletRequest | undefined {
   return request && /^[0-9a-f]{32}$/.test(request.requestId) ? request : undefined;
 }
 
+/** 只有带兑换码的旧键含有凭证；其它订单保留原有的重试键。 */
+export function walletStorageKey(key: string): string {
+  if (!key.startsWith('wallet-order:') || !key.includes('"redeemCode":')) return key;
+  return 'wallet-order:v2:' + bytesToHex(sha256(key));
+}
+
+function migrateWebStorage(storage: Storage) {
+  for (const oldKey of Object.keys(storage)) {
+    const key = walletStorageKey(oldKey);
+    if (key === oldKey) continue;
+    try {
+      const value = storage.getItem(oldKey);
+      if (value === null) continue;
+      if (storage.getItem(key) === null) {
+        try {
+          storage.setItem(key, value);
+        } catch {
+          // 配额不足时先释放旧键的空间，再写入摘要键。
+          storage.removeItem(oldKey);
+          try {
+            storage.setItem(key, value);
+          } catch {
+            const request = parseRequest(value);
+            if (request) {
+              tabRequests.set(key, request);
+              void updateSharedRequest(key, saved => saved ?? request);
+            }
+          }
+          continue;
+        }
+      }
+      storage.removeItem(oldKey);
+    } catch {
+      // 单个损坏或不可访问的记录不影响其余记录。
+    }
+  }
+}
+
+export function migrateWalletStorage() {
+  for (const name of ['localStorage', 'sessionStorage'] as const) {
+    try { migrateWebStorage(window[name]); } catch { /* 存储不可用时仍支持内存重试。 */ }
+  }
+  void openDatabase().catch(() => {});
+}
+
 function openDatabase() {
   database ??= new Promise((resolve, reject) => {
     const request = window.indexedDB.open('flux-panel-wallet', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('requests');
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      const transaction = db.transaction('requests', 'readwrite');
+      const store = transaction.objectStore('requests');
+      const scan = store.openCursor();
+      scan.onsuccess = () => {
+        const cursor = scan.result;
+        if (!cursor) return;
+        const key = typeof cursor.key === 'string' ? walletStorageKey(cursor.key) : cursor.key;
+        if (key === cursor.key) {
+          cursor.continue();
+          return;
+        }
+        const existing = store.get(key);
+        existing.onsuccess = () => {
+          if (existing.result === undefined) store.put(cursor.value, key);
+          cursor.delete();
+          cursor.continue();
+        };
+      };
+      transaction.oncomplete = () => resolve(db);
+      transaction.onabort = () => { db.close(); reject(transaction.error); };
+    };
     request.onerror = () => reject(request.error);
     request.onblocked = () => reject(new Error('Wallet request storage is blocked'));
   });

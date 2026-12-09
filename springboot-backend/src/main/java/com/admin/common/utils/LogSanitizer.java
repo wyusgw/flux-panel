@@ -36,7 +36,7 @@ public final class LogSanitizer {
             return MASK;
         }
         // 兑换码、邀请码、绑定码的字段就叫 code；R 里的 code 是数字状态码，不受影响
-        if ("code".equals(name) && value instanceof String) {
+        if ("codes".equalsIgnoreCase(name) || ("code".equalsIgnoreCase(name) && value instanceof String)) {
             return MASK;
         }
         // 配置项是 {name, value} 结构，要看 name 才知道 value 是不是密钥

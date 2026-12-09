@@ -1,3 +1,4 @@
+import { getToken } from '@/utils/auth';
 import { TagsOutlined } from "@/components/ant-icons";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
@@ -85,6 +86,7 @@ const TagIcon = () => (
 );
 
 export default function ShopPage() {
+  const [session] = useState(getToken);
   const [loading, setLoading] = useState(true);
   const [plans, setPlans] = useState<PackagePlanItem[]>([]);
   const [walletBalance, setWalletBalance] = useState(0);
@@ -227,7 +229,7 @@ export default function ShopPage() {
     setRechargeLoadingKey(channel.id);
     try {
       if (replacement?.needsCancellation) {
-        const cancelled = await cancelUnrecoverable(replacement.cancelledOrderNo);
+        const cancelled = await cancelUnrecoverable(replacement.cancelledOrderNo, session);
         if (!mounted.current) return;
         if (cancelled.code !== 0) {
           toast.error(cancelled.msg || '取消订单失败');
@@ -239,7 +241,7 @@ export default function ShopPage() {
           return;
         }
       }
-      const res = await createRechargeOrder(amount, channel.id, undefined, replacement?.cancelledOrderNo);
+      const res = await createRechargeOrder(amount, channel.id, undefined, replacement?.cancelledOrderNo, session);
       if (!mounted.current) return;
       if (res.code === 0 && res.data?.payUrl && res.data?.qrCode) {
         const payment: QrPayment = {
@@ -280,7 +282,7 @@ export default function ShopPage() {
     }
     setRedeemLoading(true);
     try {
-      const res = await redeemPackageCode(code, previousOrderNo);
+      const res = await redeemPackageCode(code, previousOrderNo, session);
       if (res.code === 409 && res.data?.previousOrderNo) {
         setRepeatRedemption({ code, receipt: res.data });
       } else if (res.code === 0 && res.data?.pending) {
@@ -319,7 +321,7 @@ export default function ShopPage() {
     setPurchaseLoading(true);
     try {
       const res = await purchasePackage(planToPurchase.id, undefined, planToPurchase.renewalState,
-        planToPurchase.receipt?.previousOrderNo);
+        planToPurchase.receipt?.previousOrderNo, session);
       if (res.code === 409 && res.data?.previousOrderNo) {
         setPlanToPurchase({ ...planToPurchase, receipt: res.data });
       } else if (res.code === 0 && res.data?.pending) {

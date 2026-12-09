@@ -1,9 +1,9 @@
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { canAccessPath, useMenuPermissions } from "@/utils/menu-permissions";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { canAccessPath, MenuPermissionContext, useMenuPermissions, useServerMenuPermissions } from "@/utils/menu-permissions";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { isLoggedIn } from "@/utils/auth";
+import { getToken, isLoggedIn } from "@/utils/auth";
 
 const IndexPage = lazy(() => import("@/pages/index"));
 const RegisterPage = lazy(() => import("@/pages/register"));
@@ -74,11 +74,29 @@ const useH5Mode = () => {
   return isH5;
 };
 
+// 原生模态框也会阻止页面挂在 body 上的弹窗接收鼠标和键盘输入。
+function PermissionRetryDialog() {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog ref={ref} aria-label="正在重新确认访问权限" onCancel={event => event.preventDefault()}
+      className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none bg-white text-gray-700 dark:bg-black dark:text-gray-200">
+      <div role="status" className="flex h-full items-center justify-center">暂时无法确认访问权限，正在重试…</div>
+    </dialog>
+  );
+}
+
 // 简化的路由保护组件 - 使用 React Router 导航避免循环
 const ProtectedRoute = ({ children, skipLayout = false }: { children: React.ReactNode, skipLayout?: boolean }) => {
   const authenticated = isLoggedIn();
   const { pathname } = useLocation();
-  const { loaded: permissionsLoaded, permissions } = useMenuPermissions();
+  const { loaded, interrupted, permissions } = useMenuPermissions();
+  const permissionsLoaded = loaded || canAccessPath(pathname, []);
+  const preserveDraft = interrupted && !permissionsLoaded;
   const pageAllowed = canAccessPath(pathname, permissions);
   const isH5 = useH5Mode();
   const navigate = useNavigate();
@@ -98,7 +116,7 @@ const ProtectedRoute = ({ children, skipLayout = false }: { children: React.Reac
   }, [authenticated, permissionsLoaded, pageAllowed, navigate]);
 
   // 权限还没拿到时先不渲染页面，否则没有权限的页面会闪一下并发出一批被拒绝的请求
-  if (!authenticated || !permissionsLoaded || !pageAllowed) {
+  if (!authenticated || (!preserveDraft && (!permissionsLoaded || !pageAllowed))) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-white dark:bg-black">
         <div role="status" className="text-lg text-gray-700 dark:text-gray-200">{authenticated && !permissionsLoaded ? '正在获取页面权限…' : ''}</div>
@@ -106,20 +124,13 @@ const ProtectedRoute = ({ children, skipLayout = false }: { children: React.Reac
     );
   }
 
-  // 如果跳过布局，直接返回子组件
-  if (skipLayout) {
-    return <>{children}</>;
-  }
-
-  // 根据模式和页面类型选择布局
-  let Layout;
-  if (isH5) {
-    Layout = H5Layout;
-  } else {
-    Layout = AdminLayout;
-  }
-  
-  return <Layout><Suspense fallback={pageLoading}>{children}</Suspense></Layout>;
+  const Layout = isH5 ? H5Layout : AdminLayout;
+  return (
+    <>
+      {skipLayout ? children : <Layout><Suspense fallback={pageLoading}>{children}</Suspense></Layout>}
+      {preserveDraft && <PermissionRetryDialog />}
+    </>
+  );
 };
 
 
@@ -182,7 +193,7 @@ function AppRoutes() {
           // 管理员在新窗口打开的「用户转发规则」：不带左侧导航，整个窗口只显示这一个页面
           <ProtectedRoute skipLayout>
             <StandaloneLayout>
-              <ForwardPage />
+              <ForwardPage isManagePage />
             </StandaloneLayout>
           </ProtectedRoute>
         }
@@ -334,5 +345,10 @@ function AppRoutes() {
 }
 
 export default function App() {
-  return <Suspense fallback={pageLoading}><AppRoutes /></Suspense>;
+  const permissions = useServerMenuPermissions();
+  return (
+    <MenuPermissionContext.Provider key={getToken()} value={permissions}>
+      <Suspense fallback={pageLoading}><AppRoutes /></Suspense>
+    </MenuPermissionContext.Provider>
+  );
 }

@@ -1,5 +1,7 @@
+import { getToken } from '@/utils/auth';
+import { getUserIdFromToken } from '@/utils/jwt';
 import { CheckOutlined, CopyOutlined, DisconnectOutlined, DownOutlined, LinkOutlined, LockOutlined, PlusCircleOutlined, RightOutlined, SearchOutlined, SettingOutlined, SyncOutlined, UserOutlined } from "@/components/ant-icons";
-import { useState, useEffect, useRef, ReactNode } from 'react';
+import { useState, useEffect, useRef, useCallback, ReactNode } from 'react';
 import { canAccessPath, useMenuPermissions } from '@/utils/menu-permissions';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
@@ -225,7 +227,21 @@ const GroupMultiSelect = ({
   );
 };
 
+function readSubscriptionVersion(key: string) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function publishSubscriptionVersion(key: string) {
+  try {
+    localStorage.setItem(key, crypto.getRandomValues(new Uint32Array(4)).join('-'));
+  } catch {
+    // 配额不足时仍可删除旧版本。无版本时复制操作直接向服务端取地址。
+    try { localStorage.removeItem(key); } catch { /* 存储不可用 */ }
+  }
+}
+
 export default function AccountCenterPage() {
+  const [session] = useState(getToken);
   const navigate = useNavigate();
   const { loaded, permissions } = useMenuPermissions();
   const [loading, setLoading] = useState(true);
@@ -276,13 +292,38 @@ export default function AccountCenterPage() {
 
   // 订阅流量 Token：页面打开时就取好（没有时后端生成），点击复制时直接用。
   // HTTP 站点降级用的 execCommand 复制要求紧跟用户操作，点击后再等一次接口返回会静默失败
-  const [subToken, setSubToken] = useState('');
+  const subscriptionKey = `subscription-revision:${session && getUserIdFromToken(session)}`;
+  const subscriptionCache = useRef<{ token: string; version: string | null }>();
   const [subTokenResetting, setSubTokenResetting] = useState(false);
+  const subscriptionRevision = useRef(0);
+
+  const readSubscription = useCallback(async () => {
+    const revision = subscriptionRevision.current;
+    const version = readSubscriptionVersion(subscriptionKey);
+    const res = await getSubscriptionToken(session);
+    if (revision !== subscriptionRevision.current || getToken() !== session ||
+        version !== readSubscriptionVersion(subscriptionKey)) return;
+    if (res.code !== 0 || !res.data?.token) throw new Error(res.msg || '获取订阅地址失败');
+    subscriptionCache.current = { token: res.data.token, version };
+    return res.data.token as string;
+  }, [session, subscriptionKey]);
+
   useEffect(() => {
-    getSubscriptionToken().then(res => {
-      if (res.code === 0 && res.data?.token) setSubToken(res.data.token);
-    }).catch(() => {});
-  }, []);
+    const preload = () => { void readSubscription().catch(() => {}); };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== subscriptionKey) return;
+      subscriptionRevision.current++;
+      subscriptionCache.current = undefined;
+      preload();
+    };
+    window.addEventListener('storage', onStorage);
+    if (readSubscriptionVersion(subscriptionKey) === null) publishSubscriptionVersion(subscriptionKey);
+    preload();
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      subscriptionRevision.current++;
+    };
+  }, [readSubscription, subscriptionKey]);
   // 白名单 / 黑名单切到其它模式时，设备组一行收起过程中仍显示原来的名称，不跟着变
   const lastListModeRef = useRef(1);
   if (deviceMode === 1 || deviceMode === 2) lastListModeRef.current = deviceMode;
@@ -364,7 +405,7 @@ export default function AccountCenterPage() {
     }
     setRenewLoading(true);
     try {
-      const res = await purchasePackage(packageId, undefined, renewalState, confirmed?.receipt.previousOrderNo);
+      const res = await purchasePackage(packageId, undefined, renewalState, confirmed?.receipt.previousOrderNo, session);
       if (res.code === 409 && res.data?.previousOrderNo) {
         setRepeatRenewal({ packageId, renewalState, receipt: res.data });
       } else if (res.code === 0 && res.data?.pending) {
@@ -404,7 +445,8 @@ export default function AccountCenterPage() {
 
     setResetLoading(true);
     try {
-      const res = await resetPassword(currentPassword, newPassword || undefined, newUsername.trim() || undefined);
+      const res = await resetPassword(currentPassword, newPassword || undefined, newUsername.trim() || undefined, session);
+      if (getToken() !== session) return;
       if (res.code === 0) {
         setNewUsername('');
         setCurrentPassword('');
@@ -437,21 +479,19 @@ export default function AccountCenterPage() {
   };
 
   const handleCopySubscriptionUrl = async () => {
-    let token = subToken;
+    if (subTokenResetting || getToken() !== session) return;
+    const cached = subscriptionCache.current;
+    const version = readSubscriptionVersion(subscriptionKey);
+    let token = version !== null && cached?.version === version ? cached.token : undefined;
     if (!token) {
       try {
-        const res = await getSubscriptionToken();
-        if (res.code !== 0 || !res.data?.token) {
-          toast.error(res.msg || '获取订阅地址失败');
-          return;
-        }
-        token = res.data.token;
-        setSubToken(token);
-      } catch (error) {
+        token = await readSubscription();
+      } catch {
         toast.error('获取订阅地址失败');
         return;
       }
     }
+    if (!token || getToken() !== session || subscriptionCache.current?.version !== readSubscriptionVersion(subscriptionKey)) return;
     const success = await copyText(subscriptionUrl(token));
     if (success) {
       toast.success('已复制订阅流量地址');
@@ -461,16 +501,24 @@ export default function AccountCenterPage() {
   };
 
   const handleResetSubscriptionToken = async () => {
+    if (subTokenResetting || getToken() !== session) return;
+    subscriptionRevision.current++;
+    subscriptionCache.current = undefined;
     setSubTokenResetting(true);
     try {
-      const res = await resetSubscriptionToken();
+      const res = await resetSubscriptionToken(session);
+      // 通知其它分页重新读取服务端当前值，多个重置请求的响应可能乱序。
+      publishSubscriptionVersion(subscriptionKey);
+      subscriptionRevision.current++;
+      subscriptionCache.current = undefined;
+      if (getToken() !== session) return;
       if (res.code === 0 && res.data?.token) {
-        setSubToken(res.data.token);
         toast.success('已重置，原来的订阅地址已失效，请复制新地址');
       } else {
         toast.error(res.msg || '重置失败');
       }
-    } catch (error) {
+      await readSubscription().catch(() => {});
+    } catch {
       toast.error('重置失败');
     } finally {
       setSubTokenResetting(false);
@@ -487,6 +535,7 @@ export default function AccountCenterPage() {
   };
 
   const handleGeneratedConfirm = () => {
+    if (getToken() !== session) return;
     onGeneratedOpenChange();
     safeLogout();
     navigate('/', { replace: true });
@@ -496,11 +545,13 @@ export default function AccountCenterPage() {
     setBindLoading(true);
     try {
       const configs = await getCachedConfigs();
+      if (getToken() !== session) return;
       if (configs.telegram_enabled !== 'true') {
         showInfoDialog({ title: '绑定 Telegram', message: '本站未启用 Telegram Bot' });
         return;
       }
-      const res = await getTelegramBindCode();
+      const res = await getTelegramBindCode(session);
+      if (getToken() !== session) return;
       if (res.code === 0) {
         setBindCode(res.data.code);
         setBotUsername(res.data.botUsername || '');
@@ -534,7 +585,8 @@ export default function AccountCenterPage() {
   const handleUnbind = async () => {
     setUnbindLoading(true);
     try {
-      const res = await unbindTelegram();
+      const res = await unbindTelegram(session);
+      if (getToken() !== session) return;
       if (res.code === 0) {
         toast.success('已取消关联');
         loadData();
@@ -664,7 +716,7 @@ export default function AccountCenterPage() {
             value=""
             action={
               <>
-                <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<CopyOutlined />} onPress={handleCopySubscriptionUrl}>
+                <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<CopyOutlined />} isDisabled={subTokenResetting} onPress={handleCopySubscriptionUrl}>
                   复制地址
                 </Button>
                 <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<SyncOutlined />}

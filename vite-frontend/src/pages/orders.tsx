@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import {
   Table,
@@ -15,6 +15,7 @@ import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/comp
 import { QRCodeSVG } from "qrcode.react";
 import toast from 'react-hot-toast';
 
+import { getToken } from "@/utils/auth";
 import { getOrderName, type OrderSummary } from "@/utils/order-name";
 import { EmptyState } from "@/components/empty-state";
 import { TablePagination } from "@/components/table-pagination";
@@ -66,6 +67,13 @@ const getStatusDisplay = (status: number) => {
 };
 
 export default function OrdersPage() {
+  const [session] = useState(getToken);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const isCurrent = () => mounted.current && session !== null && getToken() === session;
   const [loading, setLoading] = useState(true);
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [page, setPage] = useState(1);
@@ -99,7 +107,8 @@ export default function OrdersPage() {
   const continuePayment = async (orderNo: string, checkOnly = false) => {
     setResuming(orderNo);
     try {
-      const res = await resumeRechargeOrder(orderNo);
+      const res = await resumeRechargeOrder(orderNo, session);
+      if (!isCurrent()) return;
       if (res.code === 409 && res.data?.unrecoverableOrderNo === orderNo) {
         setBrokenOrder(orderNo);
       } else if (res.code !== 0) {
@@ -205,7 +214,8 @@ export default function OrdersPage() {
           if (!brokenOrder) return;
           setResuming(brokenOrder);
           try {
-            const res = await cancelUnrecoverable(brokenOrder);
+            const res = await cancelUnrecoverable(brokenOrder, session);
+            if (!isCurrent()) return;
             if (res.code !== 0) { toast.error(res.msg || '取消失败'); return; }
             setBrokenOrder(null);
             setCheckout(null);

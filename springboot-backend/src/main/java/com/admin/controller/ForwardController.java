@@ -35,6 +35,12 @@ public class ForwardController extends BaseController {
     private UserDailyRawFlowService userDailyRawFlowService;
 
     @LogAnnotation
+    @PostMapping("/checkCreateAccess")
+    public R checkCreateAccess(@RequestBody Map<String, Integer> params) {
+        return forwardService.checkCreateAccess(params.get("userId"));
+    }
+
+    @LogAnnotation
     @PostMapping("/create")
     public R create(@Validated @RequestBody ForwardDto forwardDto) {
         return forwardService.createForward(forwardDto);

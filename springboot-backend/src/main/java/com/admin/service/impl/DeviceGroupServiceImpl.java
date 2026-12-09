@@ -252,16 +252,21 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
 
     @Override
     public R getAllDeviceGroups() {
-        Integer roleId = JwtUtil.getRoleIdFromToken();
-        boolean isAdmin = roleId != null && roleId == 0;
+        return listVisibleDeviceGroups(userService.getById(JwtUtil.getUserIdFromToken()));
+    }
 
+    @Override
+    public R listVisibleDeviceGroups(User user) {
+        if (user == null) {
+            return R.err("用户不存在");
+        }
+        boolean isAdmin = Integer.valueOf(0).equals(user.getRoleId());
         List<DeviceGroup> groups;
         if (isAdmin) {
             groups = this.list(new QueryWrapper<DeviceGroup>().orderByAsc("sort", "id"));
         } else {
-            Integer userId = JwtUtil.getUserIdFromToken();
-            User user = userService.getById(userId);
-            Long userGroupId = user != null ? user.getGroupId() : null;
+            Long userId = user.getId();
+            Long userGroupId = user.getGroupId();
 
             // 可见范围：管理员建立的设备组（按用户组多对多关系再过滤一次）；或自己名下的单端隧道设备组
             QueryWrapper<DeviceGroup> query = new QueryWrapper<DeviceGroup>().orderByAsc("sort", "id");

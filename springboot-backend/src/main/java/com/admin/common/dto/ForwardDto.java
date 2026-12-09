@@ -11,6 +11,7 @@ import javax.validation.constraints.Pattern;
 
 @Data
 public class ForwardDto {
+    public static final String STRATEGY_PATTERN = "(?:fifo|round|rand|hash|leastconn|rr|random|ha|lc)?";
 
     @NotBlank(message = "转发名称不能为空")
     private String name;
@@ -27,6 +28,7 @@ public class ForwardDto {
     @NotBlank(message = "远程地址不能为空")
     private String remoteAddr;
 
+    @Pattern(regexp = ForwardDto.STRATEGY_PATTERN, message = "不支持的负载均衡策略")
     private String strategy;
 
     /** 各目标地址的权重（逗号分隔，与远程地址按顺序对应），留空表示不加权 */

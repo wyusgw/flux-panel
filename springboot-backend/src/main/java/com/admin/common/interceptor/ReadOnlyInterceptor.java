@@ -49,6 +49,7 @@ public class ReadOnlyInterceptor implements HandlerInterceptor {
             PREFIX + "dashboard/rechargeStats",
             PREFIX + "dashboard/nodeOnlineTrend",
             PREFIX + "deviceGroup/list",
+            PREFIX + "forward/checkCreateAccess",
             PREFIX + "forward/dailyFlow",
             PREFIX + "forward/list",
             PREFIX + "forwardGroup/list",

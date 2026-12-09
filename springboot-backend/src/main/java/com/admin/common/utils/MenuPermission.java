@@ -83,7 +83,7 @@ public final class MenuPermission {
             "telegram_tpl_flow_reminder", "telegram_tpl_payment_success", "telegram_tpl_renew_failed", "telegram_tpl_renew_success");
 
     static {
-        gate(new String[]{"forward", "user"}, "forward/create", "forward/delete", "forward/diagnose", "forward/diagnoseDetail",
+        gate(new String[]{"forward", "user"}, "forward/checkCreateAccess", "forward/create", "forward/delete", "forward/diagnose", "forward/diagnoseDetail",
                 "forward/forceDelete", "forward/list", "forward/pause", "forward/resume", "forward/update", "forward/updateOrder",
                 "forward/dailyFlow", "forward/clearFlow", "forwardGroup/create", "forwardGroup/delete", "forwardGroup/list", "forwardGroup/update",
                 "tunnel/user/tunnel");

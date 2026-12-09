@@ -6,6 +6,7 @@ import com.admin.common.dto.UserDeviceGroupDto;
 import com.admin.common.dto.UserDeviceGroupUpdateDto;
 import com.admin.common.lang.R;
 import com.admin.entity.DeviceGroup;
+import com.admin.entity.User;
 import com.baomidou.mybatisplus.extension.service.IService;
 
 import java.util.List;
@@ -19,6 +20,8 @@ public interface DeviceGroupService extends IService<DeviceGroup> {
      * 获取设备组列表：管理员查看全部；普通用户仅查看对自己可见（未绑定用户组或与自身用户组一致）的设备组
      */
     R getAllDeviceGroups();
+
+    R listVisibleDeviceGroups(User owner);
 
     R updateDeviceGroup(DeviceGroupUpdateDto deviceGroupUpdateDto);
 

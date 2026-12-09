@@ -35,6 +35,7 @@ import { DiagnosisResultDialog } from "@/components/diagnosis-result-dialog";
 import { DiagnosisResultItem, DispatchStats, DiagnosisLeg, DiagnosisPanelFeedback } from "@/components/tcp-ping-diagnosis";
 
 import {
+  checkForwardCreateAccess,
   createForward,
   getForwardList,
   updateForward,
@@ -510,7 +511,46 @@ export default function ForwardPage() {
   const [entryMode, setEntryMode] = useState<'device' | 'tunnel'>('device');
   const selectedTunnel = entryMode === 'tunnel' ? tunnels.find(t => t.id === form.tunnelId) : undefined;
   const [deviceGroups, setDeviceGroups] = useState<DeviceGroupOption[]>([]);
-  const entryGroup = deviceGroups.find(group => group.id === form.inDeviceGroupId);
+  const [createAccess, setCreateAccess] = useState<{
+    owner: typeof scopeUserId;
+    groups: DeviceGroupOption[] | null;
+    message: string;
+  } | null>(null);
+  const checkingCreateAccess = (modalOpen && !isEdit) || importModalOpen;
+  useEffect(() => {
+    if (!checkingCreateAccess) return;
+    let version = 0;
+    const refresh = async () => {
+      const request = ++version;
+      const res = await checkForwardCreateAccess(impersonateUserId);
+      if (request !== version) return;
+      const groups = res.code === 0 && Array.isArray(res.data) ? res.data : null;
+      const noAssignment = res.code === 403 && ['用户未购买套餐', '用户未分配用户组'].includes(res.msg);
+      setCreateAccess({
+        owner: scopeUserId,
+        groups,
+        message: noAssignment ? '暂无节点' : (res.code === 0 ? '无法读取授权节点列表' : res.msg || '加载授权节点失败')
+      });
+    };
+    const refreshIfVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
+    void refresh();
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    const timer = window.setInterval(refreshIfVisible, 30000);
+    return () => {
+      version++;
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+      window.clearInterval(timer);
+    };
+  }, [checkingCreateAccess, scopeUserId, impersonateUserId]);
+
+  const access = createAccess?.owner === scopeUserId ? createAccess : null;
+  const accessReason = access?.groups != null ? null : access?.message ?? '正在加载授权节点…';
+  const showRuleRoute = isEdit || accessReason === null;
+  const visibleEntryMode = showRuleRoute || !access ? entryMode : 'device';
+  const visibleImportMode = accessReason === null || !access ? importMode : 'device';
+  const ruleDeviceGroups = isEdit ? deviceGroups : access?.groups ?? [];
+  const importDeviceGroups = access?.groups ?? [];
+  const entryGroup = ruleDeviceGroups.find(group => group.id === form.inDeviceGroupId);
   const entryDirectMode = getDirectMode(entryGroup);
 
   // 加载套餐流量/到期/规则数上限，用于顶部信息条
@@ -750,6 +790,7 @@ export default function ForwardPage() {
 
   // 新增转发
   const handleAdd = () => {
+    setCreateAccess(null);
     draftVersion.current++;
     setIsEdit(false);
     setAdvancedOpen(false);
@@ -971,7 +1012,7 @@ export default function ForwardPage() {
 
   // 提交表单
   const handleSubmit = async () => {
-    if (submitLoading || !validateForm()) return;
+    if (!showRuleRoute || submitLoading || !validateForm()) return;
     const submittedDraft = draftVersion.current;
     
     setSubmitLoading(true);
@@ -1308,6 +1349,7 @@ export default function ForwardPage() {
 
   // 导入转发数据
   const handleImport = () => {
+    setCreateAccess(null);
     importRequests.current.clear();
     completedImportRows.current.clear();
     setImportData('');
@@ -1321,13 +1363,42 @@ export default function ForwardPage() {
   };
 
   // 执行导入
+  const normalizeImportOptions = (input: Record<string, unknown>) => {
+    const options = { ...input };
+    const aliases = {
+      interface: 'interfaceName',
+      accept_proxy_protocol: 'acceptProxyProtocol',
+      send_proxy_protocol: 'sendProxyProtocol',
+      ip_limit: 'ipLimit',
+      conn_limit: 'connLimit',
+      speed_limit: 'speedLimit',
+    };
+    for (const [alias, key] of Object.entries(aliases)) {
+      if (options[alias] === undefined) continue;
+      if (options[key] !== undefined && options[key] !== options[alias]) {
+        throw new Error(`${alias} 与 ${key} 的值冲突`);
+      }
+      options[key] = options[alias];
+      delete options[alias];
+    }
+    for (const key of ['ipLimit', 'connLimit', 'speedLimit']) {
+      const value = options[key];
+      if (value == null) continue;
+      if ((typeof value !== 'number' && typeof value !== 'string') || !/^\d+$/.test(String(value))
+        || Number(value) > 2147483647) throw new Error(`${key} 应为 0 至 2147483647 的整数`);
+      options[key] = Number(value);
+    }
+    return options;
+  };
+
   const executeImport = async () => {
+    if (accessReason !== null) return;
     if (!importData.trim()) {
       toast.error('请输入要导入的数据');
       return;
     }
 
-    const importEntry = deviceGroups.find(g => g.id === importInGroupId);
+    const importEntry = importDeviceGroups.find(g => g.id === importInGroupId);
     if (importMode === 'tunnel' && !selectedTunnelForImport) {
       toast.error('请选择要导入的隧道');
       return;
@@ -1348,11 +1419,11 @@ export default function ForwardPage() {
     if (importJson.trim()) {
       try {
         const parsed = JSON.parse(importJson);
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not object');
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('JSON 设置应为对象');
         const { remoteAddr: _ignored, ...rest } = parsed as Record<string, unknown>;
-        jsonOverrides = rest;
-      } catch {
-        toast.error('JSON 设置格式错误，应为 JSON 对象');
+        jsonOverrides = normalizeImportOptions(rest);
+      } catch (error) {
+        toast.error(error instanceof SyntaxError ? 'JSON 设置格式错误，应为 JSON 对象' : String(error));
         return;
       }
     }
@@ -1416,17 +1487,14 @@ export default function ForwardPage() {
             }
             rowOptions.groupId = parsed.group === null ? null : (group?.id ?? jsonOverrides.groupId);
           }
-          const optionFields = {
-            strategy: 'strategy',
-            interface: 'interfaceName',
-            accept_proxy_protocol: 'acceptProxyProtocol',
-            send_proxy_protocol: 'sendProxyProtocol',
-            ip_limit: 'ipLimit',
-            conn_limit: 'connLimit',
-            speed_limit: 'speedLimit',
-          };
-          for (const [field, apiField] of Object.entries(optionFields)) {
-            if (parsed[field] !== undefined) rowOptions[apiField] = parsed[field];
+          try {
+            const options = normalizeImportOptions(parsed);
+            for (const key of ['strategy', 'interfaceName', 'acceptProxyProtocol', 'sendProxyProtocol', 'ipLimit', 'connLimit', 'speedLimit']) {
+              if (options[key] !== undefined) rowOptions[key] = options[key];
+            }
+          } catch (error) {
+            setImportResults(prev => [{ line, success: false, message: String(error) }, ...prev]);
+            continue;
           }
           if (parsed.weights !== undefined) {
             if (!Array.isArray(parsed.weights) || parsed.weights.some((weight: unknown) => !Number.isInteger(weight) || Number(weight) < 1)) {
@@ -1507,6 +1575,10 @@ export default function ForwardPage() {
             inPort: portNumber,
             remoteAddr: remoteAddr.trim(),
           };
+          if (payload.strategy != null && payload.strategy !== '' && ![...ADVANCED_STRATEGIES, 'rr', 'random', 'ha', 'lc'].includes(payload.strategy)) {
+            setImportResults(prev => [{ line, success: false, message: '不支持的负载均衡策略' }, ...prev]);
+            continue;
+          }
           // 同一行的请求参数不变时复用 ID，包括已提交但响应丢失的情况。
           const fields = Object.entries(payload).sort(([a], [b]) => a.localeCompare(b));
           const requestKey = JSON.stringify([rowKey, fields]);
@@ -1755,6 +1827,7 @@ export default function ForwardPage() {
 
   // 复制规则：以现有规则为模板打开"新增"弹窗，端口留空以便重新分配
   const handleCopyRule = (forward: Forward) => {
+    setCreateAccess(null);
     draftVersion.current++;
     setIsEdit(false);
     setAdvancedOpen(false);
@@ -2210,15 +2283,17 @@ export default function ForwardPage() {
                     <div>
                       <div className="mb-1 flex items-center gap-x-8 text-sm">
                         <label htmlFor="forward-rule-name" className="font-semibold">名称</label>
-                        <button
-                          type="button"
-                          className="inline-flex items-center gap-1 rounded-sm text-primary hover:underline focus-visible:outline-primary"
-                          aria-label={entryMode === 'device' ? '切换为隧道转发' : '切换为入口 / 出口'}
-                          onClick={() => setEntryMode(mode => mode === 'device' ? 'tunnel' : 'device')}
-                        >
-                          <SwapOutlined className="size-3.5" />
-                          {entryMode === 'device' ? '入口 / 出口' : '隧道转发'}
-                        </button>
+                        {showRuleRoute && (
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 rounded-sm text-primary hover:underline focus-visible:outline-primary"
+                            aria-label={entryMode === 'device' ? '切换为隧道转发' : '切换为入口 / 出口'}
+                            onClick={() => setEntryMode(mode => mode === 'device' ? 'tunnel' : 'device')}
+                          >
+                            <SwapOutlined className="size-3.5" />
+                            {entryMode === 'device' ? '入口 / 出口' : '隧道转发'}
+                          </button>
+                        )}
                       </div>
                       <Input
                         id="forward-rule-name"
@@ -2233,29 +2308,30 @@ export default function ForwardPage() {
                     </div>
 
                     {/* 切换转发方式时，按 key 重新挂载，播放淡入 + 轻微上移的过渡 */}
-                    <div key={entryMode} className="mode-swap-in">
-                      {entryMode === 'device' ? (
+                    <div key={visibleEntryMode} className="mode-swap-in">
+                      {visibleEntryMode === 'device' ? (
                         <>
                           <Select
                             size="sm"
                             labelPlacement="outside-top"
                             label="入口"
-                            listboxProps={{ emptyContent: <EmptyState compact /> }}
-                            selectedKeys={form.inDeviceGroupId ? [form.inDeviceGroupId.toString()] : []}
+                            placeholder="请选择入口"
+                            listboxProps={{ emptyContent: <EmptyState compact text={showRuleRoute ? "暂无节点" : accessReason} /> }}
+                            selectedKeys={entryGroup ? [entryGroup.id.toString()] : []}
                             onSelectionChange={(keys) => {
                               const selectedKey = Array.from(keys)[0] as string;
                               // 入口被清空时，出口选择会被隐藏，同时清掉已选的出口，避免提交隐藏的值
                               const nextInId = selectedKey ? parseInt(selectedKey) : null;
-                              const nextEntry = deviceGroups.find(g => g.id === nextInId);
+                              const nextEntry = ruleDeviceGroups.find(g => g.id === nextInId);
                               // 换入口后，已选出口若不在新入口的限制出口内，同样清掉
-                              setForm(prev => ({ ...prev, inDeviceGroupId: nextInId, ...(nextInId && (prev.outDeviceGroupId == null || (getDirectMode(nextEntry) !== 2 && isPairAllowed(nextEntry, deviceGroups.find(g => g.id === prev.outDeviceGroupId)))) ? {} : { outDeviceGroupId: null }) }));
+                              setForm(prev => ({ ...prev, inDeviceGroupId: nextInId, ...(nextInId && (prev.outDeviceGroupId == null || (getDirectMode(nextEntry) !== 2 && isPairAllowed(nextEntry, ruleDeviceGroups.find(g => g.id === prev.outDeviceGroupId)))) ? {} : { outDeviceGroupId: null }) }));
                             }}
                             isInvalid={!!errors.inDeviceGroupId}
                             errorMessage={errors.inDeviceGroupId}
                             variant="bordered"
                             renderValue={(items) => items.map((item) => <div key={item.key}>{item.rendered}</div>)}
                           >
-                            {deviceGroups.filter((group) => {
+                            {ruleDeviceGroups.filter((group) => {
                               const direction = group.direction || 'inbound';
                               return direction === 'inbound' || direction === 'both';
                             }).map((group) => (
@@ -2271,18 +2347,18 @@ export default function ForwardPage() {
                           </Select>
 
                           {/* 先选择入口后才显示出口选择 */}
-                          <Collapse isOpen={Boolean(form.inDeviceGroupId) && entryDirectMode === 2 && form.outDeviceGroupId != null} contentClassName="pt-4">
+                          <Collapse isOpen={Boolean(entryGroup) && entryDirectMode === 2 && form.outDeviceGroupId != null} contentClassName="pt-4">
                             <p className="flex items-center gap-1.5 text-sm text-default-600">
                               <ExclamationCircleFilled className="h-3.5 w-3.5 shrink-0 text-warning" />
                               <span>规则同步后将从入口直出。</span>
                             </p>
                           </Collapse>
-                          <Collapse isOpen={Boolean(form.inDeviceGroupId) && entryDirectMode !== 2} contentClassName="pt-4">
+                          <Collapse isOpen={Boolean(entryGroup) && entryDirectMode !== 2} contentClassName="pt-4">
                             <Select
                               size="sm"
                               labelPlacement="outside-top"
                               label={<HelpTooltip content="不选择出口时，流量将直接从入口转发至目标地址">出口</HelpTooltip>}
-                              listboxProps={{ emptyContent: <EmptyState compact /> }}
+                              listboxProps={{ emptyContent: <EmptyState compact text="暂无节点" /> }}
                               placeholder={entryDirectMode === 0 ? '请选择出口' : '留空则为直接端口转发'}
                               disallowEmptySelection={entryDirectMode === 0}
                               isInvalid={!!errors.outDeviceGroupId}
@@ -2295,7 +2371,7 @@ export default function ForwardPage() {
                               variant="bordered"
                               renderValue={(items) => items.map((item) => <div key={item.key}>{item.rendered}</div>)}
                             >
-                              {deviceGroups.filter((group) => isExitGroup(group)
+                              {ruleDeviceGroups.filter((group) => isExitGroup(group)
                                   && isPairAllowed(entryGroup, group)
                               ).map((group) => (
                                 <SelectItem key={group.id.toString()} textValue={group.name}>
@@ -2316,9 +2392,9 @@ export default function ForwardPage() {
                           size="sm"
                           labelPlacement="outside-top"
                           label="选择隧道"
-                          listboxProps={{ emptyContent: <EmptyState compact text="暂无可用隧道" /> }}
+                          listboxProps={{ emptyContent: <EmptyState compact text={showRuleRoute ? "暂无可用隧道" : accessReason} /> }}
                           placeholder="请选择关联的隧道"
-                          selectedKeys={form.tunnelId ? [form.tunnelId.toString()] : []}
+                          selectedKeys={showRuleRoute && form.tunnelId ? [form.tunnelId.toString()] : []}
                           onSelectionChange={(keys) => {
                             const selectedKey = Array.from(keys)[0] as string;
                             if (selectedKey) {
@@ -2329,7 +2405,7 @@ export default function ForwardPage() {
                           errorMessage={errors.tunnelId}
                           variant="bordered"
                         >
-                          {tunnels.map((tunnel) => (
+                          {(showRuleRoute ? tunnels : []).map((tunnel) => (
                             <SelectItem key={tunnel.id} >
                               {tunnel.name}
                             </SelectItem>
@@ -2353,7 +2429,7 @@ export default function ForwardPage() {
                       errorMessage={errors.inPort}
                       variant="bordered"
                       description={
-                        selectedTunnel && selectedTunnel.inNodePortSta && selectedTunnel.inNodePortEnd
+                        showRuleRoute && selectedTunnel && selectedTunnel.inNodePortSta && selectedTunnel.inNodePortEnd
                           ? `允许范围: ${selectedTunnel.inNodePortSta}-${selectedTunnel.inNodePortEnd}`
                           : undefined
                       }
@@ -2437,37 +2513,41 @@ export default function ForwardPage() {
                             </Collapse>
                           </div>
 
-                          <Select
-                            size="sm"
-                            labelPlacement="outside-top"
-                            label={<HelpTooltip content="入口节点需为 1.2.9 或以上。开启后，TCP 客户端必须发送 Proxy 头才能连接。">接受 Proxy Protocol</HelpTooltip>}
-                            selectedKeys={[String(form.acceptProxyProtocol)]}
-                            onSelectionChange={(keys) => {
-                              const selectedKey = Array.from(keys)[0] as string;
-                              setForm(prev => ({ ...prev, acceptProxyProtocol: parseInt(selectedKey) }));
-                            }}
-                            variant="bordered"
-                          >
-                            <SelectItem key="0">关闭</SelectItem>
-                            <SelectItem key="1">开启 (TCP)</SelectItem>
-                          </Select>
+                          {showRuleRoute && (
+                            <>
+                              <Select
+                                size="sm"
+                                labelPlacement="outside-top"
+                                label={<HelpTooltip content="入口节点需为 1.2.9 或以上。开启后，TCP 客户端必须发送 Proxy 头才能连接。">接受 Proxy Protocol</HelpTooltip>}
+                                selectedKeys={[String(form.acceptProxyProtocol)]}
+                                onSelectionChange={(keys) => {
+                                  const selectedKey = Array.from(keys)[0] as string;
+                                  setForm(prev => ({ ...prev, acceptProxyProtocol: parseInt(selectedKey) }));
+                                }}
+                                variant="bordered"
+                              >
+                                <SelectItem key="0">关闭</SelectItem>
+                                <SelectItem key="1">开启 (TCP)</SelectItem>
+                              </Select>
 
-                          <Select
-                            size="sm"
-                            labelPlacement="outside-top"
-                            label={<HelpTooltip content="转发目标必须支持读取 Proxy 头。v2 (TCP+UDP) 还要求入口节点版本为 1.2.9 或以上。">发送 Proxy Protocol</HelpTooltip>}
-                            selectedKeys={[String(form.sendProxyProtocol)]}
-                            onSelectionChange={(keys) => {
-                              const selectedKey = Array.from(keys)[0] as string;
-                              setForm(prev => ({ ...prev, sendProxyProtocol: parseInt(selectedKey) }));
-                            }}
-                            variant="bordered"
-                          >
-                            <SelectItem key="0">关闭</SelectItem>
-                            <SelectItem key="1">v1 (TCP)</SelectItem>
-                            <SelectItem key="3">v2 (TCP+UDP)</SelectItem>
-                            <SelectItem key="2">v2 (TCP)</SelectItem>
-                          </Select>
+                              <Select
+                                size="sm"
+                                labelPlacement="outside-top"
+                                label={<HelpTooltip content="转发目标必须支持读取 Proxy 头。v2 (TCP+UDP) 还要求入口节点版本为 1.2.9 或以上。">发送 Proxy Protocol</HelpTooltip>}
+                                selectedKeys={[String(form.sendProxyProtocol)]}
+                                onSelectionChange={(keys) => {
+                                  const selectedKey = Array.from(keys)[0] as string;
+                                  setForm(prev => ({ ...prev, sendProxyProtocol: parseInt(selectedKey) }));
+                                }}
+                                variant="bordered"
+                              >
+                                <SelectItem key="0">关闭</SelectItem>
+                                <SelectItem key="1">v1 (TCP)</SelectItem>
+                                <SelectItem key="3">v2 (TCP+UDP)</SelectItem>
+                                <SelectItem key="2">v2 (TCP)</SelectItem>
+                              </Select>
+                            </>
+                          )}
 
                           <div>
                             <FieldLabel tip="该规则的最大速率，0 为不限速（与套餐/用户限速取较严格值，不同规则的限速可叠加）">规则限速</FieldLabel>
@@ -2506,17 +2586,19 @@ export default function ForwardPage() {
                             onChange={(e) => setForm(prev => ({ ...prev, connLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
                             variant="bordered"
                           />
-                          <Input autoComplete="off"
-                            size="sm"
-                            labelPlacement="outside-top"
-                            label={<HelpTooltip content="用于多IP服务器指定使用那个IP请求远程地址，不懂的默认为空就行">出口网卡名或IP</HelpTooltip>}
-                            placeholder="请输入出口网卡名或IP"
-                            value={form.interfaceName}
-                            onChange={(e) => setForm(prev => ({ ...prev, interfaceName: e.target.value }))}
-                            isInvalid={!!errors.interfaceName}
-                            errorMessage={errors.interfaceName}
-                            variant="bordered"
-                          />
+                          {showRuleRoute && (
+                            <Input autoComplete="off"
+                              size="sm"
+                              labelPlacement="outside-top"
+                              label={<HelpTooltip content="用于多IP服务器指定使用那个IP请求远程地址，不懂的默认为空就行">出口网卡名或IP</HelpTooltip>}
+                              placeholder="请输入出口网卡名或IP"
+                              value={form.interfaceName}
+                              onChange={(e) => setForm(prev => ({ ...prev, interfaceName: e.target.value }))}
+                              isInvalid={!!errors.interfaceName}
+                              errorMessage={errors.interfaceName}
+                              variant="bordered"
+                            />
+                          )}
 
                           <Select
                             size="sm"
@@ -2547,6 +2629,7 @@ export default function ForwardPage() {
                   <Button
                     size="sm"
                     color="primary" className="dialog-btn"
+                    isDisabled={!showRuleRoute}
                     onPress={handleSubmit}
                     isLoading={submitLoading}
                   >
@@ -2654,45 +2737,48 @@ export default function ForwardPage() {
         >
           <ModalContent>
             {(onClose) => {
-              const importEntry = deviceGroups.find(g => g.id === importInGroupId);
+              const importEntry = importDeviceGroups.find(g => g.id === importInGroupId);
               const importDirectMode = getDirectMode(importEntry);
               return (
               <>
                 <ModalHeader className="flex items-center gap-1.5">
                   批量导入
                   {/* 切换按钮不要悬停 / 点击时的灰色底和聚焦外框，只变图标颜色 */}
-                  <button type="button" title={importMode === 'device' ? '切换为导入到隧道' : '切换为导入到入口 / 出口'} aria-label={importMode === 'device' ? '切换为导入到隧道' : '切换为导入到入口 / 出口'}
-                    className="inline-flex items-center justify-center w-6 h-6 text-default-500 hover:text-foreground transition-colors outline-none focus:outline-none focus-visible:outline-none active:bg-transparent [-webkit-tap-highlight-color:transparent]"
-                    onClick={() => setImportMode(m => m === 'device' ? 'tunnel' : 'device')}>
-                    <SwapOutlined className={`w-3.5 h-3.5 flex-shrink-0 transition-transform duration-300 ease-in-out motion-reduce:transition-none ${importMode === 'tunnel' ? 'rotate-180' : ''}`} />
-                  </button>
+                  {accessReason === null && (
+                    <button type="button" title={importMode === 'device' ? '切换为导入到隧道' : '切换为导入到入口 / 出口'} aria-label={importMode === 'device' ? '切换为导入到隧道' : '切换为导入到入口 / 出口'}
+                      className="inline-flex items-center justify-center w-6 h-6 text-default-500 hover:text-foreground transition-colors outline-none focus:outline-none focus-visible:outline-none active:bg-transparent [-webkit-tap-highlight-color:transparent]"
+                      onClick={() => setImportMode(m => m === 'device' ? 'tunnel' : 'device')}>
+                      <SwapOutlined className={`w-3.5 h-3.5 flex-shrink-0 transition-transform duration-300 ease-in-out motion-reduce:transition-none ${importMode === 'tunnel' ? 'rotate-180' : ''}`} />
+                    </button>
+                  )}
                 </ModalHeader>
                 <ModalBody className="py-0">
                   <div className="dialog-form space-y-3">
                     {/* 切换转发方式时，按 key 重新挂载，播放淡入 + 轻微上移的过渡 */}
-                    <div key={importMode} className="mode-swap-in">
-                      {importMode === 'device' ? (
+                    <div key={visibleImportMode} className="mode-swap-in">
+                      {visibleImportMode === 'device' ? (
                         <>
-                          <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
+                          <Select listboxProps={{ emptyContent: <EmptyState compact text={accessReason ?? "暂无节点"} /> }} labelPlacement="outside-top"
                             size="sm"
                             label="入口"
-                            selectedKeys={importInGroupId ? [importInGroupId.toString()] : []}
+                            placeholder="请选择入口"
+                            selectedKeys={importEntry ? [importEntry.id.toString()] : []}
                             onSelectionChange={(keys) => {
                               const selectedKey = Array.from(keys)[0] as string;
                               const id = selectedKey ? parseInt(selectedKey) : null;
-                              const entry = deviceGroups.find(g => g.id === id);
+                              const entry = importDeviceGroups.find(g => g.id === id);
                               setImportInGroupId(id);
                               // 换入口后，已选出口若不在新入口允许范围内则清掉
-                              setImportOutGroupId(prev => (id && prev != null && getDirectMode(entry) !== 2 && isPairAllowed(entry, deviceGroups.find(g => g.id === prev))) ? prev : null);
+                              setImportOutGroupId(prev => (id && prev != null && getDirectMode(entry) !== 2 && isPairAllowed(entry, importDeviceGroups.find(g => g.id === prev))) ? prev : null);
                             }}
                             variant="bordered"
                           >
-                            {deviceGroups.filter(g => (g.direction || 'inbound') === 'inbound' || g.direction === 'both').map((group) => (
+                            {importDeviceGroups.filter(g => (g.direction || 'inbound') === 'inbound' || g.direction === 'both').map((group) => (
                               <SelectItem key={group.id.toString()} textValue={group.name}>{group.name}</SelectItem>
                             ))}
                           </Select>
-                          <Collapse isOpen={Boolean(importInGroupId) && importDirectMode !== 2} contentClassName="pt-3">
-                            <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
+                          <Collapse isOpen={Boolean(importEntry) && importDirectMode !== 2} contentClassName="pt-3">
+                            <Select listboxProps={{ emptyContent: <EmptyState compact text="暂无节点" /> }} labelPlacement="outside-top"
                               size="sm"
                               label="出口"
                               placeholder={importDirectMode === 0 ? '请选择出口' : '留空则为直接端口转发'}
@@ -2703,24 +2789,24 @@ export default function ForwardPage() {
                               }}
                               variant="bordered"
                             >
-                              {deviceGroups.filter(g => isExitGroup(g) && isPairAllowed(importEntry, g)).map((group) => (
+                              {importDeviceGroups.filter(g => isExitGroup(g) && isPairAllowed(importEntry, g)).map((group) => (
                                 <SelectItem key={group.id.toString()} textValue={group.name}>{group.name}</SelectItem>
                               ))}
                             </Select>
                           </Collapse>
                         </>
                       ) : (
-                        <Select listboxProps={{ emptyContent: <EmptyState compact text="暂无可用隧道" /> }} labelPlacement="outside-top"
+                        <Select listboxProps={{ emptyContent: <EmptyState compact text={accessReason ?? "暂无可用隧道"} /> }} labelPlacement="outside-top"
                           size="sm"
                           label="隧道"
-                          selectedKeys={selectedTunnelForImport ? [selectedTunnelForImport.toString()] : []}
+                          selectedKeys={accessReason === null && selectedTunnelForImport ? [selectedTunnelForImport.toString()] : []}
                           onSelectionChange={(keys) => {
                             const selectedKey = Array.from(keys)[0] as string;
                             setSelectedTunnelForImport(selectedKey ? parseInt(selectedKey) : null);
                           }}
                           variant="bordered"
                         >
-                          {tunnels.map((tunnel) => (
+                          {(accessReason === null ? tunnels : []).map((tunnel) => (
                             <SelectItem key={tunnel.id.toString()} textValue={tunnel.name}>{tunnel.name}</SelectItem>
                           ))}
                         </Select>
@@ -2729,7 +2815,7 @@ export default function ForwardPage() {
 
                     <Textarea labelPlacement="outside-top" size="sm" autoComplete="off" variant="bordered" disableAutosize rows={6}
                       label="批量规则"
-                      placeholder={"一行一个，空行会被忽略。支持两种格式：\n{\"dest\":[\"test.com:20000\"],\"listen_port\":46267,\"name\":\"test\"}\n目标地址|规则名|入口端口\n入口端口留空自动分配，多个目标地址用逗号分隔"}
+                      placeholder={accessReason !== null ? "一行一条规则" : "一行一个，空行会被忽略。支持两种格式：\n{\"dest\":[\"test.com:20000\"],\"listen_port\":46267,\"name\":\"test\"}\n目标地址|规则名|入口端口\n入口端口留空自动分配，多个目标地址用逗号分隔"}
                       value={importData}
                       onChange={(e) => setImportData(e.target.value)}
                       classNames={{
@@ -2782,7 +2868,7 @@ export default function ForwardPage() {
                 <ModalFooter>
                   <Button size="sm" variant="bordered" className="dialog-btn" isDisabled={importLoading} onPress={onClose}>关闭</Button>
                   <Button size="sm" color="primary" className="dialog-btn" isLoading={importLoading}
-                    isDisabled={!importData.trim() || (importMode === 'tunnel' ? !selectedTunnelForImport : !importInGroupId)}
+                    isDisabled={accessReason !== null || !importData.trim() || (importMode === 'tunnel' ? !selectedTunnelForImport : !importInGroupId)}
                     onPress={executeImport}>{importResults.length > 0 ? '重试未完成规则' : '确定'}</Button>
                 </ModalFooter>
               </>

@@ -104,6 +104,7 @@ class RuleServiceBlockTest {
         long now = System.currentTimeMillis();
         User owner = user(1L, 100L, 0L, 0L, now + 86400000L);
         owner.setId(5L);
+        owner.setGroupId(2L);
         owner.setUser("u");
         owner.setRoleId(1);
         owner.setStatus(1);

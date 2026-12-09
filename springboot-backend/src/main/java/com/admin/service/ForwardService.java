@@ -28,6 +28,8 @@ public interface ForwardService extends IService<Forward> {
      */
     R createForward(ForwardDto forwardDto);
 
+    R checkCreateAccess(Integer userId);
+
     /**
      * 获取端口转发列表
      * @return 结果

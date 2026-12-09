@@ -207,6 +207,47 @@ class AdminFlowLimitTest {
     }
 
     @Test
+    void createFormAndSubmissionCheckTheSameOwner() {
+        User actor = admin(99999, 0, 0);
+        loginAs(actor);
+        User target = new User();
+        target.setId(99L);
+        target.setRoleId(1);
+        when(users.getById(99)).thenReturn(target);
+
+        DeviceGroupService groups = mock(DeviceGroupService.class);
+        ReflectionTestUtils.setField(service, "deviceGroupService", groups);
+        var authorizedGroups = List.of(Map.of("id", 8, "direction", "inbound"), Map.of("id", 9, "direction", "outbound"));
+        when(groups.listVisibleDeviceGroups(actor)).thenReturn(R.ok(List.of()));
+        org.mockito.Mockito.doReturn(R.ok(authorizedGroups)).when(groups).listVisibleDeviceGroups(target);
+
+        ForwardDto dto = new ForwardDto();
+        dto.setUserId(99);
+        assertEquals(0, service.checkCreateAccess(null).getCode());
+        assertEquals("用户未购买套餐", service.checkCreateAccess(99).getMsg());
+        assertEquals("用户未购买套餐", service.createForward(dto).getMsg());
+
+        target.setPackageId(1L);
+        target.setFlow(100L);
+        com.admin.service.PackagePlanService plans = mock(com.admin.service.PackagePlanService.class);
+        when(plans.getById(1L)).thenReturn(new com.admin.entity.PackagePlan());
+        ReflectionTestUtils.setField(service, "packagePlanService", plans);
+        assertEquals("用户未分配用户组", service.checkCreateAccess(99).getMsg());
+        assertEquals("用户未分配用户组", service.createForward(dto).getMsg());
+        target.setGroupId(7L);
+        assertEquals(authorizedGroups, service.checkCreateAccess(99).getData());
+        target.setUser("target");
+        loginAs(target);
+        assertEquals(authorizedGroups, service.checkCreateAccess(null).getData());
+
+        target.setPackageId(null);
+        when(users.getById(ADMIN_ID)).thenReturn(actor);
+        dto.setUserId(ADMIN_ID);
+        assertEquals("用户未购买套餐", service.checkCreateAccess(ADMIN_ID).getMsg());
+        assertEquals("用户未购买套餐", service.createForward(dto).getMsg());
+    }
+
+    @Test
     void adminWithoutPackageButWithFlowCanCreate() {
         loginAs(admin(99999, 0, 0)); // packageId 为空，和默认管理员账号一样
 

@@ -20,7 +20,7 @@ class MenuPermissionTest {
     private static final Map<String, List<String>> PAGE_ENDPOINTS = new LinkedHashMap<>();
 
     static {
-        PAGE_ENDPOINTS.put("forward|forward", Arrays.asList("deviceGroup/list", "forward/clearFlow", "forward/updateOrder", "forward/create", "forward/dailyFlow", "forward/delete", "forward/diagnose", "forward/diagnoseDetail", "forward/forceDelete", "forward/list", "forward/pause", "forward/resume", "forward/update", "forwardGroup/create", "forwardGroup/delete", "forwardGroup/list", "forwardGroup/update", "tunnel/user/tunnel", "user/package"));
+        PAGE_ENDPOINTS.put("forward|forward", Arrays.asList("deviceGroup/list", "forward/checkCreateAccess", "forward/clearFlow", "forward/updateOrder", "forward/create", "forward/dailyFlow", "forward/delete", "forward/diagnose", "forward/diagnoseDetail", "forward/forceDelete", "forward/list", "forward/pause", "forward/resume", "forward/update", "forwardGroup/create", "forwardGroup/delete", "forwardGroup/list", "forwardGroup/update", "tunnel/user/tunnel", "user/package"));
         PAGE_ENDPOINTS.put("shop|shop", Arrays.asList("order/purchase", "order/redeem", "package/list", "recharge/create", "user/package"));
         PAGE_ENDPOINTS.put("orders|orders", Arrays.asList("order/list"));
         PAGE_ENDPOINTS.put("singleTunnel|single-tunnel", Arrays.asList("singleTunnelGroup/create", "singleTunnelGroup/delete", "singleTunnelGroup/list", "singleTunnelGroup/update", "userDeviceGroup/create", "userDeviceGroup/delete", "userDeviceGroup/install", "userDeviceGroup/list", "userDeviceGroup/resetSecret", "userDeviceGroup/update"));

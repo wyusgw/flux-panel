@@ -156,22 +156,34 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
     }
 
+    @Override
+    public R checkCreateAccess(Integer userId) {
+        User owner = getCreationOwner(getCurrentUserInfo(), userId);
+        R access = checkCreationOwner(owner);
+        return access.getCode() == 0 ? deviceGroupService.listVisibleDeviceGroups(owner) : access;
+    }
+
+    private User getCreationOwner(UserInfo actor, Integer requestedUserId) {
+        Integer ownerId = actor.getRoleId() == ADMIN_ROLE_ID && requestedUserId != null
+                ? requestedUserId : actor.getUserId();
+        return userService.getById(ownerId);
+    }
+
+    private R checkCreationOwner(User owner) {
+        if (owner == null) {
+            return R.err("用户不存在");
+        }
+        boolean isAdmin = Objects.equals(owner.getRoleId(), ADMIN_ROLE_ID);
+        String reason = isAdmin ? adminBlockReason(owner, System.currentTimeMillis()) : currentRuleServiceBlockReason(owner);
+        if (reason == null && !isAdmin && (owner.getGroupId() == null || owner.getGroupId() <= 0)) {
+            reason = "用户未分配用户组";
+        }
+        return reason == null ? R.ok() : R.err(RULE_SERVICE_BLOCKED_CODE, reason);
+    }
+
     private R createForwardConfig(ForwardDto forwardDto) {
         // 1. 获取当前用户信息
         UserInfo currentUser = getCurrentUserInfo();
-
-        // 1.0 管理员可通过 userId 指定代哪个用户创建转发规则（用户管理页"管理转发规则"入口）；
-        // 非管理员忽略该字段，规则归属始终是自己。管理员代用户创建时，规则的权限/额度校验按该用户
-        // 自己的额度进行（与编辑他人转发时的既有规则一致），而不是套用管理员自身不受限的权限
-        UserInfo effectiveUser = currentUser;
-        if (currentUser.getRoleId() == ADMIN_ROLE_ID && forwardDto.getUserId() != null
-                && !forwardDto.getUserId().equals(currentUser.getUserId())) {
-            User targetUser = userService.getById(forwardDto.getUserId());
-            if (targetUser == null) {
-                return R.err("目标用户不存在");
-            }
-            effectiveUser = new UserInfo(targetUser.getId().intValue(), targetUser.getRoleId(), targetUser.getUser());
-        }
 
         String requestId = forwardDto.getImportRequestId();
         String requestHash = requestId == null ? null : DigestUtil.sha256Hex(JSONObject.toJSONString(forwardDto));
@@ -183,14 +195,12 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             }
         }
 
-        // 1.0.1 规则归属者没有套餐、流量用完或账号到期时不能创建规则；提前检查，避免先提示没有隧道权限
-        User ruleOwner = userService.getById(effectiveUser.getUserId());
-        String blockReason = effectiveUser.getRoleId() == ADMIN_ROLE_ID
-                ? adminBlockReason(ruleOwner, System.currentTimeMillis())
-                : currentRuleServiceBlockReason(ruleOwner);
-        if (blockReason != null) {
-            return R.err(RULE_SERVICE_BLOCKED_CODE, blockReason);
+        User ruleOwner = getCreationOwner(currentUser, forwardDto.getUserId());
+        R eligibility = checkCreationOwner(ruleOwner);
+        if (eligibility.getCode() != 0) {
+            return eligibility;
         }
+        UserInfo effectiveUser = new UserInfo(ruleOwner.getId().intValue(), ruleOwner.getRoleId(), ruleOwner.getUser());
 
         // 1.1 校验隧道选择方式：显式隧道 或 入口/出口设备组，二选一（沿用发起请求者本人的身份校验，
         // 管理员可自由选择任意设备组，不受目标用户所在用户组限制）

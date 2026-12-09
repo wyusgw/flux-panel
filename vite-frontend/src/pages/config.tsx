@@ -596,6 +596,8 @@ export default function ConfigPage() {
     setConfiguringChannel(channel => channel ? { ...channel, config: { ...channel.config, [key]: value } } : null);
   };
 
+  const editingChannel = paymentChannels.some(channel => channel.id === configuringChannel?.id);
+
   const saveChannelConfig = () => {
     if (!configuringChannel) return;
     const name = (configuringChannel.name ?? '').trim();
@@ -646,8 +648,7 @@ export default function ConfigPage() {
       return;
     }
     const updatedChannel = { ...configuringChannel, name };
-    const exists = paymentChannels.some(channel => channel.id === configuringChannel.id);
-    updatePaymentChannels(exists
+    updatePaymentChannels(editingChannel
       ? paymentChannels.map(channel => channel.id === updatedChannel.id ? updatedChannel : channel)
       : [...paymentChannels, updatedChannel]
     );
@@ -1039,13 +1040,13 @@ export default function ConfigPage() {
           </ModalContent>
         </Modal>
 
-        <Modal isOpen={isChannelConfigOpen} onClose={onChannelConfigClose} size="sm"
-          classNames={{ base: 'max-w-[416px]', backdrop: 'bg-black/50' }}
-          scrollBehavior="inside" backdrop="opaque" placement="center" hideCloseButton>
+        <Modal isOpen={isChannelConfigOpen} onClose={onChannelConfigClose}
+          classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}
+          scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton>
           <ModalContent>
-            <ModalHeader>{paymentChannels.some(channel => channel.id === configuringChannel?.id) ? '编辑支付渠道' : '添加支付渠道'}</ModalHeader>
+            <ModalHeader>{editingChannel ? '编辑支付渠道' : '添加支付渠道'}</ModalHeader>
             <ModalBody className="py-0">
-              <div className="dialog-form payment-channel-form flex flex-col gap-3.5">
+              <div className="dialog-form payment-channel-form flex flex-col gap-4">
                 <Input labelPlacement="outside-top" size="sm" variant="bordered" autoComplete="off"
                   label="名称" placeholder="名称不能重复，且不能为空。" isRequired
                   value={configuringChannel?.name || ''}
@@ -1109,7 +1110,7 @@ export default function ConfigPage() {
             </ModalBody>
             <ModalFooter>
               <Button className="dialog-btn" size="sm" variant="bordered" onPress={onChannelConfigClose}>取消</Button>
-              <Button className="dialog-btn" size="sm" color="primary" onPress={saveChannelConfig}>确定</Button>
+              <Button className="dialog-btn" size="sm" color="primary" onPress={saveChannelConfig}>{editingChannel ? '保存修改' : '确定'}</Button>
             </ModalFooter>
           </ModalContent>
         </Modal>

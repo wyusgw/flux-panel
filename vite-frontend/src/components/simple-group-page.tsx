@@ -308,12 +308,12 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
         </CardBody>
       </Card>
 
-      <Modal isOpen={modalOpen} onOpenChange={setModalOpen} size="sm" placement="center" backdrop="opaque" hideCloseButton classNames={{ base: "max-w-[416px]" }}>
+      <Modal isOpen={modalOpen} onOpenChange={setModalOpen} scrollBehavior="outside" placement="center" backdrop="opaque" hideCloseButton classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}>
         <ModalContent>
           {(onClose) => (
             <>
               <ModalHeader>{editing ? `编辑${label} ${groupText(editing)}` : `添加${label}`}</ModalHeader>
-              <ModalBody className="gap-3 py-0">
+              <ModalBody className="dialog-form gap-4 py-0">
                 {!editing && (
                   <Input labelPlacement="outside-top"
                     size="sm" autoComplete="off" inputMode="numeric"
@@ -352,7 +352,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>确定</Button>
+                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>{editing ? '保存修改' : '确定'}</Button>
               </ModalFooter>
             </>
           )}

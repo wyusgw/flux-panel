@@ -419,13 +419,13 @@ export default function PackagePlanPage() {
       </Card>
 
       {/* 添加 / 编辑套餐：与其它对话框一致的紧凑样式，单位以附加框显示在输入框右侧 */}
-      <Modal isOpen={modalOpen} onOpenChange={setModalOpen} size="sm" scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "max-w-[416px]" }}>
+      <Modal isOpen={modalOpen} onOpenChange={setModalOpen} scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}>
         <ModalContent>
           {(onClose) => (
             <>
               <ModalHeader>{isEdit ? '编辑套餐' : '添加套餐'}</ModalHeader>
               <ModalBody className="py-0">
-                <div className="dialog-form space-y-3" ref={element => {
+                <div className="dialog-form flex flex-col gap-4" ref={element => {
                   if (element) element.inert = savingDraft === draftVersion.current;
                 }}>
                   <Input labelPlacement="outside-top"
@@ -623,7 +623,7 @@ export default function PackagePlanPage() {
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>确定</Button>
+                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>{isEdit ? '保存修改' : '确定'}</Button>
               </ModalFooter>
             </>
           )}

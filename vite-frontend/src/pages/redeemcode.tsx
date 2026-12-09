@@ -308,7 +308,7 @@ export default function RedeemCodePage() {
           </CardBody>
       </Card>
 
-      <Modal isOpen={modalOpen} onOpenChange={setModalOpen} size="sm" classNames={{ base: "max-w-[416px]" }} scrollBehavior="inside" backdrop="opaque" placement="center" hideCloseButton>
+      <Modal isOpen={modalOpen} onOpenChange={setModalOpen} classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }} scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton>
         <ModalContent>
           {(onClose) => (
             <>
@@ -316,7 +316,7 @@ export default function RedeemCodePage() {
                 <h2 className="text-base font-semibold">批量添加兑换码</h2>
               </ModalHeader>
               <ModalBody className="py-0">
-                <div className="dialog-form space-y-3" ref={element => {
+                <div className="dialog-form flex flex-col gap-4" ref={element => {
                   if (element) element.inert = savingDraft === draftVersion.current;
                 }}>
                   <div>

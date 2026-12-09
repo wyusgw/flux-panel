@@ -1371,7 +1371,7 @@ export default function UserPage() {
               onPress={handleSubmitUser}
               isLoading={userFormLoading}
             >
-              确定
+              {isEdit ? '保存修改' : '确定'}
             </Button>
           </ModalFooter>
         </ModalContent>
@@ -1598,11 +1598,11 @@ export default function UserPage() {
       </Modal>
 
       {/* 编辑用户套餐：与其它对话框一致的紧凑样式；「更新限速」把套餐限速重新下发到该用户运行中的规则 */}
-      <Modal isOpen={isPackageModalOpen} onClose={onPackageModalClose} size="sm" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "max-w-[416px]" }}>
+      <Modal isOpen={isPackageModalOpen} onClose={onPackageModalClose} backdrop="opaque" scrollBehavior="outside" placement="center" hideCloseButton classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}>
         <ModalContent>
           <ModalHeader>编辑用户套餐{packageTarget ? ` ${packageTarget.name || packageTarget.user} (UID=${packageTarget.id})` : ''}</ModalHeader>
           <ModalBody className="py-0">
-            <div className="dialog-form space-y-3">
+            <div className="dialog-form flex flex-col gap-4">
               <Select
                 listboxProps={{ emptyContent: <EmptyState compact /> }}
                 labelPlacement="outside-top" size="sm" label="套餐" variant="bordered"
@@ -1636,7 +1636,7 @@ export default function UserPage() {
           </ModalBody>
           <ModalFooter>
             <Button size="sm" variant="bordered" className="dialog-btn" onPress={onPackageModalClose}>取消</Button>
-            <Button size="sm" color="primary" className="dialog-btn" onPress={handleSavePackage} isLoading={packageSaving}>确定</Button>
+            <Button size="sm" color="primary" className="dialog-btn" onPress={handleSavePackage} isLoading={packageSaving}>保存修改</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>

@@ -61,13 +61,13 @@ export const RuleSearchModal = ({ isOpen, onOpenChange, title, filters, deviceGr
   const pickKey = (keys: unknown) => String(Array.from(keys as Set<string>)[0] ?? '');
 
   return (
-    <Modal isOpen={isOpen} onOpenChange={onOpenChange} size="sm" placement="center" backdrop="opaque" hideCloseButton classNames={{ base: "max-w-[416px]" }}>
+    <Modal isOpen={isOpen} onOpenChange={onOpenChange} placement="center" scrollBehavior="outside" backdrop="opaque" hideCloseButton classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}>
       <ModalContent>
         {(onClose) => (
           <>
             <ModalHeader>{title}</ModalHeader>
             <ModalBody className="py-0">
-              <form id={formId} className="dialog-form space-y-3" onSubmit={(event) => { event.preventDefault(); onConfirm(draft); }}>
+              <form id={formId} className="dialog-form flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); onConfirm(draft); }}>
                 <Input labelPlacement="outside-top" size="sm" autoComplete="off" label="规则名称 (模糊)" variant="bordered" value={draft.name} onChange={(e) => setDraft(prev => ({ ...prev, name: e.target.value }))} />
                 <Select labelPlacement="outside-top" size="sm" label="入口" variant="bordered" listboxProps={{ emptyContent: <EmptyState compact /> }} selectedKeys={draft.inId ? [draft.inId] : []} onSelectionChange={(keys) => setDraft(prev => ({ ...prev, inId: pickKey(keys) }))}>
                   {deviceGroups.filter(g => g.direction === 'inbound' || g.direction === 'both').map(g => <SelectItem key={String(g.id)}>{g.name}</SelectItem>)}

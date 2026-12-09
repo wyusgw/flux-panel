@@ -2728,12 +2728,11 @@ export default function ForwardPage() {
           onOpenChange={(open) => { if (!open && !importLoading) setImportModalOpen(false); }}
           isDismissable={!importLoading}
           isKeyboardDismissDisabled={importLoading}
-          size="sm"
           scrollBehavior="outside"
           backdrop="opaque"
           placement="center"
           hideCloseButton
-          classNames={{ base: "max-w-[416px]" }}
+          classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}
         >
           <ModalContent>
             {(onClose) => {
@@ -2753,7 +2752,7 @@ export default function ForwardPage() {
                   )}
                 </ModalHeader>
                 <ModalBody className="py-0">
-                  <div className="dialog-form space-y-3">
+                  <div className="dialog-form flex flex-col gap-4">
                     {/* 切换转发方式时，按 key 重新挂载，播放淡入 + 轻微上移的过渡 */}
                     <div key={visibleImportMode} className="mode-swap-in">
                       {visibleImportMode === 'device' ? (

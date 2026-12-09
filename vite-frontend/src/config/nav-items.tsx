@@ -20,9 +20,9 @@ export const primaryNavItems: NavItem[] = [
     icon: navIcons['/dashboard']
   },
   {
-    path: '/account-center',
+    path: '/accountCenter',
     label: '个人中心',
-    icon: navIcons['/account-center']
+    icon: navIcons['/accountCenter']
   },
   {
     path: '/forward',

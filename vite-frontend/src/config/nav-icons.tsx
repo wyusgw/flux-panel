@@ -17,7 +17,7 @@ export const navIcons: Record<string, React.ReactNode> = {
   '/forward': <UnorderedListOutlined />,
   '/shop': <ShoppingOutlined />,
   '/orders': <TransactionOutlined />,
-  '/account-center': <UserOutlined />,
+  '/accountCenter': <UserOutlined />,
   '/single-tunnel': <DesktopOutlined />,
   '/looking-glass': <AimOutlined />,
   '/tunnel': <NodeIndexOutlined />,

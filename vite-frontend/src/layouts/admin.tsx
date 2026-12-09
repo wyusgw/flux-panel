@@ -51,9 +51,9 @@ export default function AdminLayout({
       icon: navIcons['/dashboard']
     },
     {
-      path: '/account-center',
+      path: '/accountCenter',
       label: '个人中心',
-      icon: navIcons['/account-center']
+      icon: navIcons['/accountCenter']
     },
     {
       path: '/admin/dashboard',
@@ -195,7 +195,7 @@ export default function AdminLayout({
     // 提示一次并跳转到个人中心账户设置的重置密码区域，提醒一次即消费掉，不会每次导航都重新提示
     if (consumePasswordChangePrompt()) {
       toast('检测到您使用的是默认账号密码，为了账户安全请尽快修改', { icon: <ToastWarningIcon />, duration: 6000 });
-      navigate('/account-center');
+      navigate('/accountCenter');
     }
 
     getCachedConfigs().then((configs) => {

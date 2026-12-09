@@ -1,4 +1,4 @@
-import { Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { canAccessPath, useMenuPermissions } from "@/utils/menu-permissions";
 import { lazy, Suspense, useEffect, useState } from "react";
@@ -147,6 +147,7 @@ const LoginRoute = () => {
 };
 
 function AppRoutes() {
+  const { search, hash } = useLocation();
   return (
     <Routes>
       <Route path="/" element={<LoginRoute />} />
@@ -230,6 +231,10 @@ function AppRoutes() {
       />
       <Route
         path="/account-center"
+        element={<Navigate to={{ pathname: "/accountCenter", search, hash }} replace />}
+      />
+      <Route
+        path="/accountCenter"
         element={
           <ProtectedRoute>
             <AccountCenterPage />

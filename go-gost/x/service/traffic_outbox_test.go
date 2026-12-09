@@ -483,3 +483,24 @@ func TestCommittedPauseCanRetryItsLastCheckpoint(t *testing.T) {
 		t.Fatalf("retry did not save the remaining traffic: %v", err)
 	}
 }
+
+func TestTLSReportsReuseLegacySpool(t *testing.T) {
+	reports, upload, config, aes := trafficReports, httpReportURL, configReportURL, httpAESCrypto
+	defer func() { trafficReports, httpReportURL, configReportURL, httpAESCrypto = reports, upload, config, aes }()
+	root := t.TempDir()
+	SetHTTPReportURL("panel.test", "test-token")
+	if err := StartTrafficOutbox(root); err != nil {
+		t.Fatal(err)
+	}
+	legacy := trafficReports.directory
+	SetHTTPReportURL("https://panel.test", "test-token")
+	if httpReportURL != "https://panel.test/flow/upload?secret=test-token" || configReportURL != "https://panel.test/flow/config?secret=test-token" {
+		t.Fatal("TLS reporting endpoints not configured")
+	}
+	if err := StartTrafficOutbox(root); err != nil {
+		t.Fatal(err)
+	}
+	if trafficReports.directory != legacy {
+		t.Fatal("switching to TLS lost the original spool directory")
+	}
+}

@@ -84,8 +84,11 @@ func (report *TrafficReportItem) setTrafficSamples(samples []xstats.TrafficSampl
 }
 
 func SetHTTPReportURL(addr string, secret string) {
-	httpReportURL = "http://" + addr + "/flow/upload?secret=" + secret
-	configReportURL = "http://" + addr + "/flow/config?secret=" + secret
+	if !strings.Contains(addr, "://") {
+		addr = "http://" + addr
+	}
+	httpReportURL = addr + "/flow/upload?secret=" + secret
+	configReportURL = addr + "/flow/config?secret=" + secret
 
 	// 创建 AES 加密器
 	var err error

@@ -47,7 +47,12 @@ var trafficReports *trafficOutbox
 
 // StartTrafficOutbox loads unacknowledged reports before the node starts serving traffic.
 func StartTrafficOutbox(directory string) error {
-	identity := sha256.Sum256([]byte(httpReportURL))
+	// Keep the legacy spool identity when the same node switches transport to TLS.
+	identityURL := httpReportURL
+	if hostAndPath, secure := strings.CutPrefix(identityURL, "https://"); secure {
+		identityURL = "http://" + hostAndPath
+	}
+	identity := sha256.Sum256([]byte(identityURL))
 	directory = filepath.Join(directory, hex.EncodeToString(identity[:]))
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return err

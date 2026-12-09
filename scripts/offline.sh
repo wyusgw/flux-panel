@@ -35,10 +35,12 @@ link_previous_traffic_spool() {
   old_address=$(LC_ALL=C grep -Eo '"addr"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" |
     sed -E 's/^[^:]*:[[:space:]]*"([^"]*)"$/\1/')
   [[ -n "$old_address" ]] || return 0
-  old_spool=$(printf '%s' "http://$old_address/flow/upload?secret=$old_secret" | traffic_spool_sha)
+  old_address=${old_address#*://}
+  local new_address=${SERVER_ADDR#*://}
+  old_spool=$(printf '%s' "http://${old_address%/}/flow/upload?secret=$old_secret" | traffic_spool_sha)
   [[ "$old_spool" =~ ^[0-9a-f]{64}$ ]] || return 1
   [[ -d "$INSTALL_DIR/.traffic-outbox/$old_spool" ]] || return 0
-  new_spool=$(printf '%s' "http://$SERVER_ADDR/flow/upload?secret=$SECRET" | traffic_spool_sha)
+  new_spool=$(printf '%s' "http://${new_address%/}/flow/upload?secret=$SECRET" | traffic_spool_sha)
   [[ "$new_spool" =~ ^[0-9a-f]{64}$ ]] || return 1
   [[ "$old_spool" != "$new_spool" ]] || return 0
   local aliases="$INSTALL_DIR/.traffic-outbox/$new_spool/.previous-spools"

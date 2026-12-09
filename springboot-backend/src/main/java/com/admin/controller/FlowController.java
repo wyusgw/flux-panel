@@ -21,6 +21,7 @@ import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -148,6 +149,20 @@ public class FlowController extends BaseController {
         public void setTimestamp(Long timestamp) {
             this.timestamp = timestamp;
         }
+    }
+
+    @Value("${NODE_WEBSOCKET_URL:/system-info}")
+    private String nodeWebSocketUrl;
+
+    @GetMapping("/config")
+    public ResponseEntity<Map<String, String>> connectionConfig(
+            @RequestHeader(value = "X-Node-Secret", required = false) String secret) {
+        if (secret == null || secret.isBlank()
+                || nodeService.getOne(new QueryWrapper<Node>().eq("secret", secret)) == null) {
+            return ResponseEntity.status(401).build();
+        }
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(Map.of("websocketUrl", nodeWebSocketUrl));
     }
 
     @PostMapping("/config")

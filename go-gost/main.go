@@ -84,7 +84,7 @@ func worker(id int, args []string, ctx *context.Context, ret *int) {
 	}
 }
 
-func init() {
+func main() {
 	var printVersion bool
 
 	flag.Var(&services, "L", "service list")
@@ -103,9 +103,7 @@ func init() {
 			versionWithBuildTimestamp(version), runtime.Version(), runtime.GOOS, runtime.GOARCH)
 		os.Exit(0)
 	}
-}
 
-func main() {
 	// 加载配置文件
 	config, err := LoadConfig("config.json")
 	if err != nil {
@@ -120,7 +118,12 @@ func main() {
 	log := xlogger.NewLogger()
 	logger.SetDefault(log)
 
-	service.SetHTTPReportURL(config.Addr, config.Secret)
+	origin, err := panelOrigin(config.Addr)
+	if err != nil {
+		log.Fatal(err)
+		return
+	}
+	service.SetHTTPReportURL(origin.String(), config.Secret)
 	if err := service.SetReportProxy(config.Proxy); err != nil {
 		fmt.Printf("代理配置无效，上报将直连面板: %v\n", err)
 	}
@@ -130,7 +133,7 @@ func main() {
 	spoolContext, stopSpool := context.WithCancel(context.Background())
 	defer stopSpool()
 	go service.RestoreTrafficSpoolAliases(spoolContext)
-	wsReporter := socket.StartWebSocketReporterWithConfig(config.Addr, config.Secret, config.Http, config.Tls, config.Socks, config.Ss, versionWithBuildTimestamp(nodeVersion))
+	wsReporter := socket.StartWebSocketReporterWithConfig(origin.String(), config.Secret, config.Http, config.Tls, config.Socks, config.Ss, versionWithBuildTimestamp(nodeVersion))
 	defer wsReporter.Stop()
 
 	p := &program{}

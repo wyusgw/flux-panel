@@ -4,13 +4,15 @@ import com.admin.common.dto.NodeSettingsSnapshot;
 import com.admin.common.dto.NodeUpdateDto;
 import com.admin.common.utils.AESCrypto;
 import com.admin.entity.Node;
-import com.admin.entity.ViteConfig;
 import com.admin.service.TaskQueueService;
 import com.admin.service.TrafficSpoolAliases;
-import com.admin.service.ViteConfigService;
 import com.admin.service.impl.task.NodeSettingsSyncTaskHandler;
 import com.alibaba.fastjson.JSONObject;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -33,6 +35,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NodeProxyTest {
+
+    @AfterEach
+    void clearRequest() {
+        RequestContextHolder.resetRequestAttributes();
+    }
 
     @Test
     void revisedNodeSettingsSaveBeforeDispatchWithoutWaitingForAReply() {
@@ -85,15 +92,14 @@ class NodeProxyTest {
         node.setHttp(1);
         node.setSs(1);
         doReturn(node).when(service).getById(8L);
-        ViteConfig address = new ViteConfig();
-        address.setValue("new-panel.invalid:8443");
-        ViteConfigService configuration = mock(ViteConfigService.class);
-        when(configuration.getOne(any())).thenReturn(address);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Panel-Addr", "https://new-panel.invalid:8443");
+        request.addHeader("Host", "internal.invalid");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         TrafficSpoolAliases aliases = mock(TrafficSpoolAliases.class);
         List<String> previous = List.of(TrafficSpoolAliases.fingerprint("previous-secret"),
                 TrafficSpoolAliases.fingerprint("first-secret"));
         when(aliases.previousTokens(8L)).thenReturn(previous);
-        ReflectionTestUtils.setField(service, "viteConfigService", configuration);
         ReflectionTestUtils.setField(service, "trafficSpoolAliases", aliases);
 
         JSONObject commands = (JSONObject) service.getInstallCommand(8L).getData();
@@ -102,6 +108,7 @@ class NodeProxyTest {
         for (String key : List.of("commandAuto", "commandOverseas", "offlineCommand")) {
             String command = commands.getString(key);
             assertTrue(command.contains("GOST_INSTALL_SETTINGS=120,1,0,0,1 "));
+            assertTrue(command.contains("https://new-panel.invalid:8443"));
             assertTrue(command.contains(" -r " + String.join(",", previous)));
             assertFalse(command.contains("previous-secret"));
         }
@@ -110,7 +117,7 @@ class NodeProxyTest {
                 + " && (if [ -f ./offline.sh ]; then install -m 700 ./offline.sh /run/flux-panel-offline/offline.sh; "
                 + "else unzip -d /run/flux-panel-offline -o offline.zip offline.sh; fi)"
                 + " && GOST_INSTALL_SETTINGS=120,1,0,0,1 bash /run/flux-panel-offline/offline.sh"
-                + " -a \"new-panel.invalid:8443\" -s \"current-secret\" -r " + String.join(",", previous), offline);
+                + " -a \"https://new-panel.invalid:8443\" -s \"current-secret\" -r " + String.join(",", previous), offline);
 
         ReflectionTestUtils.setField(service, "releaseTag", "0.2.6");
         ReflectionTestUtils.setField(service, "installScriptSha256", "a".repeat(64));

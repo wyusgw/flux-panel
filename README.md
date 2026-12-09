@@ -15,6 +15,10 @@
 ### Docker Compose部署
 安装与管理脚本从仓库的 `scripts/` 下载。Release 提供程序、离线压缩包和部署配置。离线部署请将对应架构的压缩包命名为 `offline.zip`，与单独下载的 `offline.sh` 一起传到目标主机，再运行面板提供的离线对接命令。
 
+节点配置 `/etc/gost/config.json` 中的 `addr` 指向面板 API，例如 `https://panel.example.com`。节点启动和每次重连前，通过 `GET /flow/config`（请求头 `X-Node-Secret`）获取 WebSocket 地址。默认响应为 `{"websocketUrl":"/system-info"}`，节点通过 HTTPS 访问 API 时使用同域名的 WSS，流量与设置继续通过原 API 上报。旧面板未提供此接口时，节点沿用原来的 `/system-info` 路径。
+
+如 WebSocket 使用独立域名，在面板部署目录的 `.env` 中设置 `NODE_WEBSOCKET_URL=wss://ws.example.com/system-info`，再执行 `docker compose up -d backend`。节点通过 HTTPS 获取跨域配置，反向代理需支持 WebSocket Upgrade，且证书须受节点信任。
+
 #### 快速部署
 面板端(稳定版)：
 ```bash

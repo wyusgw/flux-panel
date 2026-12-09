@@ -3,12 +3,12 @@ import axios, { AxiosResponse } from 'axios';
 const baseURL = import.meta.env.VITE_API_BASE ? `${import.meta.env.VITE_API_BASE}/api/v1/` : '/api/v1/';
 axios.defaults.baseURL = baseURL;
 
-// 站点未设置面板后端地址时，用 API 地址的主机和端口生成节点安装命令。
-const getPanelHost = (): string => {
+// 用 API 地址的协议、主机和端口生成节点安装命令。
+const getPanelOrigin = (): string => {
   try {
-    return new URL(baseURL, window.location.href).host;
+    return new URL(baseURL, window.location.href).origin;
   } catch {
-    return window.location.host;
+    return window.location.origin;
   }
 };
 
@@ -72,7 +72,7 @@ const Network = {
         timeout: 30000,
         headers: {
           "Authorization": window.localStorage.getItem('token'),
-          "X-Panel-Addr": getPanelHost()
+          "X-Panel-Addr": getPanelOrigin()
         }
       })
         .then(function(response: AxiosResponse<ApiResponse<T>>) {
@@ -95,7 +95,7 @@ const Network = {
         headers: {
           "Authorization": window.localStorage.getItem('token'),
           "Content-Type": "application/json",
-          "X-Panel-Addr": getPanelHost()
+          "X-Panel-Addr": getPanelOrigin()
         }
       })
         .then(function(response: AxiosResponse<ApiResponse<T>>) {

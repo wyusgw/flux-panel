@@ -149,20 +149,18 @@ type NetworkDiagnosisResponse struct {
 }
 
 type WebSocketReporter struct {
-	url            string
-	addr           string // 保存服务器地址
-	secret         string // 保存密钥
-	version        string // 保存版本号
-	conn           *websocket.Conn
-	reconnectTime  time.Duration
-	pingInterval   time.Duration
-	configInterval time.Duration
-	ctx            context.Context
-	cancel         context.CancelFunc
-	connected      bool
-	connecting     bool              // 新增：正在连接状态
-	connMutex      sync.Mutex        // 新增：连接状态锁
-	aesCrypto      *crypto.AESCrypto // 新增：AES加密器
+	url              string
+	discoverEndpoint bool
+	conn             *websocket.Conn
+	reconnectTime    time.Duration
+	pingInterval     time.Duration
+	configInterval   time.Duration
+	ctx              context.Context
+	cancel           context.CancelFunc
+	connected        bool
+	connecting       bool              // 新增：正在连接状态
+	connMutex        sync.Mutex        // 新增：连接状态锁
+	aesCrypto        *crypto.AESCrypto // 新增：AES加密器
 }
 
 // NewWebSocketReporter 创建一个新的WebSocket报告器
@@ -279,13 +277,16 @@ func (w *WebSocketReporter) connect() error {
 	}
 
 	// 使用最新的配置重新构建 URL
-	currentURL := "ws://" + w.addr + "/system-info?type=1&secret=" + w.secret + "&version=" + w.version +
-		"&http=" + strconv.Itoa(cfg.Http) + "&tls=" + strconv.Itoa(cfg.Tls) + "&socks=" + strconv.Itoa(cfg.Socks) + "&ss=" + strconv.Itoa(cfg.Ss)
-
-	u, err := url.Parse(currentURL)
+	u, err := url.Parse(w.url)
 	if err != nil {
-		return fmt.Errorf("解析URL失败: %v", err)
+		return err
 	}
+	query := u.Query()
+	query.Set("http", strconv.Itoa(cfg.Http))
+	query.Set("tls", strconv.Itoa(cfg.Tls))
+	query.Set("socks", strconv.Itoa(cfg.Socks))
+	query.Set("ss", strconv.Itoa(cfg.Ss))
+	u.RawQuery = query.Encode()
 
 	// 复制一份，避免修改全局 DefaultDialer
 	dialer := *websocket.DefaultDialer
@@ -298,6 +299,13 @@ func (w *WebSocketReporter) connect() error {
 	if dialContext != nil {
 		dialer.Proxy = nil
 		dialer.NetDialContext = dialContext
+	}
+
+	if w.discoverEndpoint {
+		u, err = discoverPanelEndpoint(w.ctx, u, &dialer)
+		if err != nil {
+			return err
+		}
 	}
 
 	headers := make(http.Header)
@@ -1201,7 +1209,19 @@ func (w *WebSocketReporter) handleNodeSettings(command string, input interface{}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		conn, err := dial(ctx, "tcp", w.addr)
+		u, err := url.Parse(w.url)
+		if err != nil {
+			return err
+		}
+		port := u.Port()
+		if port == "" {
+			port = "80"
+			if u.Scheme == "wss" {
+				port = "443"
+			}
+		}
+		address := net.JoinHostPort(u.Hostname(), port)
+		conn, err := dial(ctx, "tcp", address)
 		if err != nil {
 			return fmt.Errorf("使用新设置连接面板失败: %w", err)
 		}
@@ -1553,17 +1573,22 @@ func getStorageInfo() StorageInfo {
 // StartWebSocketReporterWithConfig 使用配置字段启动WebSocket报告器
 func StartWebSocketReporterWithConfig(addr string, secret string, http int, tls int, socks int, ss int, version string) *WebSocketReporter {
 
-	// 构建初始 WebSocket URL
-	fullURL := "ws://" + addr + "/system-info?type=1&secret=" + secret + "&version=" + version + "&http=" + strconv.Itoa(http) + "&tls=" + strconv.Itoa(tls) + "&socks=" + strconv.Itoa(socks) + "&ss=" + strconv.Itoa(ss)
-
-	fmt.Printf("WebSocket连接URL: %s\n", fullURL)
-
-	reporter := NewWebSocketReporter(fullURL, secret)
-	// 保存 addr, secret, version 供重连时使用
-	reporter.addr = addr
-	reporter.secret = secret
-	reporter.version = version
+	reporter := newPanelReporter(addr, secret, version)
 	reporter.Start()
+	return reporter
+}
+
+func newPanelReporter(addr, secret, version string) *WebSocketReporter {
+	if !strings.Contains(addr, "://") {
+		addr = "http://" + addr
+	}
+	wsOrigin := addr
+	if strings.HasPrefix(addr, "http") {
+		wsOrigin = "ws" + strings.TrimPrefix(addr, "http")
+	}
+	query := url.Values{"type": {"1"}, "secret": {secret}, "version": {version}}
+	reporter := NewWebSocketReporter(wsOrigin+"/system-info?"+query.Encode(), secret)
+	reporter.discoverEndpoint = true
 	return reporter
 }
 

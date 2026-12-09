@@ -21,7 +21,6 @@ import com.admin.entity.Node;
 import com.admin.entity.NodeGroupRelation;
 import com.admin.entity.Tunnel;
 import com.admin.entity.User;
-import com.admin.entity.ViteConfig;
 import com.admin.mapper.DeviceGroupMapper;
 import com.admin.mapper.DeviceGroupUserGroupRelationMapper;
 import com.admin.mapper.ForwardMapper;
@@ -33,7 +32,6 @@ import com.admin.service.ForwardService;
 import com.admin.service.NodeService;
 import com.admin.service.TunnelService;
 import com.admin.service.TrafficSpoolAliases;
-import com.admin.service.ViteConfigService;
 import com.admin.service.impl.task.NodeSettingsSyncTaskHandler;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
@@ -157,9 +155,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     @Resource
     @Lazy
     private ForwardService forwardService;
-
-    @Resource
-    ViteConfigService viteConfigService;
 
 
     // ========== 公共接口实现 ==========
@@ -811,16 +806,8 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     }
 
     private R buildInstallCommand(Node node, String previousSecret) {
-        // 面板后端地址：站点设置里手动填写了就用填写的（面板套了 CDN 或节点需要走其他地址时用）；
-        // 没填则自动识别为管理员当前访问面板的地址
-        ViteConfig viteConfig = viteConfigService.getOne(new QueryWrapper<ViteConfig>().eq("name", "ip"));
-        String serverAddr = (viteConfig != null && StrUtil.isNotBlank(viteConfig.getValue()))
-                ? viteConfig.getValue().trim()
-                : detectPanelAddress();
-        if (StrUtil.isBlank(serverAddr)) return R.err("无法自动识别面板地址，请先前往站点设置填写面板后端地址");
-
-        // 处理服务器地址，如果是IPv6需要添加方括号
-        String processedServerAddr = processServerAddress(serverAddr);
+        String processedServerAddr = detectPanelAddress();
+        if (StrUtil.isBlank(processedServerAddr)) return R.err("无法自动识别面板地址，请检查访问域名或反向代理的 Host 配置");
 
         // 发布包与脚本使用同一版本；没有发布版本的开发环境沿用 latest。
         boolean verified = isValidInstallPin(releaseTag, installScriptSha256);
@@ -898,7 +885,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     private static final java.util.regex.Pattern PANEL_ADDR_PATTERN = java.util.regex.Pattern.compile("^[A-Za-z0-9.\\-:\\[\\]]{1,255}$");
 
     /**
-     * 自动识别面板地址：优先取前端随请求带来的访问地址（X-Panel-Addr，浏览器地址栏里的 主机:端口），
+     * 自动识别面板地址：优先取前端随请求带来的访问地址（X-Panel-Addr，面板 API 的主机和端口），
      * 其次取反向代理转发的 X-Forwarded-Host，最后取请求的 Host；识别不出或格式不合法返回 null
      */
     private String detectPanelAddress() {
@@ -917,8 +904,16 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
                 }
                 // 多级代理时 X-Forwarded-Host 可能是逗号分隔的列表，取第一个
                 value = value.split(",")[0].trim();
+                boolean secure;
+                if ("X-Panel-Addr".equals(header) && (value.startsWith("https://") || value.startsWith("http://"))) {
+                    secure = value.startsWith("https://");
+                    value = value.substring(value.indexOf("://") + 3);
+                } else {
+                    String proto = request.getHeader("X-Forwarded-Proto");
+                    secure = proto == null ? request.isSecure() : "https".equalsIgnoreCase(proto.split(",", -1)[0].trim());
+                }
                 if (PANEL_ADDR_PATTERN.matcher(value).matches()) {
-                    return value;
+                    return (secure ? "https://" : "") + processServerAddress(value);
                 }
             }
         } catch (Exception e) {

@@ -213,15 +213,6 @@ const CONFIG_SECTIONS = [
 // 网站配置项定义
 const CONFIG_ITEMS: ConfigItem[] = [
   {
-    key: 'ip',
-    section: 'basic',
-    label: '面板后端地址',
-    // 留空时自动使用当前访问面板的地址，输入框里只显示这个识别到的值
-    placeholder: typeof window !== 'undefined' ? window.location.host : '',
-    description: '用于对接节点，格式 ip:port。留空则自动使用你当前访问面板的地址生成节点安装命令；面板套了 CDN 或节点需要走其他地址时再手动填写面板服务器的公网 IP 和后端端口，不要套 CDN',
-    type: 'input'
-  },
-  {
     key: 'app_name',
     section: 'basic',
     label: '应用名称',

@@ -5,7 +5,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
 
 import { ThemeSwitch } from '@/components/theme-switch';
-import { siteConfig, getCachedConfigSync, getCachedConfigs } from '@/config/site';
+import { useSiteName, getCachedConfigSync, getCachedConfigs } from '@/config/site';
 import { canAccessPath, useMenuPermissions } from '@/utils/menu-permissions';
 import { primaryNavItems, managementNavItems } from '@/config/nav-items';
 import { safeLogout } from '@/utils/logout';
@@ -18,6 +18,7 @@ export default function H5Layout({
 }: {
   children: React.ReactNode;
 }) {
+  const appName = useSiteName();
   const navigate = useNavigate();
   const location = useLocation();
   const [isAdmin, setIsAdmin] = useState(() => {
@@ -108,7 +109,7 @@ export default function H5Layout({
           >
             <MenuOutlined className="w-5 h-5" />
           </button>
-          <h1 className="app-topbar-brand text-foreground truncate">{siteConfig.name}</h1>
+          <h1 className="app-topbar-brand text-foreground truncate">{appName}</h1>
         </div>
 
         <div className="flex items-center gap-4 shrink-0 ml-3">

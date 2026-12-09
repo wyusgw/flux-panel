@@ -18,7 +18,7 @@ import { showApiFailure } from '@/components/error-dialog';
 import { updateConfigs } from '@/api';
 
 import { isAdmin } from '@/utils/auth';
-import { fetchSiteConfigs, clearConfigCache, updateSiteConfig } from '@/config/site';
+import { fetchSiteConfigs, clearConfigCache, saveSiteName } from '@/config/site';
 import { HelpTooltip } from '@/components/help-tooltip';
 import { FieldLabel, UnitField } from '@/components/form-field';
 import { DayOfMonthPicker } from '@/components/day-of-month-picker';
@@ -662,14 +662,13 @@ export default function ConfigPage() {
           toast('还没有配置透明主题背景图 URL，透明主题暂时不会生效，将继续显示经典主题', { icon: <ToastWarningIcon />, duration: 6000 });
         }
         
-        // 清除所有配置缓存，强制下次重新获取
-        clearConfigCache();
+        clearConfigCache(changedKeys);
         
         setOriginalConfigs(previous => ({ ...previous, ...configsToSave }));
         
         // 如果应用名称发生变化，立即更新网站配置
         if (changedKeys.includes('app_name')) {
-          await updateSiteConfig();
+          saveSiteName(configsToSave.app_name);
         }
         
         // 触发配置更新事件，通知其他组件

@@ -2,7 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ThemeSwitch } from '@/components/theme-switch';
 import { UserMenu } from '@/components/user-menu';
-import { siteConfig } from '@/config/site';
+import { useSiteName } from '@/config/site';
 import { safeLogout } from '@/utils/logout';
 
 /**
@@ -10,6 +10,7 @@ import { safeLogout } from '@/utils/logout';
  * 用于在新窗口里单独打开的页面（如管理员「用户转发规则」），整个窗口只服务于这一个页面。
  */
 export default function StandaloneLayout({ children }: { children: React.ReactNode }) {
+  const appName = useSiteName();
   const navigate = useNavigate();
   const username = localStorage.getItem('name') || 'Admin';
 
@@ -21,7 +22,7 @@ export default function StandaloneLayout({ children }: { children: React.ReactNo
   return (
     <div className="min-h-screen flex flex-col bg-gray-100 dark:bg-black">
       <header className="app-topbar h-16 flex items-center justify-between px-4 sm:px-6 shrink-0">
-        <h1 className="app-topbar-brand text-foreground truncate">{siteConfig.name}</h1>
+        <h1 className="app-topbar-brand text-foreground truncate">{appName}</h1>
         <div className="flex items-center gap-4 shrink-0 ml-3">
           <UserMenu username={username} onLogout={handleLogout} />
           <ThemeSwitch />

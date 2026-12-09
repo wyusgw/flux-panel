@@ -49,7 +49,8 @@ public class ViteConfigController extends BaseController {
      */
     @LogAnnotation
     @PostMapping("/list")
-    public R getConfigs() {
+    public R getConfigs(@RequestParam(defaultValue = "false") boolean publicOnly, HttpServletRequest request) {
+        if (publicOnly) request.setAttribute(ReadOnlyInterceptor.CONFIG_SECRETS_HIDDEN_ATTRIBUTE, Boolean.TRUE);
         return viteConfigService.getConfigs();
     }
 

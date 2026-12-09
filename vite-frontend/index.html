@@ -4,7 +4,20 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     
-    <title>flux-panel</title>
+    <title></title>
+    <meta property="og:title" content="" />
+    <meta property="og:description" content="" />
+    <meta name="description" content="" />
+    <script>
+      try {
+        const name = localStorage.getItem('config_app_name');
+        if (name) {
+          document.title = name;
+          document.querySelectorAll('meta[property="og:title"], meta[property="og:description"], meta[name="description"]')
+            .forEach(meta => { meta.content = name; });
+        }
+      } catch { /* 存储不可用时，等待站点配置加载。 */ }
+    </script>
     <script>
       // 防止暗黑模式闪烁：在页面加载前立即应用主题。
       // 用户手动选择过明亮/暗黑模式（heroui-theme-manual）时按保存的选择，否则跟随系统主题
@@ -165,15 +178,6 @@
         }
       }
     </style>
-    <meta key="title" content="flux-panel" property="og:title" />
-    <meta
-      content="flux-panel"
-      property="og:description"
-    />
-    <meta
-      content="flux-panel"
-      name="description"
-    />
     <meta
       key="viewport"
       content="viewport-fit=cover, width=device-width, initial-scale=1.0, user-scalable=no"

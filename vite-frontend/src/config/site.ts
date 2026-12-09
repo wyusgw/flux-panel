@@ -1,4 +1,5 @@
-import { getConfigByName, getConfigs } from '@/api';
+import { useSyncExternalStore } from 'react';
+import { getConfigs } from '@/api';
 
 export type SiteConfig = typeof siteConfig;
 
@@ -13,30 +14,6 @@ const isSensitiveConfig = (key: string) =>
 
 /** 面板版本号：构建日期（YYYYMMDD），由 vite.config.ts 在构建时写入 */
 export const PANEL_VERSION = __PANEL_VERSION__;
-
-const getInitialConfig = () => {
-  if (typeof window === 'undefined') {
-    return {
-      name: "flux",
-      version: VERSION,
-      app_version: APP_VERSION,
-    };
-  }
-
-  const cachedAppName = getCachedConfigSync('app_name');
-    if (cachedAppName) {
-      return {
-        name: cachedAppName,
-        version: VERSION,
-        app_version: APP_VERSION,
-      };
-    }
-  return {
-    name: "flux",
-    version: VERSION,
-    app_version: APP_VERSION,
-  };
-};
 
 // 缓存工具函数
 export const configCache = {
@@ -59,7 +36,11 @@ export const configCache = {
   // 删除指定配置的缓存
   remove: (key: string): void => {
     const cacheKey = CACHE_PREFIX + key;
-    localStorage.removeItem(cacheKey);
+    try {
+      localStorage.removeItem(cacheKey);
+    } catch {
+      // 存储不可用时仍允许当前页面应用已保存的配置。
+    }
   },
 
   // 清空所有配置缓存
@@ -83,60 +64,61 @@ export function getCachedConfigSync(key: string): string | null {
   }
 }
 
-export const siteConfig = getInitialConfig();
-
-// 获取单个配置（优先从缓存）
-export const getCachedConfig = async (key: string): Promise<string | null> => {
-  const cachedValue = getCachedConfigSync(key);
-  if (cachedValue !== null) {
-    return cachedValue;
-  }
-
-  const response = await getConfigByName(key);
-  if (response.code === 0 && response.data?.value) {
-    const value = response.data.value;
-    configCache.set(key, value);
-    return value;
-  }
-
-  return null;
+export const siteConfig = {
+  name: getCachedConfigSync('app_name') ?? '',
+  version: VERSION,
+  app_version: APP_VERSION,
 };
 
+const nameListeners = new Set<() => void>();
+const subscribeName = (listener: () => void) => {
+  nameListeners.add(listener);
+  return () => { nameListeners.delete(listener); };
+};
+export const useSiteName = () => useSyncExternalStore(subscribeName, () => siteConfig.name);
+
+let nameRevision = 0;
+function applySiteName(value: string) {
+  const name = value || 'flux';
+  configCache.set('app_name', name);
+  if (siteConfig.name === name) return;
+  siteConfig.name = name;
+  document.title = name;
+  document.querySelectorAll<HTMLMetaElement>('meta[property="og:title"], meta[property="og:description"], meta[name="description"]')
+    .forEach(meta => { meta.content = name; });
+  nameListeners.forEach(notify => notify());
+}
+
+export function saveSiteName(value: string) {
+  nameRevision++;
+  applySiteName(value);
+}
+
 // 编辑页面须以服务器返回的配置为准，加载失败时不能把缓存当成完整配置。
-export const fetchSiteConfigs = async (): Promise<Record<string, string>> => {
-  const response = await getConfigs();
+export const fetchSiteConfigs = async (publicOnly = false): Promise<Record<string, string>> => {
+  const revision = nameRevision;
+  const response = await getConfigs(publicOnly);
   if (response.code !== 0 || !response.data
     || typeof response.data !== 'object' || Array.isArray(response.data)) {
     throw new Error(response.msg || '加载配置失败');
   }
   const configs: Record<string, string> = response.data;
-  Object.entries(configs).forEach(([key, value]) => configCache.set(key, value));
+  Object.entries(configs).forEach(([key, value]) => {
+    if (key !== 'app_name') configCache.set(key, value);
+    else if (revision === nameRevision) applySiteName(value);
+  });
   return configs;
 };
 
-export const getCachedConfigs = async (): Promise<Record<string, string>> => {
+export const getCachedConfigs = async (publicOnly = false): Promise<Record<string, string>> => {
   try {
-    return await fetchSiteConfigs();
+    return await fetchSiteConfigs(publicOnly);
   } catch {
     const appName = getCachedConfigSync('app_name');
     return appName === null ? {} : { app_name: appName };
   }
 };
 
-// 动态更新网站配置
-export const updateSiteConfig = async () => {
-  const appName = await getCachedConfig('app_name');
-    if (appName && appName !== siteConfig.name) {
-      siteConfig.name = appName;
-      // 更新页面标题
-      document.title = appName;
-    }
-};
-
-// 清除配置缓存的工具函数
-// 缓存清除时机：
-// 1. 配置更新时：调用此函数清除所有缓存
-// 2. 退出登录时：safeLogout()中的localStorage.clear()会自动清除
 export const clearConfigCache = (keys?: string[]) => {
   if (keys && keys.length > 0) {
     // 删除指定的配置缓存
@@ -147,7 +129,7 @@ export const clearConfigCache = (keys?: string[]) => {
   }
 };
 
-// 在页面加载时异步更新配置（如果有更新的话）
+// 清除旧版本遗留的敏感配置缓存。
 if (typeof window !== 'undefined') {
   try {
     Object.keys(localStorage).forEach(key => {
@@ -158,8 +140,4 @@ if (typeof window !== 'undefined') {
   } catch {
     // 浏览器禁用存储时仍可从 API 读取配置。
   }
-  // 延迟执行，避免阻塞初始渲染
-  setTimeout(() => {
-    updateSiteConfig();
-  }, 200);
 }

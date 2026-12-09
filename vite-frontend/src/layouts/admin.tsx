@@ -9,7 +9,7 @@ import { UserMenu } from '@/components/user-menu';
 import { ToastWarningIcon } from '@/components/toast-icons';
 import { safeLogout } from '@/utils/logout';
 import { consumePasswordChangePrompt } from '@/utils/auth';
-import { siteConfig, getCachedConfigSync, getCachedConfigs } from '@/config/site';
+import { useSiteName, getCachedConfigSync, getCachedConfigs } from '@/config/site';
 import { canAccessPath, useMenuPermissions } from '@/utils/menu-permissions';
 import { navIcons } from '@/config/nav-icons';
 
@@ -27,6 +27,7 @@ export default function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const appName = useSiteName();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -280,7 +281,7 @@ export default function AdminLayout({
               <MenuOutlined className="w-5 h-5" />
             </Button>
           )}
-          <h1 className="app-topbar-brand text-foreground truncate">{siteConfig.name}</h1>
+          <h1 className="app-topbar-brand text-foreground truncate">{appName}</h1>
         </div>
 
         <div className="flex items-center gap-4 shrink-0">

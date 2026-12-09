@@ -129,7 +129,7 @@ export default function ShopPage() {
       const [plansRes, userRes, configs] = await Promise.all([
         getPackagePlanList(),
         getUserPackageInfo(),
-        getCachedConfigs()
+        getCachedConfigs(true)
       ]);
 
       if (plansRes.code === 0) {

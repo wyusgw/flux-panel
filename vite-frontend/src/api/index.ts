@@ -258,7 +258,7 @@ export const deleteForwardGroup = (id: number) => Network.post("/forwardGroup/de
 export const resetUserFlow = (data: { id: number; type: number }) => Network.post("/user/reset", data);
 
 // 网站配置相关接口
-export const getConfigs = () => Network.post("/config/list");
+export const getConfigs = (publicOnly = false) => Network.post(publicOnly ? "/config/list?publicOnly=true" : "/config/list");
 export const getConfigByName = (name: string) => Network.post("/config/get", { name });
 export const getBackendInfo = () => Network.post("/config/backendInfo");
 export const updateConfigs = (configMap: Record<string, string>) => Network.post("/config/update", configMap);

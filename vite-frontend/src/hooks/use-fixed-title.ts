@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { siteConfig } from "@/config/site";
 
 /**
  * 固定当前页面的浏览器标题。全站逻辑会在加载后异步把标题改回站点名，
@@ -13,6 +14,9 @@ export const useFixedTitle = (title: string) => {
       if (document.title !== title) document.title = title;
     });
     observer.observe(element, { childList: true, characterData: true, subtree: true });
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      document.title = siteConfig.name;
+    };
   }, [title]);
 };

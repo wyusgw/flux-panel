@@ -1,38 +1,40 @@
 import { Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { canAccessPath, useMenuPermissions } from "@/utils/menu-permissions";
-import { useEffect, useState } from "react";
-
-import IndexPage from "@/pages/index";
-import RegisterPage from "@/pages/register";
-import AdminDashboardPage from "@/pages/admin-dashboard";
-import HomePage from "@/pages/home";
-import ForwardPage from "@/pages/forward";
-import TunnelPage from "@/pages/tunnel";
-import NodeProbePage from "@/pages/node-probe";
-import NodeConfigPage from "@/pages/node-config";
-import UserPage from "@/pages/user";
-import ShopPage from "@/pages/shop";
-import OrdersPage from "@/pages/orders";
-import OrderManagementPage from "@/pages/order-management";
-import AccountCenterPage from "@/pages/account-center";
-import SingleTunnelPage from "@/pages/single-tunnel";
-import LookingGlassPage from "@/pages/looking-glass";
-import RedeemCodePage from "@/pages/redeemcode";
-import InviteCodePage from "@/pages/invitecode";
-import TaskQueuePage from "@/pages/task-queue";
-import DeviceGroupPage from "@/pages/devicegroup";
-import NodeGroupPage from "@/pages/nodegroup";
-import UserGroupPage from "@/pages/usergroup";
-import PackagePlanPage from "@/pages/package";
-import ConfigPage from "@/pages/config";
-import PushNotificationPage from "@/pages/push-notification";
-
-import AdminLayout from "@/layouts/admin";
-import StandaloneLayout from "@/layouts/standalone";
-import H5Layout from "@/layouts/h5";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import { isLoggedIn } from "@/utils/auth";
+
+const IndexPage = lazy(() => import("@/pages/index"));
+const RegisterPage = lazy(() => import("@/pages/register"));
+const AdminDashboardPage = lazy(() => import("@/pages/admin-dashboard"));
+const HomePage = lazy(() => import("@/pages/home"));
+const ForwardPage = lazy(() => import("@/pages/forward"));
+const TunnelPage = lazy(() => import("@/pages/tunnel"));
+const NodeProbePage = lazy(() => import("@/pages/node-probe"));
+const NodeConfigPage = lazy(() => import("@/pages/node-config"));
+const UserPage = lazy(() => import("@/pages/user"));
+const ShopPage = lazy(() => import("@/pages/shop"));
+const OrdersPage = lazy(() => import("@/pages/orders"));
+const OrderManagementPage = lazy(() => import("@/pages/order-management"));
+const AccountCenterPage = lazy(() => import("@/pages/account-center"));
+const SingleTunnelPage = lazy(() => import("@/pages/single-tunnel"));
+const LookingGlassPage = lazy(() => import("@/pages/looking-glass"));
+const RedeemCodePage = lazy(() => import("@/pages/redeemcode"));
+const InviteCodePage = lazy(() => import("@/pages/invitecode"));
+const TaskQueuePage = lazy(() => import("@/pages/task-queue"));
+const DeviceGroupPage = lazy(() => import("@/pages/devicegroup"));
+const NodeGroupPage = lazy(() => import("@/pages/nodegroup"));
+const UserGroupPage = lazy(() => import("@/pages/usergroup"));
+const PackagePlanPage = lazy(() => import("@/pages/package"));
+const ConfigPage = lazy(() => import("@/pages/config"));
+const PushNotificationPage = lazy(() => import("@/pages/push-notification"));
+
+const AdminLayout = lazy(() => import("@/layouts/admin"));
+const StandaloneLayout = lazy(() => import("@/layouts/standalone"));
+const H5Layout = lazy(() => import("@/layouts/h5"));
+
+const pageLoading = <div role="status" className="p-4 text-sm text-default-500">正在加载页面…</div>;
 
 // 检测是否为H5模式
 const useH5Mode = () => {
@@ -117,7 +119,7 @@ const ProtectedRoute = ({ children, skipLayout = false }: { children: React.Reac
     Layout = AdminLayout;
   }
   
-  return <Layout>{children}</Layout>;
+  return <Layout><Suspense fallback={pageLoading}>{children}</Suspense></Layout>;
 };
 
 
@@ -144,7 +146,7 @@ const LoginRoute = () => {
   return <IndexPage />;
 };
 
-function App() {
+function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<LoginRoute />} />
@@ -326,4 +328,6 @@ function App() {
   );
 }
 
-export default App;
+export default function App() {
+  return <Suspense fallback={pageLoading}><AppRoutes /></Suspense>;
+}

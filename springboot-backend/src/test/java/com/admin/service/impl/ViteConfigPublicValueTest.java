@@ -40,6 +40,8 @@ class ViteConfigPublicValueTest {
         assertFalse(result.contains("EXTRA"));
         assertFalse(result.contains("https://x"));
         assertFalse(result.contains("config"));
+        assertTrue(ViteConfigServiceImpl.publicValue("payment_config_json", raw.replace("SECRET", " "))
+                .contains("\"enabled\":false"));
         assertTrue(result.contains("\"name\":\"Pay\""));
         assertTrue(result.contains("\"enabled\":true"));
     }

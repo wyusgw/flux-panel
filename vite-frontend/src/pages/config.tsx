@@ -66,6 +66,14 @@ function parsePaymentChannelDraft(text: string): PaymentChannel[] {
     }
     if (ids.has(channel.id)) throw new Error(`第 ${index + 1} 个渠道的 ID 重复`);
     ids.add(channel.id);
+    if (channel.enabled) {
+      if (!Object.prototype.hasOwnProperty.call(CHANNEL_FIELDS, channel.type)) {
+        throw new Error(`第 ${index + 1} 个渠道的支付类型不受支持`);
+      }
+      const missing = CHANNEL_FIELDS[channel.type].filter(field =>
+        field.required && !String(channel.config?.[field.key] ?? '').trim());
+      if (missing.length) throw new Error(`第 ${index + 1} 个渠道请填写${missing.map(field => field.label).join('、')}`);
+    }
     if (channel.type === 'tokenpay' && Array.from(String(channel.config?.currency ?? '').trim()).length > MAX_PAY_TYPE_LENGTH) {
       throw new Error(`第 ${index + 1} 个渠道的 TokenPay 币种不能超过 ${MAX_PAY_TYPE_LENGTH} 个字符`);
     }

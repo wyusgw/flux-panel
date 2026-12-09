@@ -236,6 +236,17 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
                 if (channelName.codePointCount(0, channelName.length()) > 100) {
                     return "渠道名称不能超过 100 个字符";
                 }
+                JSONObject credentials = new JSONObject();
+                var fields = config.fields();
+                while (fields.hasNext()) {
+                    var field = fields.next();
+                    if (field.getValue().isContainerNode()) return "支付渠道的配置字段格式有误";
+                    credentials.put(field.getKey(), field.getValue().asText(null));
+                }
+                if (channel.path("enabled").asBoolean() && !RechargeServiceImpl.isConfigComplete(
+                        channel.path("type").textValue(), credentials)) {
+                    return "请完善支付渠道「" + channelName + "」的配置后再启用";
+                }
                 for (JsonNode payType : payTypes) {
                     if (!payType.isTextual()) {
                         return "支付渠道的付款方式格式有误";
@@ -426,6 +437,10 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
             for (int i = 0; i < channels.size(); i++) {
                 com.alibaba.fastjson2.JSONObject channel = channels.getJSONObject(i);
                 com.alibaba.fastjson2.JSONObject config = channel.getJSONObject("config");
+                if (channel.getBooleanValue("enabled") && !RechargeServiceImpl.isConfigComplete(
+                        channel.getString("type"), config == null ? null : new com.alibaba.fastjson.JSONObject(config))) {
+                    channel.put("enabled", false);
+                }
                 // 保留展示用字段与费率，避免手工 JSON 中的额外字段带出凭证。
                 Object feeRate = config == null ? null : config.get("feeRate");
                 channel.keySet().retainAll(PUBLIC_PAYMENT_FIELDS);

@@ -780,6 +780,7 @@ section[role="dialog"] > footer { padding: 12px 24px 20px; gap: 8px; }
 .dialog-form [data-slot="input-wrapper"]:not(:has(textarea)), .dialog-form button[data-slot="trigger"]:has([data-slot="selectorIcon"]) { height: 32px; min-height: 32px; }
 .dialog-form [data-slot="input-wrapper"]:has(textarea) { height: auto; }
 .payment-channel-form [data-slot="label"] { padding-bottom: 0; }
+.payment-channel-form [data-required="true"] [data-slot="label"]::after { display: none; }
 :is(.user-account-form, .payment-channel-form) [data-field-label] { margin-bottom: 0; }
 :is(.user-account-form, .payment-channel-form) [data-unit-field] [data-slot="input-wrapper"] { border-radius: 6px 0 0 6px; }
 :is(.user-account-form, .payment-channel-form) [data-unit-field] > :last-child {

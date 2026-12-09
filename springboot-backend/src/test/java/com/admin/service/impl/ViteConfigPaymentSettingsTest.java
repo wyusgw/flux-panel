@@ -39,6 +39,7 @@ class ViteConfigPaymentSettingsTest {
         var service = new ViteConfigServiceImpl();
         ReflectionTestUtils.setField(service, "transactionTemplate", transaction);
         for (String invalid : List.of("[", "{}", "[null]", "[] {}", "[{'name':'test'}]",
+                "[" + CHANNEL.replace("fixture", "  ") + "]",
                 "[" + CHANNEL + "," + CHANNEL + "]",
                 "[" + CHANNEL.replace("epay", "tokenpay").replace("\"url\"", "\"currency\":\"" + "😀".repeat(21) + "\",\"url\"") + "]",
                 "[" + CHANNEL.replace("\"enabled\":true", "\"enabled\":true,\"payTypes\":[\"alipay\",\"wxpay\"]") + "]",

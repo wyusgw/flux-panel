@@ -1,3 +1,5 @@
+import { daysInMonth } from "@/utils/time";
+import { resetDayOptions, ResetTimeSelect } from "@/components/reset-schedule-select";
 import { DeleteOutlined, EditOutlined, FileAddOutlined, RightOutlined } from "@/components/ant-icons";
 import { Collapse } from "@/components/collapse";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -21,7 +23,6 @@ import { isAdmin } from '@/utils/auth';
 import { fetchSiteConfigs, clearConfigCache, saveSiteName } from '@/config/site';
 import { HelpTooltip } from '@/components/help-tooltip';
 import { FieldLabel, UnitField } from '@/components/form-field';
-import { DayOfMonthPicker } from '@/components/day-of-month-picker';
 import { EmptyState } from "@/components/empty-state";
 import { ToastWarningIcon } from '@/components/toast-icons';
 
@@ -31,7 +32,7 @@ interface ConfigItem {
   label: string;
   placeholder?: string;
   description?: string;
-  type: 'input' | 'switch' | 'select' | 'textarea' | 'dayOfMonth' | 'time' | 'paymentChannels' | 'readonly';
+  type: 'input' | 'switch' | 'select' | 'textarea' | 'time' | 'paymentChannels' | 'readonly';
   options?: { label: string; value: string; description?: string }[];
   dependsOn?: string; // 依赖的配置项key
   dependsValue?: string; // 依赖的配置项值
@@ -391,7 +392,9 @@ const CONFIG_ITEMS: ConfigItem[] = [
     key: 'node_traffic_reset_day',
     section: 'basic',
     label: '节点流量重置日',
-    type: 'dayOfMonth'
+    type: 'select',
+    defaultValue: '1',
+    options: resetDayOptions
   },
   {
     key: 'node_traffic_reset_time',
@@ -435,6 +438,10 @@ const CONFIG_ITEMS: ConfigItem[] = [
 export default function ConfigPage() {
   const navigate = useNavigate();
   const [configs, setConfigs] = useState<Record<string, string>>({});
+  const [customNodeReset, setCustomNodeReset] = useState(false);
+  const lastResetDay = daysInMonth();
+  const showCustomNodeReset = customNodeReset || Number(configs.node_traffic_reset_day) > lastResetDay ||
+    (configs.node_traffic_reset_time ?? '00:00') !== '00:00';
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const loadRequest = useRef(0);
@@ -478,8 +485,16 @@ export default function ConfigPage() {
         setPaymentChannels([]);
       }
 
-      setConfigs(configData);
-      setOriginalConfigs(configData);
+      const day = configData.node_traffic_reset_day?.trim() || '';
+      const time = configData.node_traffic_reset_time?.trim() || '';
+      const settings = {
+        ...configData,
+        node_traffic_reset_day: /^[+-]?\d+$/.test(day) ? String(Math.max(1, Math.min(31, Number(day)))) : '1',
+        node_traffic_reset_time: /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,9})?)?$/.test(time) ? time.slice(0, 5) : '00:00',
+      };
+      setCustomNodeReset(false);
+      setConfigs(settings);
+      setOriginalConfigs(settings);
     } catch {
       if (request === loadRequest.current) setLoadFailed(true);
     } finally {
@@ -803,30 +818,10 @@ export default function ConfigPage() {
 
       case 'time':
         return (
-          <Input autoComplete="off"
-            aria-label={item.label}
-            type="time"
+          <ResetTimeSelect
+            label={item.label}
             value={configs[item.key] || '00:00'}
-            onChange={(e) => handleConfigChange(item.key, e.target.value || '00:00')}
-            variant="bordered"
-            size="sm"
-            classNames={{
-              input: "text-sm",
-              inputWrapper: isChanged
-                ? "border-warning-300 data-[hover=true]:border-warning-400"
-                : ""
-            }}
-          />
-        );
-
-      case 'dayOfMonth':
-        return (
-          <DayOfMonthPicker
-            aria-label={item.label}
-            size="sm"
-            compact
-            value={configs[item.key] || ''}
-            onChange={(value) => handleConfigChange(item.key, value)}
+            onChange={value => handleConfigChange(item.key, value)}
             isChanged={isChanged}
           />
         );
@@ -884,7 +879,7 @@ export default function ConfigPage() {
             <div key={item.key} className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-1.5 items-center py-1.5">
               <div>
                 {pairedItem ? (
-                  <span className="text-sm font-semibold text-foreground">节点流量重置</span>
+                  <span className="text-sm font-semibold text-foreground">流量重置</span>
                 ) : item.description ? (
                   <HelpTooltip content={item.description}><span className="text-sm font-semibold text-foreground">{item.label}</span></HelpTooltip>
                 ) : (
@@ -892,12 +887,44 @@ export default function ConfigPage() {
                 )}
               </div>
               {pairedItem ? (
-                <div className="grid grid-cols-2 items-start gap-2">
-                  {renderConfigItem(item)}
-                  {renderConfigItem(pairedItem)}
+                <div>
+                  <Select
+                    aria-label="流量重置"
+                    size="sm"
+                    variant="bordered"
+                    disallowEmptySelection
+                    selectedKeys={[showCustomNodeReset ? 'custom' : configs.node_traffic_reset_day]}
+                    onSelectionChange={keys => {
+                      const value = Array.from(keys)[0];
+                      if (typeof value !== 'string') return;
+                      setCustomNodeReset(value === 'custom');
+                      if (value !== 'custom') {
+                        setConfigs(previous => ({ ...previous, node_traffic_reset_day: value, node_traffic_reset_time: '00:00' }));
+                      }
+                    }}
+                    classNames={{ trigger: configs[item.key] !== originalConfigs[item.key] ||
+                      configs[pairedItem.key] !== originalConfigs[pairedItem.key] ? 'border-warning-300 data-[hover=true]:border-warning-400' : '' }}
+                  >
+                    {[{ value: 'custom', label: '自定义' }, ...resetDayOptions.slice(0, lastResetDay)].map(option => (
+                      <SelectItem key={option.value}>{option.label}</SelectItem>
+                    ))}
+                  </Select>
                 </div>
               ) : (
                 <div className="w-full">{renderConfigItem(item)}</div>
+              )}
+              {pairedItem && (
+                <div className="lg:col-span-2">
+                  <Collapse isOpen={showCustomNodeReset}>
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-1.5 items-center pt-2">
+                      <span className="text-sm font-semibold text-foreground">节点流量重置</span>
+                      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-start gap-2">
+                        {renderConfigItem(item)}
+                        {renderConfigItem(pairedItem)}
+                      </div>
+                    </div>
+                  </Collapse>
+                </div>
               )}
             </div>
           );

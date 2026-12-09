@@ -78,7 +78,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog';
 import { FieldLabel, UnitField } from '@/components/form-field';
 import RefreshButton from "@/components/refresh-button";
 import { DayOfMonthPicker } from "@/components/day-of-month-picker";
-import { isTimeConfigured, formatExpiryTime } from "@/utils/time";
+import { daysInMonth, isTimeConfigured, formatExpiryTime } from "@/utils/time";
 
 
 const getExpireStatus = (expTime: number) => {
@@ -148,9 +148,6 @@ const calculateTunnelUsedFlow = (tunnel: UserTunnel): number => {
   return inFlow + outFlow;
 };
 
-// 流量重置日期下拉里直接提供的固定「每月几号」只到这一天，其余日期通过「自定义」选择
-const PRESET_RESET_DAYS = 8;
-
 const ACCOUNT_SWITCH_CLASSES = {
   wrapper: "h-[22px] w-11 px-0.5",
   thumb: "size-[18px] group-data-[selected=true]:ms-[22px]",
@@ -218,6 +215,9 @@ export default function UserPage() {
     remark: ''
   });
   const [invalidExpiry, setInvalidExpiry] = useState(false);
+  const lastResetDay = daysInMonth();
+  const showCustomReset = customReset || (userForm.flowResetTime > 0 &&
+    (userForm.flowResetTime > lastResetDay || userForm.flowResetClock !== '00:00'));
   const [userFormLoading, setUserFormLoading] = useState(false);
 
   // 清理无效用户 / 无效规则：打开时先查出会被清理的内容，没有内容时确定按钮不可点
@@ -458,9 +458,7 @@ export default function UserPage() {
       demoMode: user.roleId === 0 ? (user.demoMode ?? 0) : 0,
       admin: user.roleId === 0
     });
-    // 重置日超出预设范围（9 号及以后），或重置时刻不是默认 00:00，都只能通过「自定义」表达，编辑时直接展示自定义状态
-    const savedDay = user.flowResetTime ?? 0;
-    setCustomReset(savedDay > 0 && (savedDay > PRESET_RESET_DAYS || (!!user.flowResetClock && user.flowResetClock !== '00:00')));
+    setCustomReset(false);
     onUserModalOpen();
   };
 
@@ -1049,7 +1047,7 @@ export default function UserPage() {
         <FieldLabel>流量重置日期</FieldLabel>
         <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
           aria-label="流量重置日期" variant="bordered" className="w-full max-w-32"
-          selectedKeys={[customReset ? 'custom' : userForm.flowResetTime.toString()]}
+          selectedKeys={[showCustomReset ? 'custom' : userForm.flowResetTime.toString()]}
           onSelectionChange={(keys) => {
             const value = Array.from(keys)[0] as string;
             if (!value) return;
@@ -1064,21 +1062,13 @@ export default function UserPage() {
             }
           }}
         >
-          <>
-            <SelectItem key="0" textValue="不重置">
-              不重置
-            </SelectItem>
-            <SelectItem key="custom" textValue="自定义">
-              自定义
-            </SelectItem>
-          {Array.from({ length: PRESET_RESET_DAYS }, (_, i) => i + 1).map(day => (
-            <SelectItem key={day.toString()} textValue={`每月${day}号`}>
-              每月{day}号
-            </SelectItem>
-          ))}
-          </>
+          {[
+            { key: '0', label: '不重置' },
+            { key: 'custom', label: '自定义' },
+            ...Array.from({ length: lastResetDay }, (_, i) => ({ key: String(i + 1), label: `每月${i + 1}号` })),
+          ].map(option => <SelectItem key={option.key}>{option.label}</SelectItem>)}
         </Select>
-        <Collapse isOpen={customReset}>
+        <Collapse isOpen={showCustomReset}>
           <div className="space-y-4 pt-4">
             <div>
               <FieldLabel>自定义重置日期</FieldLabel>

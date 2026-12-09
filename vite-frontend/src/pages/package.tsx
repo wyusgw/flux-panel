@@ -1,3 +1,4 @@
+import { daysInMonth } from "@/utils/time";
 import { fitsMoneyColumn } from "@/utils/money";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
@@ -23,7 +24,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { showApiFailure } from "@/components/error-dialog";
 import { EditIcon, DeleteIcon } from "@/components/icons";
 import { HelpTooltip } from "@/components/help-tooltip";
-import { DayOfMonthPicker } from "@/components/day-of-month-picker";
+import { resetDayOptions, ResetTimeSelect } from "@/components/reset-schedule-select";
 import { FieldLabel } from "@/components/form-field";
 import {
   createPackagePlan,
@@ -87,11 +88,6 @@ const DEFAULT_FORM: PackagePlanForm = {
   flowResetClock: '00:00'
 };
 
-// 下拉里直接列出的每月重置日个数，其余日期以及非 00:00 的重置时刻通过「自定义」设置（与用户管理一致）
-const PRESET_RESET_DAYS = 8;
-
-const isCustomReset = (day: number, clock?: string) => day > 0 && (day > PRESET_RESET_DAYS || (!!clock && clock !== '00:00'));
-
 const formatFlowReset = (day?: number, clock?: string) => {
   if (day === undefined || day === null || day < 0) return '沿用用户设置';
   if (day === 0) return '不重置';
@@ -114,6 +110,9 @@ export default function PackagePlanPage() {
 
   const [form, setForm] = useState<PackagePlanForm>(DEFAULT_FORM);
   const [customReset, setCustomReset] = useState(false);
+  const lastResetDay = daysInMonth();
+  const showCustomReset = customReset || (form.flowResetTime > 0 &&
+    (form.flowResetTime > lastResetDay || form.flowResetClock !== '00:00'));
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
 
   const [selectedKeys, setSelectedKeys] = useState<Selection>(new Set());
@@ -202,7 +201,7 @@ export default function PackagePlanPage() {
       flowResetTime: plan.flowResetTime ?? -1,
       flowResetClock: plan.flowResetClock || '00:00'
     });
-    setCustomReset(isCustomReset(plan.flowResetTime ?? -1, plan.flowResetClock));
+    setCustomReset(false);
     setErrors({});
     setModalOpen(true);
   };
@@ -564,12 +563,12 @@ export default function PackagePlanPage() {
                           <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                             size="sm"
                             label={<HelpTooltip content="用户购买或续费该套餐时，会把这里的流量重置设置写入该用户；选择「沿用用户设置」则不修改用户原有的重置设置">流量重置</HelpTooltip>}
-                            selectedKeys={[customReset ? 'custom' : form.flowResetTime < 0 ? 'inherit' : form.flowResetTime.toString()]}
+                            selectedKeys={[showCustomReset ? 'custom' : form.flowResetTime < 0 ? 'inherit' : form.flowResetTime.toString()]}
                             onSelectionChange={(keys) => {
                               const value = Array.from(keys)[0] as string;
                               if (!value) return;
                               if (value === 'custom') {
-                                // 选择「自定义」：沿用当前已选的重置日（原先是「沿用」或「不重置」则默认每月 1 日），重置时刻由下方输入框决定
+                                // 选择「自定义」：沿用当前已选的重置日（原先是「沿用」或「不重置」则默认每月 1 日）
                                 setCustomReset(true);
                                 setForm(prev => ({ ...prev, flowResetTime: prev.flowResetTime > 0 ? prev.flowResetTime : 1 }));
                               } else {
@@ -580,37 +579,38 @@ export default function PackagePlanPage() {
                             }}
                             variant="bordered"
                           >
-                            <>
-                              <SelectItem key="inherit" textValue="沿用用户设置">沿用用户设置</SelectItem>
-                              <SelectItem key="0" textValue="不重置">不重置</SelectItem>
-                              <SelectItem key="custom" textValue="自定义">自定义</SelectItem>
-                              {Array.from({ length: PRESET_RESET_DAYS }, (_, i) => i + 1).map(day => (
-                                <SelectItem key={day.toString()} textValue={`每月${day}号`}>每月{day}号</SelectItem>
-                              ))}
-                            </>
+                            {[
+                              { key: 'inherit', label: '沿用用户设置' },
+                              { key: '0', label: '不重置' },
+                              { key: 'custom', label: '自定义' },
+                              ...Array.from({ length: lastResetDay }, (_, i) => ({ key: String(i + 1), label: `每月${i + 1}号` })),
+                            ].map(option => <SelectItem key={option.key}>{option.label}</SelectItem>)}
                           </Select>
 
-                          <Collapse isOpen={customReset}>
-                            <div className="grid grid-cols-2 items-start gap-2 pt-3">
+                          <Collapse isOpen={showCustomReset}>
+                            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-start gap-2 pt-3">
                               <div className="min-w-0">
                                 <FieldLabel>重置日期</FieldLabel>
-                                <DayOfMonthPicker
+                                <Select
                                   aria-label="重置日期"
                                   size="sm"
-                                  compact
-                                  value={String(form.flowResetTime)}
-                                  onChange={(value) => setForm(prev => ({ ...prev, flowResetTime: Number(value) }))}
-                                />
+                                  variant="bordered"
+                                  selectedKeys={form.flowResetTime > 0 ? [String(form.flowResetTime)] : []}
+                                  disallowEmptySelection
+                                  onSelectionChange={keys => {
+                                    const day = Array.from(keys)[0];
+                                    if (day) setForm(prev => ({ ...prev, flowResetTime: Number(day) }));
+                                  }}
+                                >
+                                  {resetDayOptions.map(day => <SelectItem key={day.value}>{day.label}</SelectItem>)}
+                                </Select>
                               </div>
                               <div className="min-w-0">
                                 <FieldLabel>重置时间</FieldLabel>
-                                <Input
-                                  aria-label="重置时间"
-                                  size="sm" autoComplete="off"
-                                  type="time"
+                                <ResetTimeSelect
+                                  label="重置时间"
                                   value={form.flowResetClock}
-                                  onChange={(e) => setForm(prev => ({ ...prev, flowResetClock: e.target.value || '00:00' }))}
-                                  variant="bordered"
+                                  onChange={value => setForm(prev => ({ ...prev, flowResetClock: value }))}
                                 />
                               </div>
                             </div>

@@ -10,3 +10,6 @@ export const formatExpiryTime = (timestamp?: number | null): string =>
   isTimeConfigured(timestamp)
     ? new Date(timestamp).toLocaleString('zh-CN', { hour12: true })
     : '1970/1/1 上午8:00:00';
+
+export const daysInMonth = (date = new Date()): number =>
+  new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();

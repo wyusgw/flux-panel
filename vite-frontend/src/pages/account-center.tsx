@@ -19,7 +19,6 @@ import { Collapse } from '@/components/collapse';
 import { EmptyState } from '@/components/empty-state';
 import { showInfoDialog } from '@/components/error-dialog';
 import { HelpTooltip } from '@/components/help-tooltip';
-import { ConfirmDialog } from '@/components/confirm-dialog';
 import { formatWalletOrderReceipt, type WalletOrderReceipt } from '@/api/wallet-requests';
 import { getCachedConfigs } from '@/config/site';
 import { UNLIMITED_QUOTA } from '@/utils/package-type';
@@ -519,7 +518,7 @@ export default function AccountCenterPage() {
       subscriptionCache.current = undefined;
       if (getToken() !== session) return;
       if (res.code === 0 && res.data?.token) {
-        toast.success('已重置，原来的订阅地址已失效，请复制新地址');
+        toast.success('已重置，请复制新地址');
       } else {
         toast.error(res.msg || '重置失败');
       }
@@ -738,10 +737,17 @@ export default function AccountCenterPage() {
                 <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<CopyOutlined />} isDisabled={subTokenResetting} onPress={handleCopySubscriptionUrl}>
                   复制地址
                 </Button>
-                <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<SyncOutlined />}
-                  isLoading={subTokenResetting} onPress={() => setConfirmation('resetSubscription')}>
-                  重置
-                </Button>
+                <Popconfirm title="重置订阅地址" isOpen={confirmation === 'resetSubscription'}
+                  onOpenChange={open => setConfirmation(open ? 'resetSubscription' : null)}
+                  loading={subTokenResetting}
+                  onConfirm={() => {
+                    setConfirmation(null);
+                    void handleResetSubscriptionToken();
+                  }}
+                  trigger={<Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<SyncOutlined />}
+                    isLoading={subTokenResetting}>重置</Button>}>
+                  重置后，原来的订阅地址会立即失效。
+                </Popconfirm>
               </>
             }
           />
@@ -783,17 +789,6 @@ export default function AccountCenterPage() {
           </ModalContent>
         </Modal>
       )}
-
-      <ConfirmDialog
-        isOpen={confirmation === 'resetSubscription'}
-        onOpenChange={open => { if (!open) setConfirmation(null); }}
-        title="重置订阅地址"
-        message="重置后，原来的订阅地址会立即失效。"
-        onConfirm={() => {
-          setConfirmation(null);
-          void handleResetSubscriptionToken();
-        }}
-      />
 
       <Card className="management-table-card">
         <CardHeader className="p-4 border-b border-default-100">

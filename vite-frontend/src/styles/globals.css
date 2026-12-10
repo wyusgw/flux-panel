@@ -25,6 +25,10 @@ input[type="number"]:focus::-webkit-outer-spin-button {
   opacity: 1;
 }
 
+input.step-number-input { appearance: textfield; }
+input.step-number-input::-webkit-inner-spin-button,
+input.step-number-input::-webkit-outer-spin-button { -webkit-appearance: none; }
+
 /* 经 DevTools 实测确认：recharts 内部的 z-index 分层容器 <g> 元素固定带 tabindex="-1"
   （源码 recharts/es6/zIndex/ZIndexPortal.js，写死的，跟我们传不传 accessibilityLayer 无关），
    点击图表里的柱子/折线时，浏览器会把焦点落到包着它的那个 <g> 上，画出默认描边。

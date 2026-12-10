@@ -1,3 +1,4 @@
+import { StepNumberInput } from "@/components/step-number-input";
 import { TipButton } from "@/components/tip-button";
 import { Collapse } from "@/components/collapse";
 import { RightOutlined, SwapOutlined, QuestionCircleOutlined, DeleteOutlined, EditOutlined } from "@/components/ant-icons";
@@ -616,7 +617,7 @@ export default function TunnelPage() {
                           </TableCell>
                           <TableCell>
                             <div className="text-sm text-foreground">{getFlowDisplay(tunnel.flow)}</div>
-                            <div className="text-xs text-default-500">倍率 {tunnel.trafficRatio}x</div>
+                            <div className="text-xs text-default-500">倍率 {tunnel.trafficRatio}倍</div>
                           </TableCell>
                           <TableCell>{formatFlow(tunnel.usedFlow || 0)}</TableCell>
                           <TableCell>
@@ -774,11 +775,11 @@ export default function TunnelPage() {
                         <SelectItem key="2">双向计算（上传+下载）</SelectItem>
                       </Select>
 
-                      <Input labelPlacement="outside-top"
+                      <StepNumberInput labelPlacement="outside-top"
                         size="sm" autoComplete="off"
                         label="流量倍率"
                         placeholder="请输入流量倍率"
-                        type="number"
+                        unit="倍"
                         min={0.1}
                         max={100}
                         step={0.1}
@@ -787,11 +788,6 @@ export default function TunnelPage() {
                         isInvalid={!!errors.trafficRatio}
                         errorMessage={errors.trafficRatio}
                         variant="bordered"
-                        endContent={
-                          <div className="pointer-events-none flex items-center">
-                            <span className="text-default-400 text-small">x</span>
-                          </div>
-                        }
                       />
                     </div>
 

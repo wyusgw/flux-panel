@@ -818,8 +818,8 @@ export default function ConfigPage() {
             aria-label={item.label}
             classNames={{
               base: item.section === 'invitation' ? "" : "lg:ms-7",
-              wrapper: `h-[22px] w-11 px-0.5 ${isChanged ? "border-warning-300" : ""}`,
-              thumb: "size-[18px] group-data-[selected=true]:ms-[22px]"
+              wrapper: `settings-switch-track ${isChanged ? "border-warning-300" : ""}`,
+              thumb: "settings-switch-thumb"
             }}
           />
         );
@@ -1119,8 +1119,8 @@ export default function ConfigPage() {
                   {PAYMENT_TYPES.map(type => <SelectItem key={type.value}>{type.value}</SelectItem>)}
                 </Select>
                 <Switch size="sm" classNames={{ base: 'm-0 w-full max-w-none flex-row-reverse justify-between p-0',
-                  wrapper: 'm-0 h-[22px] w-11 min-w-11 px-0.5',
-                  thumb: 'h-[18px] w-[18px] group-data-[selected=true]:ms-[22px]',
+                  wrapper: 'settings-switch-track m-0',
+                  thumb: 'settings-switch-thumb',
                   label: 'ms-0 text-sm font-semibold text-foreground' }}
                   isSelected={configuringChannel?.enabled ?? false}
                   onValueChange={(enabled) => setConfiguringChannel(channel => channel ? { ...channel, enabled } : null)}>

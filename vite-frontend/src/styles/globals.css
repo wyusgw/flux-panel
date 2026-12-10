@@ -29,6 +29,33 @@ input.step-number-input { appearance: textfield; }
 input.step-number-input::-webkit-inner-spin-button,
 input.step-number-input::-webkit-outer-spin-button { -webkit-appearance: none; }
 
+.settings-switch-track {
+  width: 44px;
+  height: 22px;
+  padding-inline: 2px;
+  transition: background-color 180ms ease-out;
+}
+.settings-switch-thumb {
+  width: 18px;
+  height: 18px;
+  margin-inline: 0;
+  transition: margin-inline-start 300ms cubic-bezier(.22, 1.26, .36, 1), width 160ms ease-out;
+}
+[data-selected="true"] > .settings-switch-track > .settings-switch-thumb {
+  margin-inline-start: 22px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-pressed="true"] > .settings-switch-track > .settings-switch-thumb {
+    width: 22px;
+  }
+  [data-selected="true"][data-pressed="true"] > .settings-switch-track > .settings-switch-thumb {
+    margin-inline-start: 18px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-switch-track, .settings-switch-thumb { transition: none; }
+}
+
 /* 经 DevTools 实测确认：recharts 内部的 z-index 分层容器 <g> 元素固定带 tabindex="-1"
   （源码 recharts/es6/zIndex/ZIndexPortal.js，写死的，跟我们传不传 accessibilityLayer 无关），
    点击图表里的柱子/折线时，浏览器会把焦点落到包着它的那个 <g> 上，画出默认描边。

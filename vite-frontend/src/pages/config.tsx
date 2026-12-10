@@ -1,3 +1,4 @@
+import { inviteRegistrationPolicy } from "@/utils/invite-registration";
 import { daysInMonth } from "@/utils/time";
 import { resetDayOptions, ResetTimeSelect } from "@/components/reset-schedule-select";
 import { DeleteOutlined, EditOutlined, FileAddOutlined, RightOutlined } from "@/components/ant-icons";
@@ -28,7 +29,7 @@ import { ToastWarningIcon } from '@/components/toast-icons';
 
 interface ConfigItem {
   key: string;
-  section: 'basic' | 'announcement' | 'payment';
+  section: 'basic' | 'announcement' | 'advanced' | 'payment' | 'invitation';
   label: string;
   placeholder?: string;
   description?: string;
@@ -175,7 +176,7 @@ function EPayPaymentOptions({ selection, onChange, customValue, onCustomChange }
         onClick={() => setIsOpen(open => !open)}
         className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-3 text-start text-sm font-medium text-foreground transition-colors hover:bg-default-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none">
         付款方式
-        <RightOutlined className="collapse-chevron size-3 shrink-0 text-default-500" />
+        <RightOutlined className="size-3 shrink-0 text-default-500" />
       </button>
       <Collapse id={panelId} isOpen={isOpen} contentClassName="px-3 pb-3 pt-1 space-y-2">
         <Select aria-label="选择付款方式" size="sm" variant="bordered"
@@ -214,9 +215,11 @@ const PAYMENT_TYPES: { label: string; value: PaymentChannel['type'] }[] = [
 
 
 const CONFIG_SECTIONS = [
-  { key: 'basic', title: '基本设置', description: '站点名称、注册权限与主题展示策略' },
+  { key: 'basic', title: '基本', description: '站点名称、注册权限与主题展示策略' },
   { key: 'announcement', title: '站点公告', description: '显示在用户主页的公告内容' },
-  { key: 'payment', title: '支付设置', description: '支付功能开关与服务商配置' }
+  { key: 'payment', title: '支付设置', description: '支付功能开关与服务商配置' },
+  { key: 'invitation', title: '邀请设置' },
+  { key: 'advanced', title: '高级设置', description: '网络访问、流量重置与诊断参数' }
 ] as const;
 
 // 网站配置项定义
@@ -224,8 +227,8 @@ const CONFIG_ITEMS: ConfigItem[] = [
   {
     key: 'app_name',
     section: 'basic',
-    label: '应用名称',
-    placeholder: '请输入应用名称',
+    label: '站点名称',
+    placeholder: '请输入站点名称',
     description: '在浏览器标签页和导航栏显示的应用名称',
     type: 'input'
   },
@@ -237,20 +240,14 @@ const CONFIG_ITEMS: ConfigItem[] = [
     type: 'switch'
   },
   {
-    key: 'user_device_group_enabled',
-    section: 'basic',
-    label: '单端隧道',
-    description: '开启后，普通用户可以自建设备组（入口或出口），把自己的设备接入面板用于转发规则',
-    type: 'switch'
-  },
-  {
     key: 'invite_register_policy',
-    section: 'basic',
-    label: '邀请码注册策略',
+    section: 'invitation',
+    label: '邀请注册策略',
+    defaultValue: 'disabled',
     description: '设为仅邀请码时，注册页面必须填写有效的邀请码',
     type: 'select',
     options: [
-      { label: '不使用邀请码', value: 'disabled' },
+      { label: '无限制', value: 'disabled' },
       { label: '可选填写', value: 'optional' },
       { label: '仅邀请码注册', value: 'required' }
     ]
@@ -258,9 +255,11 @@ const CONFIG_ITEMS: ConfigItem[] = [
   {
     key: 'captcha_enabled',
     section: 'basic',
-    label: '验证码',
+    label: '登录验证码',
     description: '开启后，用户登录时需要完成验证码验证',
-    type: 'switch'
+    type: 'select',
+    defaultValue: 'false',
+    options: [{ label: '无', value: 'false' }, { label: '启用', value: 'true' }]
   },
   {
     key: 'captcha_provider',
@@ -334,15 +333,22 @@ const CONFIG_ITEMS: ConfigItem[] = [
     dependsValue: 'CLOUDFLARE'
   },
   {
+    key: 'user_device_group_enabled',
+    section: 'basic',
+    label: '允许用户自带出口（单端隧道）',
+    description: '开启后，普通用户可以自建设备组（入口或出口），把自己的设备接入面板用于转发规则',
+    type: 'switch'
+  },
+  {
     key: 'allow_looking_glass',
     section: 'basic',
-    label: '允许 Looking Glass 诊断',
+    label: '允许 Looking Glass',
     description: '允许用户使用节点网络诊断功能',
     type: 'switch'
   },
   {
     key: 'allow_private_forward_target',
-    section: 'basic',
+    section: 'advanced',
     label: '允许转发到内网地址',
     description: '开启后普通用户可以把规则转发到内网地址，也可以诊断内网地址。回环和节点自身地址始终不允许，管理员和用户自己的节点不受限',
     type: 'switch'
@@ -352,7 +358,9 @@ const CONFIG_ITEMS: ConfigItem[] = [
     section: 'basic',
     label: '诊断结果隐藏 IP',
     description: '在 Looking Glass 结果中隐藏服务器与目标 IP 地址',
-    type: 'switch'
+    type: 'select',
+    defaultValue: 'false',
+    options: [{ label: '不隐藏', value: 'false' }, { label: '隐藏', value: 'true' }]
   },
   {
     key: 'theme_policy',
@@ -382,7 +390,7 @@ const CONFIG_ITEMS: ConfigItem[] = [
   },
   {
     key: 'error_log_retention_days',
-    section: 'basic',
+    section: 'advanced',
     label: '报错日志保留天数',
     placeholder: '7',
     description: '队列监控中的报错日志超过该天数后由定时任务自动删除，留空则按 7 天处理',
@@ -390,7 +398,7 @@ const CONFIG_ITEMS: ConfigItem[] = [
   },
   {
     key: 'node_traffic_reset_day',
-    section: 'basic',
+    section: 'advanced',
     label: '节点流量重置日',
     type: 'select',
     defaultValue: '1',
@@ -398,13 +406,13 @@ const CONFIG_ITEMS: ConfigItem[] = [
   },
   {
     key: 'node_traffic_reset_time',
-    section: 'basic',
+    section: 'advanced',
     label: '节点流量重置时间',
     type: 'time'
   },
   {
     key: 'diagnosis_ping_count',
-    section: 'basic',
+    section: 'advanced',
     label: '诊断连接次数',
     placeholder: '4',
     description: '转发、隧道诊断时每段做几次 TCP 连接（结果卡片里显示的就是这一次的结果），范围 1-30，次数越多耗时越长，留空则按 4 次处理',
@@ -418,6 +426,11 @@ const CONFIG_ITEMS: ConfigItem[] = [
     description: '显示在所有用户首页的公告内容，以 < 开头时按 HTML 显示（会过滤脚本和表单等不安全的内容），否则按纯文本原样换行显示，留空则不显示',
     type: 'textarea'
   },
+  { key: 'invite_recurring_commission', section: 'invitation', label: '循环返佣', type: 'switch',
+    description: '开启后每笔成功充值都可返佣；关闭后每位受邀用户仅计佣一次。' },
+  { key: 'invite_require_telegram', section: 'invitation', label: '强制绑定 Telegram', type: 'switch',
+    description: '使用邀请码注册前，受邀者须在站点 Telegram 机器人私聊中领取验证码。' },
+  { key: 'invite_commission_percent', section: 'invitation', label: '充值本金返佣比例（不含手续费）', type: 'input' },
   {
     key: 'payment_min_amount',
     section: 'payment',
@@ -488,7 +501,11 @@ export default function ConfigPage() {
       const day = configData.node_traffic_reset_day?.trim() || '';
       const time = configData.node_traffic_reset_time?.trim() || '';
       const settings = {
+        invite_recurring_commission: 'false',
+        invite_require_telegram: 'false',
+        invite_commission_percent: '0',
         ...configData,
+        invite_register_policy: inviteRegistrationPolicy(configData.invite_register_policy, configData.invite_enabled),
         node_traffic_reset_day: /^[+-]?\d+$/.test(day) ? String(Math.max(1, Math.min(31, Number(day)))) : '1',
         node_traffic_reset_time: /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,9})?)?$/.test(time) ? time.slice(0, 5) : '00:00',
       };
@@ -665,6 +682,11 @@ export default function ConfigPage() {
       .filter(key => key in configs && configs[key] !== originalConfigs[key]);
     const configsToSave = Object.fromEntries(changedKeys.map(key => [key, configs[key]]));
 
+    const percent = configsToSave.invite_commission_percent;
+    if (percent !== undefined && (!/^\d{1,3}(?:\.\d{1,2})?$/.test(percent) || Number(percent) > 100)) {
+      toast.error('返佣比例须在 0 至 100 之间，最多两位小数');
+      return;
+    }
     const minimum = configsToSave.payment_min_amount?.trim();
     if (minimum && (!/^\d+(?:\.\d{1,2})?$/.test(minimum) || Number(minimum) > 99999999.99)) {
       toast.error('最小充值金额须在 0 至 99999999.99 元之间，最多两位小数');
@@ -686,7 +708,7 @@ export default function ConfigPage() {
           toast('还没有配置透明主题背景图 URL，透明主题暂时不会生效，将继续显示经典主题', { icon: <ToastWarningIcon />, duration: 6000 });
         }
         
-        clearConfigCache(changedKeys);
+        clearConfigCache(changedKeys.includes('invite_register_policy') ? [...changedKeys, 'invite_enabled'] : changedKeys);
         
         setOriginalConfigs(previous => ({ ...previous, ...configsToSave }));
         
@@ -731,7 +753,7 @@ export default function ConfigPage() {
     switch (item.type) {
       case 'input':
         return (
-          <Input autoComplete="off"
+          <Input autoComplete="off" aria-label={item.label}
             type={item.secret ? 'password' : undefined}
             value={configs[item.key] || ''}
             onChange={(e) => handleConfigChange(item.key, e.target.value)}
@@ -759,7 +781,7 @@ export default function ConfigPage() {
             disableAutosize
             rows={4}
             classNames={{
-              input: "h-[6.5rem] min-h-[calc(2rem-4px)] resize-y px-2 py-1 text-sm",
+              input: "h-24 min-h-[calc(2rem-4px)] resize-y px-2 py-1 text-sm",
               inputWrapper: isChanged
                 ? "p-0 border-warning-300 data-[hover=true]:border-warning-400"
                 : "p-0"
@@ -776,7 +798,9 @@ export default function ConfigPage() {
             size="sm"
             aria-label={item.label}
             classNames={{
-              wrapper: isChanged ? "border-warning-300" : ""
+              base: item.section === 'invitation' ? "" : "lg:ms-7",
+              wrapper: `h-[22px] w-11 px-0.5 ${isChanged ? "border-warning-300" : ""}`,
+              thumb: "size-[18px] group-data-[selected=true]:ms-[22px]"
             }}
           />
         );
@@ -864,20 +888,19 @@ export default function ConfigPage() {
   }
 
   return (
-      <div className="settings-page p-4 lg:p-6 max-w-[1600px] mx-auto space-y-4">
+      <div className="settings-page w-full p-4 space-y-3.5">
         {CONFIG_SECTIONS.map((section) => {
           const items = CONFIG_ITEMS.filter(item => item.section === section.key);
           const visibleItems = items.filter(shouldShowItem);
           if (visibleItems.length === 0) return null;
           const sectionHasChanges = visibleItems.some(item => configs[item.key] !== originalConfigs[item.key]);
-          const isTransparentUrl = (item: ConfigItem) => item.key === 'transparent_theme_landscape_url' || item.key === 'transparent_theme_portrait_url';
           const nodeResetTime = items.find(item => item.key === 'node_traffic_reset_time');
 
           // 一行配置：左边标签（有说明的带问号提示），右边控件；多行文本框独占整行，不显示左侧标签
           const renderRow = (item: ConfigItem, pairedItem?: ConfigItem) => item.type === 'textarea' ? (
-            <div key={item.key} className="py-1">{renderConfigItem(item)}</div>
+            <div key={item.key} className="pt-[7px]">{renderConfigItem(item)}</div>
           ) : (
-            <div key={item.key} className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-1.5 items-center py-1.5">
+            <div key={item.key} className="grid grid-cols-1 lg:grid-cols-2 gap-x-0 gap-y-1.5 items-center py-[7px]">
               <div>
                 {pairedItem ? (
                   <span className="text-sm font-semibold text-foreground">流量重置</span>
@@ -912,12 +935,12 @@ export default function ConfigPage() {
                   </Select>
                 </div>
               ) : (
-                <div className="w-full">{renderConfigItem(item)}</div>
+                <div className="flex w-full min-w-0">{renderConfigItem(item)}</div>
               )}
               {pairedItem && (
                 <div className="lg:col-span-2">
                   <Collapse isOpen={showCustomNodeReset}>
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-1.5 items-center pt-2">
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-0 gap-y-1.5 items-center pt-2">
                       <span className="text-sm font-semibold text-foreground">节点流量重置</span>
                       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-start gap-2">
                         {renderConfigItem(item)}
@@ -932,69 +955,84 @@ export default function ConfigPage() {
 
           return (
             <Card key={section.key} className={section.key === 'payment' ? 'settings-panel management-page' : 'settings-panel'}>
-              <CardHeader className="px-5 py-4 border-b border-default-100">
+              <CardHeader className="min-h-14 px-4 sm:px-6 py-3 border-b border-default-200">
                 <h2 className="text-sm font-semibold text-foreground">{section.title}</h2>
               </CardHeader>
-              <CardBody className="px-5 py-4 gap-0">
+              <CardBody className="px-4 sm:px-6 py-4 sm:pb-6 gap-0">
                 {section.key === 'payment' ? (
                   <>
-                    <div className="dialog-form payment-channel-form grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-1.5 items-center py-1.5">
+                    <div className="dialog-form payment-channel-form grid grid-cols-1 lg:grid-cols-2 gap-y-1.5 items-center py-[7px]">
                       <div><HelpTooltip content="订单金额低于该数值时不允许创建支付订单，单位为元"><span className="text-sm font-semibold text-foreground">最小充值金额</span></HelpTooltip></div>
                       <UnitField unit="元">
                         <Input aria-label="最小充值金额" size="sm" autoComplete="off" variant="bordered" value={configs.payment_min_amount || ''} onValueChange={(value) => handleConfigChange('payment_min_amount', value)} placeholder="10.00" />
                       </UnitField>
                     </div>
-                    <div className="flex flex-wrap gap-3 py-2">
-                      <Button size="sm" variant="bordered" onPress={addPaymentChannel} startContent={<FileAddOutlined />}>添加支付渠道</Button>
-                      <Button size="sm" variant="bordered" onPress={openPaymentJson} startContent={<EditOutlined />}>编辑支付设置 JSON</Button>
+                    <div className="flex flex-wrap gap-3.5 pt-[7px] pb-3.5">
+                      <Button size="sm" className="h-8 rounded-md border px-4 text-sm" variant="bordered" onPress={addPaymentChannel} startContent={<FileAddOutlined />}>添加支付渠道</Button>
+                      <Button size="sm" className="h-8 rounded-md border px-4 text-sm" variant="bordered" onPress={openPaymentJson} startContent={<EditOutlined />}>编辑支付设置 JSON</Button>
                     </div>
-                    <RowReorder items={paymentChannels} onMove={movePaymentChannel} disabled={paymentChannels.length < 2 || isPaymentJsonOpen || savingSection === 'payment'}>
-                      <Table removeWrapper isKeyboardNavigationDisabled aria-label="支付渠道列表" classNames={{ base: "w-full", th: "management-table-heading px-4", td: "management-table-cell px-4", table: "w-full" }}>
-                        <TableHeader>
-                          <TableColumn className="w-[16%]">排序</TableColumn>
-                          <TableColumn className="w-[17%]">类型</TableColumn>
-                          <TableColumn className="w-[16%]">名称</TableColumn>
-                          <TableColumn className="w-[23%]">是否启用</TableColumn>
-                          <TableColumn className="w-[28%]">操作</TableColumn>
-                        </TableHeader>
-                        <TableBody emptyContent={<EmptyState text="暂无支付渠道" />}>
-                          {paymentChannels.map(channel => (
-                            <TableRow key={channel.id}>
-                              <TableCell><RowReorderHandle id={channel.id} name={channel.name} /></TableCell>
-                              <TableCell>{PAYMENT_TYPES.some(type => type.value === channel.type) ? channel.type : `${channel.type}（暂不支持）`}</TableCell>
-                              <TableCell className="max-w-60 truncate" title={channel.name}>{channel.name || '未命名渠道'}</TableCell>
-                              <TableCell>{channel.enabled ? 'True' : 'False'}</TableCell>
-                              <TableCell>
-                                <div className="flex items-center gap-2">
-                                  <Button isIconOnly size="sm" variant="bordered" aria-label={`编辑 ${channel.name}`} title="编辑" onPress={() => openChannelConfig(channel)}><EditOutlined /></Button>
-                                  <Button isIconOnly size="sm" variant="bordered" aria-label={`删除 ${channel.name}`} title="删除" onPress={() => setChannelToDelete(channel)}><DeleteOutlined /></Button>
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </RowReorder>
+                    <div className="settings-table-scroll">
+                      <RowReorder items={paymentChannels} onMove={movePaymentChannel} disabled={paymentChannels.length < 2 || isPaymentJsonOpen || savingSection === 'payment'}>
+                        <Table removeWrapper isKeyboardNavigationDisabled aria-label="支付渠道列表" classNames={{ base: "w-full", th: "management-table-heading px-4", td: "management-table-cell px-4", table: "w-full table-fixed", emptyWrapper: "h-[166px] p-0" }}>
+                          <TableHeader>
+                            <TableColumn className="w-[18.25%]">排序</TableColumn>
+                            <TableColumn className="w-[18.25%]">类型</TableColumn>
+                            <TableColumn className="w-[18.25%]">名称</TableColumn>
+                            <TableColumn className="w-[27%]">是否启用</TableColumn>
+                            <TableColumn className="w-[18.25%]">操作</TableColumn>
+                          </TableHeader>
+                          <TableBody emptyContent={<EmptyState className="py-0" />}>
+                            {paymentChannels.map(channel => (
+                              <TableRow key={channel.id}>
+                                <TableCell><RowReorderHandle id={channel.id} name={channel.name} /></TableCell>
+                                <TableCell>{PAYMENT_TYPES.some(type => type.value === channel.type) ? channel.type : `${channel.type}（暂不支持）`}</TableCell>
+                                <TableCell className="max-w-60 truncate" title={channel.name}>{channel.name || '未命名渠道'}</TableCell>
+                                <TableCell>{channel.enabled ? 'True' : 'False'}</TableCell>
+                                <TableCell>
+                                  <div className="flex items-center gap-2">
+                                    <Button isIconOnly size="sm" variant="bordered" aria-label={`编辑 ${channel.name}`} title="编辑" onPress={() => openChannelConfig(channel)}><EditOutlined /></Button>
+                                    <Button isIconOnly size="sm" variant="bordered" aria-label={`删除 ${channel.name}`} title="删除" onPress={() => setChannelToDelete(channel)}><DeleteOutlined /></Button>
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </RowReorder>
+                    </div>
+                  </>
+                ) : section.key === 'invitation' ? (
+                  <>
+                    {items.map(item => item.type === 'select' ? renderRow(item) : item.type === 'switch' ? (
+                      <div key={item.key} className="flex items-center justify-between gap-3 py-[7px] text-sm font-semibold">
+                        {item.description ? <HelpTooltip content={item.description}>{item.label}</HelpTooltip> : item.label}
+                        {renderConfigItem(item)}
+                      </div>
+                    ) : (
+                      <Input key={item.key} label={item.label} labelPlacement="outside-top" size="sm" variant="bordered"
+                        className="pt-[7px]" inputMode="decimal" endContent="%"
+                        value={configs[item.key] ?? '0'} onValueChange={value => handleConfigChange(item.key, value)} />
+                    ))}
                   </>
                 ) : (
                   <>
                     {items.filter(item => item.type !== 'paymentChannels').map(item => {
                       if (item === nodeResetTime) return null;
                       if (item.key === 'node_traffic_reset_day') return renderRow(item, nodeResetTime);
-                      const transparentUrl = isTransparentUrl(item);
-                      if (!item.dependsOn && !transparentUrl) return renderRow(item);
+                      if (!item.dependsOn) return renderRow(item);
                       return (
-                        <Collapse key={item.key} isOpen={shouldShowItem(item) && (!transparentUrl || showTransparentUrls)}>
+                        <Collapse key={item.key} isOpen={shouldShowItem(item)}>
                           {renderRow(item)}
                         </Collapse>
                       );
                     })}
                   </>
                 )}
-                <div className="flex justify-end pt-3">
+                <div className={section.key === 'basic' ? "flex justify-end pt-[7px]" : "flex justify-end pt-3.5"}>
                   <Button
                     size="sm"
                     color="primary"
+                    className="h-8 min-w-16 rounded-md"
                     onPress={() => handleSave(section.key)}
                     isLoading={savingSection === section.key}
                     isDisabled={!sectionHasChanges || savingSection !== null}

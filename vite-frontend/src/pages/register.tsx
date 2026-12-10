@@ -6,8 +6,9 @@ import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import toast from 'react-hot-toast';
 import DefaultLayout from "@/layouts/default";
+import { inviteRegistrationPolicy } from "@/utils/invite-registration";
 import { register } from "@/api";
-import { getCachedConfigSync, getCachedConfigs } from "@/config/site";
+import { getCachedConfigSync, fetchSiteConfigs } from "@/config/site";
 import { UserIcon, LockIcon, TicketIcon, EyeIcon, EyeOffIcon } from "@/components/icons";
 
 interface RegisterForm {
@@ -15,6 +16,7 @@ interface RegisterForm {
   password: string;
   confirmPassword: string;
   inviteCode: string;
+  telegramBindCode: string;
 }
 
 export default function RegisterPage() {
@@ -23,6 +25,7 @@ export default function RegisterPage() {
     password: "",
     confirmPassword: "",
     inviteCode: "",
+    telegramBindCode: "",
   });
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Partial<RegisterForm>>({});
@@ -30,19 +33,18 @@ export default function RegisterPage() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   // disabled-不显示邀请码；optional-显示但选填；required-显示且必填
   const [invitePolicy, setInvitePolicy] = useState<'disabled' | 'optional' | 'required'>(() => {
-    const cached = getCachedConfigSync('invite_register_policy');
-    return cached === 'optional' || cached === 'required' ? cached : 'disabled';
+    return inviteRegistrationPolicy(getCachedConfigSync('invite_register_policy'), getCachedConfigSync('invite_enabled'));
   });
+  const [requireTelegram, setRequireTelegram] = useState(getCachedConfigSync('invite_require_telegram') === 'true');
+  const [bot, setBot] = useState(getCachedConfigSync('telegram_bot_username') || '');
+  const verifyTelegram = requireTelegram && invitePolicy !== 'disabled' && !!form.inviteCode.trim();
   const navigate = useNavigate();
 
   useEffect(() => {
-    getCachedConfigs().then((configs) => {
-      const policy = configs.invite_register_policy;
-      if (policy === 'optional' || policy === 'required') {
-        setInvitePolicy(policy);
-      } else if (policy === 'disabled') {
-        setInvitePolicy('disabled');
-      }
+    fetchSiteConfigs(true).then((configs) => {
+      setRequireTelegram(configs.invite_require_telegram === 'true');
+      setBot(configs.telegram_bot_username || '');
+      setInvitePolicy(inviteRegistrationPolicy(configs.invite_register_policy, configs.invite_enabled));
     }).catch(() => {});
   }, []);
 
@@ -71,6 +73,7 @@ export default function RegisterPage() {
       newErrors.inviteCode = '请输入邀请码';
     }
 
+    if (verifyTelegram && !form.telegramBindCode.trim()) newErrors.telegramBindCode = '请输入 Telegram 验证码';
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -91,6 +94,7 @@ export default function RegisterPage() {
         username: form.username.trim(),
         password: form.password,
         confirmPassword: form.confirmPassword,
+        telegramBindCode: verifyTelegram ? form.telegramBindCode.trim() : undefined,
         inviteCode: invitePolicy !== 'disabled' ? form.inviteCode.trim() : undefined,
       });
 
@@ -201,6 +205,20 @@ export default function RegisterPage() {
                     isRequired={invitePolicy === 'required'}
                     startContent={<TicketIcon className="w-4 h-4 text-gray-400 dark:text-gray-300 flex-shrink-0" />}
                   />
+                )}
+
+                {verifyTelegram && (
+                  <div className="space-y-1">
+                    <Input label="Telegram 验证码" size="sm" variant="bordered" autoComplete="one-time-code"
+                      value={form.telegramBindCode} onValueChange={value => handleInputChange('telegramBindCode', value)}
+                      onKeyDown={handleKeyPress} isRequired isDisabled={loading}
+                      isInvalid={!!errors.telegramBindCode} errorMessage={errors.telegramBindCode} />
+                    <div className="text-xs text-default-500">
+                      {/^[a-zA-Z0-9_]+$/.test(bot)
+                        ? <a className="text-primary" href={`https://t.me/${bot}?start=invite`} target="_blank" rel="noreferrer">向 @{bot} 领取验证码</a>
+                        : '在站点 Telegram 机器人的私聊中发送 /invite 领取'}
+                    </div>
+                  </div>
                 )}
 
                 <div className="flex items-center gap-3.5">

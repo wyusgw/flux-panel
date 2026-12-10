@@ -30,16 +30,20 @@ import RefreshButton from "@/components/refresh-button";
 
 interface InviteCodeItem {
   id: number;
+  status: number;
+  inviterId?: number;
   code: string;
   usesRemaining: number;
 }
 
 interface BatchForm {
+  inviterId: string;
   usesRemaining: number;
   codesText: string;
 }
 
 const DEFAULT_FORM: BatchForm = {
+  inviterId: '',
   usesRemaining: 1,
   codesText: ''
 };
@@ -89,6 +93,7 @@ export default function InviteCodePage() {
 
   const validateForm = (): boolean => {
     const newErrors: { [key: string]: string } = {};
+    if (form.inviterId && (!/^[1-9]\d*$/.test(form.inviterId) || !Number.isSafeInteger(Number(form.inviterId)))) newErrors.inviterId = '请输入有效的邀请人 ID';
     if (form.usesRemaining < 1) newErrors.usesRemaining = '可用次数至少为1';
     if (!form.codesText.trim()) newErrors.codesText = '请输入邀请代码';
     const longLine = form.codesText.split('\n').findIndex(line => Array.from(line.trim()).length > 100);
@@ -110,6 +115,7 @@ export default function InviteCodePage() {
     try {
       const res = await batchCreateInviteCodes({
         usesRemaining: form.usesRemaining,
+        inviterId: form.inviterId ? Number(form.inviterId) : undefined,
         codes: codesList
       });
       if (res.code === 0) {
@@ -174,7 +180,7 @@ export default function InviteCodePage() {
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
       <Card className="management-table-card max-w-[1600px] mx-auto">
         <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
-          <h1 className="text-base font-semibold text-foreground"><HelpTooltip content="配合「站点设置 → 邀请码注册策略」使用：设为「可选填写」或「仅邀请码注册」后，这里生成的代码才会在注册页生效">邀请码管理</HelpTooltip></h1>
+          <h1 className="text-base font-semibold text-foreground"><HelpTooltip content="配合「站点设置 → 邀请设置 → 邀请注册策略」使用：设为「可选填写」或「仅邀请码注册」后，这里生成的代码才会在注册页生效">邀请码管理</HelpTooltip></h1>
         </CardHeader>
         <CardBody className="p-4 space-y-3">
           <div className="flex flex-wrap items-center gap-3.5">
@@ -186,6 +192,7 @@ export default function InviteCodePage() {
             <Table removeWrapper aria-label="邀请码列表" classNames={{ base: "w-full", table: "w-full min-w-[500px] table-fixed", th: "management-table-heading", td: "management-table-cell" }}>
               <TableHeader>
                 <TableColumn>代码</TableColumn>
+                <TableColumn className="w-32">邀请人 ID</TableColumn>
                 <TableColumn className="w-32">剩余次数</TableColumn>
                 <TableColumn align="end" className="w-28 text-right">操作</TableColumn>
               </TableHeader>
@@ -202,8 +209,11 @@ export default function InviteCodePage() {
                       </button>
                     </TableCell>
                     <TableCell>
-                      <Chip color={code.usesRemaining > 0 ? 'success' : 'default'} size="sm" variant="light">
-                        {code.usesRemaining}
+                      {code.inviterId ?? '—'}
+                    </TableCell>
+                    <TableCell>
+                      <Chip color={code.status === 1 && code.usesRemaining > 0 ? 'success' : 'default'} size="sm" variant="light">
+                        {code.status === 1 ? code.usesRemaining : '已停用'}
                       </Chip>
                     </TableCell>
                     <TableCell>
@@ -242,6 +252,10 @@ export default function InviteCodePage() {
                     variant="bordered"
                   />
 
+                  <Input size="sm" variant="bordered" labelPlacement="outside-top"
+                    label="邀请人用户 ID（选填）" description="留空时仅用于注册，不产生返佣。"
+                    value={form.inviterId} onValueChange={inviterId => setForm(prev => ({ ...prev, inviterId }))}
+                    isInvalid={!!errors.inviterId} errorMessage={errors.inviterId} />
                   <Textarea labelPlacement="outside-top" autoComplete="off"
                     size="sm"
                     label="邀请代码"

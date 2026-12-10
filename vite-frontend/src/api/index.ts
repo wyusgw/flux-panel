@@ -20,7 +20,7 @@ export interface LoginResponse {
 }
 
 export const login = (data: LoginData) => Network.post<LoginResponse>("/user/login", data);
-export const register = (data: { username: string; password: string; confirmPassword: string; inviteCode?: string }) => Network.post("/user/register", data);
+export const register = (data: { username: string; password: string; confirmPassword: string; inviteCode?: string; telegramBindCode?: string }) => Network.post("/user/register", data);
 
 // 用户CRUD操作 - 全部使用POST请求
 export const createUser = (data: any) => Network.post("/user/create", data);
@@ -128,7 +128,7 @@ export const getRedeemCodeList = () => Network.post("/redeemCode/list");
 export const deleteRedeemCode = (id: number) => Network.post("/redeemCode/delete", { id });
 
 // 邀请码（注册码）相关操作 - 全部使用POST请求
-export const batchCreateInviteCodes = (data: { usesRemaining: number; codes: string[] }) => Network.post("/inviteCode/batchCreate", data);
+export const batchCreateInviteCodes = (data: { inviterId?: number; usesRemaining: number; codes: string[] }) => Network.post("/inviteCode/batchCreate", data);
 export const getInviteCodeList = () => Network.post("/inviteCode/list");
 export const deleteInviteCode = (id: number) => Network.post("/inviteCode/delete", { id });
 

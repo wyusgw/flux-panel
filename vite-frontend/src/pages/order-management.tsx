@@ -67,6 +67,8 @@ const getTypeText = (type: string): string => {
       return '钱包充值';
     case 'manual':
       return '手动记账';
+    case 'invite_commission':
+      return '邀请返佣';
     case 'redeem_balance':
       return '兑换余额';
     default:
@@ -195,7 +197,7 @@ export default function OrderManagementPage() {
 
   // 已支付的充值订单不能再改（余额不会退回）；已取消的要先改回待支付，才能标记已支付并加值
   const statusDisabledKeys = (order: OrderItem) => {
-    if (order.type === 'recharge' && order.orderStatus === 1) return STATUS_OPTIONS.map((opt) => String(opt.status));
+    if (order.type === 'invite_commission' || (order.type === 'recharge' && order.orderStatus === 1)) return STATUS_OPTIONS.map((opt) => String(opt.status));
     if (order.type === 'recharge' && order.orderStatus === 2) return ['2', '1'];
     return [String(order.orderStatus)];
   };
@@ -311,7 +313,7 @@ export default function OrderManagementPage() {
                               variant="light"
                               className="cursor-pointer"
                             >
-                              {status.text}
+                              {order.type === 'invite_commission' && order.orderStatus === 0 ? '待入账' : status.text}
                             </Chip>
                           </DropdownTrigger>
                           <DropdownMenu

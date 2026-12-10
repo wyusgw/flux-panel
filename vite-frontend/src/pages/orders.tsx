@@ -46,6 +46,8 @@ const getTypeText = (type: string): string => {
       return '钱包充值';
     case 'manual':
       return '手动记账';
+    case 'invite_commission':
+      return '邀请返佣';
     case 'redeem_balance':
       return '兑换余额';
     default:
@@ -184,7 +186,7 @@ export default function OrdersPage() {
                       <TableCell>{order.amount} 元</TableCell>
                       <TableCell>{getTypeText(order.type)}</TableCell>
                       <TableCell>
-                        <Chip color={status.color} size="sm" variant="light">{status.text}</Chip>
+                        <Chip color={status.color} size="sm" variant="light">{order.type === 'invite_commission' && order.orderStatus === 0 ? '待入账' : status.text}</Chip>
                       </TableCell>
                       <TableCell>
                         {order.type === 'recharge' && order.orderStatus === 0 ? (

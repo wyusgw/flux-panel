@@ -154,7 +154,7 @@ export default function H5Layout({
                     className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-gray-700 dark:text-gray-300 active:bg-gray-100 dark:active:bg-gray-800 transition-colors"
                   >
                     <span>管理</span>
-                    <DownOutlined className={`w-2.5 h-2.5 text-gray-400 transition-transform duration-[360ms] ease-[cubic-bezier(0.22,0.8,0.24,1)] ${manageOpen ? 'rotate-180' : ''}`} />
+                    <DownOutlined className="w-2.5 h-2.5 text-gray-400" />
                   </button>
                   <div className={`nav-collapse${manageOpen ? ' is-open' : ''}`}>
                     <div>

@@ -1,4 +1,4 @@
-import { MenuOutlined, UpOutlined } from "@/components/ant-icons";
+import { DownOutlined, MenuOutlined } from "@/components/ant-icons";
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from "@heroui/button";
@@ -339,7 +339,7 @@ export default function AdminLayout({
                   className="w-full flex items-center justify-between gap-3 px-6 h-11 text-left text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/[0.04] transition-colors"
                 >
                   <span>管理</span>
-                  <UpOutlined className={`w-2.5 h-2.5 transition-transform duration-[360ms] ease-[cubic-bezier(0.22,0.8,0.24,1)] ${managementMenuOpen ? '' : 'rotate-180'}`} />
+                  <DownOutlined className="w-2.5 h-2.5" />
                 </button>
 
                 <div className={`nav-collapse${managementMenuOpen ? ' is-open' : ''}`}>

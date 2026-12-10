@@ -2459,7 +2459,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                         onClick={() => setAdvancedOpen(open => !open)}
                         className="flex min-h-[46px] w-full cursor-pointer items-center gap-2 bg-default-100 px-4 text-left text-sm font-medium focus-visible:outline-offset-[-3px]"
                       >
-                        <RightOutlined aria-hidden="true" className="collapse-chevron size-3 shrink-0" />
+                        <RightOutlined aria-hidden="true" className="size-3 shrink-0" />
                         高级选项
                       </button>
                       <Collapse id={advancedPanelId} isOpen={advancedOpen}>
@@ -2824,7 +2824,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                     <div className="rounded-md border border-default-300 overflow-hidden">
                       <button type="button" aria-expanded={importJsonOpen} aria-controls={importJsonPanelId} onClick={() => setImportJsonOpen(open => !open)}
                         className="flex w-full cursor-pointer items-center gap-2 bg-default-100 px-4 py-2.5 text-left text-sm font-semibold text-foreground focus-visible:outline-offset-[-3px]">
-                        <RightOutlined aria-hidden="true" className="collapse-chevron size-3 shrink-0" />
+                        <RightOutlined aria-hidden="true" className="size-3 shrink-0" />
                         JSON 设置
                       </button>
                       <Collapse id={importJsonPanelId} isOpen={importJsonOpen}>

@@ -9,6 +9,7 @@ export function Select<T extends object>({ popoverProps, disableAnimation, ...pr
   const reducedMotion = useReducedMotion();
   return (
     <HeroSelect
+      disableSelectorIconRotation
       {...props}
       disableAnimation={reducedMotion || disableAnimation}
       popoverProps={{ ...popoverProps, motionProps: { variants: menuVariants, ...popoverProps?.motionProps } }}

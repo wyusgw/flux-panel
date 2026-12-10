@@ -14,6 +14,7 @@ import { Spinner } from "@heroui/spinner";
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import toast from 'react-hot-toast';
 
+import { menuVariants } from '@/components/menu-motion';
 import { Collapse } from '@/components/collapse';
 import { EmptyState } from '@/components/empty-state';
 import { showInfoDialog } from '@/components/error-dialog';
@@ -193,14 +194,13 @@ const GroupMultiSelect = ({
           open ? <SearchOutlined className="w-4 h-4 text-default-400 flex-shrink-0" /> : <DownOutlined className="w-4 h-4 text-default-400 flex-shrink-0" />
         }
       />
-      {/* 下拉列表展开 / 收起时淡入淡出并轻微下滑，和展开面板同一条曲线 */}
       <AnimatePresence>
         {open && (
           <motion.div
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: reduceMotion ? 0 : 0.16, ease: [0.22, 0.8, 0.24, 1] }}
+            initial={reduceMotion ? false : "initial"}
+            animate="enter"
+            exit={reduceMotion ? { opacity: 0, transition: { duration: 0 } } : "exit"}
+            variants={menuVariants}
             className="absolute z-50 left-0 right-0 mt-1 max-h-48 overflow-y-auto rounded-medium border-1 border-default-200 bg-content1 shadow-medium p-1"
           >
             {filtered.length === 0 ? (
@@ -830,7 +830,7 @@ export default function AccountCenterPage() {
                 // 分隔线放在展开内容里跟着一起过渡；下圆角展开时立即去掉，收起时等高度收完再恢复
                 className={`flex w-full items-center gap-2.5 rounded-t-medium bg-default-100 px-4 py-3 text-left text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary transition-[border-radius] duration-0 ${pushChannelOpen ? 'rounded-b-none' : 'rounded-b-medium delay-300'}`}
               >
-                <RightOutlined className={`w-4 h-4 flex-shrink-0 transition-transform duration-[320ms] ease-[cubic-bezier(0.22,0.8,0.24,1)] motion-reduce:transition-none ${pushChannelOpen ? 'rotate-90' : ''}`} />
+                <RightOutlined className="w-4 h-4 flex-shrink-0" />
                 <span>通道: Telegram</span>
               </button>
               <Collapse isOpen={pushChannelOpen}>

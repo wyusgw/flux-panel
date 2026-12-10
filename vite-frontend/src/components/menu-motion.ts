@@ -1,18 +1,17 @@
 import type { Variants } from "framer-motion";
 
 export const menuVariants: Variants = {
-  initial: { opacity: 0, scale: 0.975 },
+  initial: { opacity: 0, scale: 0.985 },
   enter: {
     opacity: 1,
     scale: 1,
     transition: {
-      scale: { type: "tween", duration: 0.26, ease: [0.22, 0.68, 0.18, 1] },
-      opacity: { duration: 0.18, ease: "easeInOut" },
+      type: "tween", duration: 0.24, ease: [0.32, 0, 0.24, 1],
     },
   },
   exit: {
     opacity: 0,
     scale: 0.985,
-    transition: { type: "tween", duration: 0.16, ease: "easeInOut" },
+    transition: { type: "tween", duration: 0.18, ease: "easeInOut" },
   },
 };

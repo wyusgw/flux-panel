@@ -105,12 +105,13 @@ export default function HomePage() {
 
         <Accordion
           variant="bordered"
+          disableIndicatorAnimation
           selectionMode="multiple"
           className="home-inner-card home-accordion"
           itemClasses={{
             trigger: 'flex-row-reverse gap-3 px-4 py-3',
             title: 'text-sm',
-            indicator: 'rotate-180 data-[open=true]:rotate-[-90deg]',
+            indicator: 'rotate-180',
             content: 'px-4 pt-0 pb-3',
           }}
         >

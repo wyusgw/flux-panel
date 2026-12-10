@@ -78,7 +78,7 @@ export function CopyableCommand({
             aria-controls={panelId}
             onClick={() => setIsOpen(open => !open)}
           >
-            <RightOutlined aria-hidden="true" className="collapse-chevron size-3 shrink-0" />
+            <RightOutlined aria-hidden="true" className="size-3 shrink-0" />
             <span className="min-w-0 wrap-anywhere">{label}</span>
           </button>
           {!isSection && copyButton}

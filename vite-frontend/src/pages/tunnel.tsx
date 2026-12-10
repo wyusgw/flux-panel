@@ -799,7 +799,7 @@ export default function TunnelPage() {
                         onClick={() => setAdvancedOpen(open => !open)}
                         className="flex min-h-[46px] w-full cursor-pointer items-center gap-2 bg-default-100 px-4 text-left text-sm font-medium focus-visible:outline-offset-[-3px]"
                       >
-                        <RightOutlined aria-hidden="true" className="collapse-chevron size-3 shrink-0" />
+                        <RightOutlined aria-hidden="true" className="size-3 shrink-0" />
                         高级选项
                       </button>
                       <Collapse id="tunnel-advanced-options" isOpen={advancedOpen}>

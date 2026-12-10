@@ -5,6 +5,7 @@ import { DeleteOutlined, EditOutlined, FileAddOutlined, RightOutlined } from "@/
 import { Collapse } from "@/components/collapse";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
+import { StepNumberInput } from "@/components/step-number-input";
 import { arrayMove } from '@dnd-kit/sortable';
 import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -27,19 +28,21 @@ import { FieldLabel, UnitField } from '@/components/form-field';
 import { EmptyState } from "@/components/empty-state";
 import { ToastWarningIcon } from '@/components/toast-icons';
 
-interface ConfigItem {
+type ConfigItem = {
   key: string;
   section: 'basic' | 'announcement' | 'advanced' | 'payment' | 'invitation';
   label: string;
   placeholder?: string;
   description?: string;
-  type: 'input' | 'switch' | 'select' | 'textarea' | 'time' | 'paymentChannels' | 'readonly';
   options?: { label: string; value: string; description?: string }[];
   dependsOn?: string; // 依赖的配置项key
   dependsValue?: string; // 依赖的配置项值
   secret?: boolean; // 密钥类输入框：以密码形式显示
   defaultValue?: string; // 没配置过（或配置值无效）时按这个值处理；下拉框会据此显示默认选中项，依赖它的项也据此判断显示
-}
+} & (
+  | { type: 'positiveInteger'; max: number }
+  | { type: 'input' | 'switch' | 'select' | 'textarea' | 'time' | 'paymentChannels' | 'readonly' }
+);
 
 interface PaymentChannel {
   id: string;
@@ -394,7 +397,8 @@ const CONFIG_ITEMS: ConfigItem[] = [
     label: '报错日志保留天数',
     placeholder: '7',
     description: '队列监控中的报错日志超过该天数后由定时任务自动删除，留空则按 7 天处理',
-    type: 'input'
+    type: 'positiveInteger',
+    max: 2147483647
   },
   {
     key: 'node_traffic_reset_day',
@@ -416,7 +420,8 @@ const CONFIG_ITEMS: ConfigItem[] = [
     label: '诊断连接次数',
     placeholder: '4',
     description: '转发、隧道诊断时每段做几次 TCP 连接（结果卡片里显示的就是这一次的结果），范围 1-30，次数越多耗时越长，留空则按 4 次处理',
-    type: 'input'
+    type: 'positiveInteger',
+    max: 30
   },
   {
     key: 'site_announcement',
@@ -682,6 +687,13 @@ export default function ConfigPage() {
       .filter(key => key in configs && configs[key] !== originalConfigs[key]);
     const configsToSave = Object.fromEntries(changedKeys.map(key => [key, configs[key]]));
 
+    for (const item of CONFIG_ITEMS) {
+      const value = configsToSave[item.key];
+      if (item.type === 'positiveInteger' && value && (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > item.max)) {
+        toast.error(`${item.label}须为 1 至 ${item.max} 之间的整数`);
+        return;
+      }
+    }
     const percent = configsToSave.invite_commission_percent;
     if (percent !== undefined && (!/^\d{1,3}(?:\.\d{1,2})?$/.test(percent) || Number(percent) > 100)) {
       toast.error('返佣比例须在 0 至 100 之间，最多两位小数');
@@ -751,6 +763,13 @@ export default function ConfigPage() {
     const isChanged = configs[item.key] !== originalConfigs[item.key];
     
     switch (item.type) {
+      case 'positiveInteger':
+        return (
+          <StepNumberInput aria-label={item.label} size="sm" variant="bordered"
+            min={1} max={item.max} step={1} placeholder={item.placeholder}
+            classNames={{ input: "text-sm", inputWrapper: isChanged ? "border-warning-300 data-[hover=true]:border-warning-400" : "" }}
+            value={configs[item.key] ?? ''} onValueChange={value => handleConfigChange(item.key, value)} />
+        );
       case 'input':
         return (
           <Input autoComplete="off" aria-label={item.label}
@@ -1009,8 +1028,8 @@ export default function ConfigPage() {
                         {renderConfigItem(item)}
                       </div>
                     ) : (
-                      <Input key={item.key} label={item.label} labelPlacement="outside-top" size="sm" variant="bordered"
-                        className="pt-[7px]" inputMode="decimal" endContent="%"
+                      <StepNumberInput key={item.key} label={item.label} labelPlacement="outside-top" size="sm" variant="bordered"
+                        className="pt-[7px]" inputMode="decimal" min={0} max={100} step={0.01} unit="%"
                         value={configs[item.key] ?? '0'} onValueChange={value => handleConfigChange(item.key, value)} />
                     ))}
                   </>
@@ -1126,13 +1145,11 @@ export default function ConfigPage() {
                 />
                 <div>
                   <FieldLabel tip="用户充值时额外支付的手续费比例，例如 3 表示充值 100 元需付 103 元，钱包到账 100 元">费率</FieldLabel>
-                  <UnitField unit="%">
-                    <Input aria-label="费率（%）" size="sm" variant="bordered" autoComplete="off"
-                      type="number" min={0} max={100} step="any"
-                      value={configuringChannel?.config?.feeRate ?? '0.0'}
-                      onValueChange={(value) => updateChannelField('feeRate', value)}
-                    />
-                  </UnitField>
+                  <StepNumberInput aria-label="费率（%）" size="sm" variant="bordered" autoComplete="off"
+                    inputMode="decimal" min={0} max={100} step={0.01} unit="%"
+                    value={configuringChannel?.config?.feeRate ?? '0.0'}
+                    onValueChange={(value) => updateChannelField('feeRate', value)}
+                  />
                 </div>
                 {configuringChannel?.type === 'epay' && (
                   <EPayPaymentOptions selection={epayPayTypeSelection}

@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import clsx from "clsx";
 import { Input, type InputProps } from "@heroui/input";
 import { DownOutlined, UpOutlined } from "@/components/ant-icons";
 
@@ -7,7 +8,7 @@ type StepNumberInputProps = Omit<InputProps, "type" | "endContent" | "onChange" 
   onValueChange: (value: string) => void;
 };
 
-export function StepNumberInput({ label, unit, onValueChange, ...props }: StepNumberInputProps) {
+export function StepNumberInput({ label, unit, onValueChange, classNames, ...props }: StepNumberInputProps) {
   const ref = useRef<HTMLInputElement>(null);
   const fieldName = props["aria-label"] ?? (typeof label === "string" ? label : "数值");
 
@@ -22,7 +23,11 @@ export function StepNumberInput({ label, unit, onValueChange, ...props }: StepNu
 
   return (
     <Input {...props} ref={ref} label={label} type="number" onValueChange={onValueChange}
-      classNames={{ input: "step-number-input", inputWrapper: "group/stepper pr-0 overflow-hidden" }}
+      classNames={{
+        ...classNames,
+        input: clsx("step-number-input", classNames?.input),
+        inputWrapper: clsx("group/stepper pr-0 overflow-hidden", classNames?.inputWrapper),
+      }}
       endContent={
         <div className="flex h-full shrink-0 items-stretch">
           <div className="invisible grid w-6 grid-rows-2 border-l border-default-300 text-default-500 group-hover/stepper:visible">

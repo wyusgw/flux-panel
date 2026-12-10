@@ -69,6 +69,7 @@ public final class MenuPermission {
     private static final Map<String, Set<String>> ENDPOINT_PAGES = new HashMap<>();
     private static final Set<String> SITE_CONFIG_KEYS = Set.of(
             "ip", "app_name", "allow_register", "user_device_group_enabled", "invite_register_policy",
+            "invite_enabled", "invite_recurring_commission", "invite_require_telegram", "invite_commission_percent",
             "captcha_enabled", "captcha_provider", "captcha_type", "captcha_google_site_key", "captcha_google_secret_key",
             "captcha_cloudflare_site_key", "captcha_cloudflare_secret_key", "allow_looking_glass",
             "allow_private_forward_target", "looking_glass_hide_ip", "theme_policy", "transparent_theme_landscape_url",

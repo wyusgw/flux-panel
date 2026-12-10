@@ -313,6 +313,7 @@ CREATE TABLE `user` (
   `disable_reason` int(10) NOT NULL DEFAULT '0' COMMENT '停用原因：0-未停用，1-管理员禁用，2-账号到期',
   `group_id` bigint(20) DEFAULT NULL,
   `package_id` bigint(20) DEFAULT NULL,
+  `inviter_id` int DEFAULT NULL,
   `wallet_balance` decimal(20,2) NOT NULL DEFAULT '0.00',
   `auto_renew` int(10) NOT NULL DEFAULT '0',
   `telegram_chat_id` varchar(64) DEFAULT NULL,
@@ -455,7 +456,16 @@ CREATE TABLE `redeem_code` (
 -- 表的结构 `invite_code`
 --
 
+CREATE TABLE IF NOT EXISTS `invite_telegram_verification` (
+  `chat_id` varchar(32) NOT NULL PRIMARY KEY,
+  `code_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `expires_at` bigint NOT NULL,
+  UNIQUE KEY `unique_invite_telegram_hash` (`code_hash`),
+  KEY `idx_invite_telegram_expiry` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE `invite_code` (
+  `inviter_id` int DEFAULT NULL,
   `id` int(10) NOT NULL,
   `code` varchar(100) NOT NULL,
   `uses_remaining` int(10) NOT NULL DEFAULT '1',
@@ -688,6 +698,7 @@ ALTER TABLE `tunnel`
 -- 表的索引 `user`
 --
 ALTER TABLE `user`
+  ADD KEY `idx_user_inviter` (`inviter_id`),
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uk_user_login` (`user`),
   ADD UNIQUE KEY `uk_user_sub_token` (`sub_token`);
@@ -735,6 +746,7 @@ ALTER TABLE `forward_group`
 --
 ALTER TABLE `orders`
   ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_order_commission_retry` (`type`,`order_status`,`id`),
   ADD UNIQUE KEY `unique_order_no` (`order_no`),
   ADD KEY `idx_orders_user_type_id` (`user_id`,`type`,`id`),
   ADD KEY `idx_orders_type_trade_no` (`type`,`trade_no`);
@@ -750,6 +762,7 @@ ALTER TABLE `redeem_code`
 -- 表的索引 `invite_code`
 --
 ALTER TABLE `invite_code`
+  ADD KEY `idx_invite_code_inviter` (`inviter_id`),
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `unique_invite_code` (`code`);
 

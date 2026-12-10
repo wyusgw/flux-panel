@@ -2341,3 +2341,80 @@ SET @sql = (
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
+
+SET @sql = (
+    SELECT IF(NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'inviter_id'
+    ), 'ALTER TABLE `user` ADD COLUMN `inviter_id` int DEFAULT NULL', 'SELECT 1')
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (
+    SELECT IF(NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = DATABASE() AND table_name = 'invite_code' AND column_name = 'inviter_id'
+    ), 'ALTER TABLE `invite_code` ADD COLUMN `inviter_id` int DEFAULT NULL', 'SELECT 1')
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (
+    SELECT IF(NOT EXISTS (
+        SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE()
+        AND table_name = 'user' AND index_name = 'idx_user_inviter'
+    ), 'ALTER TABLE `user` ADD INDEX `idx_user_inviter` (`inviter_id`)', 'SELECT 1')
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (
+    SELECT IF(NOT EXISTS (
+        SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE()
+        AND table_name = 'invite_code' AND index_name = 'idx_invite_code_inviter'
+    ), 'ALTER TABLE `invite_code` ADD INDEX `idx_invite_code_inviter` (`inviter_id`)', 'SELECT 1')
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- Older panels stored this switch without enforcing it. Only normalize it on the first
+-- installation of registration verification. Later upgrades preserve the administrator's policy.
+SET @legacy_invite_verification = NOT EXISTS (
+    SELECT 1 FROM information_schema.tables
+    WHERE table_schema = DATABASE() AND table_name = 'invite_telegram_verification'
+);
+SET @invite_bot_configured = (
+    EXISTS (SELECT 1 FROM `config` WHERE `name` = 'telegram_enabled' AND BINARY `value` = 'true')
+    AND EXISTS (SELECT 1 FROM `config` WHERE `name` = 'telegram_bot_token' AND `value` REGEXP '[^[:space:]]')
+);
+UPDATE `config` SET `value` = 'false', `time` = UNIX_TIMESTAMP() * 1000.0
+WHERE `name` = 'invite_require_telegram' AND BINARY `value` = 'true'
+  AND @legacy_invite_verification AND NOT @invite_bot_configured;
+SELECT '旧版邀请注册尚未配置 Telegram 机器人，已关闭旧验证开关。启用机器人后可在邀请设置中重新开启。' AS migration_notice
+WHERE ROW_COUNT() > 0;
+SELECT '邀请注册要求 Telegram 验证，但机器人未配置。请在推送通知中启用机器人，或由管理员关闭邀请验证。' AS migration_notice
+WHERE NOT @legacy_invite_verification AND NOT @invite_bot_configured
+  AND EXISTS (SELECT 1 FROM `config` WHERE `name` = 'invite_require_telegram' AND BINARY `value` = 'true');
+
+CREATE TABLE IF NOT EXISTS `invite_telegram_verification` (
+  `chat_id` varchar(32) NOT NULL PRIMARY KEY,
+  `code_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `expires_at` bigint NOT NULL,
+  UNIQUE KEY `unique_invite_telegram_hash` (`code_hash`),
+  KEY `idx_invite_telegram_expiry` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+SET @sql = (
+    SELECT IF(NOT EXISTS (
+        SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE()
+        AND table_name = 'orders' AND index_name = 'idx_order_commission_retry'
+    ), 'ALTER TABLE `orders` ADD INDEX `idx_order_commission_retry` (`type`,`order_status`,`id`)', 'SELECT 1')
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;

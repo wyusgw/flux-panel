@@ -137,6 +137,22 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
             return R.err("配置数据不能为空");
         }
 
+        for (String key : java.util.List.of("invite_enabled", "invite_recurring_commission", "invite_require_telegram")) {
+            if (configMap.containsKey(key) && !("true".equals(configMap.get(key)) || "false".equals(configMap.get(key)))) {
+                return R.err("邀请设置开关必须为 true 或 false");
+            }
+        }
+        if (configMap.containsKey("invite_register_policy")
+                && !java.util.Arrays.asList("disabled", "optional", "required").contains(configMap.get("invite_register_policy"))) {
+            return R.err("邀请注册策略无效");
+        }
+        if (configMap.containsKey("invite_commission_percent")) {
+            String percent = configMap.get("invite_commission_percent");
+            if (percent == null || !percent.matches("[0-9]{1,3}(?:[.][0-9]{1,2})?")
+                    || new BigDecimal(percent).compareTo(BigDecimal.valueOf(100)) > 0) {
+                return R.err("返佣比例须在 0 至 100 之间，最多两位小数");
+            }
+        }
         String reminderError = validateTelegramReminderSettings(configMap);
         if (reminderError != null) {
             return R.err(reminderError);
@@ -165,6 +181,18 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
                     if (StringUtils.hasText(entry.getKey())) {
                         updateOrCreateConfig(entry.getKey(), configText(entry.getValue()));
                     }
+                }
+                if (configMap.containsKey("invite_register_policy")) {
+                    updateOrCreateConfig("invite_enabled", String.valueOf(!"disabled".equals(configMap.get("invite_register_policy"))));
+                }
+                if (("true".equals(configMap.get("invite_require_telegram"))
+                        || "false".equals(configMap.get("telegram_enabled"))
+                        || (configMap.containsKey("telegram_bot_token") && !StringUtils.hasText(configMap.get("telegram_bot_token"))))
+                        && "true".equals(getConfigValueInternal("invite_require_telegram"))
+                        && (!"true".equals(getConfigValueInternal("telegram_enabled"))
+                        || !StringUtils.hasText(getConfigValueInternal("telegram_bot_token")))) {
+                    status.setRollbackOnly();
+                    return R.err("强制验证需要可用的 Telegram 机器人；请先启用机器人，或关闭邀请注册的 Telegram 验证");
                 }
                 if (telegramChanged) {
                     R telegram = applyTelegramChannel(configMap, previousToken, previousUrl);

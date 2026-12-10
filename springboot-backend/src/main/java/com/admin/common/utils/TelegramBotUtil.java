@@ -24,6 +24,7 @@ public class TelegramBotUtil {
     public static class TelegramUpdate {
         public long updateId;
         public String chatId;
+        public boolean privateChat;
         public String text;
     }
 
@@ -110,6 +111,7 @@ public class TelegramBotUtil {
         if (chat == null) return null;
         TelegramUpdate u = new TelegramUpdate();
         u.updateId = update.getLongValue("update_id");
+        u.privateChat = "private".equals(chat.getString("type"));
         u.chatId = chat.getString("id");
         u.text = message.getString("text");
         return u;

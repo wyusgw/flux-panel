@@ -11,6 +11,7 @@ import com.admin.common.lang.R;
 import com.admin.common.utils.CaptchaProviderUtil;
 import com.admin.common.utils.HttpContextUtils;
 import com.admin.common.utils.JwtUtil;
+import com.admin.common.utils.InviteRegistrationPolicy;
 import com.admin.common.utils.HttpContextUtils;
 import com.admin.common.utils.LoginAttemptLimiter;
 import com.admin.common.utils.Md5Util;
@@ -125,6 +126,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     @Resource
     @Lazy
     private InviteCodeService inviteCodeService;
+
+    @Resource
+    private InviteTelegramVerification inviteVerification;
     
 
     @Resource
@@ -262,8 +266,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         }
 
         // 3.1 按邀请码注册策略校验邀请码：disabled-不校验，optional-填了才校验，required-必须填且有效
-        ViteConfig invitePolicyConfig = viteConfigService.getOne(new QueryWrapper<ViteConfig>().eq("name", "invite_register_policy"));
-        String invitePolicy = invitePolicyConfig != null ? invitePolicyConfig.getValue() : "disabled";
+        String invitePolicy = InviteRegistrationPolicy.resolve(getConfigValue("invite_register_policy"), getConfigValue("invite_enabled"));
         InviteCode inviteCode = null;
         if ("required".equals(invitePolicy)) {
             if (StringUtils.isBlank(registerDto.getInviteCode())) {
@@ -302,10 +305,17 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (inviteCode == null) {
             return this.save(user) ? R.ok("注册成功") : R.err(ERROR_CREATE_FAILED);
         }
-        Long codeId = inviteCode.getId();
+        user.setInviterId(inviteCode.getInviterId());
+        InviteCode validatedCode = inviteCode;
         return transactionTemplate.execute(status -> {
-            if (!inviteCodeService.consumeInviteCode(codeId)) {
-                return R.err("邀请码已被使用完，请重试");
+            if ("true".equals(getConfigValue("invite_require_telegram"))) {
+                String chatId = inviteVerification.consume(registerDto.getTelegramBindCode());
+                if (chatId == null) return R.err("请在 Telegram 机器人私聊中领取有效的注册验证码");
+                user.setTelegramChatId(chatId);
+            }
+            if (!inviteCodeService.consumeInviteCode(validatedCode)) {
+                status.setRollbackOnly();
+                return R.err("邀请码已失效或已用完，请重试");
             }
             if (!this.save(user)) {
                 status.setRollbackOnly();
@@ -595,6 +605,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 if (forwardService.count(new QueryWrapper<Forward>().eq("user_id", id)) > 0) {
                     return R.err("账号已停用，仍有转发未能删除");
                 }
+                inviteCodeService.update(new UpdateWrapper<InviteCode>().eq("inviter_id", id).eq("status", 1)
+                        .set("status", 0).set("updated_time", System.currentTimeMillis()));
+                this.update(new UpdateWrapper<User>().eq("inviter_id", id).set("inviter_id", null));
                 deleteUserTunnelPermissions(id);
                 statisticsFlowService.remove(new QueryWrapper<StatisticsFlow>().eq("user_id", id));
                 statisticsFlowMapper.deleteHourlyFlow(id);

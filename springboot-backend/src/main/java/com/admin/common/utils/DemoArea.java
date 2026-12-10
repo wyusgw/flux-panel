@@ -56,8 +56,7 @@ public enum DemoArea {
             return "true".equals(config.apply("user_device_group_enabled"));
         }
         if (this == INVITE_CODE) {
-            String policy = config.apply("invite_register_policy");
-            return "optional".equals(policy) || "required".equals(policy);
+            return !"disabled".equals(InviteRegistrationPolicy.resolve(config.apply("invite_register_policy"), config.apply("invite_enabled")));
         }
         return true;
     }

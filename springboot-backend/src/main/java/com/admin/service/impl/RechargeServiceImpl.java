@@ -11,6 +11,7 @@ import com.admin.entity.Order;
 import com.admin.entity.User;
 import com.admin.entity.ViteConfig;
 import com.admin.mapper.OrderMapper;
+import com.admin.service.InviteCommissionService;
 import com.admin.service.RechargeService;
 import com.admin.service.UserService;
 import com.admin.service.ViteConfigService;
@@ -89,6 +90,9 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private InviteCommissionService inviteCommissionService;
 
     @Override
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
@@ -768,6 +772,10 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         }
         BigDecimal newBalance = userService.getById(user.getId()).getWalletBalance();
 
+        if (user.getInviterId() != null) {
+            inviteCommissionService.accrue(user, order, getConfigValue("invite_commission_percent"),
+                    "true".equals(getConfigValue("invite_recurring_commission")), now);
+        }
         notificationUtil.notifyPaymentSuccess(user, order.getAmount(), newBalance);
         return true;
     }

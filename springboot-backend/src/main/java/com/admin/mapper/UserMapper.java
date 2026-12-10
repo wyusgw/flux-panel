@@ -4,6 +4,7 @@ import com.admin.entity.User;
 import com.admin.common.dto.UserPackageDto;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
 
@@ -16,6 +17,9 @@ import java.util.List;
  * @since 2025-06-03
  */
 public interface UserMapper extends BaseMapper<User> {
+
+    @Select("SELECT id FROM `user` WHERE id = #{id} FOR UPDATE")
+    Long lockInviter(@Param("id") Long id);
     
     /**
      * 查询用户隧道权限详情

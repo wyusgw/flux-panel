@@ -9,6 +9,8 @@ import com.admin.entity.ViteConfig;
 import com.admin.mapper.OrderMapper;
 import com.admin.mapper.UserMapper;
 import com.admin.service.OrderService;
+import com.admin.service.InviteCommissionService;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.admin.service.RechargeService;
 import com.admin.service.ViteConfigService;
 import com.alibaba.fastjson.JSONObject;
@@ -96,6 +98,7 @@ class RechargeConsistencyTest {
         ReflectionTestUtils.setField(gateway, "baseMapper", session.getMapper(OrderMapper.class));
         ReflectionTestUtils.setField(gateway, "userService", users);
         ReflectionTestUtils.setField(gateway, "jdbc", jdbc);
+        ReflectionTestUtils.setField(gateway, "inviteCommissionService", new InviteCommissionService(jdbc, new TransactionTemplate(transactions)));
         ReflectionTestUtils.setField(gateway, "notificationUtil", mock(NotificationUtil.class));
         var configs = mock(ViteConfigService.class);
         var channels = new ViteConfig();
@@ -109,6 +112,11 @@ class RechargeConsistencyTest {
         when(configs.getOne(any())).thenAnswer(call -> {
             QueryWrapper<?> query = call.getArgument(0);
             query.getSqlSegment();
+            if (query.getParamNameValuePairs().containsValue("invite_commission_percent")) {
+                var percent = new ViteConfig();
+                percent.setValue("10");
+                return percent;
+            }
             return query.getParamNameValuePairs().containsValue(RechargeServiceImpl.CONFIG_PAYMENT_CHANNELS) ? channels : null;
         });
         ReflectionTestUtils.setField(gateway, "viteConfigService", configs);
@@ -274,6 +282,21 @@ class RechargeConsistencyTest {
         assertThrows(IllegalStateException.class, () -> settle(duplicate, "1", "trade-1"));
         assertEquals(new BigDecimal("40.00"), balance());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM recharge_gateway_trade", Integer.class));
+    }
+
+    @Test
+    void manualCreditAndRepeatedGatewayCallbacksShareOneInviterReceipt() {
+        jdbc.update("INSERT INTO user (id,user,pwd,role_id,flow,flow_reset_time,num,created_time,status,wallet_balance) "
+                + "VALUES (6,'inviter','unused',1,1,-1,10,0,1,0)");
+        jdbc.update("UPDATE user SET inviter_id=6 WHERE id=5");
+        String first = checkout("main", FIRST_REQUEST, null).getString("orderNo");
+        long id = jdbc.queryForObject("SELECT id FROM orders WHERE order_no=?", Long.class, first);
+        assertEquals(0, recharge.markOrderPaidManually(id).getCode());
+        assertEquals("success", settle(first, "1", "trade-1"));
+        String next = checkout("other", SECOND_REQUEST, null).getString("orderNo");
+        assertEquals("success", settle(next, "2", "trade-2"));
+        assertEquals(new BigDecimal("1.00"), users.getById(6L).getWalletBalance());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE type='invite_commission'", Integer.class));
     }
 
     @Test

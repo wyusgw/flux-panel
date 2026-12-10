@@ -4,6 +4,8 @@ import com.admin.common.aop.LogAnnotation;
 import com.admin.common.annotation.RequireRole;
 import com.admin.common.dto.InviteCodeBatchDto;
 import com.admin.common.lang.R;
+import com.admin.common.interceptor.ReadOnlyInterceptor;
+import javax.servlet.http.HttpServletRequest;
 import com.admin.service.InviteCodeService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
@@ -30,7 +32,10 @@ public class InviteCodeController extends BaseController {
     @LogAnnotation
     @RequireRole
     @PostMapping("/batchCreate")
-    public R batchCreate(@Validated @RequestBody InviteCodeBatchDto dto) {
+    public R batchCreate(@Validated @RequestBody InviteCodeBatchDto dto, HttpServletRequest request) {
+        if (dto.getInviterId() != null && Boolean.TRUE.equals(request.getAttribute(ReadOnlyInterceptor.DEMO_ATTRIBUTE))) {
+            return R.err(403, "演示账号不能指定返佣邀请人");
+        }
         return inviteCodeService.batchCreate(dto);
     }
 

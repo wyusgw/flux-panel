@@ -35,9 +35,9 @@ public interface InviteCodeService extends IService<InviteCode> {
     InviteCode validateInviteCode(String code);
 
     /**
-     * 原子扣减邀请码剩余次数（注册成功后调用）
-     * @param id 邀请码ID
+     * 在注册事务内锁定邀请人并扣减邀请码剩余次数
+     * @param code 已验证的邀请码
      * @return 是否扣减成功
      */
-    boolean consumeInviteCode(Long id);
+    boolean consumeInviteCode(InviteCode code);
 }

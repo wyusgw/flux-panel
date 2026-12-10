@@ -31,6 +31,9 @@ public class TelegramPollingTask {
     private static final long BIND_CODE_TTL_MS = 10 * 60 * 1000L;
 
     @Resource
+    com.admin.service.InviteTelegramVerification inviteVerification;
+
+    @Resource
     UserService userService;
 
     @Resource
@@ -39,6 +42,7 @@ public class TelegramPollingTask {
     /** 机器人菜单命令：{命令, 说明}，与 handleUpdate 支持的指令保持一致 */
     static final List<String[]> MENU_COMMANDS = Arrays.asList(
             new String[]{"start", "开始使用"},
+            new String[]{"invite", "领取邀请注册的 Telegram 验证码"},
             new String[]{"bind", "绑定账号：/bind 绑定码"},
             new String[]{"unbind", "解除这个 Telegram 绑定的全部账号"},
             new String[]{"help", "查看可用指令"}
@@ -119,6 +123,18 @@ public class TelegramPollingTask {
     public void handleUpdate(String token, TelegramBotUtil.TelegramUpdate update) {
         if (update.text == null) return;
         String text = normalizeCommand(update.text.trim());
+
+        if (text.equals("/invite") || text.equals("/start invite")) {
+            if (!update.privateChat) {
+                TelegramBotUtil.sendMessage(token, update.chatId, "请在与机器人的私聊中领取验证码");
+            } else if ("true".equals(getConfigValue("invite_require_telegram"))) {
+                inviteVerification.issue(update.chatId, code -> TelegramBotUtil.sendMessage(token, update.chatId,
+                        "邀请注册验证码（10 分钟有效，仅供本人使用）：" + code));
+            } else {
+                TelegramBotUtil.sendMessage(token, update.chatId, "当前注册无需 Telegram 验证码");
+            }
+            return;
+        }
 
         if (text.equals("/bind")) {
             // 从菜单点选 /bind 时不带绑定码，提示用法

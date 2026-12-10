@@ -133,6 +133,9 @@ public class User extends BaseEntity {
      */
     private Long groupId;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Long inviterId;
+
     /**
      * 当前套餐ID（未购买套餐时为空）
      */

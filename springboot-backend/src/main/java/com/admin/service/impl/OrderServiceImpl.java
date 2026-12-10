@@ -668,7 +668,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             return R.err("请选择要删除的订单");
         }
         // Keep payment and wallet receipts available for callbacks and retries after removal from order lists.
-        List<String> receiptTypes = List.of(ORDER_TYPE_RECHARGE, ORDER_TYPE_PACKAGE, ORDER_TYPE_REDEEM_BALANCE);
+        List<String> receiptTypes = List.of(ORDER_TYPE_RECHARGE, ORDER_TYPE_PACKAGE, ORDER_TYPE_REDEEM_BALANCE, "invite_commission");
         boolean archived = this.update(new UpdateWrapper<Order>().in("id", ids)
                 .in("type", receiptTypes).eq("status", 1).set("status", 0));
         boolean removed = this.remove(new QueryWrapper<Order>().in("id", ids).notIn("type", receiptTypes));
@@ -687,6 +687,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             return R.err("订单不存在");
         }
 
+        if ("invite_commission".equals(order.getType())) return R.err("返佣订单由系统自动结算");
         if (ORDER_TYPE_RECHARGE.equals(order.getType())) {
             Integer current = order.getOrderStatus();
             // 已支付的充值订单不能改回：余额不会退回，之后再标记已支付或网关重发通知都会再加一次钱

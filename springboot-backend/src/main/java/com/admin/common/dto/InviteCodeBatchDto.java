@@ -15,6 +15,9 @@ public class InviteCodeBatchDto {
     @Min(value = 1, message = "可用次数至少为1")
     private Integer usesRemaining;
 
+    @Min(value = 1, message = "邀请人 ID 必须为正整数")
+    private Long inviterId;
+
     @NotEmpty(message = "邀请代码不能为空")
     private List<String> codes;
 }

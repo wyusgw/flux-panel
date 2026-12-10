@@ -27,6 +27,8 @@ public class InviteCode extends BaseEntity {
 
     private String code;
 
+    private Long inviterId;
+
     /**
      * 剩余可用次数
      */

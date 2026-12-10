@@ -23,4 +23,7 @@ public class RegisterDto {
      * 邀请码（是否必填取决于站点设置里的"邀请码注册策略" invite_register_policy）
      */
     private String inviteCode;
+
+    @lombok.ToString.Exclude
+    private String telegramBindCode;
 }

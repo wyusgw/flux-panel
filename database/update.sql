@@ -2316,3 +2316,14 @@ SET @sql = (
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
+
+-- 套餐说明
+SET @sql = (
+    SELECT IF(NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = DATABASE() AND table_name = 'package_plan' AND column_name = 'description'
+    ), 'ALTER TABLE `package_plan` ADD COLUMN `description` varchar(1000) DEFAULT NULL', 'SELECT 1')
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;

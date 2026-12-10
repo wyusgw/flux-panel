@@ -19,6 +19,7 @@ import { effectivePackageType, isDurationType, packageTypeLabel, packageDuration
 interface PackagePlanItem {
   id: number;
   name: string;
+  description?: string | null;
   type?: string;
   traffic: number;
   durationDays: number;
@@ -416,6 +417,9 @@ export default function ShopPage() {
                     <h3 className="text-sm font-semibold text-foreground">{plan.name}</h3>
                   </CardHeader>
                   <CardBody className="p-3">
+                    {plan.description?.trim() && (
+                      <p className="mb-2 whitespace-pre-line [overflow-wrap:anywhere] text-sm text-default-600">{plan.description}</p>
+                    )}
                     <div className="space-y-1.5 mb-3">
                       <div className="flex items-center gap-1.5">
                         <span className="text-tiny text-default-500">类型</span>
@@ -503,6 +507,9 @@ export default function ShopPage() {
             <p>{planToPurchase.price > 0
               ? `将从钱包余额扣除 ${planToPurchase.price} 元购买「${planToPurchase.name}」。`
               : `确认后即可免费领取「${planToPurchase.name}」。`}</p>
+            {planToPurchase.description?.trim() && (
+              <p className="max-h-[30vh] overflow-y-auto whitespace-pre-line [overflow-wrap:anywhere]">{planToPurchase.description}</p>
+            )}
             <p className="text-warning">购买后将覆盖当前套餐。</p>
           </>
         )}

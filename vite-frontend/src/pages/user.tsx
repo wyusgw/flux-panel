@@ -1,3 +1,4 @@
+import { StepNumberInput } from "@/components/step-number-input";
 import { UNLIMITED_QUOTA } from "@/utils/package-type";
 import { formatFlow } from "@/utils/format-flow";
 import { TipButton } from "@/components/tip-button";
@@ -203,7 +204,7 @@ export default function UserPage() {
     pwd: '',
     status: 1,
     flow: 0,
-    num: 0,
+    num: null,
     expTime: null,
     flowResetTime: 0,
     flowResetClock: '00:00',
@@ -380,7 +381,7 @@ export default function UserPage() {
       pwd: '',
       status: 1,
       flow: 0,
-      num: 0,
+      num: null,
       expTime: null,
       flowResetTime: 0,
       flowResetClock: '00:00',
@@ -598,6 +599,7 @@ export default function UserPage() {
     try {
       const submitData: any = {
         ...userForm,
+        num: userForm.num ?? UNLIMITED_QUOTA,
         expTime: userForm.expTime ? userForm.expTime.getTime() : null
       };
 
@@ -962,7 +964,7 @@ export default function UserPage() {
       case 'group':
         return groupNameOf(user.groupId);
       case 'num':
-        return user.num;
+        return user.num === UNLIMITED_QUOTA ? '不限' : user.num;
       case 'wallet':
         return <span className="whitespace-nowrap">{Number(user.walletBalance ?? 0)} 元</span>;
       case 'remark':
@@ -1010,17 +1012,17 @@ export default function UserPage() {
   const accountSettings = (
     <div className="space-y-4">
       <div>
-        <FieldLabel required>用户名</FieldLabel>
+        <FieldLabel>用户名</FieldLabel>
         <Input
-          aria-label="用户名" autoComplete="off" variant="bordered"
+          aria-label="用户名" aria-required="true" autoComplete="off" variant="bordered"
           value={userForm.user}
           onChange={(e) => setUserForm(prev => ({ ...prev, user: e.target.value }))}
         />
       </div>
       <div>
-        <FieldLabel required={!isEdit}>密码</FieldLabel>
+        <FieldLabel>密码</FieldLabel>
         <Input
-          aria-label="密码" autoComplete="off" variant="bordered" type="password"
+          aria-label="密码" aria-required={!isEdit} autoComplete="off" variant="bordered" type="password"
           value={userForm.pwd}
           onChange={(e) => setUserForm(prev => ({ ...prev, pwd: e.target.value }))}
           placeholder={isEdit ? '留空则不修改密码' : '请输入密码'}
@@ -1046,7 +1048,7 @@ export default function UserPage() {
       <div>
         <FieldLabel>流量重置日期</FieldLabel>
         <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
-          aria-label="流量重置日期" variant="bordered" className="w-full max-w-32"
+          aria-label="流量重置日期" variant="bordered"
           selectedKeys={[showCustomReset ? 'custom' : userForm.flowResetTime.toString()]}
           onSelectionChange={(keys) => {
             const value = Array.from(keys)[0] as string;
@@ -1213,7 +1215,6 @@ export default function UserPage() {
           </ModalHeader>
           <ModalBody className="dialog-form user-account-form py-0">
             <div className="flex flex-col gap-4">
-              {!isEdit && accountSettings}
               <div className="flex items-center justify-between">
                 <FieldLabel tip="封禁后该用户无法登录与使用转发功能">封禁</FieldLabel>
                 <Switch
@@ -1250,6 +1251,8 @@ export default function UserPage() {
                 </Collapse>
               </div>
 
+              {!isEdit && accountSettings}
+
               <div>
                 <FieldLabel>用户组</FieldLabel>
                 <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
@@ -1283,12 +1286,11 @@ export default function UserPage() {
               <div>
                 <FieldLabel tip="0 为无配额，99999 表示不限流量。其他数值按 GiB 计。">可用流量</FieldLabel>
                 <UnitField unit="GiB">
-                  <Input
-                    aria-label="可用流量" autoComplete="off" variant="bordered" type="number"
-                    classNames={{ inputWrapper: "rounded-r-none" }}
+                  <StepNumberInput
+                    aria-label="可用流量" autoComplete="off" variant="bordered"
                     value={userForm.flow.toString()}
-                    onChange={(e) => {
-                      setUserForm(prev => ({ ...prev, flow: Number(e.target.value) }));
+                    onValueChange={input => {
+                      setUserForm(prev => ({ ...prev, flow: Number(input) }));
                     }}
                     min="0"
                     step="1"
@@ -1307,12 +1309,13 @@ export default function UserPage() {
               </div>
 
               <div>
-                <FieldLabel tip="0 为无配额，99999 表示不限规则数。">最大规则数</FieldLabel>
-                <Input
-                  aria-label="最大规则数" autoComplete="off" variant="bordered" type="number"
-                  value={userForm.num.toString()}
-                  onChange={(e) => {
-                    const value = Math.min(Math.max(Number(e.target.value) || 0, 0), 99999);
+                <FieldLabel tip="留空保存后回填 0，表示不限规则数；手动输入 0 表示无配额。">最大规则数</FieldLabel>
+                <StepNumberInput
+                  aria-label="最大规则数" autoComplete="off" variant="bordered"
+                  placeholder="0"
+                  value={userForm.num === UNLIMITED_QUOTA ? '0' : userForm.num?.toString() ?? ''}
+                  onValueChange={input => {
+                    const value = input === '' ? null : Math.min(Math.max(Number(input) || 0, 0), UNLIMITED_QUOTA);
                     setUserForm(prev => ({ ...prev, num: value }));
                   }}
                   min="0"

@@ -1,5 +1,8 @@
 package com.admin.common.dto;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
+import com.admin.entity.User;
 import lombok.Data;
 
 import javax.validation.constraints.NotBlank;
@@ -21,9 +24,9 @@ public class UserDto {
     @Min(value = 0, message = "流量不能小于0")
     private Long flow;
 
-    @NotNull(message = "转发数量不能为空")
+    @JsonSetter(nulls = Nulls.SKIP)
     @Min(value = 0, message = "转发数量不能小于0")
-    private Integer num;
+    private Integer num = User.UNLIMITED_RULES;
 
     /**
      * 到期时间（时间戳）。留空表示永不过期

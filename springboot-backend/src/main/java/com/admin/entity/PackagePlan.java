@@ -32,6 +32,8 @@ public class PackagePlan extends BaseEntity {
 
     private String name;
 
+    private String description;
+
     /** 不限时流量包：购买后覆盖用户组、流量、规则数，清零已用流量，到期时间设为 9999-09-09 08:09:09 */
     public static final String TYPE_TRAFFIC = "traffic";
     /** 不限时流量包（可叠加）：只把套餐流量加到用户当前的流量额度上，不改用户组、到期时间、规则数和已用流量 */

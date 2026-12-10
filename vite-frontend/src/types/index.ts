@@ -36,7 +36,7 @@ export interface UserForm {
   pwd?: string;
   status: number;
   flow: number;
-  num: number;
+  num: number | null;
   expTime: Date | null;
   flowResetTime: number;
   flowResetClock: string;

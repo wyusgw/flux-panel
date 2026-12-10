@@ -1,5 +1,7 @@
 package com.admin.common.dto;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import lombok.Data;
 
 import javax.validation.constraints.NotBlank;
@@ -17,6 +19,9 @@ public class PackagePlanDto {
     @NotBlank(message = "套餐名称不能为空")
     private String name;
 
+    @javax.validation.constraints.Size(max = 1000, message = "套餐说明最多 1000 个字符")
+    private String description;
+
     private String type;
 
     @NotNull(message = "分配用户组不能为空")
@@ -30,8 +35,8 @@ public class PackagePlanDto {
      */
     private Integer durationDays;
 
-    @NotNull(message = "规则数不能为空")
-    private Integer maxRules;
+    @JsonSetter(nulls = Nulls.SKIP)
+    private Integer maxRules = 0;
 
     @NotNull(message = "价格不能为空")
     @Min(value = 0, message = "价格不能小于 0")

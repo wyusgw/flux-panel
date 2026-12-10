@@ -1,3 +1,4 @@
+import { StepNumberInput } from "@/components/step-number-input";
 import { daysInMonth } from "@/utils/time";
 import { fitsMoneyColumn } from "@/utils/money";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
@@ -7,7 +8,7 @@ import { useState, useEffect, useRef } from "react";
 import { ToolbarAddIcon, ToolbarDeleteIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
-import { Input } from "@heroui/input";
+import { Input, Textarea } from "@heroui/input";
 import { Select, SelectItem } from "@/components/select";
 import { Switch } from "@heroui/switch";
 import { Checkbox } from "@heroui/checkbox";
@@ -40,6 +41,7 @@ import {
 interface PackagePlanItem {
   id: number;
   name: string;
+  description?: string | null;
   type: string;
   groupId: number;
   traffic: number;
@@ -61,14 +63,15 @@ interface UserGroupItem {
 interface PackagePlanForm {
   id?: number;
   name: string;
+  description: string;
   type: string;
   groupId: number | null;
   traffic: number;
   durationDays: number;
-  maxRules: number;
+  maxRules: number | null;
   price: number;
   hidden: number;
-  userSpeedLimit: number;
+  userSpeedLimit: number | null;
   // 流量重置日：-1 沿用用户当前设置，0 不重置，1-31 每月第几日；用户购买/续费套餐时写入用户
   flowResetTime: number;
   flowResetClock: string;
@@ -76,6 +79,7 @@ interface PackagePlanForm {
 
 const DEFAULT_FORM: PackagePlanForm = {
   name: '',
+  description: '',
   type: '',
   groupId: null,
   traffic: 0,
@@ -163,8 +167,8 @@ export default function PackagePlanPage() {
     if (form.traffic < 0) messages.push('流量不能小于 0');
     if (form.type === 'traffic_stack' && !(form.traffic > 0)) messages.push('可叠加流量包的流量必须大于 0');
     if (form.type !== 'traffic_stack') {
-      if (form.maxRules < 0) messages.push('最大规则数不能小于 0');
-      if (form.userSpeedLimit < 0) messages.push('用户限速不能小于 0');
+      if (form.maxRules !== null && form.maxRules < 0) messages.push('最大规则数不能小于 0');
+      if (form.userSpeedLimit !== null && form.userSpeedLimit < 0) messages.push('用户限速不能小于 0');
     }
     setErrors({});
     if (messages.length > 0) {
@@ -189,12 +193,13 @@ export default function PackagePlanPage() {
     setForm({
       id: plan.id,
       name: plan.name,
+      description: plan.description ?? '',
       // 旧数据 normal 按有效天数换算成日付 / 不限时流量包；不限时流量包没有时长倍数，切到月付 / 日付时默认 1
       type: effectivePackageType(plan.type, plan.durationDays),
       groupId: plan.groupId,
       traffic: plan.traffic,
       durationDays: plan.durationDays > 0 ? plan.durationDays : 1,
-      maxRules: plan.maxRules,
+      maxRules: plan.maxRules ?? 0,
       price: plan.price,
       hidden: plan.hidden,
       userSpeedLimit: plan.userSpeedLimit ?? 0,
@@ -286,7 +291,8 @@ export default function PackagePlanPage() {
 
     setSavingDraft(submittedDraft);
     try {
-      const res = isEdit ? await updatePackagePlan(form) : await createPackagePlan(form);
+      const data = { ...form, maxRules: form.maxRules ?? 0, userSpeedLimit: form.userSpeedLimit ?? 0 };
+      const res = isEdit ? await updatePackagePlan(data) : await createPackagePlan(data);
 
       if (res.code === 0) {
         toast.success(isEdit ? '修改成功' : '创建成功');
@@ -393,7 +399,9 @@ export default function PackagePlanPage() {
                   <TableRow key={plan.id}>
                     <TableCell><RowReorderHandle id={plan.id} name={plan.name} /></TableCell>
                     <TableCell className="font-medium">{plan.name}（#{plan.id}）</TableCell>
-                    <TableCell>{packageTypeLabel(plan.type, plan.durationDays)}</TableCell>
+                    <TableCell>{plan.type === 'monthly' && plan.durationDays > 0
+                      ? `${plan.durationDays}月付`
+                      : packageTypeLabel(plan.type, plan.durationDays)}</TableCell>
                     <TableCell>{groupName(plan.groupId)}</TableCell>
                     <TableCell>{plan.traffic > 0 ? `${plan.traffic} GiB` : '不限流量'}</TableCell>
                     <TableCell>{packageDurationLabel(plan.type, plan.durationDays)}</TableCell>
@@ -450,17 +458,15 @@ export default function PackagePlanPage() {
                     />
                   </div>
 
-                  <Input labelPlacement="outside-top"
+                  <StepNumberInput labelPlacement="outside-top"
                     size="sm" autoComplete="off"
                     label={<HelpTooltip content="套餐价格，0 为免费">价格</HelpTooltip>}
-                    type="number"
+                    aria-label="价格" min={0} max={99999999.99} step={0.01} unit="元"
                     value={form.price.toString()}
-                    onChange={(e) => setForm(prev => ({ ...prev, price: parseFloat(e.target.value) || 0 }))}
+                    onValueChange={value => setForm(prev => ({ ...prev, price: parseFloat(value) || 0 }))}
                     isInvalid={!!errors.price}
                     errorMessage={errors.price}
                     variant="bordered"
-                    classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
-                    endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground">元</span>}
                   />
 
                   <div>
@@ -517,46 +523,42 @@ export default function PackagePlanPage() {
                   </Select>
 
                   <div>
-                    <Input labelPlacement="outside-top"
+                    <StepNumberInput labelPlacement="outside-top"
                       size="sm" autoComplete="off"
                       label={<HelpTooltip content="购买后套餐的可用流量，0 为不限流量">流量</HelpTooltip>}
-                      type="number"
+                      aria-label="流量" min={0} step={1} unit="GiB"
                       value={form.traffic.toString()}
-                      onChange={(e) => setForm(prev => ({ ...prev, traffic: parseInt(e.target.value) || 0 }))}
+                      onValueChange={value => setForm(prev => ({ ...prev, traffic: parseInt(value, 10) || 0 }))}
                       isInvalid={!!errors.traffic}
                       errorMessage={errors.traffic}
                       variant="bordered"
-                      classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
-                      endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground">GiB</span>}
                     />
 
                     {/* 可叠加流量包只加流量，规则数、限速、流量重置不生效，不显示 */}
                     <Collapse isOpen={form.type !== 'traffic_stack'}>
                       <div className="space-y-3 pt-3">
-                        <Input labelPlacement="outside-top"
+                        <StepNumberInput labelPlacement="outside-top"
                           size="sm" autoComplete="off"
-                          label={<HelpTooltip content="购买后可创建的最大转发规则数，0 为不限规则数">最大规则数</HelpTooltip>}
-                          type="number"
-                          value={form.maxRules.toString()}
-                          onChange={(e) => setForm(prev => ({ ...prev, maxRules: parseInt(e.target.value) || 0 }))}
+                          label={<HelpTooltip content="购买后可创建的最大转发规则数，留空或填 0 表示不限">最大规则数</HelpTooltip>}
+                          aria-label="最大规则数" min={0} step={1} unit="条"
+                          placeholder="0"
+                          value={form.maxRules?.toString() ?? ''}
+                          onValueChange={value => setForm(prev => ({ ...prev, maxRules: value === '' ? null : parseInt(value, 10) || 0 }))}
                           isInvalid={!!errors.maxRules}
                           errorMessage={errors.maxRules}
                           variant="bordered"
-                          classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
-                          endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground">条</span>}
                         />
 
-                        <Input labelPlacement="outside-top"
+                        <StepNumberInput labelPlacement="outside-top"
                           size="sm" autoComplete="off"
-                          label={<HelpTooltip content="该套餐用户的限速，0 为不限速，不同转发规则的限速可叠加">用户限速</HelpTooltip>}
-                          type="number"
-                          value={form.userSpeedLimit.toString()}
-                          onChange={(e) => setForm(prev => ({ ...prev, userSpeedLimit: parseInt(e.target.value) || 0 }))}
+                          label={<HelpTooltip content="该套餐用户的限速，留空或填 0 表示不限速，不同转发规则的限速可叠加">用户限速</HelpTooltip>}
+                          aria-label="用户限速" min={0} step={1} unit="Mbps"
+                          placeholder="0"
+                          value={form.userSpeedLimit?.toString() ?? ''}
+                          onValueChange={value => setForm(prev => ({ ...prev, userSpeedLimit: value === '' ? null : parseInt(value, 10) || 0 }))}
                           isInvalid={!!errors.userSpeedLimit}
                           errorMessage={errors.userSpeedLimit}
                           variant="bordered"
-                          classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
-                          endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground">Mbps</span>}
                         />
 
                         <div>
@@ -619,6 +621,14 @@ export default function PackagePlanPage() {
                       </div>
                     </Collapse>
                   </div>
+
+                  <Textarea labelPlacement="outside-top" size="sm" variant="bordered"
+                    label="说明" placeholder="请输入说明"
+                    disableAutosize rows={2} maxLength={1000}
+                    classNames={{ inputWrapper: 'p-0', input: 'h-[3.25rem] min-h-8 resize-y px-2 py-1' }}
+                    value={form.description}
+                    onValueChange={description => setForm(prev => ({ ...prev, description }))}
+                  />
                 </div>
               </ModalBody>
               <ModalFooter>

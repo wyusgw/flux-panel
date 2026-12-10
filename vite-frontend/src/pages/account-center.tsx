@@ -679,7 +679,7 @@ export default function AccountCenterPage() {
             />
           )}
           <Row label="流量" value={`${usedFlowGiB.toFixed(2)} GiB / ${userInfo.flow.toFixed(2)} GiB`} valueClassName={flowWarning ? 'text-orange-500' : undefined} />
-          <Row label="规则数" value={`${userInfo.ruleCount} / ${userInfo.num}`} />
+          <Row label="规则数" value={`${userInfo.ruleCount} / ${userInfo.num === UNLIMITED_QUOTA ? '不限' : userInfo.num}`} />
           <Row
             label="钱包余额"
             value={`${Number(userInfo.walletBalance ?? 0)} 元`}

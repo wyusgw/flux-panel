@@ -57,8 +57,6 @@ public class ReadOnlyInterceptor implements HandlerInterceptor {
             PREFIX + "node/config",
             PREFIX + "node/list",
             PREFIX + "node/regions",
-            PREFIX + "nodeGroup/list",
-            PREFIX + "nodeGroup/names",
             PREFIX + "order/admin/list",
             PREFIX + "order/list",
             PREFIX + "package/list",
@@ -95,11 +93,6 @@ public class ReadOnlyInterceptor implements HandlerInterceptor {
         for (String action : new String[]{"create", "update", "delete", "batchDelete", "reorder"}) {
             EDIT_ROUTES.put(PREFIX + "userGroup/" + action, userGroup);
         }
-        EditRoute nodeGroup = new EditRoute(Collections.singletonList(DemoArea.NODE_GROUP.getCode()),
-                Arrays.asList("node_group", "node_group_relation"));
-        for (String action : new String[]{"create", "update", "delete", "batchDelete", "reorder"}) {
-            EDIT_ROUTES.put(PREFIX + "nodeGroup/" + action, nodeGroup);
-        }
         EditRoute singleTunnelGroup = new EditRoute(Collections.singletonList(DemoArea.SINGLE_TUNNEL_GROUP.getCode()),
                 Collections.singletonList("single_tunnel_group"));
         for (String action : new String[]{"create", "update", "delete"}) {
@@ -121,7 +114,7 @@ public class ReadOnlyInterceptor implements HandlerInterceptor {
             EDIT_ROUTES.put(PREFIX + "inviteCode/" + action, inviteCode);
         }
         // 下面这些区域管理员勾选后才开放。查看安装命令（含节点密钥）、重置用户流量和密码、下单充值等接口不在其中，始终拒绝
-        addRoutes("node", DemoArea.NODE, Arrays.asList("node", "node_group_relation", "tunnel"),
+        addRoutes("node", DemoArea.NODE, Arrays.asList("node", "tunnel"),
                 "create", "update", "delete", "resetSecret");
         addRoutes("tunnel", DemoArea.TUNNEL, Arrays.asList("tunnel", "user_tunnel", "forward"),
                 "create", "update", "delete", "user/assign", "user/remove", "user/update");
@@ -134,7 +127,7 @@ public class ReadOnlyInterceptor implements HandlerInterceptor {
                 "create", "update", "delete", "batchDelete");
         EditRoute deviceWithNode = new EditRoute(List.of(DemoArea.DEVICE_GROUP.getCode(), DemoArea.NODE.getCode()),
                 List.of("device_group", "device_group_chain_hop", "device_group_user_group_relation",
-                        "node", "node_group_relation", "tunnel"), true);
+                        "node", "tunnel"), true);
         EDIT_ROUTES.put(PREFIX + "deviceGroup/createWithNode", deviceWithNode);
         EDIT_ROUTES.put(PREFIX + "deviceGroup/updateWithNode", deviceWithNode);
         addRoutes("speedLimit", DemoArea.SPEED_LIMIT, Collections.singletonList("speed_limit"),

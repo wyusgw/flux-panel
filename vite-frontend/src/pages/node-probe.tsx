@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@heroui/button';
 import axios from 'axios';
-import { getDeviceGroupList, getNodeList, getNodeRegions, getUserGroupNames, getNodeGroupNames } from '@/api';
+import { getDeviceGroupList, getNodeList, getNodeRegions, getUserGroupNames } from '@/api';
 import { ThemeSwitch } from '@/components/theme-switch';
 import { OsLogo } from '@/components/os-logo';
 import { EmptyState } from "@/components/empty-state";
@@ -25,7 +25,6 @@ const DownloadIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
 type Node = {
   id: number; name: string; ip?: string; serverIp?: string; status?: number; portSta?: number; portEnd?: number;
   liveVersion?: string;
-  nodeGroupIds?: number[];
   connectionStatus?: 'online' | 'offline';
   /** 设备离线保留期：离线前最后一次上报的状态（节点列表里离线且在保留期内才有） */
   retainedInfo?: string | null;
@@ -47,7 +46,6 @@ type Node = {
 };
 type DeviceGroup = { id: number; name: string; direction?: string; nodeId: number; nodeName?: string; node?: Node; userGroupIds?: number[]; ownerUserId?: number | null; singleTunnelGroupName?: string | null; ratio?: number; remark?: string; hideInProbe?: number };
 type UserGroup = { id: number; name: string };
-type NodeGroup = { id: number; name: string };
 
 /**
  * 节点上报的状态 → 页面显示用的数据。prev 是上一次的数据，用来按两次上报的流量差算速度；
@@ -295,15 +293,14 @@ const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers
   );
 });
 
-interface ProbeGroupProps {
-  nodeGroup: NodeGroup & { members: number[] };
+interface ProbeTableProps {
+  members: number[];
   nodes: Node[];
   regionCodes: Record<number, { v4?: string | null; v6?: string | null }>;
   detailHandlers: NodeRowProps['detailHandlers'];
 }
 
-const ProbeGroup = memo(function ProbeGroup({ nodeGroup, nodes, regionCodes, detailHandlers }: ProbeGroupProps) {
-  const { members } = nodeGroup;
+const ProbeTable = memo(function ProbeTable({ members, nodes, regionCodes, detailHandlers }: ProbeTableProps) {
   const totalSpeed = (direction: 'uploadSpeed' | 'downloadSpeed') => members.reduce<number | undefined>((sum, index) => {
     const speed = nodes[index].systemInfo?.[direction];
     return speed === undefined ? sum : (sum ?? 0) + speed;
@@ -313,7 +310,7 @@ const ProbeGroup = memo(function ProbeGroup({ nodeGroup, nodes, regionCodes, det
   return (
     <section className="probe-group" style={{ containIntrinsicBlockSize: `auto ${80 + members.length * 55}px` }}>
       <div className="probe-group-head">
-        <span className="probe-title">{nodeGroup.name}<em> | ID: {nodeGroup.id}</em></span>
+        <span className="probe-title">节点状态</span>
         <div className="probe-totals"><span className="probe-total"><UploadIcon />{formatSpeed(up)}</span><span className="probe-total"><DownloadIcon />{formatSpeed(down)}</span></div>
       </div>
       <div className="probe-scroll">
@@ -340,9 +337,9 @@ const ProbeGroup = memo(function ProbeGroup({ nodeGroup, nodes, regionCodes, det
     </section>
   );
 }, (prev, next) =>
-  prev.nodeGroup === next.nodeGroup && prev.regionCodes === next.regionCodes &&
+  prev.members === next.members && prev.regionCodes === next.regionCodes &&
   prev.detailHandlers === next.detailHandlers &&
-  next.nodeGroup.members.every(index => prev.nodes[index] === next.nodes[index])
+  next.members.every(index => prev.nodes[index] === next.nodes[index])
 );
 
 export default function NodeProbePage() {
@@ -357,7 +354,6 @@ export default function NodeProbePage() {
   const [roster, setRoster] = useState<Node[]>([]);
   const [groups, setGroups] = useState<DeviceGroup[]>([]);
   const [userGroups, setUserGroups] = useState<UserGroup[]>([]);
-  const [nodeGroups, setNodeGroups] = useState<NodeGroup[]>([]);
   const [regionCodes, setRegionCodes] = useState<Record<number, { v4?: string | null; v6?: string | null }>>({});
 
   // 状态图标点击/悬停的详情 popover：只记 key（标识是哪个节点）和定位信息，内容在渲染时用
@@ -370,7 +366,6 @@ export default function NodeProbePage() {
   const socketRef = useRef<WebSocket | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const groupRequest = useRef(0);
-  const nodeGroupRequest = useRef(0);
   const nodeListRequest = useRef(0);
 
   const loadDeviceGroups = useCallback(async () => {
@@ -381,19 +376,11 @@ export default function NodeProbePage() {
     if (request === groupRequest.current) setGroups(deviceGroups);
   }, []);
 
-  const loadNodeGroups = useCallback(async () => {
-    const request = ++nodeGroupRequest.current;
-    const response = await getNodeGroupNames();
-    if (request === nodeGroupRequest.current && response.code === 0) {
-      setNodeGroups(response.data || []);
-    }
-  }, []);
-
   const load = useCallback(async () => {
     const request = ++nodeListRequest.current;
     setLoading(true);
     try {
-      const [nodeResponse, userGroupResponse] = await Promise.all([getNodeList(), getUserGroupNames(), loadNodeGroups(), loadDeviceGroups()]);
+      const [nodeResponse, userGroupResponse] = await Promise.all([getNodeList(), getUserGroupNames(), loadDeviceGroups()]);
       if (request !== nodeListRequest.current) return;
       const visibleNodes: Node[] = nodeResponse.code === 0 ? (nodeResponse.data || []) : [];
       setRoster(visibleNodes);
@@ -421,7 +408,7 @@ export default function NodeProbePage() {
     } finally {
       if (request === nodeListRequest.current) setLoading(false);
     }
-  }, [loadDeviceGroups, loadNodeGroups]);
+  }, [loadDeviceGroups]);
 
   const closeDetail = useCallback(() => { setDetailKey(null); setDetailRect(null); setPinnedDetailKey(null); }, []);
 
@@ -533,10 +520,6 @@ export default function NodeProbePage() {
             void loadDeviceGroups().catch(() => {});
             return;
           }
-          if (message.type === 'nodeGroupOrderChanged') {
-            void loadNodeGroups().catch(() => {});
-            return;
-          }
           if (message.type === 'deviceGroupVisibilityChanged' || message.type === 'deviceOfflineConfigChanged') {
             closeDetail();
             void load().catch(() => {});
@@ -613,7 +596,7 @@ export default function NodeProbePage() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       socketRef.current?.close();
     };
-  }, [closeDetail, load, loadDeviceGroups, loadNodeGroups]);
+  }, [closeDetail, load, loadDeviceGroups]);
 
   // IPv4 / IPv6 地区由后端在服务器地址和连接地址里分别找公网 IPv4、IPv6（域名先解析）查询并缓存，
   // 不再从浏览器把节点地址发给第三方；节点列表加载完再单独取，不拖慢页面
@@ -627,9 +610,6 @@ export default function NodeProbePage() {
     }).catch(() => {});
   }, [loading]);
 
-  // 节点组表格里每一行仍要能展示"可见用户组/流量倍率/备注"等详情，这些信息挂在 DeviceGroup 上，
-  // 所以按 nodeId 建一份反查表，供节点组分组的 NodeRow 使用（节点没有对应设备组时为 undefined，
-  // NodeRow 里对应字段会退化显示为 "—"）；同时用于沿用设备组原有的"在探针中隐藏"设置
   const groupMetaByNodeId = useMemo(() => {
     const map = new Map<number, DeviceGroup>();
     groups.forEach(group => { if (group.nodeId) map.set(group.nodeId, group); });
@@ -641,9 +621,7 @@ export default function NodeProbePage() {
     [groups],
   );
 
-  // 按节点组分类：一个节点可同时属于多个节点组，所以这里是按 nodeGroupIds 展开，而不是每个节点只出现一次；
-  // 只展示至少绑了一个节点的节点组，避免空组占位；沿用设备组的"在探针中隐藏"设置过滤非管理员不可见的节点
-  const visibleNodeGroups = useMemo(() => {
+  const visibleNodes = useMemo(() => {
     // 设备列表已按拖动顺序返回。一个节点只取首次出现的位置，未配置的节点排在末尾。
     const remaining = new Map(roster.map((node, index) => [node.id, index]));
     const ordered: number[] = [];
@@ -654,21 +632,12 @@ export default function NodeProbePage() {
         remaining.delete(id);
       }
     }
-    const members = new Map<number, number[]>();
-    for (const index of ordered.concat(Array.from(remaining.values()))) {
-      const node = roster[index];
-      if (hiddenProbeNodeIds.has(node.id) || (!effectiveAdmin && groupMetaByNodeId.get(node.id)?.hideInProbe)) continue;
-      for (const groupId of new Set(node.nodeGroupIds)) {
-        const indices = members.get(groupId);
-        if (indices) indices.push(index);
-        else members.set(groupId, [index]);
-      }
-    }
-    return nodeGroups.flatMap(group => {
-      const indices = members.get(group.id);
-      return indices ? [{ ...group, name: group.name || `#${group.id}`, members: indices }] : [];
+
+    return ordered.concat(Array.from(remaining.values())).filter(index => {
+      const id = roster[index].id;
+      return !hiddenProbeNodeIds.has(id) && (effectiveAdmin || !groupMetaByNodeId.get(id)?.hideInProbe);
     });
-  }, [nodeGroups, roster, groupMetaByNodeId, hiddenProbeNodeIds, effectiveAdmin]);
+  }, [roster, groupMetaByNodeId, hiddenProbeNodeIds, effectiveAdmin]);
 
   // 状态详情 popover 的实际内容：每次渲染都从当前最新的 nodes/groupMetaByNodeId 现算，
   // 而不是打开时存一份快照，这样弹窗开着的时候节点数据更新了也能跟着刷新
@@ -719,15 +688,13 @@ export default function NodeProbePage() {
       <div className="probe-content">
         {loading ? (
           <div className="probe-loading"><div className="probe-loading-ring" /><p>加载节点状态…</p></div>
-        ) : visibleNodeGroups.length === 0 ? (
+        ) : visibleNodes.length === 0 ? (
           <div className="probe-empty">
             <EmptyState className="pb-3" text="暂无节点数据" />
           </div>
         ) : (
           <div className="probe-groups">
-            {visibleNodeGroups.map(nodeGroup => (
-              <ProbeGroup key={nodeGroup.id} nodeGroup={nodeGroup} nodes={nodes} regionCodes={regionCodes} detailHandlers={detailHandlers} />
-            ))}
+            <ProbeTable members={visibleNodes} nodes={nodes} regionCodes={regionCodes} detailHandlers={detailHandlers} />
           </div>
         )}
       </div>

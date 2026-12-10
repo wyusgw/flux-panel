@@ -4,7 +4,6 @@ import com.admin.common.dto.ChainExitHop;
 import com.admin.common.lang.R;
 import com.admin.common.utils.ChainExit;
 import com.admin.common.utils.TunnelResolver;
-import com.admin.common.utils.NodeGroupScope;
 import com.admin.common.utils.WebSocketServer;
 import com.admin.entity.DeviceGroup;
 import com.admin.entity.Forward;
@@ -768,31 +767,6 @@ class IngressPolicySyncTest {
             assertEquals(String.valueOf(NEW_EXIT_ID), saved.getBackupOutNodeIds());
             assertEquals(15005, saved.getOutPort());
         }
-    }
-
-    @Test
-    void userGroupUpdatePausesAnExistingRuleOutsideTheScope() {
-        var users = (UserService) ReflectionTestUtils.getField(forwards, "userService");
-        var owner = users.getById(rule.getUserId());
-        owner.setId(5L);
-        owner.setGroupId(17L);
-        owner.setRoleId(1);
-        var scope = mock(NodeGroupScope.class);
-        when(scope.lockAllowedNodeGroups(owner)).thenReturn(Set.of(2L));
-        when(scope.nodesAllowed(Set.of(ENTRY_ID, EXIT_ID), Set.of(2L))).thenReturn(false);
-        ReflectionTestUtils.setField(forwards, "nodeGroupScope", scope);
-        doReturn(rule).when(forwards).getById(rule.getId());
-        doReturn(true).when(forwards).update(isNull(), any());
-
-        forwards.queueUserGroupScopeSync(17L, null);
-        var payload = ArgumentCaptor.forClass(String.class);
-        verify(tasks).enqueue(eq("FORWARD_SYNC"), eq("user-scope:17"), payload.capture(), eq(List.of()), isNull());
-        assertEquals(0, handleTask(payload.getValue()).getCode());
-
-        assertTrue(sent("PauseService", ENTRY_ID));
-        assertTrue(sent("PauseService", EXIT_ID));
-        assertFalse(sent("AddService", ENTRY_ID));
-        verify(forwards).update(isNull(), any());
     }
 
     @Test

@@ -58,14 +58,9 @@ public class ForwardSyncTaskHandler implements TaskHandler {
                     : forwardService.retryDeviceGroupSync(deviceConfigGroupId, payload.getBooleanValue("refreshEntry"),
                             exitGroups.toJavaList(Long.class), payload.getLong("demoUserId"));
         }
-        Long userScopeGroupId = payload == null ? null : payload.getLong("userScopeGroupId");
-        if (userScopeGroupId != null) {
-            return forwardService.retryUserGroupScopeSync(userScopeGroupId, payload.getLong("demoUserId"));
-        }
-        Long scopeUserId = payload == null ? null : payload.getLong("scopeUserId");
-        Long scopeNodeId = payload == null ? null : payload.getLong("scopeNodeId");
-        if (scopeUserId != null || scopeNodeId != null) {
-            return forwardService.retryScopeSync(null, scopeUserId, scopeNodeId, payload.getLong("demoUserId"));
+        // Tasks queued by earlier releases for the retired grouping policy have no work left.
+        if (payload != null && (payload.containsKey("userScopeGroupId") || payload.containsKey("scopeUserId") || payload.containsKey("scopeNodeId"))) {
+            return R.ok();
         }
         Long forwardId = payload != null ? payload.getLong("forwardId") : null;
         if (forwardId == null) {

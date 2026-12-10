@@ -67,16 +67,6 @@ public interface ForwardService extends IService<Forward> {
 
     R retryLegacyDeviceSync(Long forwardId);
 
-    void queueUserGroupScopeSync(Long groupId, Long demoUserId);
-
-    R retryUserGroupScopeSync(Long groupId, Long demoUserId);
-
-    void queueUserScopeSync(Long userId, Long demoUserId);
-
-    void queueNodeScopeSync(Long nodeId, Long demoUserId);
-
-    R retryScopeSync(Long groupId, Long userId, Long nodeId, Long demoUserId);
-
     R cleanPreviousIngressPath(Long forwardId, Tunnel oldTunnel, String serviceName);
 
     R cleanRetiredForwardPath(Long forwardId, Tunnel oldTunnel, String serviceName, boolean cleanEntry);

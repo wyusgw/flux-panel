@@ -1,3 +1,4 @@
+import { StepNumberInput } from "@/components/step-number-input";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { OfflineDeploymentDialog } from "@/components/offline-deployment-dialog";
 import type { OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
@@ -12,6 +13,7 @@ import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Textarea } from "@heroui/input";
 import { Select, SelectItem } from "@/components/select";
+import { showApiFailure } from "@/components/error-dialog";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Spinner } from "@heroui/spinner";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
@@ -35,7 +37,6 @@ import {
   updateNode,
   deleteNode,
   getUserGroupList,
-  getNodeGroupList,
   getNodeInstallCommand,
   resetNodeSecret
 } from "@/api";
@@ -91,15 +92,9 @@ interface NodeItem {
   socks?: number;
   ss?: number;
   proxy?: string;
-  nodeGroupIds?: number[];
 }
 
 interface UserGroupItem {
-  id: number;
-  name: string;
-}
-
-interface NodeGroupItem {
   id: number;
   name: string;
 }
@@ -138,7 +133,6 @@ interface DeviceGroupForm {
   udpSourceInOut: boolean;
   directForwardMode: number;
   chainHops: ChainHopForm[];
-  nodeGroupIds: number[];
 }
 
 const MAX_CHAIN_HOPS = 3;
@@ -190,8 +184,7 @@ const DEFAULT_FORM: DeviceGroupForm = {
   failoverGroupId: 0,
   udpSourceInOut: false,
   directForwardMode: 1,
-  chainHops: [],
-  nodeGroupIds: []
+  chainHops: []
 };
 
 const ADVANCED_PROTOCOLS = ['tls', 'wss', 'tcp', 'mtls', 'mwss', 'mtcp'];
@@ -204,7 +197,6 @@ const advancedKeysFor = (type: DeviceGroupForm['direction']): string[] => {
   const keys = ['name', 'type', 'user_groups', 'ratio', 'hide_in_probe', 'remark'];
   if (type === 'chain') return [...keys, 'hops'];
   if (type !== 'monitor') keys.push('server_ip', 'entry_ips', 'port_range');
-  keys.push('node_groups');
   if (isExitType(type)) keys.push('protocol', 'allowed_in', 'failover');
   if (isEntryType(type)) keys.push('allowed_out', 'direct_forward', 'udp_source_in_out');
   return keys;
@@ -231,7 +223,6 @@ const formToAdvancedJson = (f: DeviceGroupForm): Record<string, unknown> => {
     json.entry_ips = f.entryIps.map(ip => ip.trim()).filter(Boolean);
     json.port_range = `${f.portSta}-${f.portEnd}`;
   }
-  json.node_groups = f.nodeGroupIds;
   if (isExitType(f.direction)) {
     json.protocol = f.protocol || 'tls';
     json.allowed_in = csvToIds(f.allowedInGroupIds);
@@ -266,13 +257,14 @@ const applyAdvancedJson = (base: DeviceGroupForm, text: string): { form?: Device
   if (unknown.length > 0) return { error: `不支持的字段：${unknown.join('、')}，可用字段：${allowed.join('、')}` };
 
   const isIdList = (value: unknown) => Array.isArray(value) && value.every(id => Number.isInteger(id) && (id as number) > 0);
-  for (const key of ['user_groups', 'node_groups', 'allowed_in', 'allowed_out']) {
+  for (const key of ['user_groups', 'allowed_in', 'allowed_out']) {
     if (json[key] !== undefined && !isIdList(json[key])) return { error: `${key} 应为设备组 / 用户组 ID 组成的数组，例如 [1, 2]` };
   }
   const f: DeviceGroupForm = { ...base, direction: type };
   if (json.name !== undefined) f.name = String(json.name).trim();
   if (!f.name) return { error: 'name 不能为空' };
   if (json.user_groups !== undefined) f.userGroupIds = json.user_groups;
+  if (!f.userGroupIds.length) return { error: '请选择用户组' };
   if (json.ratio !== undefined) {
     if (typeof json.ratio !== 'number' || json.ratio < 0) return { error: 'ratio 应为不小于 0 的数字' };
     f.ratio = json.ratio;
@@ -308,7 +300,6 @@ const applyAdvancedJson = (base: DeviceGroupForm, text: string): { form?: Device
     [f.portSta, f.portEnd] = parsed;
   }
   if (type !== 'monitor' && !f.serverIp) return { error: 'server_ip 不能为空' };
-  if (json.node_groups !== undefined) f.nodeGroupIds = json.node_groups;
   if (json.protocol !== undefined) {
     const protocol = json.protocol == null ? '' : String(json.protocol).trim();
     if (protocol && !ADVANCED_PROTOCOLS.includes(protocol)) return { error: `protocol 只能是 ${ADVANCED_PROTOCOLS.join(' / ')}` };
@@ -344,7 +335,6 @@ export default function DeviceGroupPage() {
   const [nodes, setNodes] = useState<NodeItem[]>([]);
   const [orphanNodes, setOrphanNodes] = useState<NodeItem[]>([]);
   const [userGroups, setUserGroups] = useState<UserGroupItem[]>([]);
-  const [nodeGroups, setNodeGroups] = useState<NodeGroupItem[]>([]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const formDraftVersion = useRef(0);
@@ -353,7 +343,6 @@ export default function DeviceGroupPage() {
   const [typeChosen, setTypeChosen] = useState(false);
   const [jsonTarget, setJsonTarget] = useState<DeviceGroupItem | null>(null);
   const [jsonText, setJsonText] = useState('{}');
-  const [jsonError, setJsonError] = useState('');
   const [jsonLoading, setJsonLoading] = useState(false);
   const jsonDraftVersion = useRef(0);
   const [chainPanelOpen, setChainPanelOpen] = useState(false);
@@ -391,7 +380,6 @@ export default function DeviceGroupPage() {
 
   const [advancedModalOpen, setAdvancedModalOpen] = useState(false);
   const [advancedTarget, setAdvancedTarget] = useState<NodeItem | null>(null);
-  // 设备设置只改协议屏蔽和代理；节点组在设备组的编辑里设置，这里不提交 nodeGroupIds，后端保持原有归属
   const [advancedForm, setAdvancedForm] = useState<{ http: number; tls: number; socks: number; ss: number; proxy: string }>({ http: 0, tls: 0, socks: 0, ss: 0, proxy: '' });
   const [advancedLoading, setAdvancedLoading] = useState(false);
 
@@ -425,11 +413,10 @@ export default function DeviceGroupPage() {
   const loadData = async (showLoading = true) => {
     setLoading(showLoading);
     try {
-      const [groupsRes, nodesRes, userGroupsRes, nodeGroupsRes] = await Promise.all([
+      const [groupsRes, nodesRes, userGroupsRes] = await Promise.all([
         getDeviceGroupList(),
         getNodeList(),
-        getUserGroupList(),
-        getNodeGroupList()
+        getUserGroupList()
       ]);
 
       if (groupsRes.code === 0) {
@@ -449,9 +436,6 @@ export default function DeviceGroupPage() {
         setUserGroups(userGroupsRes.data || []);
       }
 
-      if (nodeGroupsRes.code === 0) {
-        setNodeGroups(nodeGroupsRes.data || []);
-      }
     } catch (error) {
       console.error('加载数据失败:', error);
       toast.error('加载数据失败');
@@ -491,7 +475,6 @@ export default function DeviceGroupPage() {
       failoverGroupId: group.failoverGroupId || 0,
       udpSourceInOut: !!group.udpSourceInOut,
       directForwardMode: group.directForwardMode ?? 1,
-      nodeGroupIds: node?.nodeGroupIds || [],
       chainHops: (group.chainHops || [])
         .slice()
         .sort((a, b) => a.hopOrder - b.hopOrder)
@@ -508,8 +491,11 @@ export default function DeviceGroupPage() {
     setModalOpen(true);
   };
 
+  const saveAction = isEdit ? '编辑设备组' : '添加设备组';
+
   const validateForm = (): boolean => {
     const newErrors: { [key: string]: string } = {};
+    if (!form.userGroupIds.length) newErrors.userGroupIds = '请选择用户组';
     if (!form.name.trim()) newErrors.name = '请输入设备组名称';
     if (!typeChosen) {
       newErrors.direction = '请选择类型';
@@ -525,7 +511,9 @@ export default function DeviceGroupPage() {
     }
     if (form.ratio < 0) newErrors.ratio = '流量倍率不能小于0';
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    const firstError = Object.values(newErrors)[0];
+    if (firstError) showApiFailure(saveAction, { code: 400, msg: firstError });
+    return !firstError;
   };
 
   /**
@@ -554,7 +542,6 @@ export default function DeviceGroupPage() {
       serverIp: f.serverIp,
       portSta: f.portSta,
       portEnd: f.portEnd,
-      nodeGroupIds: f.nodeGroupIds,
     };
     const groupData = { ...f, node };
     return editing ? updateDeviceGroupWithNode(groupData) : createDeviceGroupWithNode(groupData);
@@ -571,11 +558,11 @@ export default function DeviceGroupPage() {
         toast.success(res.msg && res.msg !== '操作成功' ? res.msg : isEdit ? '修改成功' : '创建成功');
         if (submittedDraft === formDraftVersion.current) setModalOpen(false);
         loadData(false);
-      } else {
-        toast.error(res.msg || '操作失败');
+      } else if (submittedDraft === formDraftVersion.current) {
+        showApiFailure(saveAction, res);
       }
-    } catch (error) {
-      toast.error('操作失败');
+    } catch {
+      if (submittedDraft === formDraftVersion.current) showApiFailure(saveAction, { code: -1, msg: '保存失败，请稍后重试' });
     } finally {
       setSavingDraft(null);
     }
@@ -637,7 +624,7 @@ export default function DeviceGroupPage() {
   const handleConfigureOrphan = (node: NodeItem) => {
     setIsEdit(false);
     setTypeChosen(false);
-    setForm({ ...DEFAULT_FORM, name: node.name, nodeId: node.id, serverIp: node.serverIp || '', entryIps: parseEntryIps(node.ip), portSta: node.portSta || 1000, portEnd: node.portEnd || 65535, nodeGroupIds: node.nodeGroupIds || [] });
+    setForm({ ...DEFAULT_FORM, name: node.name, nodeId: node.id, serverIp: node.serverIp || '', entryIps: parseEntryIps(node.ip), portSta: node.portSta || 1000, portEnd: node.portEnd || 65535 });
     setErrors({});
     setModalOpen(true);
   };
@@ -666,7 +653,6 @@ export default function DeviceGroupPage() {
     jsonDraftVersion.current++;
     setJsonTarget(group);
     setJsonText(JSON.stringify(formToAdvancedJson(groupToForm(group)), null, 2));
-    setJsonError('');
   };
 
   const submitJsonEdit = async () => {
@@ -674,21 +660,21 @@ export default function DeviceGroupPage() {
     const submittedDraft = jsonDraftVersion.current;
     const { form: next, error } = applyAdvancedJson(groupToForm(jsonTarget), jsonText);
     if (error || !next) {
-      setJsonError(error || '保存失败');
+      showApiFailure('编辑设备组', { code: 400, msg: error || '保存失败' });
       return;
     }
     setJsonLoading(true);
     try {
       const res = await persistGroupForm(next, true);
       if (res.code !== 0) {
-        if (submittedDraft === jsonDraftVersion.current) setJsonError(res.msg || '保存失败');
+        if (submittedDraft === jsonDraftVersion.current) showApiFailure('编辑设备组', res);
         return;
       }
       toast.success(res.msg && res.msg !== '操作成功' ? res.msg : '保存成功');
       if (submittedDraft === jsonDraftVersion.current) setJsonTarget(null);
       loadData(false);
     } catch (error) {
-      if (submittedDraft === jsonDraftVersion.current) setJsonError('保存失败');
+      if (submittedDraft === jsonDraftVersion.current) showApiFailure('编辑设备组', { code: -1, msg: '保存失败，请稍后重试' });
     } finally {
       setJsonLoading(false);
     }
@@ -917,7 +903,7 @@ export default function DeviceGroupPage() {
         <ModalContent>
           {(onClose) => (
             <>
-              <ModalHeader>{isEdit ? '编辑设备组' : '添加设备组'}</ModalHeader>
+              <ModalHeader>{saveAction}</ModalHeader>
               <ModalBody className="py-0">
                 <div className="dialog-form flex flex-col gap-4" ref={element => { if (element) element.inert = !isEdit && savingDraft === formDraftVersion.current; }}>
                   <Input labelPlacement="outside-top"
@@ -935,11 +921,14 @@ export default function DeviceGroupPage() {
                       size="sm"
                       selectionMode="multiple"
                       label={<HelpTooltip content="仅所选用户组的用户可在添加转发规则时看到此设备组；一个设备组可以同时对多个用户组可见">用户组</HelpTooltip>}
-                      placeholder="留空表示所有用户可见"
+                      placeholder="请选择用户组"
+                      isInvalid={!!errors.userGroupIds}
+                      errorMessage={errors.userGroupIds}
                       selectedKeys={new Set(form.userGroupIds.map(String))}
                       onSelectionChange={(keys) => {
                         const ids = Array.from(keys as Set<string>).map(Number);
                         setForm(prev => ({ ...prev, userGroupIds: ids }));
+                        if (errors.userGroupIds && ids.length) setErrors(prev => ({ ...prev, userGroupIds: '' }));
                       }}
                       variant="bordered"
                     >
@@ -949,17 +938,17 @@ export default function DeviceGroupPage() {
                     </Select>
 
                     <Collapse isOpen={typeChosen && form.direction !== 'monitor'} contentClassName="pt-3">
-                      <Input labelPlacement="outside-top"
+                      <StepNumberInput labelPlacement="outside-top"
                         size="sm" autoComplete="off"
                         label="倍率"
-                        type="number"
+                        unit="倍"
+                        min={0}
+                        step={0.01}
                         value={form.ratio.toString()}
-                        onChange={(e) => setForm(prev => ({ ...prev, ratio: parseFloat(e.target.value) || 0 }))}
+                        onValueChange={value => setForm(prev => ({ ...prev, ratio: parseFloat(value) || 0 }))}
                         isInvalid={!!errors.ratio}
                         errorMessage={errors.ratio}
                         variant="bordered"
-                        classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
-                        endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground">倍</span>}
                       />
                     </Collapse>
                   </div>
@@ -1050,23 +1039,6 @@ export default function DeviceGroupPage() {
                           variant="bordered"
                         />
                       </Collapse>
-
-                      <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
-                        size="sm"
-                        selectionMode="multiple"
-                        label={<HelpTooltip content="该节点所属的节点组，一个节点可以同时属于多个节点组。用户组设置了「可用节点组」时，该组用户只能使用节点在这些节点组里的设备组；节点状态页也按节点组分类显示">节点组</HelpTooltip>}
-                        placeholder="未归属任何节点组"
-                        selectedKeys={new Set(form.nodeGroupIds.map(String))}
-                        onSelectionChange={(keys) => {
-                          const ids = Array.from(keys as Set<string>).map(Number);
-                          setForm(prev => ({ ...prev, nodeGroupIds: ids }));
-                        }}
-                        variant="bordered"
-                      >
-                        {nodeGroups.map(group => (
-                          <SelectItem key={group.id.toString()}>{group.name || `#${group.id}`}</SelectItem>
-                        ))}
-                      </Select>
 
                       <Collapse isOpen={showOutboundOptions} contentClassName="pt-3">
                         <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
@@ -1271,9 +1243,7 @@ export default function DeviceGroupPage() {
                 <JsonEditor ariaLabel="设备组 JSON 配置" value={jsonText} onChange={(value) => {
                   jsonDraftVersion.current++;
                   setJsonText(value);
-                  setJsonError('');
                 }} />
-                {jsonError && <p className="break-words text-xs text-danger">{jsonError}</p>}
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>

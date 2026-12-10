@@ -46,7 +46,7 @@ class NodeConfigTest {
     }
 
     @Test
-    void containsNodeGroupsAndRulesButNotTheSecret() {
+    void containsDeviceGroupsAndRulesButNotTheSecret() {
         JsonNode json = new ObjectMapper().valueToTree(sample());
         assertEquals(7, json.get("id").asInt());
         assertEquals("inbound", json.get("deviceGroups").get(0).get("direction").asText());

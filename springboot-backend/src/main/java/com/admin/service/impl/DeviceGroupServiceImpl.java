@@ -97,9 +97,6 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
     private DeviceGroupChainHopMapper chainHopMapper;
 
     @Autowired
-    private com.admin.common.utils.NodeGroupScope nodeGroupScope;
-
-    @Autowired
     private DeviceGroupUserGroupRelationMapper userGroupRelationMapper;
 
     @Override
@@ -287,16 +284,13 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
                     .collect(Collectors.toList());
             Map<Long, List<Long>> userGroupIdsByGroup = loadUserGroupIds(adminGroupIds);
             final Long effectiveUserGroupId = userGroupId;
-            // 用户组设置了可用节点组时，管理员建立的设备组还要求节点在这些节点组里（链式出口要求每一跳都在）
-            java.util.Set<Long> allowedNodeGroups = nodeGroupScope.allowedNodeGroups(user);
             groups = candidates.stream()
                     .filter(g -> {
                         if (g.getOwnerUserId() != null) {
                             return true;
                         }
                         List<Long> allowed = userGroupIdsByGroup.getOrDefault(g.getId(), Collections.emptyList());
-                        return (allowed.isEmpty() || (effectiveUserGroupId != null && allowed.contains(effectiveUserGroupId)))
-                                && nodeGroupScope.groupAllowed(g, allowedNodeGroups);
+                        return allowed.isEmpty() || (effectiveUserGroupId != null && allowed.contains(effectiveUserGroupId));
                     })
                     .collect(Collectors.toList());
         }

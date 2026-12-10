@@ -136,7 +136,6 @@ class PackagePlanPushTest {
         assertEquals(0, service.pushPackagePlanToUsers(7L, false, true, false, false).getCode());
 
         assertTrue(pushedSql().contains("group_id="));
-        verify(forwards).queueUserGroupScopeSync(3L, null);
         verify(forwards, never()).refreshLimitsAfterCommit(any());
     }
 

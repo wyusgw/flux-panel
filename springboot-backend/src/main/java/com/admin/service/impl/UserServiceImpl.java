@@ -410,9 +410,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                         .set(clearGroup, "group_id", null)
                         .set(clearPackage, "package_id", null))
                     : this.updateById(updateUser);
-            if (updated && scopeChanged) {
-                forwardService.queueUserScopeSync(userUpdateDto.getId(), ReadOnlyInterceptor.demoActor());
-            }
             if (updated && (scopeChanged || clearGroup)) {
                 WebSocketServer.broadcastProbeVisibilityAfterCommit();
             }
@@ -489,7 +486,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         }
         if (!update(update)) return R.err(ERROR_UPDATE_FAILED);
         if (assignment.isGroup()) {
-            forwardService.queueUserScopeSync(user.getId(), ReadOnlyInterceptor.demoActor());
             WebSocketServer.broadcastProbeVisibilityAfterCommit();
         }
         if (assignment.isLimits() || !Objects.equals(user.getPackageId(), plan.getId())) {

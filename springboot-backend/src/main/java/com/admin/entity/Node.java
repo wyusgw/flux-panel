@@ -2,8 +2,6 @@ package com.admin.entity;
 
 import com.baomidou.mybatisplus.annotation.TableField;
 
-import java.io.Serializable;
-import java.util.List;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -50,9 +48,6 @@ public class Node extends BaseEntity {
     @com.fasterxml.jackson.annotation.JsonIgnore
     private Long settingsRevision;
 
-    /** 该节点所属的节点组ID列表（多对多，非持久化字段，通过 node_group_relation 表维护） */
-    @TableField(exist = false)
-    private List<Long> nodeGroupIds;
 
     /**
      * 离线前最后一次上报的状态（节点上报的原始 JSON），离线时记录，用于「设备离线保留期」内继续在节点状态页显示。

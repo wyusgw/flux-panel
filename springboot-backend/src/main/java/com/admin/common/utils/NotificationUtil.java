@@ -115,7 +115,7 @@ public class NotificationUtil {
             if (node == null || node.getId() == null) return;
             if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return;
 
-            List<Long> nodeGroupIds = deviceGroupsOf(node.getId());
+            List<Long> deviceGroupIds = deviceGroupsOf(node.getId());
 
             List<User> candidates = userService.list(new QueryWrapper<User>()
                     .ne("notify_device_mode", 0)
@@ -135,7 +135,7 @@ public class NotificationUtil {
             Map<String, List<User>> recipients = new LinkedHashMap<>();
             for (User candidate : candidates) {
                 if (User.disabledByAdmin(candidate) || isBlank(candidate.getTelegramChatId())) continue;
-                if (!shouldNotifyDevice(candidate, nodeGroupIds)) continue;
+                if (!shouldNotifyDevice(candidate, deviceGroupIds)) continue;
                 if (!canSeeNode(candidate, node.getId())) continue;
                 recipients.computeIfAbsent(candidate.getTelegramChatId(), chatId -> new ArrayList<>()).add(candidate);
             }
@@ -381,12 +381,12 @@ public class NotificationUtil {
         }
     }
 
-    private boolean shouldNotifyDevice(User user, List<Long> nodeGroupIds) {
+    private boolean shouldNotifyDevice(User user, List<Long> deviceGroupIds) {
         Integer mode = user.getNotifyDeviceMode();
         if (mode == null || mode == 0) return false;
         if (mode == 3) return true;
         List<Long> scopeIds = parseIds(user.getNotifyDeviceGroups());
-        boolean intersects = nodeGroupIds.stream().anyMatch(scopeIds::contains);
+        boolean intersects = deviceGroupIds.stream().anyMatch(scopeIds::contains);
         if (mode == 1) return intersects;
         if (mode == 2) return !intersects;
         return false;

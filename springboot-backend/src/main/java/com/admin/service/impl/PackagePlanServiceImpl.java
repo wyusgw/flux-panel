@@ -1,6 +1,5 @@
 package com.admin.service.impl;
 
-import com.admin.common.interceptor.ReadOnlyInterceptor;
 import com.admin.common.utils.WebSocketServer;
 
 import com.admin.common.dto.PackagePlanDto;
@@ -244,7 +243,6 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
             forwardService.refreshLimitsAfterCommit(userIds);
         }
         if (group) {
-            forwardService.queueUserGroupScopeSync(plan.getGroupId(), ReadOnlyInterceptor.demoActor());
             WebSocketServer.broadcastProbeVisibilityAfterCommit();
         }
         // 返回推送到的用户数，前端据此提示

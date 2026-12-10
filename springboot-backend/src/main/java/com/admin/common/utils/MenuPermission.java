@@ -31,7 +31,6 @@ public final class MenuPermission {
         PUSH_NOTIFICATION("pushNotification", "推送通知", true, null),
         TUNNEL("tunnel", "隧道管理", true, null),
         DEVICE_GROUP("deviceGroup", "设备管理", true, null),
-        NODE_GROUP("nodeGroup", "节点组管理", true, null),
         USER("user", "用户管理", true, null),
         USER_GROUP("userGroup", "用户组管理", true, null),
         PACKAGE("package", "套餐管理", true, null),
@@ -102,10 +101,7 @@ public final class MenuPermission {
                 "deviceGroup/createWithNode", "deviceGroup/updateWithNode");
         gate(new String[]{"pushNotification"}, "deviceGroup/offlineConfig", "telegramLog/list", "user/telegram/test");
         gate(new String[]{"config", "pushNotification"}, "config/update");
-        gate(new String[]{"nodeProbe"}, "nodeGroup/names", "userGroup/names");
-        // 用户组页面的「可用节点组」要列出节点组
-        gate(new String[]{"deviceGroup", "nodeGroup", "userGroup"}, "nodeGroup/list");
-        gate(new String[]{"nodeGroup"}, "nodeGroup/create", "nodeGroup/update", "nodeGroup/delete", "nodeGroup/batchDelete", "nodeGroup/reorder");
+        gate(new String[]{"nodeProbe"}, "userGroup/names");
         gate(new String[]{"deviceGroup", "package", "user", "userGroup"}, "userGroup/list");
         gate(new String[]{"userGroup"}, "userGroup/create", "userGroup/update", "userGroup/delete", "userGroup/batchDelete", "userGroup/reorder");
         gate(new String[]{"singleTunnel"}, "singleTunnelGroup/create", "singleTunnelGroup/delete", "singleTunnelGroup/list", "singleTunnelGroup/update",

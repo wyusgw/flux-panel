@@ -4,6 +4,8 @@ import lombok.Data;
 
 import javax.validation.Valid;
 import javax.validation.constraints.NotBlank;
+import javax.validation.constraints.NotEmpty;
+import javax.validation.constraints.NotNull;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -32,9 +34,10 @@ public class DeviceGroupDto {
     private String protocol;
 
     /**
-     * 可见用户组ID列表（为空表示所有用户可见）
+     * 可见用户组ID列表（至少选择一个）
      */
-    private List<Long> userGroupIds;
+    @NotEmpty(message = "请选择用户组")
+    private List<@NotNull(message = "请选择用户组") Long> userGroupIds;
 
     private BigDecimal ratio;
 

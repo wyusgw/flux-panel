@@ -1234,28 +1234,6 @@ WHERE `single_tunnel_group_id` IS NOT NULL AND NOT EXISTS (
 );
 DELETE FROM `single_tunnel_group` WHERE owner_user_id IS NULL;
 
--- 创建 node_group 表（如果不存在）：节点组，对节点进行分类，用于分配哪些节点可被套餐/用户组使用
-CREATE TABLE IF NOT EXISTS `node_group` (
-  `id` int(10) NOT NULL AUTO_INCREMENT,
-  `name` varchar(200) DEFAULT NULL,
-  `sort` int(10) NOT NULL DEFAULT 0,
-  `created_time` bigint(20) NOT NULL,
-  `updated_time` bigint(20) DEFAULT NULL,
-  `status` int(10) NOT NULL DEFAULT 1,
-  PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- 创建 node_group_relation 表（如果不存在）：节点与节点组的多对多关联，一个节点可以同时属于多个节点组
-CREATE TABLE IF NOT EXISTS `node_group_relation` (
-  `id` int(10) NOT NULL AUTO_INCREMENT,
-  `node_group_id` bigint(20) NOT NULL,
-  `node_id` bigint(20) NOT NULL,
-  `created_time` bigint(20) NOT NULL,
-  PRIMARY KEY (`id`),
-  KEY `idx_node_group_relation_group` (`node_group_id`),
-  KEY `idx_node_group_relation_node` (`node_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
 -- 创建 device_group_user_group_relation 表（如果不存在）：设备组与用户组的多对多关联，
 -- 一个设备组可以同时对多个用户组可见，取代原本 device_group.user_group_id 单一字段
 CREATE TABLE IF NOT EXISTS `device_group_user_group_relation` (
@@ -2003,20 +1981,56 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- user_group 新增 node_group_ids：用户组的可用节点组（英文逗号分隔的节点组 ID），设置后该组的普通用户只能使用节点属于这些节点组的设备组，空表示不限制
+-- 清理已移除的节点组，并保留演示账号对用户组其他字段的撤销记录
+DELETE FROM demo_change_log WHERE table_name IN ('node_group', 'node_group_relation');
+UPDATE demo_change_log
+SET before_json = JSON_REMOVE(before_json, '$.node_group_ids'),
+    after_json = JSON_REMOVE(after_json, '$.node_group_ids')
+WHERE table_name = 'user_group'
+  AND (JSON_CONTAINS_PATH(before_json, 'one', '$.node_group_ids')
+       OR JSON_CONTAINS_PATH(after_json, 'one', '$.node_group_ids'));
+
 SET @sql = (
     SELECT IF(
-        NOT EXISTS (
+        EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'user_group' AND column_name = 'node_group_ids'
         ),
-        'ALTER TABLE `user_group` ADD COLUMN `node_group_ids` varchar(500) DEFAULT NULL COMMENT "可用节点组：英文逗号分隔的节点组ID，空表示不限制";',
-        'SELECT "Column `node_group_ids` already exists in `user_group`";'
+        'ALTER TABLE user_group DROP COLUMN node_group_ids',
+        'SELECT 1'
     )
 );
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
+
+DROP TABLE IF EXISTS node_group_relation, node_group;
+
+-- 只移除已下线的权限项；仅有该权限的账号保留空串，NULL 仍表示默认权限。
+UPDATE `user`
+SET menu_permissions = TRIM(BOTH ',' FROM REPLACE(CONCAT(',', menu_permissions, ','), ',nodeGroup,', ','))
+WHERE FIND_IN_SET('nodeGroup', menu_permissions) > 0;
+UPDATE `user`
+SET demo_areas = TRIM(BOTH ',' FROM REPLACE(CONCAT(',', demo_areas, ','), ',nodeGroup,', ','))
+WHERE FIND_IN_SET('nodeGroup', demo_areas) > 0;
+
+-- 演示还原也使用相同的权限列表，保留同一条记录中的其他改动。
+UPDATE demo_change_log
+SET before_json = JSON_REPLACE(before_json, '$.menu_permissions',
+    TRIM(BOTH ',' FROM REPLACE(CONCAT(',', JSON_UNQUOTE(JSON_EXTRACT(before_json, '$.menu_permissions')), ','), ',nodeGroup,', ',')))
+WHERE table_name = 'user' AND FIND_IN_SET('nodeGroup', JSON_UNQUOTE(JSON_EXTRACT(before_json, '$.menu_permissions'))) > 0;
+UPDATE demo_change_log
+SET after_json = JSON_REPLACE(after_json, '$.menu_permissions',
+    TRIM(BOTH ',' FROM REPLACE(CONCAT(',', JSON_UNQUOTE(JSON_EXTRACT(after_json, '$.menu_permissions')), ','), ',nodeGroup,', ',')))
+WHERE table_name = 'user' AND FIND_IN_SET('nodeGroup', JSON_UNQUOTE(JSON_EXTRACT(after_json, '$.menu_permissions'))) > 0;
+UPDATE demo_change_log
+SET before_json = JSON_REPLACE(before_json, '$.demo_areas',
+    TRIM(BOTH ',' FROM REPLACE(CONCAT(',', JSON_UNQUOTE(JSON_EXTRACT(before_json, '$.demo_areas')), ','), ',nodeGroup,', ',')))
+WHERE table_name = 'user' AND FIND_IN_SET('nodeGroup', JSON_UNQUOTE(JSON_EXTRACT(before_json, '$.demo_areas'))) > 0;
+UPDATE demo_change_log
+SET after_json = JSON_REPLACE(after_json, '$.demo_areas',
+    TRIM(BOTH ',' FROM REPLACE(CONCAT(',', JSON_UNQUOTE(JSON_EXTRACT(after_json, '$.demo_areas')), ','), ',nodeGroup,', ',')))
+WHERE table_name = 'user' AND FIND_IN_SET('nodeGroup', JSON_UNQUOTE(JSON_EXTRACT(after_json, '$.demo_areas'))) > 0;
 
 -- node 表新增 last_info / offline_time：设备离线保留期内，节点状态页继续显示离线前最后一次上报的状态
 SET @sql = (

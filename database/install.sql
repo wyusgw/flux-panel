@@ -234,36 +234,6 @@ CREATE TABLE `node` (
 -- --------------------------------------------------------
 
 --
--- 表的结构 `node_group`
--- 节点组：对节点进行分类，用于分配哪些节点可被套餐/用户组使用
---
-
-CREATE TABLE `node_group` (
-  `id` int(10) NOT NULL,
-  `name` varchar(200) DEFAULT NULL,
-  `sort` int(10) NOT NULL DEFAULT '0',
-  `created_time` bigint(20) NOT NULL,
-  `updated_time` bigint(20) DEFAULT NULL,
-  `status` int(10) NOT NULL DEFAULT '1'
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
-
---
--- 表的结构 `node_group_relation`
--- 节点与节点组的多对多关联，一个节点可以同时属于多个节点组
---
-
-CREATE TABLE `node_group_relation` (
-  `id` int(10) NOT NULL,
-  `node_group_id` bigint(20) NOT NULL,
-  `node_id` bigint(20) NOT NULL,
-  `created_time` bigint(20) NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
-
---
 -- 表的结构 `speed_limit`
 --
 
@@ -383,7 +353,6 @@ CREATE TABLE `user_group` (
   `id` int(10) NOT NULL,
   `name` varchar(200) DEFAULT NULL,
   `sort` int(10) NOT NULL DEFAULT '0',
-  `node_group_ids` varchar(500) DEFAULT NULL COMMENT '可用节点组：英文逗号分隔的节点组ID，空表示不限制',
   `created_time` bigint(20) NOT NULL,
   `updated_time` bigint(20) DEFAULT NULL,
   `status` int(10) NOT NULL DEFAULT '1'
@@ -698,20 +667,6 @@ ALTER TABLE `node`
   ADD PRIMARY KEY (`id`);
 
 --
--- 表的索引 `node_group`
---
-ALTER TABLE `node_group`
-  ADD PRIMARY KEY (`id`);
-
---
--- 表的索引 `node_group_relation`
---
-ALTER TABLE `node_group_relation`
-  ADD PRIMARY KEY (`id`),
-  ADD KEY `idx_node_group_relation_group` (`node_group_id`),
-  ADD KEY `idx_node_group_relation_node` (`node_id`);
-
---
 -- 表的索引 `speed_limit`
 --
 ALTER TABLE `speed_limit`
@@ -887,18 +842,6 @@ ALTER TABLE `node_traffic_cycle`
 -- 使用表AUTO_INCREMENT `node`
 --
 ALTER TABLE `node`
-  MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
-
---
--- 使用表AUTO_INCREMENT `node_group`
---
-ALTER TABLE `node_group`
-  MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
-
---
--- 使用表AUTO_INCREMENT `node_group_relation`
---
-ALTER TABLE `node_group_relation`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
 --

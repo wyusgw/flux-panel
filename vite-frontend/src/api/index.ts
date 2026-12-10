@@ -71,15 +71,6 @@ export const batchDeleteUserGroups = (ids: number[]) => Network.post("/userGroup
 export const reorderUserGroups = (groups: Array<{ id: number; sort: number }>) => Network.post("/userGroup/reorder", { groups });
 export const getUserGroupNames = () => Network.post("/userGroup/names");
 
-// 节点组CRUD操作（节点分类，用于分配哪些节点可被套餐/用户组使用）- 全部使用POST请求
-export const createNodeGroup = (data: any) => Network.post("/nodeGroup/create", data);
-export const getNodeGroupList = () => Network.post("/nodeGroup/list");
-export const updateNodeGroup = (data: any) => Network.post("/nodeGroup/update", data);
-export const deleteNodeGroup = (id: number) => Network.post("/nodeGroup/delete", { id });
-export const batchDeleteNodeGroups = (ids: number[]) => Network.post("/nodeGroup/batchDelete", { ids });
-export const reorderNodeGroups = (groups: Array<{ id: number; sort: number }>) => Network.post("/nodeGroup/reorder", { groups });
-export const getNodeGroupNames = () => Network.post("/nodeGroup/names");
-
 // 单端组CRUD操作（用户自己名下的单端组）- 全部使用POST请求
 export const createMySingleTunnelGroup = (data: any) => Network.post("/singleTunnelGroup/create", data);
 export const getMySingleTunnelGroupList = () => Network.post("/singleTunnelGroup/list");

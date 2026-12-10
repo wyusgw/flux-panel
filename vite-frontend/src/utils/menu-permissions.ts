@@ -24,7 +24,6 @@ const PATH_PERMISSIONS: Record<string, string[]> = {
   '/tunnel': ['tunnel'],
   '/devicegroup': ['deviceGroup'],
   '/nodeConfig': ['deviceGroup'],
-  '/nodegroup': ['nodeGroup'],
   '/user': ['user'],
   '/usergroup': ['userGroup'],
   '/package': ['package'],

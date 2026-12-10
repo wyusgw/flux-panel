@@ -1,5 +1,7 @@
 package com.admin.service.impl;
 
+import com.admin.common.utils.WebSocketServer;
+
 import com.admin.common.lang.R;
 import com.admin.common.utils.JwtUtil;
 import com.admin.entity.Order;
@@ -488,7 +490,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         }
         if (!stackTraffic && packagePlan.getGroupId() != null && packagePlan.getGroupId() > 0
                 && !Objects.equals(user.getGroupId(), packagePlan.getGroupId())) {
-            forwardService.queueUserScopeSync(user.getId(), null);
+            WebSocketServer.broadcastProbeVisibilityAfterCommit();
         }
 
         // 记录订单

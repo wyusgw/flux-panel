@@ -6,25 +6,21 @@ import com.admin.common.dto.GostDto;
 import com.admin.common.dto.NodeDto;
 import com.admin.common.dto.NodeSettingsSnapshot;
 import com.admin.common.dto.NodeUpdateDto;
-import com.admin.common.interceptor.ReadOnlyInterceptor;
 import com.admin.common.lang.R;
 import com.admin.common.utils.ChainExit;
 import com.admin.common.utils.ExitFailover;
 import com.admin.common.utils.JwtUtil;
-import com.admin.common.utils.NodeGroupScope;
 import com.admin.common.utils.OfflineRetainPolicy;
 import com.admin.common.utils.WebSocketServer;
 import com.admin.entity.DeviceGroup;
 import com.admin.entity.DeviceGroupUserGroupRelation;
 import com.admin.entity.Forward;
 import com.admin.entity.Node;
-import com.admin.entity.NodeGroupRelation;
 import com.admin.entity.Tunnel;
 import com.admin.entity.User;
 import com.admin.mapper.DeviceGroupMapper;
 import com.admin.mapper.DeviceGroupUserGroupRelationMapper;
 import com.admin.mapper.ForwardMapper;
-import com.admin.mapper.NodeGroupRelationMapper;
 import com.admin.mapper.NodeMapper;
 import com.admin.mapper.TunnelMapper;
 import com.admin.mapper.UserMapper;
@@ -36,7 +32,6 @@ import com.admin.service.impl.task.NodeSettingsSyncTaskHandler;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.beans.BeanUtils;
 import org.springframework.context.annotation.Lazy;
@@ -124,12 +119,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     private DeviceGroupMapper deviceGroupMapper;
 
     @Resource
-    private NodeGroupRelationMapper nodeGroupRelationMapper;
-
-    @Resource
-    private NodeGroupScope nodeGroupScope;
-
-    @Resource
     private OfflineRetainPolicy offlineRetainPolicy;
 
     @Resource
@@ -169,10 +158,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     public R createNode(NodeDto nodeDto) {
         Node node = buildNewNode(nodeDto);
         boolean result = this.save(node);
-        if (result && nodeDto.getNodeGroupIds() != null) {
-            syncNodeGroupRelations(node.getId(), nodeDto.getNodeGroupIds());
-            node.setNodeGroupIds(nodeDto.getNodeGroupIds());
-        }
         return result ? R.ok(node) : R.err(ERROR_CREATE_MSG);
     }
 
@@ -216,19 +201,13 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
                     .collect(Collectors.groupingBy(DeviceGroupUserGroupRelation::getDeviceGroupId,
                             Collectors.mapping(DeviceGroupUserGroupRelation::getUserGroupId, Collectors.toList())));
 
-        // 用户组设置了可用节点组时，管理员建立的设备组还要求节点在这些节点组里
-        Set<Long> allowedNodeGroups = nodeGroupScope.allowedNodeGroups(user);
-        Map<Long, Set<Long>> nodeGroupsByNode = allowedNodeGroups == null ? Collections.emptyMap()
-                : nodeGroupScope.nodeGroupsOf(candidateGroups.stream().map(DeviceGroup::getNodeId).filter(Objects::nonNull).collect(Collectors.toList()));
-
         return candidateGroups.stream()
                 .filter(g -> {
                     if (g.getOwnerUserId() != null) {
                         return true;
                     }
                     List<Long> allowed = userGroupIdsByGroup.getOrDefault(g.getId(), Collections.emptyList());
-                    return (allowed.isEmpty() || (userGroupId != null && allowed.contains(userGroupId)))
-                            && NodeGroupScope.nodeAllowed(g.getNodeId(), allowedNodeGroups, nodeGroupsByNode);
+                    return allowed.isEmpty() || (userGroupId != null && allowed.contains(userGroupId));
                 })
                 .map(DeviceGroup::getNodeId)
                 .filter(Objects::nonNull)
@@ -249,7 +228,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
                     ? Collections.emptyList()
                     : this.list(new QueryWrapper<Node>().in("id", visibleNodeIds));
         }
-        attachNodeGroupIds(nodeList);
         hideNodeSecrets(nodeList);
         for (Node node : nodeList) {
             if (Integer.valueOf(1).equals(node.getStatus()) && !WebSocketServer.hasReportedOnlineNode(node.getId())) {
@@ -372,17 +350,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
 
         Long nodeId = node.getId();
-        if (nodeUpdateDto.getNodeGroupIds() != null) {
-            Set<Long> previousGroups = nodeGroupRelationMapper.selectList(new QueryWrapper<NodeGroupRelation>()
-                            .select("node_group_id").eq("node_id", nodeId))
-                    .stream().map(NodeGroupRelation::getNodeGroupId).collect(Collectors.toSet());
-            Set<Long> nextGroups = new LinkedHashSet<>(nodeUpdateDto.getNodeGroupIds());
-            if (!previousGroups.equals(nextGroups)) {
-                syncNodeGroupRelations(nodeId, nodeUpdateDto.getNodeGroupIds());
-                forwardService.queueNodeScopeSync(nodeId, ReadOnlyInterceptor.demoActor());
-                WebSocketServer.broadcastProbeVisibilityAfterCommit();
-            }
-        }
         if (updateNode.getIp() != null && !Objects.equals(node.getIp(), updateNode.getIp())) {
             updateTunnelAddress(nodeId, "in_node_id", "in_ip", updateNode.getIp());
         }
@@ -459,9 +426,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
 
         // 3. 执行删除操作
         boolean result = this.removeById(id);
-        if (result) {
-            nodeGroupRelationMapper.delete(new QueryWrapper<NodeGroupRelation>().eq("node_id", id));
-        }
         return result ? R.ok(SUCCESS_DELETE_MSG) : R.err(ERROR_DELETE_MSG);
     }
 
@@ -553,7 +517,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         if (node == null) {
             return R.err(ERROR_NODE_NOT_FOUND);
         }
-        attachNodeGroupIds(Collections.singletonList(node));
 
         List<DeviceGroup> groups = deviceGroupMapper.selectList(new QueryWrapper<DeviceGroup>().eq("node_id", id).orderByAsc("sort"));
         List<Long> groupIds = groups.stream().map(DeviceGroup::getId).collect(Collectors.toList());
@@ -585,7 +548,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         config.put("tls", node.getTls());
         config.put("socks", node.getSocks());
         config.put("ss", node.getSs());
-        config.put("nodeGroupIds", node.getNodeGroupIds());
         config.put("deviceGroups", groups.stream().map(group -> {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", group.getId());
@@ -624,46 +586,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     private void hideNodeSecrets(List<Node> nodeList) {
         nodeList.forEach(node -> node.setSecret(null));
     }
-
-    /**
-     * 批量查询并回填节点列表中每个节点所属的节点组ID
-     *
-     * @param nodeList 节点列表
-     */
-    private void attachNodeGroupIds(List<Node> nodeList) {
-        if (nodeList.isEmpty()) {
-            return;
-        }
-        List<Long> nodeIds = nodeList.stream().map(Node::getId).collect(Collectors.toList());
-        List<NodeGroupRelation> relations = nodeGroupRelationMapper.selectList(
-                new QueryWrapper<NodeGroupRelation>().in("node_id", nodeIds));
-        Map<Long, List<Long>> nodeIdToGroupIds = relations.stream()
-                .collect(Collectors.groupingBy(NodeGroupRelation::getNodeId,
-                        Collectors.mapping(NodeGroupRelation::getNodeGroupId, Collectors.toList())));
-        nodeList.forEach(node -> node.setNodeGroupIds(nodeIdToGroupIds.getOrDefault(node.getId(), Collections.emptyList())));
-    }
-
-    /**
-     * 全量覆盖某个节点所属的节点组：先清空该节点的既有关联，再按传入列表重建
-     *
-     * @param nodeId       节点ID
-     * @param nodeGroupIds 节点组ID列表（去重后写入，空列表表示清空归属）
-     */
-    private void syncNodeGroupRelations(Long nodeId, List<Long> nodeGroupIds) {
-        nodeGroupRelationMapper.delete(new QueryWrapper<NodeGroupRelation>().eq("node_id", nodeId));
-        if (nodeGroupIds == null || nodeGroupIds.isEmpty()) {
-            return;
-        }
-        long now = System.currentTimeMillis();
-        for (Long groupId : new java.util.LinkedHashSet<>(nodeGroupIds)) {
-            NodeGroupRelation relation = new NodeGroupRelation();
-            relation.setNodeGroupId(groupId);
-            relation.setNodeId(nodeId);
-            relation.setCreatedTime(now);
-            nodeGroupRelationMapper.insert(relation);
-        }
-    }
-
 
     /**
      * 检查节点使用情况

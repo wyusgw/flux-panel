@@ -11,7 +11,6 @@ import com.admin.common.utils.ChainExit;
 import com.admin.common.utils.ExitFailover;
 import com.admin.common.utils.GostUtil;
 import com.admin.common.utils.JwtUtil;
-import com.admin.common.utils.NodeGroupScope;
 import com.admin.common.utils.TcpPingDiagnosisUtil;
 import com.admin.common.utils.TunnelResolver;
 import com.admin.common.utils.WebSocketServer;
@@ -121,10 +120,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
     @Resource
     @Lazy
-    private NodeGroupScope nodeGroupScope;
-
-    @Resource
-    @Lazy
     private TaskQueueService taskQueueService;
 
     @Resource
@@ -217,9 +212,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
         if (tunnel.getStatus() != TUNNEL_STATUS_ACTIVE) {
             return R.err("隧道已禁用，无法创建转发");
-        }
-        if (nodeScopeBlocked(ruleOwner, forwardDto.getInDeviceGroupId(), tunnel)) {
-            return R.err(RULE_SERVICE_BLOCKED_CODE, "设备组不在规则所属用户的可用节点组范围内");
         }
         String groupError = forwardGroupError(currentUser, forwardDto.getGroupId(), null);
         if (groupError != null) {
@@ -700,28 +692,13 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
         Tunnel deployed = resolveTunnelForStatus(rule);
         User owner = userService.getById(rule.getUserId());
-        boolean scopeBlocked = nodeScopeBlocked(owner, rule.getInDeviceGroupId(), deployed);
         if (refreshExit) {
             Tunnel desired = tunnelResolver.resolveTunnel(null, rule.getInDeviceGroupId(), rule.getOutDeviceGroupId());
             if (desired == null || !Integer.valueOf(TUNNEL_STATUS_ACTIVE).equals(desired.getStatus())) {
-                if (scopeBlocked) {
-                    R paused = pauseForNodeScope(rule, demoUserId);
-                    if (paused.getCode() != 0) {
-                        return paused;
-                    }
-                }
                 return R.err("设备组转发路径不可用");
             }
-            scopeBlocked |= nodeScopeBlocked(owner, rule.getInDeviceGroupId(), desired);
             boolean topologyChanged = isBackupSetChanged(rule, desired) || isChainPathChanged(rule, desired);
             if (topologyChanged || isExitProtocolChanged(rule, desired)) {
-                if (scopeBlocked && !Objects.equals(rule.getStatus(), FORWARD_STATUS_PAUSED)) {
-                    R paused = pauseForNodeScope(rule, demoUserId);
-                    if (paused.getCode() != 0) {
-                        return paused;
-                    }
-                    rule.setStatus(FORWARD_STATUS_PAUSED);
-                }
                 if (owner != null && (deployed == null || !Objects.equals(targetDialNodeId(deployed), targetDialNodeId(desired)))) {
                     String blocked = forwardTargetBlockReason(new UserInfo(rule.getUserId(), owner.getRoleId(), owner.getUser()),
                             rule.getRemoteAddr(), desired);
@@ -731,9 +708,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                 }
                 return applyDeviceGroupRoute(rule, desired, topologyChanged, demoUserId);
             }
-        }
-        if (scopeBlocked) {
-            return pauseForNodeScope(rule, demoUserId);
         }
         if (!refreshEntry || !Objects.equals(rule.getStatus(), FORWARD_STATUS_ACTIVE) || deployed == null) {
             return R.ok();
@@ -770,83 +744,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         boolean keepStopped = Objects.equals(rule.getStatus(), FORWARD_STATUS_PAUSED) || isForwardBlocked(rule, grant);
         String serviceName = buildServiceName(rule.getId(), rule.getUserId(), grant);
         return switchForwardDeployment(rule, attempted, desired, null, nodes, grant, serviceName, null, keepStopped, demoUserId);
-    }
-
-    @Override
-    public void queueUserGroupScopeSync(Long groupId, Long demoUserId) {
-        JSONObject payload = new JSONObject();
-        payload.put("userScopeGroupId", groupId);
-        payload.put("demoUserId", demoUserId);
-        payload.put("summary", "应用用户组「" + groupId + "」的可用节点组限制");
-        dispatchGroupSync(groupSyncKey("user-scope:", groupId, demoUserId), payload, List.of());
-    }
-
-    @Override
-    public R retryUserGroupScopeSync(Long groupId, Long demoUserId) {
-        return retryScopeSync(groupId, null, null, demoUserId);
-    }
-
-    @Override
-    public void queueUserScopeSync(Long userId, Long demoUserId) {
-        JSONObject payload = new JSONObject();
-        payload.put("scopeUserId", userId);
-        payload.put("demoUserId", demoUserId);
-        payload.put("summary", "应用用户「" + userId + "」的可用节点组限制");
-        dispatchGroupSync(groupSyncKey("account-scope:", userId, demoUserId), payload, List.of());
-    }
-
-    @Override
-    public void queueNodeScopeSync(Long nodeId, Long demoUserId) {
-        JSONObject payload = new JSONObject();
-        payload.put("scopeNodeId", nodeId);
-        payload.put("demoUserId", demoUserId);
-        payload.put("summary", "检查设备「" + nodeId + "」关联规则的节点组权限");
-        dispatchGroupSync(groupSyncKey("node-scope:", nodeId, demoUserId), payload, List.of(nodeId));
-    }
-
-    @Override
-    public R retryScopeSync(Long groupId, Long userId, Long nodeId, Long demoUserId) {
-        QueryWrapper<Forward> query = new QueryWrapper<Forward>().isNull("tunnel_id").ne("status", FORWARD_STATUS_PAUSED)
-                .eq(userId != null, "user_id", userId);
-        if (groupId != null) {
-            query.inSql("user_id", "SELECT id FROM `user` WHERE group_id = " + groupId);
-        }
-        Supplier<R> sync = () -> syncGroupRules(query, rule -> {
-            if (rule.getTunnelId() != null || Objects.equals(rule.getStatus(), FORWARD_STATUS_PAUSED)) {
-                return R.ok();
-            }
-            if (userId != null && !Objects.equals(rule.getUserId().longValue(), userId)) {
-                return R.ok();
-            }
-            Tunnel deployed = resolveTunnelForStatus(rule);
-            if (nodeId != null && (deployed == null || !forwardingNodeIds(deployed).contains(nodeId))) {
-                return R.ok();
-            }
-            return transactionTemplate.execute(status -> {
-                User owner = userService.getOne(new QueryWrapper<User>().eq("id", rule.getUserId()).last("FOR UPDATE"));
-                if (owner == null || Objects.equals(owner.getRoleId(), ADMIN_ROLE_ID)
-                        || (groupId != null && !Objects.equals(owner.getGroupId(), groupId))) {
-                    return R.ok();
-                }
-                Set<Long> allowed = nodeGroupScope.lockAllowedNodeGroups(owner);
-                if (allowed == null || !nodeScopeBlocked(owner, rule.getInDeviceGroupId(), deployed, allowed)) {
-                    return R.ok();
-                }
-                R result = pauseForNodeScope(rule, demoUserId);
-                if (result.getCode() != 0) {
-                    status.setRollbackOnly();
-                }
-                return result;
-            });
-        });
-        return demoUserId == null ? sync.get() : demoChangeService.withChangeLock(sync);
-    }
-
-    private R pauseForNodeScope(Forward rule, Long demoUserId) {
-        if (Objects.equals(rule.getStatus(), FORWARD_STATUS_PAUSED)) {
-            return R.ok();
-        }
-        return writeGroupForwardChange(rule, demoUserId, () -> pauseForwardForPolicy(rule, null));
     }
 
     private R writeGroupForwardChange(Forward rule, Long demoUserId, Supplier<R> write) {
@@ -964,8 +861,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         attempted.setOutPort(null);
         recordDeployedRoute(attempted, direct);
         UserTunnel grant = tunnelResolver.resolveUserTunnel(rule.getUserId(), rule);
-        boolean keepStopped = !Objects.equals(rule.getStatus(), FORWARD_STATUS_ACTIVE) || isForwardBlocked(rule, grant)
-                || nodeScopeBlocked(owner, rule.getInDeviceGroupId(), direct);
+        boolean keepStopped = !Objects.equals(rule.getStatus(), FORWARD_STATUS_ACTIVE) || isForwardBlocked(rule, grant);
         return switchForwardDeployment(rule, attempted, direct, null, nodes, grant,
                 buildServiceName(rule.getId(), rule.getUserId(), grant), policy, keepStopped, null);
     }
@@ -1111,9 +1007,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
         if (tunnel.getStatus() != TUNNEL_STATUS_ACTIVE) {
             return R.err("隧道已禁用，无法更新转发");
-        }
-        if (nodeScopeBlocked(userService.getById(existForward.getUserId()), forwardUpdateDto.getInDeviceGroupId(), tunnel)) {
-            return R.err(RULE_SERVICE_BLOCKED_CODE, "设备组不在规则所属用户的可用节点组范围内");
         }
         String groupError = forwardGroupError(currentUser, forwardUpdateDto.getGroupId(), existForward.getGroupId());
         if (groupError != null) {
@@ -1529,9 +1422,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return R.err(RULE_SERVICE_BLOCKED_CODE, "隧道权限流量已用完");
         }
         User owner = userService.getById(forward.getUserId());
-        if (nodeScopeBlocked(owner, forward.getInDeviceGroupId(), tunnel)) {
-            return R.err(RULE_SERVICE_BLOCKED_CODE, "设备组不在规则所属用户的可用节点组范围内");
-        }
         if (admin && Objects.equals(currentUser.getUserId(), forward.getUserId())) {
             String reason = adminBlockReason(owner, System.currentTimeMillis());
             if (reason != null) {
@@ -2266,38 +2156,9 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                 && (user == null || user.getGroupId() == null || !allowedUserGroupIds.contains(user.getGroupId()))) {
             return R.err("无权限使用设备组：" + group.getName());
         }
-        // 用户组设置了可用节点组时，设备组的节点（链式出口是每一跳的节点）必须在这些节点组里
-        if (!nodeGroupScope.groupAllowed(group, nodeGroupScope.allowedNodeGroups(user))) {
-            return R.err("无权限使用设备组：" + group.getName());
-        }
         return R.ok();
     }
 
-    private boolean nodeScopeBlocked(User owner, Long entryGroupId, Tunnel tunnel) {
-        if (entryGroupId == null || owner == null || Objects.equals(owner.getRoleId(), ADMIN_ROLE_ID)
-                || owner.getGroupId() == null || owner.getGroupId() <= 0) {
-            return false;
-        }
-        Set<Long> allowed = nodeGroupScope.allowedNodeGroups(owner);
-        return allowed != null && nodeScopeBlocked(owner, entryGroupId, tunnel, allowed);
-    }
-
-    private boolean nodeScopeBlocked(User owner, Long entryGroupId, Tunnel tunnel, Set<Long> allowed) {
-        if (entryGroupId == null) {
-            return false;
-        }
-        if (tunnel == null || (Objects.equals(tunnel.getType(), TUNNEL_TYPE_TUNNEL_FORWARD) && tunnel.getOutNodeId() == null)) {
-            return true;
-        }
-        DeviceGroup entry = deviceGroupService.getById(entryGroupId);
-        Set<Long> required = new LinkedHashSet<>();
-        if (entry == null || entry.getOwnerUserId() == null || !entry.getOwnerUserId().equals(owner.getId())) {
-            required.add(tunnel.getInNodeId());
-        }
-        required.addAll(ExitFailover.allOutNodeIds(tunnel));
-        required.addAll(ChainExit.nodeIds(tunnel.getChainHops()));
-        return !nodeGroupScope.nodesAllowed(required, allowed);
-    }
 
     /**
      * 检查用户权限和限制
@@ -3186,7 +3047,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         UserTunnel grant = tunnelResolver.resolveUserTunnel(current.getUserId(), current);
         String name = buildServiceName(current.getId(), current.getUserId(), grant);
         if (!Objects.equals(current.getStatus(), FORWARD_STATUS_ACTIVE) || isForwardBlocked(current, grant)
-                || nodeScopeBlocked(userService.getById(current.getUserId()), current.getInDeviceGroupId(), tunnel)
                 || !Integer.valueOf(TUNNEL_STATUS_ACTIVE).equals(tunnel.getStatus())) {
             String error = gostDeleteError(pauseOnNode(tunnel.getInNodeId(), name));
             return error == null ? R.ok() : R.err(error);
@@ -3816,13 +3676,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return;
         }
         UserTunnel userTunnel = tunnelResolver.resolveUserTunnel(forward.getUserId(), forward);
-        if (nodeScopeBlocked(userService.getById(forward.getUserId()), forward.getInDeviceGroupId(), tunnel)) {
-            R paused = pauseForNodeScope(forward, null);
-            if (paused.getCode() != 0) {
-                enqueueForwardSyncTask(forward, tunnel, paused.getMsg());
-            }
-            return;
-        }
         if (isForwardBlocked(forward, userTunnel)) {
             return;
         }
@@ -3868,8 +3721,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
         if ((forward.getTunnelId() == null && (Integer.valueOf(0).equals(tunnel.getStatus())
                 || (forward.getOutDeviceGroupId() == null && currentIngressPolicyError(forward) != null)))
-                || isForwardBlocked(forward, userTunnel)
-                || nodeScopeBlocked(userService.getById(forward.getUserId()), forward.getInDeviceGroupId(), tunnel)) {
+                || isForwardBlocked(forward, userTunnel)) {
             if (!updateForwardStatus(forward.getId(), FORWARD_STATUS_PAUSED)) {
                 return R.err("更新状态失败");
             }

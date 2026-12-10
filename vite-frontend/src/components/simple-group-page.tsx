@@ -1,9 +1,9 @@
+import { StepNumberInput } from "@/components/step-number-input";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
-import { useState, useEffect, useRef, ReactNode } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
-import { Select, SelectItem } from "@/components/select";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Spinner } from "@heroui/spinner";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
@@ -24,21 +24,7 @@ interface GroupItem {
   [key: string]: any;
 }
 
-/** 额外的多选字段（目前只有用户组的「可用节点组」）：列表多一列，添加 / 编辑弹窗多一个多选框 */
-export interface SimpleGroupExtraField {
-  /** 提交和列表数据里的字段名，值为 ID 数组，如 nodeGroupIds */
-  key: string;
-  label: ReactNode;
-  columnLabel: string;
-  placeholder: string;
-  /** 列表里没有选择任何项时显示的文字，如「不限制」 */
-  emptyText: string;
-  /** 加载可选项，返回 { code, data: [{ id, name }] } */
-  loadOptions: () => Promise<any>;
-}
-
 export interface SimpleGroupPageProps {
-  /** 如「用户组」「节点组」 */
   label: string;
   /** 数量列的表头，如「用户数量」 */
   countLabel: string;
@@ -55,11 +41,9 @@ export interface SimpleGroupPageProps {
     batchRemove?: (ids: number[]) => Promise<any>;
     reorder: (groups: Array<{ id: number; sort: number }>) => Promise<any>;
   };
-  extraField?: SimpleGroupExtraField;
 }
 
-/** 用户组管理、节点组管理共用的列表页：排序、添加（可指定 ID）、编辑名称、删除、批量删除 */
-export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraField }: SimpleGroupPageProps) {
+export function SimpleGroupPage({ label, countLabel, countKey, help, api }: SimpleGroupPageProps) {
   const [loading, setLoading] = useState(true);
   const [groups, setGroups] = useState<GroupItem[]>([]);
 
@@ -75,8 +59,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const [batchDeleteLoading, setBatchDeleteLoading] = useState(false);
 
-  const [form, setForm] = useState<{ id: string; name: string; extra: string[] }>({ id: '', name: '', extra: [] });
-  const [extraOptions, setExtraOptions] = useState<Array<{ id: number; name: string }>>([]);
+  const [form, setForm] = useState<{ id: string; name: string }>({ id: '', name: '' });
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
 
   useEffect(() => {
@@ -86,10 +69,6 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
   const loadData = async (showLoading = true) => {
     setLoading(showLoading);
     try {
-      if (extraField) {
-        const optionRes = await extraField.loadOptions();
-        if (optionRes.code === 0) setExtraOptions(optionRes.data || []);
-      }
       const res = await api.list();
       if (res.code === 0) {
         const loaded: GroupItem[] = res.data || [];
@@ -107,18 +86,6 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
 
   const groupText = (group: GroupItem) => `${group.name || ''} (#${group.id})`.trim();
 
-  // 额外字段在列表里的显示：已选项的名称，选项已被删除的显示 ID 并注明
-  const extraText = (group: GroupItem) => {
-    if (!extraField) return '';
-    const ids: number[] = group[extraField.key] || [];
-    if (ids.length === 0) return extraField.emptyText;
-    return ids.map(id => {
-      const option = extraOptions.find(o => o.id === id);
-      return option ? (option.name || `#${id}`) : `#${id}（已删除）`;
-    }).join('、');
-  };
-  const extraPayload = () => (extraField ? { [extraField.key]: form.extra.map(Number) } : {});
-
   const validateForm = (): boolean => {
     const newErrors: { [key: string]: string } = {};
     const id = form.id.trim();
@@ -132,7 +99,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
   const handleAdd = () => {
     draftVersion.current++;
     setEditing(null);
-    setForm({ id: '', name: '', extra: [] });
+    setForm({ id: '', name: '' });
     setErrors({});
     setModalOpen(true);
   };
@@ -140,7 +107,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
   const handleEdit = (group: GroupItem) => {
     draftVersion.current++;
     setEditing(group);
-    setForm({ id: String(group.id), name: group.name ?? '', extra: extraField ? (group[extraField.key] || []).map(String) : [] });
+    setForm({ id: String(group.id), name: group.name ?? '' });
     setErrors({});
     setModalOpen(true);
   };
@@ -202,10 +169,10 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
     try {
       let res;
       if (editing) {
-        res = await api.update({ id: editing.id, name: form.name.trim(), ...extraPayload() });
+        res = await api.update({ id: editing.id, name: form.name.trim() });
       } else {
         const customId = form.id.trim();
-        res = await api.create({ ...(customId ? { id: Number(customId) } : {}), name: form.name.trim(), ...extraPayload() });
+        res = await api.create({ ...(customId ? { id: Number(customId) } : {}), name: form.name.trim() });
       }
 
       if (res.code === 0) {
@@ -259,32 +226,32 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
   }
 
   return (
-    <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
-      <Card className="management-table-card max-w-[1600px] mx-auto">
+    <div className="management-page p-3.5">
+      <Card className="management-table-card w-full">
         <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
           <h1 className="text-base font-semibold text-foreground">{label}管理</h1>
         </CardHeader>
         <CardBody className="p-4 space-y-3">
           <div className="flex flex-wrap items-center gap-3.5">
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加{label}</Button>
-            {api.batchRemove && (
-              <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} isDisabled={selectedIds.length === 0} onPress={() => setBatchDeleteOpen(true)}>批量删除</Button>
-            )}
             <Button size="sm" variant="bordered" startContent={<QuestionCircleOutlined />} onPress={() => setHelpOpen(true)}>查看说明</Button>
+            {api.batchRemove && selectedIds.length > 0 && (
+              <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setBatchDeleteOpen(true)}>批量删除</Button>
+            )}
           </div>
           <RowReorder items={groups} onMove={handleRowDrop}>
             <Table removeWrapper aria-label={`${label}列表`}
               selectionMode={api.batchRemove ? 'multiple' : 'none'}
+              showSelectionCheckboxes={false}
               selectedKeys={selectedKeys}
               onSelectionChange={setSelectedKeys}
-              classNames={{ base: "w-full", table: "w-full min-w-[600px] table-fixed management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>
+              classNames={{ base: "w-full", table: "w-full min-w-[600px] table-fixed", th: "management-table-heading", td: "management-table-cell" }}>
               <TableHeader>
-                <TableColumn className="w-16">排序</TableColumn>
-                <TableColumn className="w-40">{label} ID</TableColumn>
-                <TableColumn>名称</TableColumn>
-                {extraField ? <TableColumn>{extraField.columnLabel}</TableColumn> : <TableColumn className="hidden">-</TableColumn>}
-                <TableColumn className="w-40">{countLabel}</TableColumn>
-                <TableColumn align="end" className="w-32 text-right">操作</TableColumn>
+                <TableColumn className="w-[15%]">排序</TableColumn>
+                <TableColumn className="w-[23%]">{label} ID</TableColumn>
+                <TableColumn className="w-[15%]">名称</TableColumn>
+                <TableColumn className="w-[22%]">{countLabel}</TableColumn>
+                <TableColumn>操作</TableColumn>
               </TableHeader>
               <TableBody emptyContent={<EmptyState />}>
                 {groups.map(group => (
@@ -292,10 +259,9 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
                     <TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell>
                     <TableCell>{group.id}</TableCell>
                     <TableCell className="font-medium">{group.name || `#${group.id}`}</TableCell>
-                    <TableCell className={extraField ? 'text-default-600' : 'hidden'}>{extraText(group)}</TableCell>
                     <TableCell>{group[countKey] ?? 0}</TableCell>
                     <TableCell>
-                      <div className="flex justify-end gap-2">
+                      <div className="flex items-center gap-2">
                         <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title="编辑"><EditIcon /></TipButton>
                         <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDelete(group)} title="删除"><DeleteIcon /></TipButton>
                       </div>
@@ -315,12 +281,12 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
               <ModalHeader>{editing ? `编辑${label} ${groupText(editing)}` : `添加${label}`}</ModalHeader>
               <ModalBody className="dialog-form gap-4 py-0">
                 {!editing && (
-                  <Input labelPlacement="outside-top"
-                    size="sm" autoComplete="off" inputMode="numeric"
+                  <StepNumberInput labelPlacement="outside-top"
+                    size="sm" autoComplete="off" inputMode="numeric" min={1} max={2147483647} step={1}
                     label={`${label} ID（留空自动生成）`}
                     placeholder="留空则自动生成"
                     value={form.id}
-                    onChange={(e) => setForm(prev => ({ ...prev, id: e.target.value }))}
+                    onValueChange={id => setForm(prev => ({ ...prev, id }))}
                     isInvalid={!!errors.id}
                     errorMessage={errors.id}
                     variant="bordered"
@@ -334,21 +300,6 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, extraF
                   onChange={(e) => setForm(prev => ({ ...prev, name: e.target.value }))}
                   variant="bordered"
                 />
-                {extraField && (
-                  <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
-                    size="sm"
-                    selectionMode="multiple"
-                    label={extraField.label}
-                    placeholder={extraField.placeholder}
-                    selectedKeys={new Set(form.extra)}
-                    onSelectionChange={(keys) => setForm(prev => ({ ...prev, extra: Array.from(keys as Set<string>) }))}
-                    variant="bordered"
-                  >
-                    {extraOptions.map(option => (
-                      <SelectItem key={String(option.id)} textValue={`${option.name || ''} (#${option.id})`}>{`${option.name || ''} (#${option.id})`.trim()}</SelectItem>
-                    ))}
-                  </Select>
-                )}
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>

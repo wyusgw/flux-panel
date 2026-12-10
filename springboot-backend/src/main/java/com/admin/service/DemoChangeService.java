@@ -64,6 +64,8 @@ public class DemoChangeService {
         VOLATILE_COLUMNS.put("forward", new HashSet<>(Arrays.asList("in_flow", "out_flow", "last_flow_reset_at", "updated_time", "device_config_synced")));
         VOLATILE_COLUMNS.put("user", new HashSet<>(Arrays.asList("in_flow", "out_flow", "updated_time",
                 "telegram_last_expiry_reminder_date", "telegram_last_flow_reminder_date", "last_flow_reset_at", "session_version")));
+        // An upgrade can reserialize user-group snapshots when retiring a column.
+        VOLATILE_COLUMNS.put("user_group", Collections.emptySet());
         VOLATILE_COLUMNS.put("user_tunnel", new HashSet<>(Arrays.asList("in_flow", "out_flow", "last_flow_reset_at")));
         VOLATILE_COLUMNS.put("node", new HashSet<>(Arrays.asList("status", "version", "updated_time", "offline_time", "last_info", "settings_revision")));
         VOLATILE_COLUMNS.put("tunnel", Collections.singleton("updated_time"));
@@ -191,8 +193,8 @@ public class DemoChangeService {
                     forwardService.queueRestoredRouteCleanup(Long.valueOf(id));
                 }
                 writeRow(table, id, before, after);
-                if (forwardService != null) {
-                    syncRestoredScope(table, id, current, before);
+                if ("user".equals(table) || "user_group".equals(table)) {
+                    WebSocketServer.broadcastProbeVisibilityAfterCommit();
                 }
                 if (before != null && after != null) {
                     if (billingSource) {
@@ -232,35 +234,6 @@ public class DemoChangeService {
                 .anyMatch(field -> !Objects.equals(current.get(field), restored.get(field)));
     }
 
-    private void syncRestoredScope(String table, String id, String current, String before) {
-        switch (table) {
-            case "user_group" -> {
-                if (before != null) {
-                    forwardService.queueUserGroupScopeSync(Long.valueOf(id), null);
-                }
-            }
-            case "node_group_relation" -> {
-                var row = JSON.parseObject(current != null ? current : before);
-                if (row != null) {
-                    forwardService.queueNodeScopeSync(row.getLong("node_id"), null);
-                }
-            }
-            case "user" -> {
-                var restored = JSON.parseObject(before);
-                var previous = JSON.parseObject(current);
-                if (restored == null || restored.getLong("group_id") == null || (previous != null
-                        && Objects.equals(restored.getLong("group_id"), previous.getLong("group_id"))
-                        && Objects.equals(restored.getInteger("role_id"), previous.getInteger("role_id")))) {
-                    return;
-                }
-                forwardService.queueUserScopeSync(Long.valueOf(id), null);
-            }
-            default -> {
-                return;
-            }
-        }
-        WebSocketServer.broadcastProbeVisibilityAfterCommit();
-    }
 
     /**
      * 只还原数据库不会改变节点上正在运行的配置，这里把受影响的配置重新推给节点。

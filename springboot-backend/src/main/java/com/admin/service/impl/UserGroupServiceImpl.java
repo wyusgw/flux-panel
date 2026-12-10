@@ -2,10 +2,7 @@ package com.admin.service.impl;
 
 import com.admin.common.dto.UserGroupDto;
 import com.admin.common.dto.UserGroupUpdateDto;
-import com.admin.common.interceptor.ReadOnlyInterceptor;
 import com.admin.common.lang.R;
-import com.admin.common.utils.NodeGroupScope;
-import com.admin.common.utils.WebSocketServer;
 import com.admin.entity.DeviceGroupUserGroupRelation;
 import com.admin.entity.PackagePlan;
 import com.admin.entity.User;
@@ -13,7 +10,6 @@ import com.admin.entity.UserGroup;
 import com.admin.mapper.UserGroupMapper;
 import com.admin.mapper.DeviceGroupUserGroupRelationMapper;
 import com.admin.service.PackagePlanService;
-import com.admin.service.ForwardService;
 import com.admin.service.UserGroupService;
 import com.admin.service.UserService;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
@@ -54,9 +50,6 @@ public class UserGroupServiceImpl extends ServiceImpl<UserGroupMapper, UserGroup
     @Lazy
     private PackagePlanService packagePlanService;
 
-    @Autowired
-    @Lazy
-    private ForwardService forwardService;
 
     @Autowired
     private DeviceGroupUserGroupRelationMapper deviceGroupUserGroupRelationMapper;
@@ -65,7 +58,6 @@ public class UserGroupServiceImpl extends ServiceImpl<UserGroupMapper, UserGroup
     public R createUserGroup(UserGroupDto userGroupDto) {
         UserGroup userGroup = new UserGroup();
         BeanUtils.copyProperties(userGroupDto, userGroup);
-        userGroup.setNodeGroupIds(NodeGroupScope.joinIds(userGroupDto.getNodeGroupIds()));
 
         // 自定义 ID：必须是正数且没被占用，不传则由数据库自动生成
         if (userGroup.getId() != null) {
@@ -105,7 +97,6 @@ public class UserGroupServiceImpl extends ServiceImpl<UserGroupMapper, UserGroup
             item.put("id", group.getId());
             item.put("name", group.getName());
             item.put("sort", group.getSort());
-            item.put("nodeGroupIds", new java.util.ArrayList<>(NodeGroupScope.parseIds(group.getNodeGroupIds())));
             item.put("userCount", userCountMap.getOrDefault(group.getId(), 0L));
             return item;
         }).collect(java.util.stream.Collectors.toList());
@@ -133,19 +124,10 @@ public class UserGroupServiceImpl extends ServiceImpl<UserGroupMapper, UserGroup
             return R.err(ERROR_GROUP_NOT_FOUND);
         }
 
-        var previousScope = NodeGroupScope.parseIds(userGroup.getNodeGroupIds());
         userGroup.setName(userGroupUpdateDto.getName());
-        if (userGroupUpdateDto.getNodeGroupIds() != null) {
-            // 清空时存空串而不是 null：默认更新策略会跳过 null，存空串才能把限制去掉
-            userGroup.setNodeGroupIds(NodeGroupScope.joinIds(userGroupUpdateDto.getNodeGroupIds()));
-        }
         userGroup.setUpdatedTime(System.currentTimeMillis());
 
         boolean result = this.updateById(userGroup);
-        if (result && !previousScope.equals(NodeGroupScope.parseIds(userGroup.getNodeGroupIds()))) {
-            forwardService.queueUserGroupScopeSync(userGroup.getId(), ReadOnlyInterceptor.demoActor());
-            WebSocketServer.broadcastProbeVisibilityAfterCommit();
-        }
         return result ? R.ok(SUCCESS_UPDATE_MSG) : R.err(ERROR_UPDATE_FAILED);
     }
 

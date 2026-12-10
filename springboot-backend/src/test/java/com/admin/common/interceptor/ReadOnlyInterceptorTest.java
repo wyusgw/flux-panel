@@ -172,11 +172,10 @@ class ReadOnlyInterceptorTest {
     @Test
     void groupAreasOpenTheirOwnEndpoints() {
         User demo = user(0, 1, 1);
-        demo.setDemoAreas("nodeGroup,singleTunnelGroup");
+        demo.setDemoAreas("singleTunnelGroup");
         when(userMapper.selectById(any())).thenReturn(demo);
         String token = JwtUtil.generateToken(demo);
-        for (String uri : new String[]{"/api/v1/nodeGroup/create", "/api/v1/nodeGroup/batchDelete", "/api/v1/nodeGroup/reorder",
-                "/api/v1/singleTunnelGroup/create", "/api/v1/singleTunnelGroup/delete"}) {
+        for (String uri : new String[]{"/api/v1/singleTunnelGroup/create", "/api/v1/singleTunnelGroup/delete"}) {
             assertTrue(call(request(uri, token)), uri);
         }
         for (String uri : new String[]{"/api/v1/node/update", "/api/v1/forwardGroup/delete", "/api/v1/speedLimit/update",

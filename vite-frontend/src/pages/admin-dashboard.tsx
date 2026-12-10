@@ -72,22 +72,20 @@ type OnlineRange = 'day' | 'month';
 // 颜色取分类色板的第 1、2 位，浅色/深色模式各用一组（已校验色觉障碍下可区分）
 // recharts 把颜色直接写在 SVG 属性上，用 CSS 变量传入，深色模式在卡片上切换变量值
 const CHART_COLOR_VARS = '[--online-color:#2a78d6] dark:[--online-color:#3987e5] [--offline-color:#eb6834] dark:[--offline-color:#d95926]';
-const ONLINE_COLOR = 'var(--online-color)';
-const OFFLINE_COLOR = 'var(--offline-color)';
-const ONLINE_BG = 'bg-[var(--online-color)]';
-const OFFLINE_BG = 'bg-[var(--offline-color)]';
-const LegendKey = ({ colorClass, label }: { colorClass: string; label: string }) => (
-  <span className="inline-flex items-center gap-1.5 text-xs text-default-600">
-    <span className={`inline-block w-3 h-[2px] rounded-full ${colorClass}`} />
-    {label}
-  </span>
-);
+const nodeSeries = [
+  { key: 'online', label: '在线', color: 'var(--online-color)' },
+  { key: 'offline', label: '离线', color: 'var(--offline-color)' },
+] as const;
 const pad2 = (n: number) => String(n).padStart(2, '0');
 const formatClock = (time: number) => { const d = new Date(time); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 const formatMonthDay = (time: number) => { const d = new Date(time); return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
 const formatFullDate = (time: number) => { const d = new Date(time); return `${d.getFullYear()}-${formatMonthDay(time)}`; };
 
-const NodeOnlineChart = () => {
+const NodeOnlineChart = ({ nodes }: { nodes: Node[] }) => {
+  const onlineNodeCount = nodes.filter(node => node.status === 1).length;
+  const offlineNodeCount = nodes.length - onlineNodeCount;
+  const [selected, setSelected] = useState<'online' | 'offline' | null>(null);
+  const visibleSeries = nodeSeries.filter(series => selected === null || series.key === selected);
   const [range, setRange] = useState<OnlineRange>('day');
   const [data, setData] = useState<OnlinePoint[]>([]);
   const [failed, setFailed] = useState(false);
@@ -115,13 +113,20 @@ const NodeOnlineChart = () => {
   const showDots = range === 'month' || data.length <= 3;
 
   return (
-    <Card className={`dashboard-panel mb-5 min-w-0 ${CHART_COLOR_VARS}`} shadow="none">
+    <Card className={`dashboard-panel min-w-0 ${CHART_COLOR_VARS}`} shadow="none">
       <CardHeader className="px-6 py-4 border-b border-default-100 flex items-center justify-between gap-3 flex-wrap">
         <h2 className="text-sm font-semibold">节点在线统计</h2>
         <div className="flex items-center gap-4 flex-wrap">
-          <div className="flex items-center gap-3">
-            <LegendKey colorClass={ONLINE_BG} label="在线" />
-            <LegendKey colorClass={OFFLINE_BG} label="离线" />
+          <div role="group" aria-label="筛选节点状态" className="flex items-center gap-1">
+            {nodeSeries.map(({ key, label, color }) => (
+              <button key={key} type="button" aria-pressed={selected === key}
+                className="inline-flex h-8 items-center gap-1.5 rounded bg-transparent px-2 text-xs shadow-none [-webkit-tap-highlight-color:transparent] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                onClick={() => setSelected(current => current === key ? null : key)}>
+                <span aria-hidden="true" className="h-0.5 w-3 rounded-full bg-default-400"
+                  style={{ backgroundColor: selected === key ? undefined : color }} />
+                {label}
+              </button>
+            ))}
           </div>
           <div className="flex items-center gap-1">
             <Button size="sm" variant={range === 'day' ? 'flat' : 'light'} color="default" onPress={() => { if (range !== 'day') { setLoaded(false); setRange('day'); } }}>近 24 小时</Button>
@@ -130,6 +135,13 @@ const NodeOnlineChart = () => {
         </div>
       </CardHeader>
       <CardBody className="px-4 py-4">
+        <div className="grid grid-cols-2">
+          <StatCell label="节点总数" value={String(nodes.length)} />
+          <StatCell label={selected === 'offline' ? '节点离线' : '节点在线'}
+            value={selected === 'offline' ? `离线 ${offlineNodeCount}` : `在线 ${onlineNodeCount}`}
+            hint={selected === null ? `离线 ${offlineNodeCount}` : undefined}
+            hintTone={offlineNodeCount > 0 ? 'danger' : undefined} />
+        </div>
         <div className="h-60">
           {!loaded ? (
             <div className="h-full flex items-center justify-center text-sm text-default-400">正在加载…</div>
@@ -151,14 +163,21 @@ const NodeOnlineChart = () => {
                     return (
                       <div className="bg-white dark:bg-default-100 border border-default-200 rounded-lg px-3 py-2 text-xs shadow-lg">
                         <p className="text-default-500">{range === 'month' ? `${formatFullDate(row.time)}（当日最多）` : `${formatMonthDay(row.time)} ${formatClock(row.time)}`}</p>
-                        <p className="mt-1 flex items-center gap-1.5 font-medium text-foreground"><span className={`inline-block w-2 h-2 rounded-full ${ONLINE_BG}`} />在线 {row.online}</p>
-                        <p className="mt-0.5 flex items-center gap-1.5 font-medium text-foreground"><span className={`inline-block w-2 h-2 rounded-full ${OFFLINE_BG}`} />离线 {row.offline}</p>
+                        {visibleSeries.map(({ key, label, color }) => (
+                          <p key={key} className="mt-1 flex items-center gap-1.5 font-medium text-foreground">
+                            <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
+                            {label} {row[key]}
+                          </p>
+                        ))}
                       </div>
                     );
                   }}
                 />
-                <Line type="monotone" dataKey="online" name="在线" stroke={ONLINE_COLOR} strokeWidth={2} dot={showDots ? { r: 4, fill: ONLINE_COLOR, stroke: 'none' } : false} activeDot={{ r: 5, fill: ONLINE_COLOR, stroke: 'none' }} isAnimationActive={false} />
-                <Line type="monotone" dataKey="offline" name="离线" stroke={OFFLINE_COLOR} strokeWidth={2} dot={showDots ? { r: 4, fill: OFFLINE_COLOR, stroke: 'none' } : false} activeDot={{ r: 5, fill: OFFLINE_COLOR, stroke: 'none' }} isAnimationActive={false} />
+                {visibleSeries.map(({ key, label, color }) => (
+                  <Line key={key} type="monotone" dataKey={key} name={label} stroke={color} strokeWidth={2}
+                    dot={showDots ? { r: 4, fill: color, stroke: 'none' } : false}
+                    activeDot={{ r: 5, fill: color, stroke: 'none' }} isAnimationActive={false} />
+                ))}
               </LineChart>
             </ResponsiveContainer>
           )}
@@ -188,15 +207,15 @@ function RankTable({ title, rows: allRows, kind }: { title: string; rows: { name
   const filtering = trimmed !== '';
   return (
     <Card className="dashboard-panel min-w-0" shadow="none">
-      <CardHeader className="px-6 py-4 border-b border-default-100 flex items-center justify-between">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        <div className="flex items-center gap-1">
+      <CardHeader className="flex min-h-14 items-center justify-between border-b border-default-200 px-4 py-2 sm:px-6">
+        <h2 className="text-base font-semibold">{title}</h2>
+        {allRows.length > 0 && <div className="flex items-center gap-1">
           <TipButton isIconOnly size="sm" variant={view === 'table' ? 'flat' : 'light'} color="default" onPress={() => setView('table')} title="表格视图"><TableIcon /></TipButton>
           <TipButton isIconOnly size="sm" variant={view === 'chart' ? 'flat' : 'light'} color="default" onPress={() => setView('chart')} title="图表视图"><ChartIcon /></TipButton>
-        </div>
+        </div>}
       </CardHeader>
-      <CardBody className="p-0">
-        {view === 'table' ? (
+      <CardBody className="min-h-7 p-0">
+        {allRows.length === 0 ? null : view === 'table' ? (
           <Table removeWrapper aria-label={title} sortDescriptor={sortDescriptor} onSortChange={(next) => setSortDescriptor(nextSort(sortDescriptor, next))} classNames={{ th: "management-table-heading", td: "management-table-cell", sortIcon: "hidden" }}>
             <TableHeader>
               <TableColumn key="rank" allowsSorting><SortableHeader label="排名" columnKey="rank" sort={sortDescriptor} /></TableColumn>
@@ -228,12 +247,12 @@ function RankTable({ title, rows: allRows, kind }: { title: string; rows: { name
               </TableColumn>
               <TableColumn key="value" allowsSorting><SortableHeader label="单向流量" columnKey="value" sort={sortDescriptor} /></TableColumn>
             </TableHeader>
-            <TableBody emptyContent={<EmptyState text={filtering && allRows.length > 0 ? "没有符合条件的数据" : "暂无统计数据"} />}>
+            <TableBody emptyContent={<EmptyState text="没有符合条件的数据" />}>
               {rows.map((row) => <TableRow key={`${row.name}-${row.rank}`}><TableCell>{row.rank}</TableCell><TableCell>{row.name}</TableCell><TableCell>{formatFlow(row.value)}</TableCell></TableRow>)}
             </TableBody>
           </Table>
         ) : rows.length === 0 ? (
-          <EmptyState text={filtering && allRows.length > 0 ? '没有符合条件的数据' : '暂无统计数据'} />
+          <EmptyState text="没有符合条件的数据" />
         ) : (
           <div className="p-4" style={{ height: Math.max(160, rows.length * 36) }}>
             <ResponsiveContainer width="100%" height="100%">
@@ -285,15 +304,12 @@ export default function AdminDashboardPage() {
   }, []);
   useEffect(() => { loadData(); }, [loadData]);
 
-  const onlineNodeCount = nodes.filter(node => node.status === 1).length;
-  const offlineNodeCount = nodes.length - onlineNodeCount;
   const queuePending = queueHealth ? queueHealth.queuedCount + queueHealth.retryingCount + queueHealth.exhaustedCount : 0;
 
-  return <div className="dashboard-home px-4 lg:px-6 py-5 lg:py-6 max-w-[1600px] mx-auto">
-    <section className="dashboard-panel mb-5 overflow-hidden">
-      <div className="px-6 py-4 border-b border-default-100"><h2 className="text-sm font-semibold">数据一览</h2></div>
-      {/* 两栏统计格，窄屏也保持两栏（迷你曲线在窄屏隐藏） */}
-      <div className="grid grid-cols-2">
+  return <div className="dashboard-home grid w-full min-w-0 gap-4 p-3.5">
+    <section className="dashboard-panel overflow-hidden">
+      <div className="flex min-h-14 items-center border-b border-default-200 px-4 sm:px-6"><h2 className="text-base font-semibold">数据一览</h2></div>
+      <div className="grid grid-cols-2 sm:px-4 sm:py-3.5 sm:[&>*]:min-h-32 sm:[&>*]:px-8 sm:[&>*]:py-4 [&_p:first-child]:text-sm">
         <StatCell label="今日充值" value={rechargeStats ? currency(rechargeStats.today) : '—'} chart={rechargeStats && <RechargeTrend data={rechargeStats.dailyTrend} />} />
         <StatCell label="昨日充值" value={rechargeStats ? currency(rechargeStats.yesterday) : '—'} />
         <StatCell label="本月充值" value={rechargeStats ? currency(rechargeStats.thisMonth) : '—'} chart={rechargeStats && <RechargeTrend data={rechargeStats.monthlyTrend} />} />
@@ -308,16 +324,14 @@ export default function AdminDashboardPage() {
           hintTone={queueHealth && (queueHealth.exhaustedCount > 0 || !queueHealth.running) ? 'danger' : undefined}
           onClick={loaded && canAccessPath('/task-queue', permissions) ? () => navigate('/task-queue') : undefined}
         />
-        <StatCell label="节点总数" value={String(nodes.length)} />
-        <StatCell
-          label="节点在线"
-          value={`在线 ${onlineNodeCount}`}
-          hint={`离线 ${offlineNodeCount}`}
-          hintTone={offlineNodeCount > 0 ? 'danger' : undefined}
-        />
       </div>
     </section>
-    <NodeOnlineChart />
-    <section className="grid grid-cols-1 xl:grid-cols-2 gap-5"><RankTable title="今日用户流量排行" rows={flowStats.todayUserRanking} kind="flow" /><RankTable title="昨日用户流量排行" rows={flowStats.yesterdayUserRanking} kind="flow" /><RankTable title="今日节点流量排行" rows={flowStats.todayNodeRanking} kind="node" /><RankTable title="昨日节点流量排行" rows={flowStats.yesterdayNodeRanking} kind="node" /></section>
+    <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <RankTable title="今日用户流量排行" rows={flowStats.todayUserRanking} kind="flow" />
+      <RankTable title="昨日用户流量排行" rows={flowStats.yesterdayUserRanking} kind="flow" />
+      <RankTable title="今日节点流量排行" rows={flowStats.todayNodeRanking} kind="node" />
+      <RankTable title="昨日节点流量排行" rows={flowStats.yesterdayNodeRanking} kind="node" />
+    </section>
+    <NodeOnlineChart nodes={nodes} />
   </div>;
 }

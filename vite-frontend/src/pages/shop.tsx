@@ -5,6 +5,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
+import { Popconfirm } from "@/components/popconfirm";
 import { Spinner } from "@heroui/spinner";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import toast from 'react-hot-toast';
@@ -14,7 +15,7 @@ import { getCachedConfigs } from "@/config/site";
 import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { formatWalletOrderReceipt, type WalletOrderReceipt } from '@/api/wallet-requests';
-import { effectivePackageType, isDurationType, packageTypeLabel, packageDurationLabel } from "@/utils/package-type";
+import { effectivePackageType, isDurationType, packageTypeLabel } from "@/utils/package-type";
 
 interface PackagePlanItem {
   id: number;
@@ -75,11 +76,11 @@ const NoPaymentIcon = () => (
   </svg>
 );
 
-// 类型：月付 / 日付带上时长，如「月付（3 个月）」；不限时流量包只显示类型
+// 周期套餐显示购买的周期数，不限时套餐只显示类型
 const planTypeLabel = (plan: PackagePlanItem) => {
   const type = effectivePackageType(plan.type, plan.durationDays);
   const label = packageTypeLabel(type, plan.durationDays);
-  return isDurationType(type) ? `${label}（${packageDurationLabel(type, plan.durationDays)}）` : label;
+  return isDurationType(type) ? `${plan.durationDays} ${label}` : label;
 };
 
 const TagIcon = () => (
@@ -317,7 +318,7 @@ export default function ShopPage() {
   };
 
   const confirmPurchase = async () => {
-    if (!planToPurchase) return;
+    if (!planToPurchase || purchaseLoading) return;
 
     setPurchaseLoading(true);
     try {
@@ -412,32 +413,45 @@ export default function ShopPage() {
           {plans.length > 0 ? (
             <div className="flex flex-wrap gap-4">
               {plans.map((plan) => (
-                <Card key={plan.id} className="w-full sm:w-[190px] shrink-0 rounded-lg border border-default-200 bg-transparent shadow-none">
-                  <CardHeader className="border-b border-default-200 px-3 py-2">
-                    <h3 className="text-sm font-semibold text-foreground">{plan.name}</h3>
+                <Card key={plan.id} className="w-full sm:w-[178px] shrink-0 rounded-lg border border-default-200 bg-transparent shadow-none">
+                  <CardHeader className="min-h-14 border-b border-default-200 px-6 py-3">
+                    <h3 className="text-base font-semibold text-foreground [overflow-wrap:anywhere]">{plan.name}</h3>
                   </CardHeader>
-                  <CardBody className="p-3">
+                  <CardBody className="gap-4 p-6">
                     {plan.description?.trim() && (
-                      <p className="mb-2 whitespace-pre-line [overflow-wrap:anywhere] text-sm text-default-600">{plan.description}</p>
+                      <p className="whitespace-pre-line [overflow-wrap:anywhere] text-sm text-default-600">{plan.description}</p>
                     )}
-                    <div className="space-y-1.5 mb-3">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-tiny text-default-500">类型</span>
-                        <span className="text-tiny font-medium text-foreground">{planTypeLabel(plan)}</span>
+                    <dl className="space-y-4 text-sm leading-5 text-foreground">
+                      <div className="flex items-baseline gap-3">
+                        <dt className="shrink-0 font-semibold">类型</dt>
+                        <dd>{planTypeLabel(plan)}</dd>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-tiny text-default-500">最大规则数</span>
-                        <span className="text-tiny font-medium text-foreground">{plan.maxRules > 0 ? plan.maxRules : '不限'}</span>
+                      <div className="flex items-baseline gap-3">
+                        <dt className="shrink-0 font-semibold">最大规则数</dt>
+                        <dd title={plan.maxRules > 0 ? undefined : '不限'}>{plan.maxRules ?? 0}</dd>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-tiny text-default-500">流量</span>
-                        <span className="text-tiny font-medium text-foreground">{plan.traffic > 0 ? `${plan.traffic.toFixed(2)} GiB` : '不限流量'}</span>
+                      <div className="flex items-baseline gap-3">
+                        <dt className="shrink-0 font-semibold">流量</dt>
+                        <dd title={plan.traffic > 0 ? undefined : '不限流量'}>{(plan.traffic ?? 0).toFixed(2)} GiB</dd>
                       </div>
-                    </div>
-                    <Button size="sm" radius="sm" variant="bordered" className="mt-auto w-full"
-                      onPress={() => selectPlan(plan)}>
-                      {plan.price > 0 ? `点击购买 （${plan.price} 元）` : '免费领取'}
-                    </Button>
+                    </dl>
+                    <Popconfirm placement="bottom" title="购买" isOpen={planToPurchase?.id === plan.id}
+                      loading={purchaseLoading} onConfirm={confirmPurchase} confirmText={planToPurchase?.receipt ? '另购一笔' : '确定'}
+                      onOpenChange={open => {
+                        if (open) selectPlan(plan);
+                        else setPlanToPurchase(current => current?.id === plan.id ? null : current);
+                      }}
+                      trigger={
+                        <Button size="sm" radius="sm" variant="bordered" className="mt-auto h-auto min-h-8 w-full shrink-0 whitespace-normal rounded-md border px-2 text-sm leading-5">
+                          {plan.price > 0 ? `点击购买 (${plan.price} 元)` : '免费领取'}
+                        </Button>
+                      }>
+                      {planToPurchase?.receipt && <p>{formatWalletOrderReceipt(planToPurchase.receipt)}</p>}
+                      <p>{plan.price > 0
+                        ? `从余额支付 ${plan.price} 元购买此套餐，请确保余额充足。`
+                        : `确认后即可免费领取「${plan.name}」。`}</p>
+                      <p className="font-medium">购买后将覆盖当前套餐</p>
+                    </Popconfirm>
                   </CardBody>
                 </Card>
               ))}
@@ -495,27 +509,6 @@ export default function ShopPage() {
           void handleRedeem(repeatRedemption.code, repeatRedemption.receipt.previousOrderNo);
         }}
         loading={redeemLoading}
-      />
-
-      <ConfirmDialog
-        isOpen={planToPurchase !== null}
-        onOpenChange={(open) => { if (!open) setPlanToPurchase(null); }}
-        title="确认购买套餐"
-        message={planToPurchase && (
-          <>
-            {planToPurchase.receipt && <p>{formatWalletOrderReceipt(planToPurchase.receipt)}</p>}
-            <p>{planToPurchase.price > 0
-              ? `将从钱包余额扣除 ${planToPurchase.price} 元购买「${planToPurchase.name}」。`
-              : `确认后即可免费领取「${planToPurchase.name}」。`}</p>
-            {planToPurchase.description?.trim() && (
-              <p className="max-h-[30vh] overflow-y-auto whitespace-pre-line [overflow-wrap:anywhere]">{planToPurchase.description}</p>
-            )}
-            <p className="text-warning">购买后将覆盖当前套餐。</p>
-          </>
-        )}
-        confirmText={planToPurchase?.receipt ? '另购一笔' : undefined}
-        onConfirm={confirmPurchase}
-        loading={purchaseLoading}
       />
 
       <Modal isOpen={qrPay !== null} onOpenChange={(open) => {

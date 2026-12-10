@@ -1,5 +1,6 @@
 package com.admin.service.impl;
 
+import java.math.BigDecimal;
 import cloud.tianai.captcha.application.ImageCaptchaApplication;
 import cloud.tianai.captcha.spring.plugins.secondary.SecondaryVerificationApplication;
 import cn.hutool.core.map.MapUtil;
@@ -1244,7 +1245,10 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         }
         if (user.getPackageId() != null) {
             PackagePlan packagePlan = packagePlanService.getById(user.getPackageId());
-            userInfo.setPackageName(packagePlan != null ? packagePlan.getName() : null);
+            if (packagePlan != null) {
+                userInfo.setPackageName(packagePlan.getName());
+                userInfo.setRenewalPrice(packagePlan.getPrice() == null ? BigDecimal.ZERO : packagePlan.getPrice());
+            }
         }
 
         return userInfo;

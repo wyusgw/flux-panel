@@ -77,7 +77,6 @@ const IconDelete = () => <DeleteOutlined />;
 const IconEdit = () => <EditOutlined />;
 const IconHelp = () => <QuestionCircleOutlined />;
 const IconCopy = () => <CopyOutlined />;
-const IconDragHandle = () => <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><circle cx="7" cy="5" r="1.3" /><circle cx="13" cy="5" r="1.3" /><circle cx="7" cy="10" r="1.3" /><circle cx="13" cy="10" r="1.3" /><circle cx="7" cy="15" r="1.3" /><circle cx="13" cy="15" r="1.3" /></svg>;
 
 function isBracketedIpv6Target(address: string): boolean {
   const match = /^\[([0-9a-f:.]+)\]:\d+$/i.exec(address);
@@ -2243,9 +2242,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                 if (railDragRef.current?.pointerId === event.pointerId) railDragRef.current = null;
               }}
               onClick={event => { if (event.detail === 0) setRailExpanded(open => !open); }}
-            >
-              <IconDragHandle />
-            </button>
+            />
             <Collapse id={railPanelId} isOpen={railExpanded}>
               <div className="rail-actions">
                 <RailButton icon={<IconGroup />} label="分组" onPress={() => setGroupManageModalOpen(true)} />

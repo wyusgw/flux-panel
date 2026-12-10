@@ -82,9 +82,7 @@ export function ModalHeader({ children, className = "" }: { children: ReactNode;
       {children}
       <button type="button" data-window-grip aria-label="移动窗口，使用方向键移动，Home 键复位" title="拖动窗口"
         className={`absolute top-1/2 -translate-y-1/2 ${hideCloseButton ? "right-4" : "right-10"} flex size-6 cursor-move items-center justify-center rounded text-default-500 [@media(hover:hover)]:opacity-0 group-hover/window:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-primary`}
-        onKeyDown={moveWithKeyboard}>
-        <span aria-hidden="true">⠿</span>
-      </button>
+        onKeyDown={moveWithKeyboard} />
     </HeroHeader>
   );
 }

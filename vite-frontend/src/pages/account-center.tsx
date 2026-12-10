@@ -9,7 +9,7 @@ import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, useDisclosure } from "@/components/draggable-modal";
 import { Input } from "@heroui/input";
-import { Switch } from "@heroui/switch";
+import { Popconfirm } from "@/components/popconfirm";
 import { Spinner } from "@heroui/spinner";
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -48,6 +48,7 @@ interface UserInfo {
   packageName: string | null;
   expTime: number | null;
   renewalState: string;
+  renewalPrice?: number | null;
   flow: number;
   inFlow: number;
   outFlow: number;
@@ -260,7 +261,7 @@ export default function AccountCenterPage() {
 
   const [autoRenewLoading, setAutoRenewLoading] = useState(false);
   const [renewLoading, setRenewLoading] = useState(false);
-  const [confirmation, setConfirmation] = useState<'bind' | 'unbind' | 'resetSubscription' | null>(null);
+  const [confirmation, setConfirmation] = useState<'telegram' | 'renew' | 'renewDetails' | 'autoRenew' | 'resetSubscription' | null>(null);
 
   // 重置密码
   const [newUsername, setNewUsername] = useState('');
@@ -376,7 +377,9 @@ export default function AccountCenterPage() {
     }
   };
 
-  const currentPlan = plans.find((p) => p.id === userInfo?.packageId) || null;
+  const currentPlan = userInfo?.packageId && userInfo.renewalPrice != null
+    ? { id: userInfo.packageId, name: userInfo.packageName || `#${userInfo.packageId}`, price: userInfo.renewalPrice }
+    : plans.find(plan => plan.id === userInfo?.packageId);
 
   const handleAutoRenewChange = async (checked: boolean) => {
     setAutoRenewLoading(true);
@@ -398,7 +401,7 @@ export default function AccountCenterPage() {
   const handleRenew = async (confirmed?: NonNullable<typeof repeatRenewal>) => {
     const packageId = confirmed?.packageId ?? userInfo?.packageId;
     const renewalState = confirmed?.renewalState ?? userInfo?.renewalState;
-    if (!packageId) return;
+    if (!packageId || renewLoading) return;
     if (!renewalState) {
       toast.error('未能取得当前套餐周期，请刷新后确认');
       return;
@@ -408,6 +411,7 @@ export default function AccountCenterPage() {
       const res = await purchasePackage(packageId, undefined, renewalState, confirmed?.receipt.previousOrderNo, session);
       if (res.code === 409 && res.data?.previousOrderNo) {
         setRepeatRenewal({ packageId, renewalState, receipt: res.data });
+        return;
       } else if (res.code === 0 && res.data?.pending) {
         toast(res.msg || '订单处理中，请稍后查看');
         loadData();
@@ -418,6 +422,8 @@ export default function AccountCenterPage() {
         toast.error(res.msg || '续费失败');
         if (res.code === 409) loadData();
       }
+      setRepeatRenewal(null);
+      setConfirmation(null);
     } catch {
       toast.error('续费失败');
     } finally {
@@ -672,9 +678,17 @@ export default function AccountCenterPage() {
               label="续费价格"
               value={`${currentPlan.price} 元`}
               action={
-                <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<RenewIcon />} isLoading={renewLoading} onPress={() => handleRenew()}>
-                  立即续费
-                </Button>
+                <Popconfirm title="续费确认" isOpen={confirmation === 'renew'}
+                  onOpenChange={open => {
+                    setConfirmation(current => open ? 'renew' : current === 'renew' ? null : current);
+                    setRepeatRenewal(null);
+                  }}
+                  onConfirm={() => setConfirmation('renewDetails')}
+                  trigger={<Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<RenewIcon />}>立即续费</Button>}>
+                  <p>{currentPlan.price > 0
+                    ? `从余额支付 ${currentPlan.price} 元续费「${currentPlan.name}」。`
+                    : `确认免费续费「${currentPlan.name}」？`}</p>
+                </Popconfirm>
               }
             />
           )}
@@ -693,13 +707,18 @@ export default function AccountCenterPage() {
             label="Telegram 关联"
             value={userInfo.telegramBound ? '已绑定' : '未绑定'}
             action={
-              userInfo.telegramBound ? (
-                <Button size="sm" variant="bordered" className={DANGER_OUTLINE_BUTTON} startContent={<UnlinkIcon />}
-                  isLoading={unbindLoading} onPress={() => setConfirmation('unbind')}>取消绑定</Button>
-              ) : (
-                <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<LinkIcon />}
-                  isLoading={bindLoading} onPress={() => setConfirmation('bind')}>关联</Button>
-              )
+              <Popconfirm title={userInfo.telegramBound ? '取消关联 Telegram 帐号' : '关联 Telegram 帐号'}
+                isOpen={confirmation === 'telegram'}
+                onOpenChange={open => setConfirmation(open ? 'telegram' : null)}
+                onConfirm={() => {
+                  setConfirmation(null);
+                  if (userInfo.telegramBound) void handleUnbind();
+                  else void handleOpenBind();
+                }}
+                trigger={<Button size="sm" variant="bordered" className={userInfo.telegramBound ? DANGER_OUTLINE_BUTTON : OUTLINE_BUTTON}
+                  startContent={userInfo.telegramBound ? <UnlinkIcon /> : <LinkIcon />} isLoading={unbindLoading || bindLoading}>
+                  {userInfo.telegramBound ? '取消绑定' : '关联'}
+                </Button>} />
             }
           />
           <Row
@@ -729,32 +748,50 @@ export default function AccountCenterPage() {
         </CardBody>
       </Card>
 
-      <ConfirmDialog
-        isOpen={repeatRenewal !== null}
-        onOpenChange={(open) => { if (!open) setRepeatRenewal(null); }}
-        title="确认再次续费"
-        message={repeatRenewal && formatWalletOrderReceipt(repeatRenewal.receipt)}
-        confirmText="再续一期"
-        onConfirm={() => {
-          if (!repeatRenewal) return;
-          setRepeatRenewal(null);
-          void handleRenew(repeatRenewal);
-        }}
-        loading={renewLoading}
-      />
+      {currentPlan && (
+        <Modal isOpen={confirmation === 'renewDetails'} placement="center" size="xl" hideCloseButton
+          isDismissable={!renewLoading} isKeyboardDismissDisabled={renewLoading} scrollBehavior="inside"
+          classNames={{ base: "w-[calc(100%_-_2rem)] max-w-[600px]", backdrop: "bg-black/50" }}
+          onOpenChange={open => {
+            if (!open && !renewLoading) {
+              setConfirmation(null);
+              setRepeatRenewal(null);
+            }
+          }}>
+          <ModalContent>
+            {onClose => (
+              <>
+                <ModalHeader>立即续费</ModalHeader>
+                <ModalBody className="gap-3.5 py-2.5 text-sm leading-[22px]">
+                  <p>当前套餐：{currentPlan.name}</p>
+                  <p>当前失效时间：{formatExpiryTime(userInfo.expTime)}</p>
+                  <p>余额支付：{currentPlan.price} 元</p>
+                  <h3 className="text-base font-semibold">Tips:</h3>
+                  <p>续费将重新应用当前套餐的额度，并清零已用流量。</p>
+                  <p>若当前套餐被隐藏，仍可续费。</p>
+                  <p>若当前套餐被删除，则无法续费。</p>
+                  <p>限时套餐从当前到期时间顺延；若已到期，则从续费时算起。</p>
+                  {repeatRenewal && <p role="status">{formatWalletOrderReceipt(repeatRenewal.receipt)}</p>}
+                </ModalBody>
+                <ModalFooter>
+                  <Button size="sm" variant="bordered" className="dialog-btn" isDisabled={renewLoading} onPress={onClose}>取消</Button>
+                  <Button size="sm" color="primary" className="dialog-btn" isLoading={renewLoading}
+                    onPress={() => handleRenew(repeatRenewal ?? undefined)}>{repeatRenewal ? '再续一期' : '确定'}</Button>
+                </ModalFooter>
+              </>
+            )}
+          </ModalContent>
+        </Modal>
+      )}
 
       <ConfirmDialog
-        isOpen={confirmation !== null}
-        onOpenChange={(open) => { if (!open) setConfirmation(null); }}
-        title={confirmation === 'resetSubscription' ? '重置订阅地址' : confirmation === 'unbind' ? '取消绑定 Telegram' : '关联 Telegram'}
-        message={confirmation === 'resetSubscription'
-          ? '重置后，原来的订阅地址会立即失效。'
-          : confirmation === 'unbind' ? '确定要取消绑定 Telegram 帐号吗？' : '确定要关联 Telegram 帐号吗？'}
+        isOpen={confirmation === 'resetSubscription'}
+        onOpenChange={open => { if (!open) setConfirmation(null); }}
+        title="重置订阅地址"
+        message="重置后，原来的订阅地址会立即失效。"
         onConfirm={() => {
           setConfirmation(null);
-          if (confirmation === 'bind') void handleOpenBind();
-          if (confirmation === 'unbind') void handleUnbind();
-          if (confirmation === 'resetSubscription') void handleResetSubscriptionToken();
+          void handleResetSubscriptionToken();
         }}
       />
 
@@ -768,7 +805,19 @@ export default function AccountCenterPage() {
               <p className="text-lg font-semibold text-foreground">自动续费</p>
               <p className="mt-2.5 pl-2.5 border-l-[3px] border-default-200 text-sm text-default-600">如果您的套餐临近到期，或者流量用完，系统将自动续费。请保证余额充足，否则会续费失败。</p>
             </div>
-            <Switch size="sm" aria-label="自动续费" isSelected={userInfo.autoRenew === 1} isDisabled={autoRenewLoading} onValueChange={handleAutoRenewChange} />
+            <Popconfirm title={userInfo.autoRenew === 1 ? '关闭自动续费' : '开启自动续费'}
+              isOpen={confirmation === 'autoRenew'} onOpenChange={open => setConfirmation(open ? 'autoRenew' : null)}
+              onConfirm={() => {
+                setConfirmation(null);
+                void handleAutoRenewChange(userInfo.autoRenew !== 1);
+              }}
+              trigger={<Button isIconOnly role="switch" aria-label="自动续费" aria-checked={userInfo.autoRenew === 1}
+                isDisabled={autoRenewLoading} size="sm" radius="full"
+                className={`h-6 w-10 min-w-10 justify-start px-1 ${userInfo.autoRenew === 1 ? 'bg-primary' : 'bg-default-200'}`}>
+                <span className={`size-4 rounded-full bg-white shadow-small motion-safe:transition-transform ${userInfo.autoRenew === 1 ? 'translate-x-4' : ''}`} />
+              </Button>}>
+              {userInfo.autoRenew === 1 ? '关闭后，套餐需要手动续费。' : '套餐临近到期或流量用完时，将从钱包余额扣款续费。'}
+            </Popconfirm>
           </div>
 
           <div className="space-y-6">

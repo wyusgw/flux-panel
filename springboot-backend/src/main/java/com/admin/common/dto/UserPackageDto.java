@@ -54,6 +54,7 @@ public class UserPackageDto {
         private Long groupId;        // 用户组ID
         private String groupName;    // 用户组名称
         private Long packageId;      // 套餐ID
+        private BigDecimal renewalPrice;
         private String packageName;  // 套餐名称
         private BigDecimal walletBalance; // 钱包余额
         private Integer autoRenew;   // 自动续费

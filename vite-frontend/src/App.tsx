@@ -33,8 +33,6 @@ const AdminLayout = lazy(() => import("@/layouts/admin"));
 const StandaloneLayout = lazy(() => import("@/layouts/standalone"));
 const H5Layout = lazy(() => import("@/layouts/h5"));
 
-const pageLoading = <div role="status" className="p-4 text-sm text-default-500">正在加载页面…</div>;
-
 // 检测是否为H5模式
 const useH5Mode = () => {
   // 立即检测H5模式，避免初始渲染时的闪屏
@@ -74,7 +72,8 @@ const useH5Mode = () => {
 };
 
 // 原生模态框也会阻止页面挂在 body 上的弹窗接收鼠标和键盘输入。
-function PermissionRetryDialog() {
+function PermissionErrorDialog() {
+  const navigate = useNavigate();
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current!;
@@ -82,9 +81,10 @@ function PermissionRetryDialog() {
     return () => dialog.close();
   }, []);
   return (
-    <dialog ref={ref} aria-label="正在重新确认访问权限" onCancel={event => event.preventDefault()}
-      className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none bg-white text-gray-700 dark:bg-black dark:text-gray-200">
-      <div role="status" className="flex h-full items-center justify-center">暂时无法确认访问权限，正在重试…</div>
+    <dialog ref={ref} aria-label="权限验证失败" onCancel={event => event.preventDefault()}
+      className="m-auto rounded-lg bg-content1 p-5 text-foreground backdrop:bg-background">
+      <p className="text-sm">暂时无法确认访问权限。</p>
+      <button type="button" className="mt-3 text-sm text-primary" onClick={() => navigate('/dashboard', { replace: true })}>返回主页</button>
     </dialog>
   );
 }
@@ -114,20 +114,14 @@ const ProtectedRoute = ({ children, skipLayout = false }: { children: React.Reac
     }
   }, [authenticated, permissionsLoaded, pageAllowed, navigate]);
 
-  // 权限还没拿到时先不渲染页面，否则没有权限的页面会闪一下并发出一批被拒绝的请求
-  if (!authenticated || (!preserveDraft && (!permissionsLoaded || !pageAllowed))) {
-    return (
-      <div className="flex items-center justify-center min-h-screen bg-white dark:bg-black">
-        <div role="status" className="text-lg text-gray-700 dark:text-gray-200">{authenticated && !permissionsLoaded ? '正在获取页面权限…' : ''}</div>
-      </div>
-    );
-  }
+  if (!authenticated) return null;
 
   const Layout = isH5 ? H5Layout : AdminLayout;
+  const content = (permissionsLoaded && pageAllowed) || preserveDraft ? children : null;
   return (
     <>
-      {skipLayout ? children : <Layout><Suspense fallback={pageLoading}>{children}</Suspense></Layout>}
-      {preserveDraft && <PermissionRetryDialog />}
+      {skipLayout ? content : <Layout><Suspense fallback={null}>{content}</Suspense></Layout>}
+      {preserveDraft && <PermissionErrorDialog />}
     </>
   );
 };
@@ -339,7 +333,7 @@ export default function App() {
   const permissions = useServerMenuPermissions();
   return (
     <MenuPermissionContext.Provider key={getToken()} value={permissions}>
-      <Suspense fallback={pageLoading}><AppRoutes /></Suspense>
+      <Suspense fallback={null}><AppRoutes /></Suspense>
     </MenuPermissionContext.Provider>
   );
 }

@@ -26,7 +26,7 @@ export default function NodeConfigPage() {
   }, [nodeId, rawId]);
 
   const text = useMemo(() => {
-    if (response === null) return "加载中...";
+    if (response === null) return null;
     return JSON.stringify(response, null, pretty ? 2 : undefined);
   }, [response, pretty]);
 

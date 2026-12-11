@@ -175,10 +175,7 @@ export default function LookingGlassPage() {
   if (nodeListStatus === 'loading') {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="flex items-center gap-3">
-          <Spinner size="sm" />
-          <span className="text-default-600">正在加载...</span>
-        </div>
+        <Spinner size="sm" aria-label="加载中" />
       </div>
     );
   }

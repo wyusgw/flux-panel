@@ -1441,7 +1441,7 @@ export default function UserPage() {
                   <TableBody
                     items={userTunnels}
                     isLoading={tunnelListLoading}
-                    loadingContent={<Spinner size="sm" label="正在加载..." />}
+                    loadingContent={<Spinner size="sm" aria-label="加载中" />}
                     emptyContent={<EmptyState text="暂无隧道权限" />}
                   >
                     {(userTunnel) => (

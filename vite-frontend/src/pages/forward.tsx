@@ -541,7 +541,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   }, [checkingCreateAccess, scopeUserId, impersonateUserId]);
 
   const access = createAccess?.owner === scopeUserId ? createAccess : null;
-  const accessReason = access?.groups != null ? null : access?.message ?? '正在加载授权节点…';
+  const accessReason = access?.groups != null ? null : access?.message ?? '';
   const showRuleRoute = isEdit || accessReason === null;
   const visibleEntryMode = showRuleRoute || !access ? entryMode : 'device';
   const visibleImportMode = accessReason === null || !access ? importMode : 'device';

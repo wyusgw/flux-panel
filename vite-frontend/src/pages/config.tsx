@@ -897,7 +897,7 @@ export default function ConfigPage() {
     return (
       
         <div className="flex items-center justify-center min-h-[400px]">
-          <Spinner size="lg" label="加载配置中..." />
+          <Spinner size="lg" aria-label="加载中" />
         </div>
       
     );

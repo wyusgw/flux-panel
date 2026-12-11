@@ -89,9 +89,8 @@ export default function HomePage() {
           </CardHeader>
           <CardBody className="min-h-24 px-6 py-4">
             {announcementStatus === 'loading' ? (
-              <div className="flex items-center gap-3 py-3 text-sm text-default-500">
-                <span className="animate-spin h-4 w-4 border-2 border-default-300 border-t-primary rounded-full" />
-                正在加载公告…
+              <div role="status" aria-label="加载公告" className="py-3">
+                <span className="block animate-spin h-4 w-4 border-2 border-default-300 border-t-primary rounded-full" />
               </div>
             ) : announcementStatus === 'error' ? (
               <p role="alert">站点公告加载失败。<button className="text-primary" onClick={loadAnnouncement}>重试</button></p>
@@ -117,7 +116,7 @@ export default function HomePage() {
         >
           <AccordionItem key="site-info" title="站点信息">
             <pre className="text-xs font-mono text-default-600 bg-default-100 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-all">
-              {siteInfo ? JSON.stringify(siteInfo, null, 2) : '加载中...'}
+              {siteInfo ? JSON.stringify(siteInfo, null, 2) : null}
             </pre>
           </AccordionItem>
           <AccordionItem key="backend-info" title="后端信息">
@@ -125,7 +124,7 @@ export default function HomePage() {
               <p role="alert">后端信息加载失败。<button className="text-primary" onClick={loadBackendInfo}>重试</button></p>
             ) : (
               <pre className="text-xs font-mono text-default-600 bg-default-100 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-all">
-                {backendInfo ? JSON.stringify(backendInfo, null, 2) : '加载中...'}
+                {backendInfo ? JSON.stringify(backendInfo, null, 2) : null}
               </pre>
             )}
           </AccordionItem>

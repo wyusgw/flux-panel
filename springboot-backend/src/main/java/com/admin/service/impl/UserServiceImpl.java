@@ -409,7 +409,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         }
         updateUser.setRoleId(newRoleId);
         updateUser.setDemoMode(newDemoMode);
-        updateUser.setDisableReason(User.resolveDisableReason(beforeUpdate.getStatus(), beforeUpdate.getDisableReason(), newStatus));
+        if (userUpdateDto.getStatus() != null) {
+            updateUser.setDisableReason(User.adminSelectedDisableReason(newStatus));
+        }
         boolean clearGroup = userUpdateDto.isGroupIdSpecified() && userUpdateDto.getGroupId() == null;
         boolean clearPackage = userUpdateDto.isPackageIdSpecified() && userUpdateDto.getPackageId() == null;
         Long nextGroup = userUpdateDto.isGroupIdSpecified() ? userUpdateDto.getGroupId() : beforeUpdate.getGroupId();
@@ -1022,7 +1024,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         
         // 设置默认属性
         user.setStatus(userDto.getStatus() != null ? userDto.getStatus() : USER_STATUS_ACTIVE);
-        user.setDisableReason(User.resolveDisableReason(USER_STATUS_ACTIVE, User.DISABLE_REASON_NONE, user.getStatus()));
+        user.setDisableReason(User.adminSelectedDisableReason(user.getStatus()));
         user.setDemoMode(Boolean.TRUE.equals(userDto.getAdmin()) && isDemoRequested(userDto.getDemoMode()) ? DEMO_MODE_ON : DEMO_MODE_OFF);
         user.setRoleId(Boolean.TRUE.equals(userDto.getAdmin()) ? ADMIN_ROLE_ID : USER_ROLE_ID);
         

@@ -89,15 +89,9 @@ public class User extends BaseEntity {
         return user != null && Integer.valueOf(0).equals(user.getStatus()) && !disabledByExpiry(user);
     }
 
-    /** 管理员保存用户时的停用原因：解除停用时清空，新禁用记为管理员禁用，状态没变则保留原因 */
-    public static int resolveDisableReason(Integer oldStatus, Integer oldReason, int newStatus) {
-        if (newStatus != 0) {
-            return DISABLE_REASON_NONE;
-        }
-        if (!Integer.valueOf(0).equals(oldStatus) || oldReason == null || oldReason == DISABLE_REASON_NONE) {
-            return DISABLE_REASON_MANUAL;
-        }
-        return oldReason;
+    /** 管理员明确提交的封禁开关；到期本身不会设置封禁。 */
+    public static int adminSelectedDisableReason(int status) {
+        return status == 0 ? DISABLE_REASON_MANUAL : DISABLE_REASON_NONE;
     }
 
     private String user;

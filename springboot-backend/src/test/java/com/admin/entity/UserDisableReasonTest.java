@@ -8,6 +8,7 @@ import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -36,21 +37,16 @@ class UserDisableReasonTest {
     }
 
     @Test
-    void adminSaveKeepsOrUpdatesTheReason() {
-        assertEquals(User.DISABLE_REASON_MANUAL, User.resolveDisableReason(1, User.DISABLE_REASON_NONE, 0));
-        assertEquals(User.DISABLE_REASON_NONE, User.resolveDisableReason(0, User.DISABLE_REASON_MANUAL, 1));
-        assertEquals(User.DISABLE_REASON_NONE, User.resolveDisableReason(0, User.DISABLE_REASON_EXPIRED, 1));
-        // 编辑其他字段、状态没变：不能把到期停用改成管理员禁用，否则用户续费后恢复不了
-        assertEquals(User.DISABLE_REASON_EXPIRED, User.resolveDisableReason(0, User.DISABLE_REASON_EXPIRED, 0));
-        assertEquals(User.DISABLE_REASON_MANUAL, User.resolveDisableReason(0, User.DISABLE_REASON_MANUAL, 0));
-        assertEquals(User.DISABLE_REASON_MANUAL, User.resolveDisableReason(0, null, 0));
+    void adminSwitchControlsOnlyManualBans() {
+        assertEquals(User.DISABLE_REASON_MANUAL, User.adminSelectedDisableReason(0));
+        assertEquals(User.DISABLE_REASON_NONE, User.adminSelectedDisableReason(1));
     }
 
     /** 跑 update.sql 里真实的归类语句，确认存量数据分类正确，且重复执行不改变结果 */
     @Test
     void migrationClassifiesExistingDisabledUsers() throws Exception {
         String sql = new String(Files.readAllBytes(Paths.get("../database/update.sql")), StandardCharsets.UTF_8);
-        Matcher matcher = Pattern.compile("UPDATE `user` SET `disable_reason` = \\d+\\s+WHERE [^;]+;").matcher(sql);
+        Matcher matcher = Pattern.compile("UPDATE `user` SET (?:`status` = 1, )?`disable_reason` = \\d+\\s+WHERE [^;]+;").matcher(sql);
 
         JdbcTemplate jdbc = new JdbcTemplate(new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2)
                 .setName(UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE").build());
@@ -63,20 +59,24 @@ class UserDisableReasonTest {
         jdbc.update("INSERT INTO `user` (`id`, `status`, `role_id`, `exp_time`) VALUES (4, 1, 1, ?)", past);   // 还没跑到期任务
         jdbc.update("INSERT INTO `user` (`id`, `status`, `role_id`, `exp_time`) VALUES (5, 0, 0, ?)", past);   // 管理员账号
 
+        jdbc.update("INSERT INTO `user` VALUES (6, 0, 1, ?, 2), (7, 0, 1, ?, 1)", past, past);
+
         int statements = 0;
         while (matcher.find()) {
-            String statement = matcher.group().replace("UNIX_TIMESTAMP() * 1000", String.valueOf(System.currentTimeMillis()));
+            String statement = matcher.group();
             jdbc.update(statement);
             jdbc.update(statement);
             statements++;
         }
         assertEquals(2, statements);
 
-        assertEquals(User.DISABLE_REASON_EXPIRED, reason(jdbc, 1));
+        assertEquals(User.DISABLE_REASON_MANUAL, reason(jdbc, 1));
         assertEquals(User.DISABLE_REASON_MANUAL, reason(jdbc, 2));
         assertEquals(User.DISABLE_REASON_MANUAL, reason(jdbc, 3));
         assertEquals(User.DISABLE_REASON_NONE, reason(jdbc, 4));
         assertEquals(User.DISABLE_REASON_MANUAL, reason(jdbc, 5));
+        assertEquals(User.DISABLE_REASON_NONE, reason(jdbc, 6));
+        assertEquals(Arrays.asList(4, 6), jdbc.queryForList("SELECT id FROM `user` WHERE status = 1 ORDER BY id", Integer.class));
     }
 
     private int reason(JdbcTemplate jdbc, int id) {

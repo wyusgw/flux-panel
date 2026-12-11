@@ -1699,10 +1699,9 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 归类已停用的存量用户（只处理还没有原因的记录，重复执行无影响）：
--- 普通用户到期时间已过的按到期处理，其余按管理员禁用处理，避免把管理员禁用的账号误解封
-UPDATE `user` SET `disable_reason` = 2
-WHERE `status` = 0 AND `disable_reason` = 0 AND `role_id` <> 0 AND `exp_time` IS NOT NULL AND `exp_time` < UNIX_TIMESTAMP() * 1000;
+-- 恢复旧到期任务停用的账号；到期时间继续限制规则，原因不明的停用账号保留禁用状态。
+UPDATE `user` SET `status` = 1, `disable_reason` = 0
+WHERE `status` = 0 AND `disable_reason` = 2;
 UPDATE `user` SET `disable_reason` = 1
 WHERE `status` = 0 AND `disable_reason` = 0;
 

@@ -41,7 +41,7 @@ export const HelpTooltip = ({ children, content }: { children: ReactNode; conten
           <button
             type="button"
             aria-label="说明"
-            className="inline-flex items-center pointer-events-auto"
+            className="help-trigger inline-flex items-center pointer-events-auto"
             onMouseEnter={() => setOpen(true)}
             onMouseLeave={() => { if (!pinned) setOpen(false); }}
             onClick={(e) => {

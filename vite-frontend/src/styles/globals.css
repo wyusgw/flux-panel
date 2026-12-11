@@ -927,12 +927,21 @@ html.dark:not(.theme-transparent) section[role="dialog"] button[data-slot="trigg
 html.dark:not(.theme-transparent) .hover-dropdown-content { background-color: #1f1f1f; }
 .management-page button.dock-btn[aria-expanded="true"] { border-color: hsl(var(--heroui-primary)) !important; color: hsl(var(--heroui-primary)); }
 
+.help-trigger,
+.row-reorder-handle,
 .theme-toggle {
   -webkit-tap-highlight-color: transparent;
 }
+.help-trigger:focus-visible,
+.row-reorder-handle:focus-visible,
 .theme-toggle:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
+}
+
+.help-trigger:not(:focus-visible),
+.row-reorder-handle:not(:focus-visible) {
+  outline: none;
 }
 
 /* 共用悬停样式：文字输入以外框高亮，实心按钮保留原有文字对比度。 */
@@ -959,6 +968,13 @@ html.dark:not(.theme-transparent) .hover-dropdown-content { background-color: #1
       outline-offset: -1px;
     }
   }
+}
+
+.probe-topbar button.probe-nav-action:is(:hover, :focus, [data-focus-visible="true"]) {
+  outline: none;
+}
+.probe-topbar .probe-nav-action:is(:focus-visible, [data-focus-visible="true"]) {
+  text-decoration: underline;
 }
 
 /* 节点状态页：隐藏表格和整页的滚动条，内容放不下时仍可用滚轮、触控板或手指滑动 */

@@ -6,7 +6,6 @@ import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Popconfirm } from "@/components/popconfirm";
-import { Spinner } from "@heroui/spinner";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import toast from 'react-hot-toast';
 
@@ -89,7 +88,7 @@ const TagIcon = () => (
 
 export default function ShopPage() {
   const [session] = useState(getToken);
-  const [loading, setLoading] = useState(true);
+  const [initialLoadComplete, setInitialLoadComplete] = useState(false);
   const [plans, setPlans] = useState<PackagePlanItem[]>([]);
   const [walletBalance, setWalletBalance] = useState(0);
 
@@ -127,8 +126,7 @@ export default function ShopPage() {
   const activeQrPayment = useRef<QrPayment | null>(null);
   const [purchasedPlanName, setPurchasedPlanName] = useState('');
 
-  const loadData = useCallback(async (showLoading = true) => {
-    if (showLoading) setLoading(true);
+  const loadData = useCallback(async () => {
     try {
       const [plansRes, userRes, configs] = await Promise.all([
         getPackagePlanList(),
@@ -162,7 +160,7 @@ export default function ShopPage() {
       console.error('加载数据失败:', error);
       toast.error('加载数据失败');
     } finally {
-      if (showLoading) setLoading(false);
+      setInitialLoadComplete(true);
     }
   }, []);
 
@@ -180,7 +178,7 @@ export default function ShopPage() {
         activeQrPayment.current = null;
         setQrPaid(true);
         if (!manual) toast.success('充值成功');
-        void loadData(false);
+        void loadData();
       } else if (res.code === 0 && res.data?.orderStatus === 2) {
         activeQrPayment.current = null;
         setQrPay(null);
@@ -239,7 +237,7 @@ export default function ShopPage() {
         }
         if (cancelled.data?.orderStatus !== 2) {
           toast('订单状态已变化，请查看订单');
-          void loadData(false);
+          void loadData();
           return;
         }
       }
@@ -259,7 +257,7 @@ export default function ShopPage() {
         window.location.href = res.data.payUrl;
       } else if (res.code === 0 && res.data?.orderStatus === 1) {
         toast.success('该充值订单已支付');
-        void loadData(false);
+        void loadData();
       } else if (res.code === 409 && res.data?.unrecoverableOrderNo) {
         setReplacementCheckout({ channel, amount, cancelledOrderNo: res.data.unrecoverableOrderNo, needsCancellation: true });
       } else if (res.code === 409 && res.data?.cancelledOrderNo) {
@@ -350,13 +348,7 @@ export default function ShopPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <Spinner size="sm" aria-label="加载中" />
-      </div>
-    );
-  }
+  if (!initialLoadComplete) return null;
 
   return (
     <div className="management-page px-4 py-5 lg:pt-[13px]! lg:pr-2.5! lg:pl-4!">

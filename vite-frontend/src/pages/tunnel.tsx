@@ -12,7 +12,6 @@ import { Input } from "@heroui/input";
 import { Select, SelectItem } from "@/components/select";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Chip } from "@heroui/chip";
-import { Spinner } from "@heroui/spinner";
 import toast from 'react-hot-toast';
 import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -878,12 +877,7 @@ export default function TunnelPage() {
           title={`诊断结果${currentDiagnosisTunnel ? ` (#${currentDiagnosisTunnel.id})` : ''}`}
         >
           {diagnosisLoading ? (
-            <div className="flex items-center justify-center py-16">
-              <div className="flex items-center gap-3">
-                <Spinner size="sm" />
-                <span className="text-default-600">正在诊断...</span>
-              </div>
-            </div>
+            <EmptyState loading className="py-16" />
           ) : diagnosisResult ? (
             <div className="space-y-5">
               <DiagnosisLeg title="入口诊断" subtitle="Inbound" results={diagnosisResult.results.filter(r => r.leg !== 'outbound')} emptyText="无数据" />

@@ -89,9 +89,7 @@ export default function HomePage() {
           </CardHeader>
           <CardBody className="min-h-24 px-6 py-4">
             {announcementStatus === 'loading' ? (
-              <div role="status" aria-label="加载公告" className="py-3">
-                <span className="block animate-spin h-4 w-4 border-2 border-default-300 border-t-primary rounded-full" />
-              </div>
+              <EmptyState loading className="py-3" />
             ) : announcementStatus === 'error' ? (
               <p role="alert">站点公告加载失败。<button className="text-primary" onClick={loadAnnouncement}>重试</button></p>
             ) : announcement ? (

@@ -9,7 +9,6 @@ import {
   TableCell
 } from "@heroui/table";
 import { Chip } from "@heroui/chip";
-import { Spinner } from "@heroui/spinner";
 import { Button } from "@heroui/button";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { QRCodeSVG } from "qrcode.react";
@@ -138,14 +137,6 @@ export default function OrdersPage() {
     return filteredOrders.slice(start, start + pageSize);
   }, [filteredOrders, page, pageSize]);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <Spinner size="sm" aria-label="加载中" />
-      </div>
-    );
-  }
-
   return (
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
       <Card className="management-table-card max-w-[1600px] mx-auto">
@@ -169,7 +160,7 @@ export default function OrdersPage() {
                 <TableColumn className={HEADER_COLUMN_CLASS}>{headers.status}</TableColumn>
                 <TableColumn className={HEADER_COLUMN_CLASS}>操作</TableColumn>
               </TableHeader>
-              <TableBody items={pagedOrders} emptyContent={<EmptyState />}>
+              <TableBody items={loading ? [] : pagedOrders} emptyContent={<EmptyState loading={loading} />}>
                 {(order: OrderItem) => {
                   const status = getStatusDisplay(order.orderStatus);
                   return (

@@ -14,7 +14,6 @@ import { Switch } from "@heroui/switch";
 import { Checkbox } from "@heroui/checkbox";
 import { UploadOutlined } from "@/components/ant-icons";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
-import { Spinner } from "@heroui/spinner";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
 import toast from 'react-hot-toast';
 import type { Selection } from "@react-types/shared";
@@ -356,14 +355,6 @@ export default function PackagePlanPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <Spinner size="sm" aria-label="加载中" />
-      </div>
-    );
-  }
-
   return (
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
       <Card className="management-table-card max-w-[1600px] mx-auto">
@@ -391,8 +382,8 @@ export default function PackagePlanPage() {
                 <TableColumn>隐藏</TableColumn>
                 <TableColumn align="end">操作</TableColumn>
               </TableHeader>
-              <TableBody emptyContent={<EmptyState />}>
-                {plans.map(plan => (
+              <TableBody emptyContent={<EmptyState loading={loading} />}>
+                {loading ? [] : plans.map(plan => (
                   <TableRow key={plan.id}>
                     <TableCell><RowReorderHandle id={plan.id} name={plan.name} /></TableCell>
                     <TableCell className="font-medium">{plan.name}（#{plan.id}）</TableCell>

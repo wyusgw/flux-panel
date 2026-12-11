@@ -12,7 +12,6 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Input, Textarea } from "@heroui/input";
-import { Spinner } from "@heroui/spinner";
 import { Switch } from "@heroui/switch";
 import { Select, SelectItem } from "@/components/select";
 import { Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, useDisclosure } from "@/components/draggable-modal";
@@ -893,15 +892,7 @@ export default function ConfigPage() {
     }
   };
 
-  if (loading) {
-    return (
-      
-        <div className="flex items-center justify-center min-h-[400px]">
-          <Spinner size="lg" aria-label="加载中" />
-        </div>
-      
-    );
-  }
+  if (loading) return null;
 
   if (loadFailed) {
     return (

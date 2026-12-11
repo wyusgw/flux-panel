@@ -19,7 +19,6 @@ import { FieldLabel, UnitField } from "@/components/form-field";
 import { Chip } from "@heroui/chip";
 import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
 import { Checkbox, CheckboxGroup } from "@heroui/checkbox";
-import { Spinner } from "@heroui/spinner";
 import toast from 'react-hot-toast';
 import { copyText } from '@/utils/clipboard';
 import { EmptyState } from "@/components/empty-state";
@@ -2857,12 +2856,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           title={`诊断结果${currentDiagnosisForward ? ` (#${currentDiagnosisForward.id})` : ''}`}
         >
           {diagnosisLoading ? (
-            <div className="flex items-center justify-center py-16">
-              <div className="flex items-center gap-3">
-                <Spinner size="sm" />
-                <span className="text-default-600">正在诊断转发连接...</span>
-              </div>
-            </div>
+            <EmptyState loading className="py-16" />
           ) : diagnosisResult ? (
             (() => {
               // 没有结果的一段也显示规则的入口 / 出口设备组卡片（名称 + GID，内容「无数据」）；旧版隧道模式的规则没有设备组，入口显示隧道名
@@ -2913,7 +2907,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                 </ModalHeader>
                 <ModalBody className="pb-2">
                   {dailyFlowLoading ? (
-                    <div className="flex items-center justify-center py-6"><Spinner size="sm" /></div>
+                    <EmptyState loading className="py-6" />
                   ) : (
                     <div className="pl-9 py-2 space-y-2 text-sm text-foreground">
                       <p>今日流量：{formatFlow(dailyFlow?.today || 0)}</p>

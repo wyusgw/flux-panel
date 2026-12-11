@@ -10,7 +10,6 @@ import { Button } from "@heroui/button";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, useDisclosure } from "@/components/draggable-modal";
 import { Input } from "@heroui/input";
 import { Popconfirm } from "@/components/popconfirm";
-import { Spinner } from "@heroui/spinner";
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import toast from 'react-hot-toast';
 
@@ -336,10 +335,10 @@ export default function AccountCenterPage() {
       localStorage.setItem('admin', adminFlag.toString());
     }
     setIsAdminUser(adminFlag);
-    loadData(true);
+    loadData();
   }, []);
 
-  const loadData = async (notify = false) => {
+  const loadData = async () => {
     setLoading(true);
     try {
       const [userRes, plansRes, groupsRes] = await Promise.all([
@@ -357,7 +356,6 @@ export default function AccountCenterPage() {
         setRenewMode(info.notifyRenewMode ?? 1);
         setExpiryMode(info.notifyExpiryMode ?? 1);
         setFlowMode(info.notifyFlowMode ?? 1);
-        if (notify) toast.success('刷新用户信息成功', { id: 'account-refresh' });
       } else {
         toast.error(userRes.msg || '获取用户信息失败');
       }
@@ -634,15 +632,8 @@ export default function AccountCenterPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <Spinner size="lg" aria-label="加载中" />
-      </div>
-    );
-  }
-
   if (!userInfo) {
+    if (loading) return null;
     return (
       <div className="p-6 text-center text-default-500 text-sm">未获取到用户信息</div>
     );

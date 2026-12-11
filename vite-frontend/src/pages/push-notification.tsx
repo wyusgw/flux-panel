@@ -6,7 +6,6 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Input, Textarea } from "@heroui/input";
-import { Spinner } from "@heroui/spinner";
 import { Switch } from "@heroui/switch";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
 import toast from 'react-hot-toast';
@@ -280,13 +279,7 @@ export default function PushNotificationPage() {
     || isChanged('offlineGroups', offlineGroupsSnapshot(groupOverrides));
   const templatesChanged = isChanged('templates', currentTemplatesSnapshot);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <Spinner size="lg" aria-label="加载中" />
-      </div>
-    );
-  }
+  if (loading) return null;
 
   return (
     <div className="settings-page p-4 lg:p-6 max-w-[1600px] mx-auto space-y-4">

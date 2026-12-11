@@ -1,4 +1,5 @@
 import { AnnouncementContent } from "@/components/announcement-content";
+import RefreshButton from "@/components/refresh-button";
 import { EmptyState } from "@/components/empty-state";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
@@ -65,6 +66,7 @@ interface StatisticsFlow {
 
 export default function DashboardPage() {
   const navigate = useNavigate();
+  const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [userInfo, setUserInfo] = useState<UserInfo>({} as UserInfo);
   const [userTunnels, setUserTunnels] = useState<UserTunnel[]>([]);
@@ -539,9 +541,7 @@ export default function DashboardPage() {
               <p className="mt-1 text-sm text-default-500">查看账户资源、流量使用情况与转发状态。</p>
             </div>
             <div className="flex items-center gap-2">
-              <Button size="sm" variant="bordered" className="dashboard-action" onPress={loadPackageData} isDisabled={loading}>
-                刷新数据
-              </Button>
+              <RefreshButton label="刷新数据" className="dashboard-action" onRefresh={loadPackageData} refreshing={refreshing} onRefreshingChange={setRefreshing} isDisabled={loading} />
               <Button size="sm" color="default" className="font-medium" onPress={() => navigate('/forward')}>
                 管理转发
               </Button>
@@ -663,8 +663,8 @@ export default function DashboardPage() {
              </div>
            </CardHeader>
            <CardBody className="pt-0">
-             {loading || statisticsFlows.length === 0 ? (
-               <EmptyState loading={loading} />
+             {loading || refreshing || statisticsFlows.length === 0 ? (
+               <EmptyState loading={loading || refreshing} />
              ) : (
                <div className="space-y-4">
 
@@ -737,8 +737,8 @@ export default function DashboardPage() {
              </div>
            </CardHeader>
            <CardBody className="pt-0">
-            {loading || userTunnels.length === 0 ? (
-              <EmptyState loading={loading} />
+            {loading || refreshing || userTunnels.length === 0 ? (
+              <EmptyState loading={loading || refreshing} />
             ) : (
                              <div className="space-y-3">
                  {userTunnels.map((tunnel) => {
@@ -811,8 +811,8 @@ export default function DashboardPage() {
              </div>
            </CardHeader>
            <CardBody className="pt-0">
-            {loading || groupedForwards().length === 0 ? (
-              <EmptyState loading={loading} />
+            {loading || refreshing || groupedForwards().length === 0 ? (
+              <EmptyState loading={loading || refreshing} />
             ) : (
                              <div className="space-y-4">
                  {groupedForwards().map((group) => (

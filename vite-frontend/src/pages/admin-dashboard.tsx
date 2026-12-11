@@ -143,7 +143,7 @@ const NodeOnlineChart = ({ nodes }: { nodes: Node[] }) => {
             hintTone={offlineNodeCount > 0 ? 'danger' : undefined} />
         </div>
         <div className="h-60">
-          {!loaded ? null : failed ? (
+          {!loaded ? <EmptyState loading className="h-full" /> : failed ? (
             <div className="h-full flex items-center justify-center text-sm text-default-400">数据不可用</div>
           ) : data.length === 0 ? (
             <div className="h-full flex items-center justify-center text-sm text-default-400">数据采集中</div>

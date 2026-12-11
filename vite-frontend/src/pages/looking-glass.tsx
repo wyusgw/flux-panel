@@ -3,7 +3,6 @@ import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Textarea } from "@heroui/input";
 import { Select, SelectItem } from "@/components/select";
-import { Spinner } from "@heroui/spinner";
 import { Chip } from "@heroui/chip";
 import toast from 'react-hot-toast';
 
@@ -172,14 +171,6 @@ export default function LookingGlassPage() {
     </TerminalBox>
   );
 
-  if (nodeListStatus === 'loading') {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <Spinner size="sm" aria-label="加载中" />
-      </div>
-    );
-  }
-
   // 与仪表盘、队列监控一致：不单独放页面标题，两张卡片直接开头，卡片标题栏（小号粗体标题 + 分隔线）说明用途
   return (
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
@@ -189,7 +180,9 @@ export default function LookingGlassPage() {
             <h2 className="text-sm font-semibold">发起诊断</h2>
           </CardHeader>
           <CardBody className="px-6 py-5 space-y-4">
-            {nodeListStatus === 'error' ? (
+            {nodeListStatus === 'loading' ? (
+              <EmptyState loading />
+            ) : nodeListStatus === 'error' ? (
               <div className="flex items-center justify-between gap-3">
                 <span role="alert">节点列表加载失败</span>
                 <Button size="sm" variant="bordered" onPress={() => {
@@ -316,10 +309,7 @@ export default function LookingGlassPage() {
                     {item.status === 'pending' ? (
                       <div className="text-xs text-default-400">等待诊断...</div>
                     ) : item.status === 'running' ? (
-                      <div className="flex items-center gap-3 py-2">
-                        <Spinner size="sm" />
-                        <span className="text-default-600 text-sm">正在诊断 {item.target}...</span>
-                      </div>
+                      <EmptyState loading className="py-2" />
                     ) : item.result ? (
                       item.result.type === 'ping' ? renderPingResult(item.result.data, item.result.target) : renderRawOutputResult(item.result.data)
                     ) : (

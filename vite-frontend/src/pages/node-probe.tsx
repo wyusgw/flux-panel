@@ -708,7 +708,7 @@ export default function NodeProbePage() {
 
       <div className="probe-content">
         {loading ? (
-          <div className="probe-loading" role="status" aria-label="加载节点状态"><div className="probe-loading-ring" /></div>
+          <EmptyState loading className="py-[120px]" />
         ) : probeGroups.sections.length === 0 ? (
           <div className="probe-empty">
             <EmptyState className="pb-3" text="暂无节点数据" />

@@ -9,7 +9,6 @@ import {
   TableRow,
   TableCell
 } from "@heroui/table";
-import { Spinner } from "@heroui/spinner";
 import toast from 'react-hot-toast';
 
 import { EmptyState } from "@/components/empty-state";
@@ -118,14 +117,6 @@ export default function TaskQueuePage() {
 
   const pendingCount = (health?.queuedCount ?? 0) + (health?.retryingCount ?? 0) + (health?.exhaustedCount ?? 0);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <Spinner size="sm" aria-label="加载中" />
-      </div>
-    );
-  }
-
   return (
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
       <Card className="management-table-card mb-5">
@@ -142,9 +133,9 @@ export default function TaskQueuePage() {
               ) : '—'}
               valueTone={health && !health.running ? 'danger' : 'default'}
             />
-            <StatCell label="待处理" value={pendingCount} />
-            <StatCell label="近一小时成功" value={health?.successLastHour ?? 0} valueTone={(health?.successLastHour ?? 0) > 0 ? 'success' : 'default'} />
-            <StatCell label={`${health?.errorLogRetentionDays ?? 7}日内报错数量`} value={health?.errorLogCount ?? 0} valueTone={(health?.errorLogCount ?? 0) > 0 ? 'warning' : 'default'} onClick={openErrorLogs} />
+            <StatCell label="待处理" value={loading ? '—' : pendingCount} />
+            <StatCell label="近一小时成功" value={loading ? '—' : health?.successLastHour ?? 0} valueTone={(health?.successLastHour ?? 0) > 0 ? 'success' : 'default'} />
+            <StatCell label={`${health?.errorLogRetentionDays ?? 7}日内报错数量`} value={loading ? '—' : health?.errorLogCount ?? 0} valueTone={(health?.errorLogCount ?? 0) > 0 ? 'warning' : 'default'} onClick={openErrorLogs} />
           </div>
         </CardBody>
       </Card>
@@ -164,7 +155,7 @@ export default function TaskQueuePage() {
                 <TableColumn>任务量</TableColumn>
                 <TableColumn align="end">占用时间</TableColumn>
               </TableHeader>
-              <TableBody items={overview} emptyContent={<EmptyState text="暂无队列数据" />}>
+              <TableBody items={loading ? [] : overview} emptyContent={<EmptyState loading={loading} text="暂无队列数据" />}>
                 {(row: QueueOverviewRow) => (
                   <TableRow key={row.key}>
                     <TableCell><span className="text-default-600">{row.label}</span></TableCell>
@@ -197,7 +188,7 @@ export default function TaskQueuePage() {
               </ModalHeader>
               <ModalBody className="pb-6">
                 {!logResult ? (
-                  <div className="flex justify-center py-8"><Spinner size="sm" /></div>
+                  <EmptyState loading className="py-8" />
                 ) : 'error' in logResult ? (
                   <div role="alert" className="text-sm text-danger">{logResult.error}</div>
                 ) : logResult.logs.length === 0 ? (

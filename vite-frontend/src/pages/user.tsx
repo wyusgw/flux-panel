@@ -38,7 +38,6 @@ import { showErrorDialog, showApiFailure } from "@/components/error-dialog";
 import { HEADER_COLUMN_CLASS, HEADER_TABLE_CLASS_NAMES, TableHeaderFilter } from "@/components/table-header-filter";
 import { nextSort, SortCarets } from "@/components/table-sort";
 import { DateTimePicker } from "@/components/datetime-picker";
-import { Spinner } from "@heroui/spinner";
 
 import toast from 'react-hot-toast';
 import { 
@@ -1439,10 +1438,8 @@ export default function UserPage() {
                     <TableColumn className={HEADER_COLUMN_CLASS}>操作</TableColumn>
                   </TableHeader>
                   <TableBody
-                    items={userTunnels}
-                    isLoading={tunnelListLoading}
-                    loadingContent={<Spinner size="sm" aria-label="加载中" />}
-                    emptyContent={<EmptyState text="暂无隧道权限" />}
+                    items={tunnelListLoading ? [] : userTunnels}
+                    emptyContent={<EmptyState loading={tunnelListLoading} text="暂无隧道权限" />}
                   >
                     {(userTunnel) => (
                       <TableRow key={userTunnel.id}>

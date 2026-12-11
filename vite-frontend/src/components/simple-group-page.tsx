@@ -5,7 +5,6 @@ import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
-import { Spinner } from "@heroui/spinner";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
 import toast from 'react-hot-toast';
 
@@ -214,14 +213,6 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <Spinner size="sm" aria-label="加载中" />
-      </div>
-    );
-  }
-
   return (
     <div className="management-page p-3.5">
       <Card className="management-table-card w-full">
@@ -250,8 +241,8 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
                 <TableColumn className="w-[22%]">{countLabel}</TableColumn>
                 <TableColumn>操作</TableColumn>
               </TableHeader>
-              <TableBody emptyContent={<EmptyState />}>
-                {groups.map(group => (
+              <TableBody emptyContent={<EmptyState loading={loading} />}>
+                {loading ? [] : groups.map(group => (
                   <TableRow key={group.id}>
                     <TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell>
                     <TableCell>{group.id}</TableCell>

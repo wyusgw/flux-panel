@@ -6,11 +6,13 @@ interface RefreshButtonProps {
   refreshing: boolean;
   onRefreshingChange: (refreshing: boolean) => void;
   isDisabled?: boolean;
+  label?: string;
+  className?: string;
 }
 
 const MIN_SPIN_MS = 700;
 
-export default function RefreshButton({ onRefresh, refreshing, onRefreshingChange, isDisabled }: RefreshButtonProps) {
+export default function RefreshButton({ onRefresh, refreshing, onRefreshingChange, isDisabled, label = "刷新", className }: RefreshButtonProps) {
   const handlePress = async () => {
     if (refreshing) return;
     onRefreshingChange(true);
@@ -25,13 +27,14 @@ export default function RefreshButton({ onRefresh, refreshing, onRefreshingChang
     <Button
       size="sm"
       variant="bordered"
+      className={className}
       isDisabled={isDisabled || refreshing}
       startContent={
         <SyncOutlined className="w-3.5 h-3.5 flex-shrink-0" />
       }
       onPress={handlePress}
     >
-      刷新
+      {label}
     </Button>
   );
 }

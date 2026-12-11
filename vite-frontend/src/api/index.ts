@@ -70,6 +70,15 @@ export const updateUserGroup = (data: any) => Network.post("/userGroup/update", 
 export const deleteUserGroup = (id: number) => Network.post("/userGroup/delete", { id });
 export const batchDeleteUserGroups = (ids: number[]) => Network.post("/userGroup/batchDelete", { ids });
 export const reorderUserGroups = (groups: Array<{ id: number; sort: number }>) => Network.post("/userGroup/reorder", { groups });
+export const createNodeGroup = (data: any) => Network.post("/nodeGroup/create", data);
+export const getProbeNodeGroups = () => Network.post<Array<{ id: number; name: string | null; nodeIds: number[] }>>("/nodeGroup/probe");
+export const getNodeGroupList = () => Network.post("/nodeGroup/list");
+export const updateNodeGroup = (data: any) => Network.post("/nodeGroup/update", data);
+export const deleteNodeGroup = (id: number) => Network.post("/nodeGroup/delete", { id });
+export const batchDeleteNodeGroups = (ids: number[]) => Network.post("/nodeGroup/batchDelete", { ids });
+export const reorderNodeGroups = (groups: Array<{ id: number; sort: number }>) => Network.post("/nodeGroup/reorder", { groups });
+export const getNodeGroupNodes = () => Network.post<Array<{ id: number; name: string }>>("/nodeGroup/nodes");
+
 export const getUserGroupNames = () => Network.post("/userGroup/names");
 
 // 单端组CRUD操作（用户自己名下的单端组）- 全部使用POST请求

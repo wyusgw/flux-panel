@@ -24,6 +24,7 @@ const RedeemCodePage = lazy(() => import("@/pages/redeemcode"));
 const InviteCodePage = lazy(() => import("@/pages/invitecode"));
 const TaskQueuePage = lazy(() => import("@/pages/task-queue"));
 const DeviceGroupPage = lazy(() => import("@/pages/devicegroup"));
+const NodeGroupPage = lazy(() => import("@/pages/nodegroup"));
 const UserGroupPage = lazy(() => import("@/pages/usergroup"));
 const PackagePlanPage = lazy(() => import("@/pages/package"));
 const ConfigPage = lazy(() => import("@/pages/config"));
@@ -298,6 +299,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             <UserGroupPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/nodegroup"
+        element={
+          <ProtectedRoute>
+            <NodeGroupPage />
           </ProtectedRoute>
         }
       />

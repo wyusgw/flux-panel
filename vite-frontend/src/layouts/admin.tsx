@@ -106,6 +106,12 @@ export default function AdminLayout({
       adminOnly: true
     },
     {
+      path: '/nodegroup',
+      label: '节点组管理',
+      icon: navIcons['/nodegroup'],
+      adminOnly: true
+    },
+    {
       path: '/user',
       label: '用户管理',
       icon: navIcons['/user'],

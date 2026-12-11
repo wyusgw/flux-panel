@@ -3,6 +3,7 @@ import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { useState, useEffect, useRef } from "react";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
+import { Select, SelectItem } from "@/components/select";
 import { Input } from "@heroui/input";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
@@ -31,6 +32,7 @@ export interface SimpleGroupPageProps {
   countKey: string;
   /** 「查看说明」弹窗里的说明，每条前面自动加编号 */
   help: string[];
+  loadNodes?: () => Promise<{ code: number; msg: string; data: Array<{ id: number; name: string }> }>;
   api: {
     list: () => Promise<any>;
     create: (data: any) => Promise<any>;
@@ -42,9 +44,12 @@ export interface SimpleGroupPageProps {
   };
 }
 
-export function SimpleGroupPage({ label, countLabel, countKey, help, api }: SimpleGroupPageProps) {
+export function SimpleGroupPage({ label, countLabel, countKey, help, api, loadNodes }: SimpleGroupPageProps) {
   const [loading, setLoading] = useState(true);
   const [groups, setGroups] = useState<GroupItem[]>([]);
+
+  const [nodes, setNodes] = useState<Array<{ id: number; name: string }> | null>(null);
+  const [nodeIds, setNodeIds] = useState<number[]>([]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const draftVersion = useRef(0);
@@ -68,7 +73,11 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
   const loadData = async (showLoading = true) => {
     setLoading(showLoading);
     try {
-      const res = await api.list();
+      const [res, options] = await Promise.all([api.list(), loadNodes?.()]);
+      if (options) {
+        setNodes(options.code === 0 ? options.data : null);
+        if (options.code !== 0) toast.error(options.msg || "获取节点失败");
+      }
       if (res.code === 0) {
         const loaded: GroupItem[] = res.data || [];
         setGroups([...loaded].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.id - b.id));
@@ -98,6 +107,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
   const handleAdd = () => {
     draftVersion.current++;
     setEditing(null);
+    setNodeIds([]);
     setForm({ id: '', name: '' });
     setErrors({});
     setModalOpen(true);
@@ -106,6 +116,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
   const handleEdit = (group: GroupItem) => {
     draftVersion.current++;
     setEditing(group);
+    setNodeIds(group.nodeIds ?? []);
     setForm({ id: String(group.id), name: group.name ?? '' });
     setErrors({});
     setModalOpen(true);
@@ -166,12 +177,13 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
 
     setSubmitLoading(true);
     try {
+      const fields = { name: form.name.trim(), ...(loadNodes && nodes ? { nodeIds } : {}) };
       let res;
       if (editing) {
-        res = await api.update({ id: editing.id, name: form.name.trim() });
+        res = await api.update({ id: editing.id, ...fields });
       } else {
         const customId = form.id.trim();
-        res = await api.create({ ...(customId ? { id: Number(customId) } : {}), name: form.name.trim() });
+        res = await api.create({ ...(customId ? { id: Number(customId) } : {}), ...fields });
       }
 
       if (res.code === 0) {
@@ -288,6 +300,14 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
                   onChange={(e) => setForm(prev => ({ ...prev, name: e.target.value }))}
                   variant="bordered"
                 />
+                {loadNodes && (
+                  <Select label="节点" labelPlacement="outside-top" size="sm" variant="bordered"
+                    placeholder={nodes ? "请选择节点（可多选）" : "无法加载节点"}
+                    isDisabled={!nodes} selectionMode="multiple" selectedKeys={nodeIds.map(String)}
+                    onSelectionChange={keys => setNodeIds(keys === "all" ? (nodes ?? []).map(node => node.id) : Array.from(keys, Number))}>
+                    {(nodes ?? []).map(node => <SelectItem key={String(node.id)}>{node.name || `#${node.id}`}</SelectItem>)}
+                  </Select>
+                )}
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>

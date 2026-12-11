@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@heroui/button';
 import axios from 'axios';
-import { getDeviceGroupList, getNodeList, getNodeRegions, getUserGroupNames } from '@/api';
+import { getDeviceGroupList, getNodeList, getProbeNodeGroups, getNodeRegions, getUserGroupNames } from '@/api';
 import { ThemeSwitch } from '@/components/theme-switch';
 import { OsLogo } from '@/components/os-logo';
 import { EmptyState } from "@/components/empty-state";
@@ -355,6 +355,7 @@ export default function NodeProbePage() {
   const [loadError, setLoadError] = useState<{ message: string; detail: string } | null>(null);
   const [roster, setRoster] = useState<Node[]>([]);
   const [groups, setGroups] = useState<DeviceGroup[]>([]);
+  const [nodeGroups, setNodeGroups] = useState<Array<{ id: number; name: string | null; nodeIds: number[] }>>([]);
   const [userGroups, setUserGroups] = useState<UserGroup[]>([]);
   const [regionCodes, setRegionCodes] = useState<Record<number, { v4?: string | null; v6?: string | null }>>({});
 
@@ -382,13 +383,15 @@ export default function NodeProbePage() {
     const request = ++nodeListRequest.current;
     setLoading(true);
     try {
-      const [nodeResponse, userGroupResponse] = await Promise.all([getNodeList(), getUserGroupNames(), loadDeviceGroups()]);
+      const [nodeResponse, userGroupResponse, nodeGroupResponse] = await Promise.all([getNodeList(), getUserGroupNames(), getProbeNodeGroups(), loadDeviceGroups()]);
       if (request !== nodeListRequest.current) return;
       if (nodeResponse.code !== 0) throw new Error(nodeResponse.msg || '节点列表请求失败');
       if (!Array.isArray(nodeResponse.data)) {
         setLoadError({ message: '服务端返回了无法识别的节点状态。', detail: 'Error: 节点状态不是数组' });
         return;
       }
+      if (nodeGroupResponse.code !== 0 || !Array.isArray(nodeGroupResponse.data)) throw new Error(nodeGroupResponse.msg || "节点分组请求失败");
+      setNodeGroups(nodeGroupResponse.data);
       setLoadError(null);
       const visibleNodes: Node[] = nodeResponse.data;
       setRoster(visibleNodes);
@@ -530,7 +533,7 @@ export default function NodeProbePage() {
             void loadDeviceGroups().catch(() => {});
             return;
           }
-          if (message.type === 'deviceGroupVisibilityChanged' || message.type === 'deviceOfflineConfigChanged') {
+          if (message.type === 'nodeGroupsChanged' || message.type === 'deviceGroupVisibilityChanged' || message.type === 'deviceOfflineConfigChanged') {
             closeDetail();
             void load().catch(() => {});
             return;
@@ -634,14 +637,12 @@ export default function NodeProbePage() {
   const probeGroups = useMemo(() => {
     const names = new Map(userGroups.map(group => [String(group.id), group.name]));
     const indexById = new Map(roster.map((node, index) => [node.id, index]));
-    const buckets = new Map<string, { title: string; members: Set<number> }>();
+    const visible = new Set<number>();
     const titlesByNode = new Map<number, Set<string>>();
     const assigned = new Set<number>();
 
-    function add(key: string, title: string, index: number) {
-      const bucket = buckets.get(key) ?? { title, members: new Set<number>() };
-      bucket.members.add(index);
-      buckets.set(key, bucket);
+    function addVisible(title: string, index: number) {
+      visible.add(index);
       const id = roster[index].id;
       const titles = titlesByNode.get(id) ?? new Set<string>();
       titles.add(title);
@@ -655,21 +656,35 @@ export default function NodeProbePage() {
       assigned.add(index);
       if (hiddenProbeNodeIds.has(group.nodeId) || (!effectiveAdmin && group.hideInProbe)) continue;
       if (group.ownerUserId != null) {
-        add('private', '仅所属用户可见', index);
+        addVisible('仅所属用户可见', index);
       } else if (!group.userGroupIds?.length) {
-        add('public', '所有用户可见', index);
+        addVisible('所有用户可见', index);
       } else {
-        for (const id of group.userGroupIds) add(String(id), names.get(String(id)) || `#${id}`, index);
+        for (const id of group.userGroupIds) addVisible(names.get(String(id)) || `#${id}`, index);
       }
     }
     roster.forEach((_, index) => {
-      if (!assigned.has(index)) add('unassigned', '未分组', index);
+      if (!assigned.has(index)) addVisible('未分组', index);
     });
-    return {
-      sections: Array.from(buckets, ([key, { title, members }]) => ({ key, title, members: [...members] })),
-      titlesByNode,
-    };
-  }, [roster, groups, userGroups, effectiveAdmin, hiddenProbeNodeIds]);
+    const membersByNode = new Map<number, number[][]>();
+    const sections = nodeGroups.map(group => {
+      const members: number[] = [];
+      for (const id of group.nodeIds) {
+        const lists = membersByNode.get(id) ?? [];
+        lists.push(members);
+        membersByNode.set(id, lists);
+      }
+      return { key: String(group.id), title: group.name?.trim() || `#${group.id}`, members };
+    });
+    const ungrouped: number[] = [];
+    for (const index of visible) {
+      const lists = membersByNode.get(roster[index].id);
+      if (lists) lists.forEach(members => members.push(index));
+      else ungrouped.push(index);
+    }
+    if (ungrouped.length) sections.push({ key: 'unassigned', title: '未分组', members: ungrouped });
+    return { sections: sections.filter(section => section.members.length > 0), titlesByNode };
+  }, [roster, groups, userGroups, nodeGroups, effectiveAdmin, hiddenProbeNodeIds]);
 
   // 状态详情 popover 的实际内容：每次渲染都从当前最新的 nodes/groupMetaByNodeId 现算，
   // 而不是打开时存一份快照，这样弹窗开着的时候节点数据更新了也能跟着刷新

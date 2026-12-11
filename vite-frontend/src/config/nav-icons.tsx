@@ -1,4 +1,4 @@
-import { AimOutlined, CloudServerOutlined, DashboardOutlined, DesktopOutlined, HomeOutlined, NodeIndexOutlined, NotificationOutlined, OrderedListOutlined, ProfileOutlined, RedEnvelopeOutlined, SettingOutlined, ShoppingOutlined, TagsOutlined, TeamOutlined, TransactionOutlined, UnorderedListOutlined, UserOutlined } from "@/components/ant-icons";
+import { AimOutlined, CloudServerOutlined, ClusterOutlined, DashboardOutlined, DesktopOutlined, HomeOutlined, NodeIndexOutlined, NotificationOutlined, OrderedListOutlined, ProfileOutlined, RedEnvelopeOutlined, SettingOutlined, ShoppingOutlined, TagsOutlined, TeamOutlined, TransactionOutlined, UnorderedListOutlined, UserOutlined } from "@/components/ant-icons";
 import React from 'react';
 
 /**
@@ -23,6 +23,7 @@ export const navIcons: Record<string, React.ReactNode> = {
   '/tunnel': <NodeIndexOutlined />,
   '/node': <HeartbeatIcon />,
   '/devicegroup': <CloudServerOutlined />,
+  '/nodegroup': <ClusterOutlined />,
   '/user': <UserOutlined />,
   '/usergroup': <TeamOutlined />,
   '/package': <ShoppingOutlined />,

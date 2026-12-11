@@ -56,7 +56,7 @@ export const primaryNavItems: NavItem[] = [
   }
 ];
 
-// 与 admin.tsx「管理」子菜单展示顺序一致：仪表盘 → 站点设置 → 隧道管理 → 设备管理 → 用户管理 → 用户组管理 → 套餐管理 → 兑换码管理
+// 与 admin.tsx「管理」子菜单展示顺序一致：仪表盘 → 站点设置 → 隧道管理 → 设备管理 → 节点组管理 → 用户管理 → 用户组管理 → 套餐管理 → 兑换码管理
 export const managementNavItems: NavItem[] = [
   {
     path: '/admin/dashboard',
@@ -87,6 +87,12 @@ export const managementNavItems: NavItem[] = [
     label: '设备管理',
     adminOnly: true,
     icon: navIcons['/devicegroup']
+  },
+  {
+    path: '/nodegroup',
+    label: '节点组管理',
+    adminOnly: true,
+    icon: navIcons['/nodegroup']
   },
   {
     path: '/user',

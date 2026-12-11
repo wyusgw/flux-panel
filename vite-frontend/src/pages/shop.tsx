@@ -12,6 +12,7 @@ import toast from 'react-hot-toast';
 import { getPackagePlanList, purchasePackage, getUserPackageInfo, redeemPackageCode, createRechargeOrder, cancelUnrecoverable, getRechargeOrderStatus } from "@/api";
 import { getCachedConfigs } from "@/config/site";
 import { EmptyState } from "@/components/empty-state";
+import { HelpTooltip } from "@/components/help-tooltip";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { formatWalletOrderReceipt, type WalletOrderReceipt } from '@/api/wallet-requests';
 import { effectivePackageType, isDurationType, packageTypeLabel } from "@/utils/package-type";
@@ -396,20 +397,18 @@ export default function ShopPage() {
         </CardBody>
       </Card>
 
-      <Card className="management-table-card mb-3.5">
+      <Card className="management-table-card mb-3.5 w-full">
         <CardHeader className="h-14 px-6 py-0 border-b border-default-100"><h2 className="text-base font-semibold text-foreground">购买套餐</h2></CardHeader>
         <CardBody className="p-6">
           {plans.length > 0 ? (
-            <div className="flex flex-wrap gap-4">
+            <div className="flex flex-wrap items-start gap-8 pb-4">
               {plans.map((plan) => (
-                <Card key={plan.id} className="w-full sm:w-[178px] shrink-0 rounded-lg border border-default-200 bg-transparent shadow-none">
-                  <CardHeader className="min-h-14 border-b border-default-200 px-6 py-3">
+                <Card key={plan.id} className="w-[179px] max-w-full rounded-lg border border-default-200 bg-transparent shadow-none">
+                  <CardHeader className="min-h-[55px] gap-1 border-b border-default-200 px-6 py-3">
                     <h3 className="text-base font-semibold text-foreground [overflow-wrap:anywhere]">{plan.name}</h3>
+                    {plan.description?.trim() && <HelpTooltip content={plan.description}>{null}</HelpTooltip>}
                   </CardHeader>
                   <CardBody className="gap-4 p-6">
-                    {plan.description?.trim() && (
-                      <p className="whitespace-pre-line [overflow-wrap:anywhere] text-sm text-default-600">{plan.description}</p>
-                    )}
                     <dl className="space-y-4 text-sm leading-5 text-foreground">
                       <div className="flex items-baseline gap-3">
                         <dt className="shrink-0 font-semibold">类型</dt>

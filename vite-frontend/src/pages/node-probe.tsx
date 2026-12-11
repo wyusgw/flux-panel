@@ -674,7 +674,9 @@ export default function NodeProbePage() {
         lists.push(members);
         membersByNode.set(id, lists);
       }
-      return { key: String(group.id), title: group.name?.trim() || `#${group.id}`, members };
+      const name = group.name?.trim();
+      const title = name ? `${name} | ID: ${group.id}` : `ID: ${group.id}`;
+      return { key: String(group.id), title, members };
     });
     const ungrouped: number[] = [];
     for (const index of visible) {

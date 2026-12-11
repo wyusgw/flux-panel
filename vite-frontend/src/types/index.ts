@@ -20,6 +20,7 @@ export interface User {
   inFlow?: number; // 下载流量(字节)
   outFlow?: number; // 上传流量(字节)
   groupId?: number | null; // 用户组ID
+  groupIds?: number[];
   packageId?: number | null; // 套餐ID
   walletBalance?: number; // 钱包余额(元)
   autoRenew?: number; // 自动续费(0-关闭,1-开启)

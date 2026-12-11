@@ -34,6 +34,7 @@ import {
   pushPackagePlanUpdate,
   batchDeletePackagePlans,
   reorderPackagePlans,
+  getNodeGroupList,
   getUserGroupList
 } from "@/api";
 
@@ -43,6 +44,8 @@ interface PackagePlanItem {
   description?: string | null;
   type: string;
   groupId: number;
+  groupIds?: number[];
+  nodeGroupIds?: number[];
   traffic: number;
   durationDays: number;
   maxRules: number;
@@ -54,7 +57,7 @@ interface PackagePlanItem {
   flowResetClock?: string;
 }
 
-interface UserGroupItem {
+interface GroupOption {
   id: number;
   name: string;
 }
@@ -64,7 +67,8 @@ interface PackagePlanForm {
   name: string;
   description: string;
   type: string;
-  groupId: number | null;
+  groupIds: number[];
+  nodeGroupIds: number[];
   traffic: number;
   durationDays: number;
   maxRules: number | null;
@@ -80,7 +84,8 @@ const DEFAULT_FORM: PackagePlanForm = {
   name: '',
   description: '',
   type: '',
-  groupId: null,
+  groupIds: [],
+  nodeGroupIds: [],
   traffic: 0,
   durationDays: 1,
   maxRules: 0,
@@ -100,7 +105,8 @@ const formatFlowReset = (day?: number, clock?: string) => {
 export default function PackagePlanPage() {
   const [loading, setLoading] = useState(true);
   const [plans, setPlans] = useState<PackagePlanItem[]>([]);
-  const [groups, setGroups] = useState<UserGroupItem[]>([]);
+  const [nodeGroups, setNodeGroups] = useState<GroupOption[]>([]);
+  const [groups, setGroups] = useState<GroupOption[]>([]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const draftVersion = useRef(0);
@@ -129,15 +135,22 @@ export default function PackagePlanPage() {
   const loadData = async (showLoading = true) => {
     setLoading(showLoading);
     try {
-      const [plansRes, groupsRes] = await Promise.all([
+      const [plansRes, groupsRes, nodeGroupsRes] = await Promise.all([
         getPackagePlanList(),
-        getUserGroupList()
+        getUserGroupList(),
+        getNodeGroupList()
       ]);
 
       if (plansRes.code === 0) {
         setPlans(plansRes.data || []);
       } else {
         showApiFailure('获取套餐', plansRes);
+      }
+
+      if (nodeGroupsRes.code === 0) {
+        setNodeGroups(nodeGroupsRes.data || []);
+      } else {
+        showApiFailure('获取节点组', nodeGroupsRes);
       }
 
       if (groupsRes.code === 0) {
@@ -162,7 +175,6 @@ export default function PackagePlanPage() {
     if (form.price < 0) messages.push('价格不能小于 0');
     if (!form.type) messages.push('请选择套餐类型');
     if (isDurationType(form.type) && !(form.durationDays >= 1)) messages.push('时长倍数至少为 1');
-    if (!form.groupId) messages.push('请选择分配的用户组');
     if (form.traffic < 0) messages.push('流量不能小于 0');
     if (form.type === 'traffic_stack' && !(form.traffic > 0)) messages.push('可叠加流量包的流量必须大于 0');
     if (form.type !== 'traffic_stack') {
@@ -195,7 +207,8 @@ export default function PackagePlanPage() {
       description: plan.description ?? '',
       // 旧数据 normal 按有效天数换算成日付 / 不限时流量包；不限时流量包没有时长倍数，切到月付 / 日付时默认 1
       type: effectivePackageType(plan.type, plan.durationDays),
-      groupId: plan.groupId,
+      groupIds: plan.groupIds ?? [plan.groupId],
+      nodeGroupIds: plan.nodeGroupIds ?? [],
       traffic: plan.traffic,
       durationDays: plan.durationDays > 0 ? plan.durationDays : 1,
       maxRules: plan.maxRules ?? 0,
@@ -372,7 +385,7 @@ export default function PackagePlanPage() {
                 <TableColumn className="w-16">排序</TableColumn>
                 <TableColumn>名称</TableColumn>
                 <TableColumn>类型</TableColumn>
-                <TableColumn>分配用户组</TableColumn>
+                <TableColumn>用户组</TableColumn>
                 <TableColumn>可用流量</TableColumn>
                 <TableColumn>时长</TableColumn>
                 <TableColumn>规则数</TableColumn>
@@ -390,7 +403,7 @@ export default function PackagePlanPage() {
                     <TableCell>{plan.type === 'monthly' && plan.durationDays > 0
                       ? `${plan.durationDays}月付`
                       : packageTypeLabel(plan.type, plan.durationDays)}</TableCell>
-                    <TableCell>{groupName(plan.groupId)}</TableCell>
+                    <TableCell>{(plan.groupIds ?? [plan.groupId]).map(groupName).join("、") || "不分配"}</TableCell>
                     <TableCell>{plan.traffic > 0 ? `${plan.traffic} GiB` : '不限流量'}</TableCell>
                     <TableCell>{packageDurationLabel(plan.type, plan.durationDays)}</TableCell>
                     <TableCell>{plan.maxRules > 0 ? plan.maxRules : '不限'}</TableCell>
@@ -493,20 +506,37 @@ export default function PackagePlanPage() {
                     </Collapse>
                   </div>
 
-                  <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
+                  <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact />, disallowEmptySelection: false }}
                     size="sm"
-                    label={<HelpTooltip content="购买后自动加入的用户组">分配用户组</HelpTooltip>}
-                    selectedKeys={form.groupId ? [form.groupId.toString()] : []}
+                    label={<HelpTooltip content="购买后分配所选用户组，留空则沿用用户当前的组别">用户组</HelpTooltip>}
+                    selectionMode="multiple"
+                    placeholder="留空不分配用户组"
+                    selectedKeys={form.groupIds.map(String)}
                     onSelectionChange={(keys) => {
-                      const selectedKey = Array.from(keys)[0] as string;
-                      setForm(prev => ({ ...prev, groupId: selectedKey ? parseInt(selectedKey) : null }));
+                      const groupIds = keys === "all" ? groups.map(group => group.id) : Array.from(keys, Number);
+                      setForm(prev => ({ ...prev, groupIds }));
                     }}
-                    isInvalid={!!errors.groupId}
-                    errorMessage={errors.groupId}
+                    isInvalid={!!errors.groupIds}
+                    errorMessage={errors.groupIds}
                     variant="bordered"
                   >
                     {groups.map((group) => (
-                      <SelectItem key={group.id}>{group.name || `#${group.id}`}</SelectItem>
+                      <SelectItem key={String(group.id)}>{group.name || `#${group.id}`}</SelectItem>
+                    ))}
+                  </Select>
+
+                  <Select labelPlacement="outside-top" size="sm" variant="bordered"
+                    label="节点组" placeholder="留空不限制"
+                    listboxProps={{ emptyContent: <EmptyState compact /> }}
+                    selectionMode="multiple"
+                    selectedKeys={form.nodeGroupIds.map(String)}
+                    onSelectionChange={(keys) => {
+                      const nodeGroupIds = keys === "all" ? nodeGroups.map(group => group.id) : Array.from(keys, Number);
+                      setForm(prev => ({ ...prev, nodeGroupIds }));
+                    }}
+                  >
+                    {nodeGroups.map(group => (
+                      <SelectItem key={String(group.id)}>{group.name || `#${group.id}`}</SelectItem>
                     ))}
                   </Select>
 

@@ -821,6 +821,9 @@ export default function UserPage() {
     return userGroups.find(g => g.id === groupId)?.name || `#${groupId}`;
   };
 
+  const membershipIds = (user: User) => user.groupIds ?? (user.groupId ? [user.groupId] : []);
+  const membershipNames = (user: User) => membershipIds(user).map(groupNameOf).join("、") || "未分组";
+
   const packageNameOf = (packageId?: number | null) => {
     if (!packageId) return null;
     return packagePlans.find(p => p.id === packageId)?.name || `#${packageId}`;
@@ -835,7 +838,7 @@ export default function UserPage() {
       (!idKeyword || String(u.id).includes(idKeyword)) &&
       (!nameKeyword || `${u.user} ${u.name || ''}`.toLowerCase().includes(nameKeyword)) &&
       (optionFilters.package.length === 0 || optionFilters.package.includes(u.packageId ? String(u.packageId) : FILTER_NONE)) &&
-      (optionFilters.group.length === 0 || optionFilters.group.includes(u.groupId ? String(u.groupId) : FILTER_NONE))
+      (optionFilters.group.length === 0 || (u.groupId ? membershipIds(u).some(id => optionFilters.group.includes(String(id))) : optionFilters.group.includes(FILTER_NONE)))
     );
     const valueOf = (u: User): string | number => {
       switch (sortDescriptor?.column) {
@@ -844,7 +847,7 @@ export default function UserPage() {
         case 'expTime': return u.expTime || Number.MAX_SAFE_INTEGER; // 永久排在最后
         case 'flow': return calculateUserTotalUsedFlow(u);
         case 'package': return packageNameOf(u.packageId) || '';
-        case 'group': return groupNameOf(u.groupId) || '';
+        case 'group': return membershipNames(u);
         case 'num': return u.num;
         case 'wallet': return u.walletBalance ?? 0;
         default: return u.id;
@@ -961,7 +964,7 @@ export default function UserPage() {
       case 'package':
         return packageNameOf(user.packageId) || <span className="text-default-500">—</span>;
       case 'group':
-        return groupNameOf(user.groupId);
+        return membershipNames(user);
       case 'num':
         return user.num === UNLIMITED_QUOTA ? '不限' : user.num;
       case 'wallet':

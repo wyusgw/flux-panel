@@ -1980,8 +1980,7 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 清理已移除的节点组，并保留演示账号对用户组其他字段的撤销记录
-DELETE FROM demo_change_log WHERE table_name IN ('node_group', 'node_group_relation');
+-- 移除旧用户组的节点范围字段。
 UPDATE demo_change_log
 SET before_json = JSON_REMOVE(before_json, '$.node_group_ids'),
     after_json = JSON_REMOVE(after_json, '$.node_group_ids')
@@ -2003,33 +2002,23 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
-DROP TABLE IF EXISTS node_group_relation, node_group;
+CREATE TABLE IF NOT EXISTS `node_group` (
+  `id` int NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `name` varchar(200) DEFAULT NULL,
+  `sort` int NOT NULL DEFAULT 0,
+  `created_time` bigint NOT NULL,
+  `updated_time` bigint DEFAULT NULL,
+  `status` int NOT NULL DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 只移除已下线的权限项；仅有该权限的账号保留空串，NULL 仍表示默认权限。
-UPDATE `user`
-SET menu_permissions = TRIM(BOTH ',' FROM REPLACE(CONCAT(',', menu_permissions, ','), ',nodeGroup,', ','))
-WHERE FIND_IN_SET('nodeGroup', menu_permissions) > 0;
-UPDATE `user`
-SET demo_areas = TRIM(BOTH ',' FROM REPLACE(CONCAT(',', demo_areas, ','), ',nodeGroup,', ','))
-WHERE FIND_IN_SET('nodeGroup', demo_areas) > 0;
-
--- 演示还原也使用相同的权限列表，保留同一条记录中的其他改动。
-UPDATE demo_change_log
-SET before_json = JSON_REPLACE(before_json, '$.menu_permissions',
-    TRIM(BOTH ',' FROM REPLACE(CONCAT(',', JSON_UNQUOTE(JSON_EXTRACT(before_json, '$.menu_permissions')), ','), ',nodeGroup,', ',')))
-WHERE table_name = 'user' AND FIND_IN_SET('nodeGroup', JSON_UNQUOTE(JSON_EXTRACT(before_json, '$.menu_permissions'))) > 0;
-UPDATE demo_change_log
-SET after_json = JSON_REPLACE(after_json, '$.menu_permissions',
-    TRIM(BOTH ',' FROM REPLACE(CONCAT(',', JSON_UNQUOTE(JSON_EXTRACT(after_json, '$.menu_permissions')), ','), ',nodeGroup,', ',')))
-WHERE table_name = 'user' AND FIND_IN_SET('nodeGroup', JSON_UNQUOTE(JSON_EXTRACT(after_json, '$.menu_permissions'))) > 0;
-UPDATE demo_change_log
-SET before_json = JSON_REPLACE(before_json, '$.demo_areas',
-    TRIM(BOTH ',' FROM REPLACE(CONCAT(',', JSON_UNQUOTE(JSON_EXTRACT(before_json, '$.demo_areas')), ','), ',nodeGroup,', ',')))
-WHERE table_name = 'user' AND FIND_IN_SET('nodeGroup', JSON_UNQUOTE(JSON_EXTRACT(before_json, '$.demo_areas'))) > 0;
-UPDATE demo_change_log
-SET after_json = JSON_REPLACE(after_json, '$.demo_areas',
-    TRIM(BOTH ',' FROM REPLACE(CONCAT(',', JSON_UNQUOTE(JSON_EXTRACT(after_json, '$.demo_areas')), ','), ',nodeGroup,', ',')))
-WHERE table_name = 'user' AND FIND_IN_SET('nodeGroup', JSON_UNQUOTE(JSON_EXTRACT(after_json, '$.demo_areas'))) > 0;
+CREATE TABLE IF NOT EXISTS `node_group_relation` (
+  `id` int NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `node_group_id` bigint NOT NULL,
+  `node_id` bigint NOT NULL,
+  `created_time` bigint NOT NULL,
+  UNIQUE KEY `idx_node_group_member` (`node_group_id`, `node_id`),
+  KEY `idx_node_memberships` (`node_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- node 表新增 last_info / offline_time：设备离线保留期内，节点状态页继续显示离线前最后一次上报的状态
 SET @sql = (
@@ -2414,6 +2403,30 @@ SET @sql = (
         AND table_name = 'orders' AND index_name = 'idx_order_commission_retry'
     ), 'ALTER TABLE `orders` ADD INDEX `idx_order_commission_retry` (`type`,`order_status`,`id`)', 'SELECT 1')
 );
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
+      AND table_name = 'package_plan' AND column_name = 'additional_group_ids'
+), 'ALTER TABLE `package_plan` ADD COLUMN `additional_group_ids` TEXT AFTER `group_id`', 'SELECT 1'));
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
+      AND table_name = 'user' AND column_name = 'additional_group_ids'
+), 'ALTER TABLE `user` ADD COLUMN `additional_group_ids` TEXT AFTER `group_id`', 'SELECT 1'));
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
+      AND table_name = 'package_plan' AND column_name = 'node_group_ids'
+), 'ALTER TABLE `package_plan` ADD COLUMN `node_group_ids` TEXT AFTER `group_id`', 'SELECT 1'));
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;

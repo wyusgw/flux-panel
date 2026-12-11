@@ -25,15 +25,16 @@ class MenuPermissionTest {
         PAGE_ENDPOINTS.put("orders|orders", Arrays.asList("order/list"));
         PAGE_ENDPOINTS.put("singleTunnel|single-tunnel", Arrays.asList("singleTunnelGroup/create", "singleTunnelGroup/delete", "singleTunnelGroup/list", "singleTunnelGroup/update", "userDeviceGroup/create", "userDeviceGroup/delete", "userDeviceGroup/install", "userDeviceGroup/list", "userDeviceGroup/resetSecret", "userDeviceGroup/update"));
         PAGE_ENDPOINTS.put("lookingGlass|looking-glass", Arrays.asList("lookingGlass/run", "node/list"));
-        PAGE_ENDPOINTS.put("nodeProbe|node-probe", Arrays.asList("deviceGroup/list", "node/list", "node/regions", "userGroup/names"));
+        PAGE_ENDPOINTS.put("nodeProbe|node-probe", Arrays.asList("deviceGroup/list", "node/list", "node/regions", "nodeGroup/probe", "userGroup/names"));
         PAGE_ENDPOINTS.put("adminDashboard|admin-dashboard", Arrays.asList("dashboard/flowStats", "dashboard/nodeOnlineTrend", "node/list", "order/admin/list", "taskQueue/health", "user/list"));
         PAGE_ENDPOINTS.put("config|config", Arrays.asList("config/list", "config/update"));
         PAGE_ENDPOINTS.put("pushNotification|push-notification", Arrays.asList("config/list", "config/update", "deviceGroup/list", "deviceGroup/offlineConfig", "telegramLog/list", "user/telegram/test"));
         PAGE_ENDPOINTS.put("tunnel|tunnel", Arrays.asList("node/list", "tunnel/create", "tunnel/delete", "tunnel/diagnose", "tunnel/diagnoseDetail", "tunnel/list", "tunnel/update"));
         PAGE_ENDPOINTS.put("deviceGroup|devicegroup", Arrays.asList("node/config", "deviceGroup/batchDelete", "deviceGroup/create", "deviceGroup/delete", "deviceGroup/list", "deviceGroup/reorder", "deviceGroup/update", "node/create", "node/delete", "node/install", "node/list", "node/resetSecret", "node/update", "userGroup/list"));
         PAGE_ENDPOINTS.put("user|user", Arrays.asList("demo/commit", "demo/permission", "demo/restore", "demo/updatePermission", "package/list", "tunnel/list", "tunnel/user/assign", "tunnel/user/list", "tunnel/user/remove", "tunnel/user/tunnel", "tunnel/user/update", "user/assignPackage", "user/create", "user/delete", "user/list", "user/refreshLimits", "user/reset", "user/update", "userGroup/list"));
+        PAGE_ENDPOINTS.put("nodeGroup|nodegroup", Arrays.asList("nodeGroup/nodes", "nodeGroup/list", "nodeGroup/create", "nodeGroup/update", "nodeGroup/delete", "nodeGroup/batchDelete", "nodeGroup/reorder"));
         PAGE_ENDPOINTS.put("userGroup|usergroup", Arrays.asList("userGroup/batchDelete", "userGroup/create", "userGroup/delete", "userGroup/list", "userGroup/reorder", "userGroup/update"));
-        PAGE_ENDPOINTS.put("package|package", Arrays.asList("package/batchDelete", "package/create", "package/delete", "package/list", "package/pushUpdate", "package/reorder", "package/update", "userGroup/list"));
+        PAGE_ENDPOINTS.put("package|package", Arrays.asList("nodeGroup/list", "package/batchDelete", "package/create", "package/delete", "package/list", "package/pushUpdate", "package/reorder", "package/update", "userGroup/list"));
         PAGE_ENDPOINTS.put("redeemCode|redeemcode", Arrays.asList("package/list", "redeemCode/batchCreate", "redeemCode/delete", "redeemCode/list"));
         PAGE_ENDPOINTS.put("inviteCode|invitecode", Arrays.asList("inviteCode/batchCreate", "inviteCode/delete", "inviteCode/list"));
         PAGE_ENDPOINTS.put("orderManagement|order-management", Arrays.asList("order/admin/list", "order/batchDelete", "order/manualCreate", "order/updateStatus", "user/list"));
@@ -70,6 +71,7 @@ class MenuPermissionTest {
         assertFalse(MenuPermission.allowsEndpoint("forward", "/api/v1/recharge/create"));
         assertFalse(MenuPermission.allowsEndpoint("config", "/api/v1/user/update"));
         assertFalse(MenuPermission.allowsEndpoint("tunnel", "/api/v1/node/update"));
+        assertFalse(MenuPermission.allowsEndpoint("nodeProbe", "/api/v1/nodeGroup/update"));
         assertFalse(MenuPermission.allowsEndpoint("", "/api/v1/demo/updatePermission"));
     }
 

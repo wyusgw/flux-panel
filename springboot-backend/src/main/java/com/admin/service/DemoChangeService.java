@@ -179,6 +179,7 @@ public class DemoChangeService {
         List<Map<String, Object>> entries = jdbc.queryForList(
                 "SELECT table_name, row_id, before_json, after_json FROM demo_change_log WHERE user_id = ? ORDER BY id DESC", userId);
         List<String> packagesWithChangedLimit = new ArrayList<>();
+        boolean nodeGroupsChanged = false;
         for (Map<String, Object> entry : entries) {
             String table = (String) entry.get("table_name");
             String id = (String) entry.get("row_id");
@@ -193,6 +194,9 @@ public class DemoChangeService {
                     forwardService.queueRestoredRouteCleanup(Long.valueOf(id));
                 }
                 writeRow(table, id, before, after);
+                if ("node_group".equals(table) || "node_group_relation".equals(table)) {
+                    nodeGroupsChanged = true;
+                }
                 if ("user".equals(table) || "user_group".equals(table)) {
                     WebSocketServer.broadcastProbeVisibilityAfterCommit();
                 }
@@ -224,6 +228,7 @@ public class DemoChangeService {
             }
         }
         jdbc.update("DELETE FROM demo_change_log WHERE user_id = ?", userId);
+        if (nodeGroupsChanged) WebSocketServer.broadcastAfterCommit("{\"type\":\"nodeGroupsChanged\"}");
         refreshPackageLimits(packagesWithChangedLimit);
     }
 

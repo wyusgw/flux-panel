@@ -312,6 +312,7 @@ CREATE TABLE `user` (
   `status` int(10) NOT NULL,
   `disable_reason` int(10) NOT NULL DEFAULT '0' COMMENT '停用原因：0-未停用，1-管理员禁用，2-账号到期',
   `group_id` bigint(20) DEFAULT NULL,
+  `additional_group_ids` text DEFAULT NULL,
   `package_id` bigint(20) DEFAULT NULL,
   `inviter_id` int DEFAULT NULL,
   `wallet_balance` decimal(20,2) NOT NULL DEFAULT '0.00',
@@ -388,6 +389,8 @@ CREATE TABLE `package_plan` (
   `description` varchar(1000) DEFAULT NULL,
   `type` varchar(50) NOT NULL DEFAULT 'traffic',
   `group_id` bigint(20) NOT NULL,
+  `node_group_ids` text DEFAULT NULL,
+  `additional_group_ids` text DEFAULT NULL,
   `traffic` bigint(20) NOT NULL DEFAULT '0',
   `duration_days` int(10) NOT NULL DEFAULT '0',
   `max_rules` int(10) NOT NULL DEFAULT '0',
@@ -958,6 +961,24 @@ ALTER TABLE `task_error_log`
 --
 ALTER TABLE `telegram_send_log`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
+CREATE TABLE IF NOT EXISTS `node_group` (
+  `id` int NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `name` varchar(200) DEFAULT NULL,
+  `sort` int NOT NULL DEFAULT 0,
+  `created_time` bigint NOT NULL,
+  `updated_time` bigint DEFAULT NULL,
+  `status` int NOT NULL DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `node_group_relation` (
+  `id` int NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `node_group_id` bigint NOT NULL,
+  `node_id` bigint NOT NULL,
+  `created_time` bigint NOT NULL,
+  UNIQUE KEY `idx_node_group_member` (`node_group_id`, `node_id`),
+  KEY `idx_node_memberships` (`node_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;

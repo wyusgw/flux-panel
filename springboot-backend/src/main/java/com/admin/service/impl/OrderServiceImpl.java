@@ -451,7 +451,10 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             updateUser.setFlow(total == UNLIMITED_FLOW ? total + 1 : total);
         } else {
             // 应用套餐：分配用户组、重置流量与转发数配额、延长/设置到期时间
-            updateUser.setGroupId(packagePlan.getGroupId());
+            if (!packagePlan.getGroupIds().isEmpty()) {
+                updateUser.setGroupId(packagePlan.getGroupId());
+                updateUser.setAdditionalGroupIds(packagePlan.getAdditionalGroupIds() == null ? "" : packagePlan.getAdditionalGroupIds());
+            }
             updateUser.setPackageId(packagePlan.getId());
             // 因到期停用的账号购买后恢复；管理员禁用的账号不受影响。已暂停的规则由用户自己恢复
             if (User.disabledByExpiry(user)) {
@@ -489,7 +492,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             forwardService.refreshLimitsAfterCommit(Collections.singletonList(user.getId().intValue()));
         }
         if (!stackTraffic && packagePlan.getGroupId() != null && packagePlan.getGroupId() > 0
-                && !Objects.equals(user.getGroupId(), packagePlan.getGroupId())) {
+                && !user.getGroupIds().equals(packagePlan.getGroupIds())) {
             WebSocketServer.broadcastProbeVisibilityAfterCommit();
         }
 

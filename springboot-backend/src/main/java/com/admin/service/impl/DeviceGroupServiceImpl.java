@@ -263,7 +263,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             groups = this.list(new QueryWrapper<DeviceGroup>().orderByAsc("sort", "id"));
         } else {
             Long userId = user.getId();
-            Long userGroupId = user.getGroupId();
+            List<Long> memberships = user.getGroupIds();
 
             // 可见范围：管理员建立的设备组（按用户组多对多关系再过滤一次）；或自己名下的单端隧道设备组
             QueryWrapper<DeviceGroup> query = new QueryWrapper<DeviceGroup>().orderByAsc("sort", "id");
@@ -283,14 +283,13 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
                     .map(DeviceGroup::getId)
                     .collect(Collectors.toList());
             Map<Long, List<Long>> userGroupIdsByGroup = loadUserGroupIds(adminGroupIds);
-            final Long effectiveUserGroupId = userGroupId;
             groups = candidates.stream()
                     .filter(g -> {
                         if (g.getOwnerUserId() != null) {
                             return true;
                         }
                         List<Long> allowed = userGroupIdsByGroup.getOrDefault(g.getId(), Collections.emptyList());
-                        return allowed.isEmpty() || (effectiveUserGroupId != null && allowed.contains(effectiveUserGroupId));
+                        return allowed.isEmpty() || !Collections.disjoint(memberships, allowed);
                     })
                     .collect(Collectors.toList());
         }

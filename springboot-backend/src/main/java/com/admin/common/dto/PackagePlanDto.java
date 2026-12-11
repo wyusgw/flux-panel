@@ -24,8 +24,9 @@ public class PackagePlanDto {
 
     private String type;
 
-    @NotNull(message = "分配用户组不能为空")
     private Long groupId;
+    private java.util.List<Long> groupIds;
+    private java.util.List<Long> nodeGroupIds;
 
     @NotNull(message = "可用流量不能为空")
     private Long traffic;

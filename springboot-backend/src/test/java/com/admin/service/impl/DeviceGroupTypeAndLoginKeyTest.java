@@ -3,6 +3,10 @@ package com.admin.service.impl;
 import com.admin.common.lang.R;
 import com.admin.entity.DeviceGroup;
 import com.admin.entity.User;
+import com.admin.service.DeviceGroupService;
+import com.admin.service.UserService;
+
+import java.util.List;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -13,6 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class DeviceGroupTypeAndLoginKeyTest {
 
@@ -59,6 +65,25 @@ class DeviceGroupTypeAndLoginKeyTest {
         hiddenOwn.setOwnerUserId(9L);
         assertEquals(-1, visibility(hiddenOwn, 5).getCode());
         assertEquals(0, visibility(hiddenOwn, 9).getCode());
+    }
+
+    @Test
+    void secondaryUserGroupGrantsOnlyItsAssignedDeviceGroups() {
+        ForwardServiceImpl service = new ForwardServiceImpl();
+        DeviceGroupService groups = mock(DeviceGroupService.class);
+        UserService users = mock(UserService.class);
+        ReflectionTestUtils.setField(service, "deviceGroupService", groups);
+        ReflectionTestUtils.setField(service, "userService", users);
+        User owner = new User();
+        owner.assignGroups(List.of(2L, 17L));
+        when(users.getById(5)).thenReturn(owner);
+        DeviceGroup device = group("inbound");
+        device.setId(8L);
+        when(groups.getUserGroupIds(8L)).thenReturn(List.of(17L), List.of(7L));
+        R allowed = ReflectionTestUtils.invokeMethod(service, "checkDeviceGroupVisibility", device, 5);
+        R denied = ReflectionTestUtils.invokeMethod(service, "checkDeviceGroupVisibility", device, 5);
+        assertEquals(0, allowed.getCode());
+        assertEquals(-1, denied.getCode());
     }
 
     @Test

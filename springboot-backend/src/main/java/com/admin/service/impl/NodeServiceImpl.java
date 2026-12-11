@@ -16,6 +16,8 @@ import com.admin.entity.DeviceGroup;
 import com.admin.entity.DeviceGroupUserGroupRelation;
 import com.admin.entity.Forward;
 import com.admin.entity.Node;
+import com.admin.entity.NodeGroupRelation;
+import com.admin.mapper.NodeGroupRelationMapper;
 import com.admin.entity.Tunnel;
 import com.admin.entity.User;
 import com.admin.mapper.DeviceGroupMapper;
@@ -95,6 +97,9 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
 
     // ========== 依赖注入 ==========
     
+    @Resource
+    private NodeGroupRelationMapper nodeGroupRelationMapper;
+
     /** 发布版本和该版本 install.sh 的校验值，由发布流程写入镜像 */
     @Value("${RELEASE_TAG:}")
     private String releaseTag;
@@ -180,7 +185,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         QueryWrapper<DeviceGroup> groupQuery = new QueryWrapper<DeviceGroup>()
                 .eq("hide_in_probe", 0)
                 .notInSql("node_id", "SELECT node_id FROM device_group WHERE hide_in_probe = 2 AND node_id IS NOT NULL");
-        Long userGroupId = user.getGroupId();
+        List<Long> memberships = user.getGroupIds();
         groupQuery.and(w -> {
             w.and(w2 -> w2.isNull("owner_user_id"));
             w.or().eq("owner_user_id", userId);
@@ -207,7 +212,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
                         return true;
                     }
                     List<Long> allowed = userGroupIdsByGroup.getOrDefault(g.getId(), Collections.emptyList());
-                    return allowed.isEmpty() || (userGroupId != null && allowed.contains(userGroupId));
+                    return allowed.isEmpty() || !Collections.disjoint(memberships, allowed);
                 })
                 .map(DeviceGroup::getNodeId)
                 .filter(Objects::nonNull)
@@ -411,6 +416,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
      * @return 删除结果响应
      */
     @Override
+    @Transactional
     public R deleteNode(Long id) {
         // 1. 验证节点是否存在
         Node node = this.getById(id);
@@ -426,6 +432,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
 
         // 3. 执行删除操作
         boolean result = this.removeById(id);
+        if (result) nodeGroupRelationMapper.delete(new QueryWrapper<NodeGroupRelation>().eq("node_id", id));
         return result ? R.ok(SUCCESS_DELETE_MSG) : R.err(ERROR_DELETE_MSG);
     }
 

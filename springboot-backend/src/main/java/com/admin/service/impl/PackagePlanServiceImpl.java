@@ -7,6 +7,8 @@ import com.admin.common.dto.PackagePlanUpdateDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.JwtUtil;
 import com.admin.entity.PackagePlan;
+import com.admin.entity.NodeGroup;
+import com.admin.mapper.NodeGroupMapper;
 import com.admin.entity.RedeemCode;
 import com.admin.entity.User;
 import com.admin.entity.UserGroup;
@@ -64,15 +66,48 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
     @Autowired
     private RedeemCodeMapper redeemCodeMapper;
 
+    @Autowired
+    private NodeGroupMapper nodeGroupMapper;
+
+    private boolean assignNodeGroups(PackagePlan plan, List<Long> selection) {
+        if (selection == null) return true;
+        List<Long> ids = selection.stream().distinct().collect(Collectors.toList());
+        if (ids.stream().anyMatch(id -> id == null || id <= 0)) return false;
+        if (!ids.isEmpty() && nodeGroupMapper.selectList(new QueryWrapper<NodeGroup>().select("id")
+                .in("id", ids).orderByAsc("id").last("FOR UPDATE")).size() != ids.size()) return false;
+        plan.setStoredNodeGroupIds(ids.stream().map(String::valueOf).collect(Collectors.joining(",")));
+        return true;
+    }
+
+    private boolean assignPlanGroups(PackagePlan plan, List<Long> selected, Long legacyId) {
+        if (selected == null) {
+            selected = legacyId == null || legacyId.equals(plan.getGroupId())
+                    ? plan.getGroupIds() : Collections.singletonList(legacyId);
+        }
+        List<Long> ids = selected.stream().distinct().collect(Collectors.toList());
+        if (ids.isEmpty()) {
+            // group_id 为非空列，0 表示套餐不分配用户组。
+            plan.setGroupId(0L);
+            plan.setAdditionalGroupIds("");
+            return true;
+        }
+        if (ids.stream().anyMatch(id -> id == null || id <= 0)) return false;
+        List<UserGroup> groups = userGroupService.list(new QueryWrapper<UserGroup>().select("id")
+                .in("id", ids).orderByAsc("id").last("FOR UPDATE"));
+        if (groups.size() != ids.size()) return false;
+        plan.assignGroups(ids);
+        return true;
+    }
+
     @Override
+    @Transactional
     public R createPackagePlan(PackagePlanDto packagePlanDto) {
-        UserGroup group = userGroupService.getById(packagePlanDto.getGroupId());
-        if (group == null) {
+        PackagePlan packagePlan = new PackagePlan();
+        if (!assignPlanGroups(packagePlan, packagePlanDto.getGroupIds(), packagePlanDto.getGroupId())) {
             return R.err(ERROR_GROUP_NOT_FOUND);
         }
-
-        PackagePlan packagePlan = new PackagePlan();
-        BeanUtils.copyProperties(packagePlanDto, packagePlan);
+        if (!assignNodeGroups(packagePlan, packagePlanDto.getNodeGroupIds())) return R.err("所选节点组不存在");
+        BeanUtils.copyProperties(packagePlanDto, packagePlan, "groupId");
         String typeError = normalizeType(packagePlan);
         if (typeError != null) {
             return R.err(typeError);
@@ -106,19 +141,19 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
     }
 
     @Override
+    @Transactional
     public R updatePackagePlan(PackagePlanUpdateDto packagePlanUpdateDto) {
-        PackagePlan packagePlan = this.getById(packagePlanUpdateDto.getId());
+        PackagePlan packagePlan = lockPlan(packagePlanUpdateDto.getId());
         if (packagePlan == null) {
             return R.err(ERROR_PACKAGE_NOT_FOUND);
         }
 
-        UserGroup group = userGroupService.getById(packagePlanUpdateDto.getGroupId());
-        if (group == null) {
+        if (!assignPlanGroups(packagePlan, packagePlanUpdateDto.getGroupIds(), packagePlanUpdateDto.getGroupId())) {
             return R.err(ERROR_GROUP_NOT_FOUND);
         }
-
         Integer oldSpeedLimit = packagePlan.getUserSpeedLimit();
-        BeanUtils.copyProperties(packagePlanUpdateDto, packagePlan);
+        if (!assignNodeGroups(packagePlan, packagePlanUpdateDto.getNodeGroupIds())) return R.err("所选节点组不存在");
+        BeanUtils.copyProperties(packagePlanUpdateDto, packagePlan, "groupId");
         String typeError = normalizeType(packagePlan);
         if (typeError != null) {
             return R.err(typeError);
@@ -211,7 +246,9 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
         if (PackagePlan.TYPE_TRAFFIC_STACK.equals(plan.effectiveType())) {
             return R.err("可叠加流量包不作为用户的套餐，没有可推送的用户");
         }
-        if (group && userGroupService.getById(plan.getGroupId()) == null) {
+        group = group && !plan.getGroupIds().isEmpty();
+        if (!flow && !group && !rules && !limits) return R.ok(0);
+        if (group && plan.getGroupIds().stream().anyMatch(groupId -> userGroupService.getById(groupId) == null)) {
             return R.err(ERROR_GROUP_NOT_FOUND);
         }
 
@@ -228,7 +265,7 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
                 wrapper.set("flow", plan.getTraffic() == null || plan.getTraffic() <= 0 ? UNLIMITED_QUOTA : plan.getTraffic());
             }
             if (group) {
-                wrapper.set("group_id", plan.getGroupId());
+                wrapper.set("group_id", plan.getGroupId()).set("additional_group_ids", plan.getAdditionalGroupIds());
             }
             if (rules) {
                 wrapper.set("num", plan.getMaxRules() == null || plan.getMaxRules() <= 0 ? UNLIMITED_QUOTA : plan.getMaxRules());

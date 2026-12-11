@@ -2154,7 +2154,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         List<Long> allowedUserGroupIds = deviceGroupService.getUserGroupIds(group.getId());
         User user = userService.getById(userId);
         if (!allowedUserGroupIds.isEmpty()
-                && (user == null || user.getGroupId() == null || !allowedUserGroupIds.contains(user.getGroupId()))) {
+                && (user == null || Collections.disjoint(allowedUserGroupIds, user.getGroupIds()))) {
             return R.err("无权限使用设备组：" + group.getName());
         }
         return R.ok();

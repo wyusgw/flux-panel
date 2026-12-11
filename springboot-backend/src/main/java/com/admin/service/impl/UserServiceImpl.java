@@ -424,6 +424,11 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             updateUser.setDisableReason(User.adminSelectedDisableReason(newStatus));
         }
         boolean clearGroup = userUpdateDto.isGroupIdSpecified() && userUpdateDto.getGroupId() == null;
+        if (userUpdateDto.isGroupIdSpecified() && (clearGroup || !Objects.equals(beforeUpdate.getGroupId(), userUpdateDto.getGroupId()))) {
+            updateUser.setAdditionalGroupIds("");
+        } else {
+            updateUser.setGroupId(null); // updateById skips unchanged membership, including concurrent assignments.
+        }
         boolean clearPackage = userUpdateDto.isPackageIdSpecified() && userUpdateDto.getPackageId() == null;
         Long nextGroup = userUpdateDto.isGroupIdSpecified() ? userUpdateDto.getGroupId() : beforeUpdate.getGroupId();
         boolean scopeChanged = nextGroup != null && nextGroup > 0 && newRoleId != ADMIN_ROLE_ID
@@ -500,7 +505,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (assignment.isRules()) {
             update.set("num", plan.getMaxRules() != null && plan.getMaxRules() > 0 ? plan.getMaxRules() : User.UNLIMITED_RULES);
         }
-        if (assignment.isGroup()) update.set("group_id", plan.getGroupId());
+        boolean assignGroups = assignment.isGroup() && !plan.getGroupIds().isEmpty();
+        if (assignGroups) update.set("group_id", plan.getGroupId()).set("additional_group_ids", plan.getAdditionalGroupIds());
         if (assignment.isExpiry()) {
             if (!Objects.equals(user.getExpTime(), assignment.getExpectedExpTime())) {
                 return R.err("用户到期时间已变更，请刷新后重试");
@@ -509,7 +515,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             update.set("exp_time", plan.computeExpTime(base));
         }
         if (!update(update)) return R.err(ERROR_UPDATE_FAILED);
-        if (assignment.isGroup()) {
+        if (assignGroups) {
             WebSocketServer.broadcastProbeVisibilityAfterCommit();
         }
         if (assignment.isLimits() || !Objects.equals(user.getPackageId(), plan.getId())) {
@@ -1251,9 +1257,10 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         userInfo.setNotifyExpiryMode(user.getNotifyExpiryMode() != null ? user.getNotifyExpiryMode() : 1);
         userInfo.setNotifyFlowMode(user.getNotifyFlowMode() != null ? user.getNotifyFlowMode() : 1);
 
-        if (user.getGroupId() != null) {
-            UserGroup group = userGroupService.getById(user.getGroupId());
-            userInfo.setGroupName(group != null ? group.getName() : null);
+        if (!user.getGroupIds().isEmpty()) {
+            String names = userGroupService.listByIds(user.getGroupIds()).stream().map(UserGroup::getName)
+                    .collect(java.util.stream.Collectors.joining("、"));
+            userInfo.setGroupName(names);
         }
         if (user.getPackageId() != null) {
             PackagePlan packagePlan = packagePlanService.getById(user.getPackageId());

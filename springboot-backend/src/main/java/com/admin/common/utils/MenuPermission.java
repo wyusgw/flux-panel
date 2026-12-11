@@ -32,6 +32,7 @@ public final class MenuPermission {
         TUNNEL("tunnel", "隧道管理", true, null),
         DEVICE_GROUP("deviceGroup", "设备管理", true, null),
         USER("user", "用户管理", true, null),
+        NODE_GROUP("nodeGroup", "节点组管理", true, null),
         USER_GROUP("userGroup", "用户组管理", true, null),
         PACKAGE("package", "套餐管理", true, null),
         REDEEM_CODE("redeemCode", "兑换码管理", true, null),
@@ -96,7 +97,7 @@ public final class MenuPermission {
                 "cleanup/invalidUsers", "cleanup/cleanInvalidUsers", "cleanup/invalidForwards", "cleanup/cleanInvalidForwards");
         gate(new String[]{"adminDashboard", "orderManagement", "user"}, "user/list");
         gate(new String[]{"adminDashboard", "deviceGroup", "lookingGlass", "nodeProbe", "tunnel"}, "node/list");
-        gate(new String[]{"nodeProbe"}, "node/regions");
+        gate(new String[]{"nodeProbe"}, "node/regions", "nodeGroup/probe");
         gate(new String[]{"deviceGroup"}, "node/config", "node/create", "node/delete", "node/install", "node/resetSecret", "node/update",
                 "deviceGroup/batchDelete", "deviceGroup/create", "deviceGroup/delete", "deviceGroup/reorder", "deviceGroup/update",
                 "deviceGroup/createWithNode", "deviceGroup/updateWithNode");
@@ -104,6 +105,8 @@ public final class MenuPermission {
         gate(new String[]{"config", "pushNotification"}, "config/update");
         gate(new String[]{"nodeProbe"}, "userGroup/names");
         gate(new String[]{"deviceGroup", "package", "user", "userGroup"}, "userGroup/list");
+        gate(new String[]{"nodeGroup", "package"}, "nodeGroup/list");
+        gate(new String[]{"nodeGroup"}, "nodeGroup/nodes", "nodeGroup/create", "nodeGroup/update", "nodeGroup/delete", "nodeGroup/batchDelete", "nodeGroup/reorder");
         gate(new String[]{"userGroup"}, "userGroup/create", "userGroup/update", "userGroup/delete", "userGroup/batchDelete", "userGroup/reorder");
         gate(new String[]{"singleTunnel"}, "singleTunnelGroup/create", "singleTunnelGroup/delete", "singleTunnelGroup/list", "singleTunnelGroup/update",
                 "userDeviceGroup/create", "userDeviceGroup/delete", "userDeviceGroup/install", "userDeviceGroup/list",

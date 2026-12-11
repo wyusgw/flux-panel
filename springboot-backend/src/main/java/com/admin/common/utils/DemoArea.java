@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 public enum DemoArea {
     SITE("site", "站点设置"),
     PUSH("push", "推送通知"),
+    NODE_GROUP("nodeGroup", "节点组"),
     USER_GROUP("userGroup", "用户组"),
     SINGLE_TUNNEL_GROUP("singleTunnelGroup", "单端组"),
     DEVICE_SORT("deviceSort", "设备排序"),

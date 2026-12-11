@@ -23,7 +23,7 @@ import java.util.List;
 @Data
 @EqualsAndHashCode(callSuper = true)
 @TableName("package_plan")
-public class PackagePlan extends BaseEntity {
+public class PackagePlan extends UserGroupMembership {
 
     private static final long serialVersionUID = 1L;
 
@@ -33,6 +33,16 @@ public class PackagePlan extends BaseEntity {
     private String name;
 
     private String description;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @com.baomidou.mybatisplus.annotation.TableField("node_group_ids")
+    private String storedNodeGroupIds;
+
+    public List<Long> getNodeGroupIds() {
+        if (storedNodeGroupIds == null || storedNodeGroupIds.isEmpty()) return java.util.Collections.emptyList();
+        return Arrays.stream(storedNodeGroupIds.split(",")).map(Long::valueOf)
+                .collect(java.util.stream.Collectors.toList());
+    }
 
     /** 不限时流量包：购买后覆盖用户组、流量、规则数，清零已用流量，到期时间设为 9999-09-09 08:09:09 */
     public static final String TYPE_TRAFFIC = "traffic";
@@ -63,11 +73,6 @@ public class PackagePlan extends BaseEntity {
      * 旧数据为 normal（有效天数大于 0 视为日付，否则视为不限时流量包），升级脚本会改为新类型
      */
     private String type;
-
-    /**
-     * 购买后分配的用户组ID
-     */
-    private Long groupId;
 
     /**
      * 可用流量（GiB，0 为不限流量）

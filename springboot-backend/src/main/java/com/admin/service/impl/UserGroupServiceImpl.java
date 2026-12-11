@@ -88,7 +88,7 @@ public class UserGroupServiceImpl extends ServiceImpl<UserGroupMapper, UserGroup
         // 统计每个用户组的用户数量
         Map<Long, Long> userCountMap = new HashMap<>();
         for (UserGroup group : groups) {
-            long count = userService.count(new QueryWrapper<User>().eq("group_id", group.getId()));
+            long count = userService.count(inAnyGroup(Collections.singletonList(group.getId())));
             userCountMap.put(group.getId(), count);
         }
 
@@ -132,16 +132,13 @@ public class UserGroupServiceImpl extends ServiceImpl<UserGroupMapper, UserGroup
     }
 
     @Override
+    @Transactional
     public R deleteUserGroup(Long id) {
-        UserGroup userGroup = this.getById(id);
-        if (userGroup == null) {
-            return R.err(ERROR_GROUP_NOT_FOUND);
-        }
-
         return deleteUnusedGroups(Collections.singletonList(id));
     }
 
     @Override
+    @Transactional
     public R batchDeleteUserGroup(List<Long> ids) {
         if (ids == null || ids.isEmpty()) {
             return R.err("请选择要删除的用户组");
@@ -150,9 +147,19 @@ public class UserGroupServiceImpl extends ServiceImpl<UserGroupMapper, UserGroup
         return deleteUnusedGroups(ids);
     }
 
+    private static <T> QueryWrapper<T> inAnyGroup(List<Long> ids) {
+        QueryWrapper<T> query = new QueryWrapper<T>().in("group_id", ids);
+        for (Long id : ids) {
+            query.or().apply("CONCAT(',', additional_group_ids, ',') LIKE {0}", "%," + id + ",%");
+        }
+        return query;
+    }
+
     private R deleteUnusedGroups(List<Long> ids) {
-        if (userService.count(new QueryWrapper<User>().in("group_id", ids)) > 0
-                || packagePlanService.count(new QueryWrapper<PackagePlan>().in("group_id", ids)) > 0
+        if (this.list(new QueryWrapper<UserGroup>().select("id").in("id", ids)
+                .orderByAsc("id").last("FOR UPDATE")).isEmpty()) return R.err(ERROR_GROUP_NOT_FOUND);
+        if (userService.count(inAnyGroup(ids)) > 0
+                || packagePlanService.count(inAnyGroup(ids)) > 0
                 || deviceGroupUserGroupRelationMapper.selectCount(new QueryWrapper<DeviceGroupUserGroupRelation>()
                         .in("user_group_id", ids)) > 0) {
             return R.err("用户组仍有关联的用户、套餐或设备权限，请先解除关联");

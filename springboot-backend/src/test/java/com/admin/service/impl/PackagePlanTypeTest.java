@@ -16,6 +16,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -174,6 +175,7 @@ class PackagePlanTypeTest {
         assertEquals(150L, saved.getFlow());
         // 不改用户组、套餐、到期时间、规则数和已用流量
         assertNull(saved.getGroupId());
+        assertNull(saved.getAdditionalGroupIds());
         assertNull(saved.getPackageId());
         assertNull(saved.getExpTime());
         assertNull(saved.getNum());
@@ -206,7 +208,30 @@ class PackagePlanTypeTest {
         assertEquals(0L, saved.getInFlow());
         assertEquals(5, saved.getNum());
         assertEquals(3L, saved.getGroupId());
+        assertEquals("", saved.getAdditionalGroupIds());
         assertEquals(7L, saved.getPackageId());
+    }
+
+    @Test
+    void purchaseWithNoAssignedGroupsPreservesMemberships() {
+        PackagePlan plan = plan(PackagePlan.TYPE_MONTHLY, 1, 100);
+        plan.setGroupId(0L);
+        User current = user(2L, 100, 0L);
+        current.assignGroups(List.of(4L, 7L));
+        User update = purchase(plan, current);
+        assertNull(update.getGroupId());
+        assertNull(update.getAdditionalGroupIds());
+        assertEquals(plan.getId(), update.getPackageId());
+    }
+
+    @Test
+    void purchaseReplacesAllPreviousMemberships() {
+        PackagePlan plan = plan(PackagePlan.TYPE_MONTHLY, 1, 100);
+        plan.assignGroups(List.of(2L, 3L, 7L));
+        User current = user(2L, 100, System.currentTimeMillis());
+        current.assignGroups(List.of(2L, 8L));
+
+        assertEquals(List.of(2L, 3L, 7L), purchase(plan, current).getGroupIds());
     }
 
     @Test

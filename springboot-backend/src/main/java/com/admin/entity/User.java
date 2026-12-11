@@ -18,7 +18,7 @@ import java.math.BigDecimal;
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class User extends BaseEntity {
+public class User extends UserGroupMembership {
 
     private static final long serialVersionUID = 1L;
     public static final BigDecimal WALLET_LIMIT = new BigDecimal("99999999.99");
@@ -121,11 +121,6 @@ public class User extends BaseEntity {
      * 流量重置时刻（HH:mm，默认 00:00），与 flowResetTime（每月第几日）配合使用
      */
     private String flowResetClock;
-
-    /**
-     * 用户组ID（#0 为默认未分组）
-     */
-    private Long groupId;
 
     @com.fasterxml.jackson.annotation.JsonIgnore
     private Long inviterId;

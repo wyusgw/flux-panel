@@ -126,7 +126,9 @@ class InviteCodeLifecycleTest {
             form.setTelegramBindCode(code);
             return true;
         });
+        assertEquals(Boolean.TRUE, registrations.usernameAvailable(" new-user ").getData());
         assertEquals(0, registrations.register(form).getCode());
+        assertEquals(Boolean.FALSE, registrations.usernameAvailable("new-user").getData());
         assertEquals("101", jdbc.queryForObject("SELECT telegram_chat_id FROM `user` WHERE inviter_id=42", String.class));
         assertNull(service.validateInviteCode("abc"));
     }

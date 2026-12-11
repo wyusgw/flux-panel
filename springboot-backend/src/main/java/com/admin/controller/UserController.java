@@ -29,6 +29,11 @@ public class UserController extends BaseController {
         return userService.login(loginDto);
     }
 
+    @PostMapping("/usernameAvailable")
+    public R usernameAvailable(@RequestBody Map<String, String> params) {
+        return userService.usernameAvailable(params.get("username"));
+    }
+
     @LogAnnotation
     @PostMapping("/register")
     public R register(@Validated @RequestBody RegisterDto registerDto) {

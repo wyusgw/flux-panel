@@ -22,6 +22,8 @@ public interface UserService extends IService<User> {
 
     R register(RegisterDto registerDto);
 
+    R usernameAvailable(String username);
+
     R createUser(UserDto userDto);
 
     R getAllUsers();

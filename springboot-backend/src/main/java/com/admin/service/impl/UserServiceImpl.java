@@ -240,6 +240,18 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 .build());
     }
 
+    @Override
+    public R usernameAvailable(String username) {
+        if (!"true".equals(getConfigValue("allow_register"))) {
+            return R.err("当前站点已关闭注册");
+        }
+        String name = StringUtils.trimToEmpty(username);
+        if (name.length() < 3 || name.length() > 50) {
+            return R.err("用户名长度需在3-50位之间");
+        }
+        return R.ok(validateUsernameUniqueness(name, null).getCode() == 0);
+    }
+
     /**
      * 用户自助注册
      * 检查是否允许注册、用户名唯一性、两次密码是否一致，创建普通用户
@@ -250,8 +262,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     @Override
     public R register(RegisterDto registerDto) {
         // 1. 检查站点是否开放注册（未配置时默认关闭，需管理员在网站配置中显式开启）
-        ViteConfig allowRegisterConfig = viteConfigService.getOne(new QueryWrapper<ViteConfig>().eq("name", "allow_register"));
-        if (allowRegisterConfig == null || !Objects.equals(allowRegisterConfig.getValue(), "true")) {
+        if (!"true".equals(getConfigValue("allow_register"))) {
             return R.err("当前站点已关闭注册");
         }
 
@@ -993,13 +1004,12 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
      * @return 验证结果响应
      */
     private R validateUsernameUniqueness(String username, Long excludeUserId) {
-        QueryWrapper<User> queryWrapper = new QueryWrapper<User>().eq("user", username);
+        QueryWrapper<User> queryWrapper = new QueryWrapper<User>().eq("`user`", username);
         if (excludeUserId != null) {
             queryWrapper.ne("id", excludeUserId);
         }
         
-        User existUser = this.getOne(queryWrapper);
-        if (existUser != null) {
+        if (this.count(queryWrapper) > 0) {
             String errorMsg = excludeUserId != null ? ERROR_USERNAME_TAKEN : ERROR_USERNAME_EXISTS;
             return R.err(errorMsg);
         }

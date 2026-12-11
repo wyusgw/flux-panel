@@ -32,6 +32,7 @@ public class LoginRequiredFilter extends OncePerRequestFilter {
             "/api/v1/config/list",
             "/api/v1/user/login",
             "/api/v1/user/register",
+            "/api/v1/user/usernameAvailable",
             "/api/v1/captcha/**",
             "/api/v1/recharge/notify/**",
             "/api/v1/telegram/webhook/**"

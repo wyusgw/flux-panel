@@ -1,5 +1,3 @@
--- Preserve account identities. If duplicate login names exist, resolve them by user ID before retrying.
--- SELECT `user`, GROUP_CONCAT(id ORDER BY id) FROM `user` GROUP BY `user` HAVING COUNT(*) > 1;
 SET @sql = IF(EXISTS (
     SELECT 1 FROM information_schema.statistics
     WHERE table_schema = DATABASE() AND table_name = 'user' AND index_name = 'uk_user_login'
@@ -8,12 +6,7 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 資料庫結構升級腳本。
--- 請指定目標資料庫後執行，例如：mysql -u <user> -p <database> < database/update.sql
--- 每項變更都會先檢查目前結構，可重複執行。
--- 数据库结构更新
 
--- user 表：删除 name 字段（如果存在）
 SET @sql = (
   SELECT IF(
     EXISTS (
@@ -31,7 +24,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- node 表：删除 port 字段、添加 server_ip 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     EXISTS (
@@ -66,12 +58,10 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 将 ip 赋值给 server_ip（如果字段都存在）
 UPDATE `node`
 SET `server_ip` = `ip`
 WHERE `server_ip` IS NULL;
 
--- node 表：修改 ip 字段类型为 longtext
 SET @sql = (
   SELECT IF(
     EXISTS (
@@ -90,7 +80,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- node 表：添加 version 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -108,7 +97,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- node 表：添加 port_sta 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -118,7 +106,7 @@ SET @sql = (
         AND table_name = 'node'
         AND column_name = 'port_sta'
     ),
-    'ALTER TABLE `node` ADD COLUMN `port_sta` INT(10) DEFAULT 1000 COMMENT "端口起始范围";',
+    'ALTER TABLE `node` ADD COLUMN `port_sta` INT(10) DEFAULT 1000;',
     'SELECT "Column `port_sta` already exists in `node`";'
   )
 );
@@ -126,7 +114,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- node 表：添加 port_end 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -136,7 +123,7 @@ SET @sql = (
         AND table_name = 'node'
         AND column_name = 'port_end'
     ),
-    'ALTER TABLE `node` ADD COLUMN `port_end` INT(10) DEFAULT 65535 COMMENT "端口结束范围";',
+    'ALTER TABLE `node` ADD COLUMN `port_end` INT(10) DEFAULT 65535;',
     'SELECT "Column `port_end` already exists in `node`";'
   )
 );
@@ -144,12 +131,10 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 为现有节点设置默认端口范围
 UPDATE `node`
 SET `port_sta` = COALESCE(`port_sta`, 1000), `port_end` = COALESCE(`port_end`, 65535)
 WHERE `port_sta` IS NULL OR `port_end` IS NULL;
 
--- node 表：添加 http、tls、socks 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -159,7 +144,7 @@ SET @sql = (
         AND table_name = 'node'
         AND column_name = 'http'
     ),
-    'ALTER TABLE `node` ADD COLUMN `http` INT(10) DEFAULT 0 COMMENT "HTTP 服务端口";',
+    'ALTER TABLE `node` ADD COLUMN `http` INT(10) DEFAULT 0;',
     'SELECT "Column `http` already exists in `node`";'
   )
 );
@@ -176,7 +161,7 @@ SET @sql = (
         AND table_name = 'node'
         AND column_name = 'tls'
     ),
-    'ALTER TABLE `node` ADD COLUMN `tls` INT(10) DEFAULT 0 COMMENT "TLS 服务端口";',
+    'ALTER TABLE `node` ADD COLUMN `tls` INT(10) DEFAULT 0;',
     'SELECT "Column `tls` already exists in `node`";'
   )
 );
@@ -193,7 +178,7 @@ SET @sql = (
         AND table_name = 'node'
         AND column_name = 'socks'
     ),
-    'ALTER TABLE `node` ADD COLUMN `socks` INT(10) DEFAULT 0 COMMENT "SOCKS 服务端口";',
+    'ALTER TABLE `node` ADD COLUMN `socks` INT(10) DEFAULT 0;',
     'SELECT "Column `socks` already exists in `node`";'
   )
 );
@@ -201,13 +186,11 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 为现有节点设置 http、tls、socks 默认值
 UPDATE `node`
 SET `http` = IFNULL(`http`, 0),
     `tls` = IFNULL(`tls`, 0),
     `socks` = IFNULL(`socks`, 0);
 
--- tunnel 表：删除废弃字段（如果存在）
 SET @sql = (
   SELECT IF(
     EXISTS (
@@ -276,9 +259,7 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- tunnel 表：添加 tcp_listen_addr、udp_listen_addr、protocol（如果不存在）
 
--- tcp_listen_addr
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -296,7 +277,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- udp_listen_addr
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -314,7 +294,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- protocol
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -332,7 +311,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- traffic_ratio (流量倍率)
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -342,7 +320,7 @@ SET @sql = (
         AND table_name = 'tunnel'
         AND column_name = 'traffic_ratio'
     ),
-    'ALTER TABLE `tunnel` ADD COLUMN `traffic_ratio` DECIMAL(5,1) DEFAULT 1.0 COMMENT "流量倍率";',
+    'ALTER TABLE `tunnel` ADD COLUMN `traffic_ratio` DECIMAL(5,1) DEFAULT 1.0;',
     'SELECT "Column `traffic_ratio` already exists in `tunnel`";'
   )
 );
@@ -350,12 +328,10 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 为现有数据设置默认流量倍率
 UPDATE `tunnel`
 SET `traffic_ratio` = 1.0
 WHERE `traffic_ratio` IS NULL;
 
--- forward 表：删除 proxy_protocol 字段（如果存在）
 SET @sql = (
   SELECT IF(
     EXISTS (
@@ -373,7 +349,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- forward 表：修改 remote_addr 字段类型为 longtext
 SET @sql = (
   SELECT IF(
     EXISTS (
@@ -392,7 +367,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- forward 表：添加 strategy 字段（负载均衡策略）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -402,7 +376,7 @@ SET @sql = (
         AND table_name = 'forward'
         AND column_name = 'strategy'
     ),
-    'ALTER TABLE `forward` ADD COLUMN `strategy` VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT "fifo" COMMENT "负载均衡策略";',
+    'ALTER TABLE `forward` ADD COLUMN `strategy` VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT "fifo";',
     'SELECT "Column `strategy` already exists in `forward`";'
   )
 );
@@ -410,12 +384,10 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 为现有数据设置默认负载均衡策略
 UPDATE `forward`
 SET `strategy` = 'fifo'
 WHERE `strategy` IS NULL;
 
--- forward 表：添加 inx 字段（排序索引）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -425,7 +397,7 @@ SET @sql = (
         AND table_name = 'forward'
         AND column_name = 'inx'
     ),
-    'ALTER TABLE `forward` ADD COLUMN `inx` INT(10) DEFAULT 0 COMMENT "排序索引";',
+    'ALTER TABLE `forward` ADD COLUMN `inx` INT(10) DEFAULT 0;',
     'SELECT "Column `inx` already exists in `forward`";'
   )
 );
@@ -433,12 +405,10 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 为现有数据设置默认排序索引
 UPDATE `forward`
 SET `inx` = 0
 WHERE `inx` IS NULL;
 
--- tunnel 表：添加 interface_name 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -456,7 +426,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- tunnel 表：添加 is_auto 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -474,7 +443,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- forward 表：添加 interface_name 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -492,8 +460,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- vite_config 表改名为 config，可重复执行：
--- 只有旧表时直接改名；两张表都在（全新安装后导入了旧备份）时以旧表的值为准合并进 config，再删除旧表
 SET @old_config_exists = (SELECT COUNT(*) FROM information_schema.TABLES WHERE table_schema = DATABASE() AND table_name = 'vite_config');
 SET @new_config_exists = (SELECT COUNT(*) FROM information_schema.TABLES WHERE table_schema = DATABASE() AND table_name = 'config');
 
@@ -504,7 +470,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 创建 config 表（如果不存在）
 CREATE TABLE IF NOT EXISTS `config` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `name` varchar(200) NOT NULL,
@@ -514,7 +479,6 @@ CREATE TABLE IF NOT EXISTS `config` (
   UNIQUE KEY `unique_name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 支付渠道等配置保存完整 JSON，在合并旧表之前先扩容。
 SET @sql = (
   SELECT IF(EXISTS (
     SELECT 1 FROM information_schema.COLUMNS
@@ -542,7 +506,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 创建 statistics_flow 表（如果不存在）
 CREATE TABLE IF NOT EXISTS `statistics_flow` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,
   `user_id` int(10) NOT NULL,
@@ -553,7 +516,6 @@ CREATE TABLE IF NOT EXISTS `statistics_flow` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- statistics_flow 表：添加 created_time 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -563,7 +525,7 @@ SET @sql = (
         AND table_name = 'statistics_flow'
         AND column_name = 'created_time'
     ),
-    'ALTER TABLE `statistics_flow` ADD COLUMN `created_time` BIGINT(20) NOT NULL DEFAULT 0 COMMENT "创建时间毫秒时间戳";',
+    'ALTER TABLE `statistics_flow` ADD COLUMN `created_time` BIGINT(20) NOT NULL DEFAULT 0;',
     'SELECT "Column `created_time` already exists in `statistics_flow`";'
   )
 );
@@ -571,12 +533,10 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 为现有记录设置当前毫秒时间戳（仅当 created_time 为 0 或 NULL 时）
 UPDATE `statistics_flow`
 SET `created_time` = UNIX_TIMESTAMP() * 1000
 WHERE `created_time` = 0 OR `created_time` IS NULL;
 
--- 创建 user_group 表（如果不存在）
 CREATE TABLE IF NOT EXISTS `user_group` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `name` varchar(200) DEFAULT NULL,
@@ -587,7 +547,6 @@ CREATE TABLE IF NOT EXISTS `user_group` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 创建 package_plan 表（如果不存在）
 CREATE TABLE IF NOT EXISTS `package_plan` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `name` varchar(200) NOT NULL,
@@ -604,7 +563,6 @@ CREATE TABLE IF NOT EXISTS `package_plan` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- user 表：添加 group_id 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -622,7 +580,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- user 表：添加 package_id 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -640,7 +597,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- user 表：添加 wallet_balance 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -650,7 +606,7 @@ SET @sql = (
         AND table_name = 'user'
         AND column_name = 'wallet_balance'
     ),
-    'ALTER TABLE `user` ADD COLUMN `wallet_balance` DECIMAL(20,2) NOT NULL DEFAULT 0.00 COMMENT "钱包余额";',
+    'ALTER TABLE `user` ADD COLUMN `wallet_balance` DECIMAL(20,2) NOT NULL DEFAULT 0.00;',
     'SELECT "Column `wallet_balance` already exists in `user`";'
   )
 );
@@ -658,17 +614,15 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 已经付款的旧订单（含面板取消后仍到账的付款）需要足够的余额空间。
 SET @sql = IF(EXISTS (
   SELECT 1 FROM information_schema.COLUMNS
   WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'wallet_balance'
     AND numeric_precision < 20 AND numeric_scale = 2
-), 'ALTER TABLE `user` MODIFY COLUMN `wallet_balance` DECIMAL(20,2) NOT NULL DEFAULT 0.00 COMMENT "钱包余额"', 'SELECT 1');
+), 'ALTER TABLE `user` MODIFY COLUMN `wallet_balance` DECIMAL(20,2) NOT NULL DEFAULT 0.00', 'SELECT 1');
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- user 表：添加 auto_renew 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -678,7 +632,7 @@ SET @sql = (
         AND table_name = 'user'
         AND column_name = 'auto_renew'
     ),
-    'ALTER TABLE `user` ADD COLUMN `auto_renew` INT(10) NOT NULL DEFAULT 0 COMMENT "自动续费";',
+    'ALTER TABLE `user` ADD COLUMN `auto_renew` INT(10) NOT NULL DEFAULT 0;',
     'SELECT "Column `auto_renew` already exists in `user`";'
   )
 );
@@ -686,7 +640,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 创建 forward_group 表（如果不存在）
 CREATE TABLE IF NOT EXISTS `forward_group` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `user_id` int(10) DEFAULT NULL,
@@ -698,7 +651,6 @@ CREATE TABLE IF NOT EXISTS `forward_group` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- forward 表：添加 group_id 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -716,7 +668,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- forward 表：添加 accept_proxy_protocol 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -726,7 +677,7 @@ SET @sql = (
         AND table_name = 'forward'
         AND column_name = 'accept_proxy_protocol'
     ),
-    'ALTER TABLE `forward` ADD COLUMN `accept_proxy_protocol` INT(10) NOT NULL DEFAULT 0 COMMENT "接受Proxy Protocol";',
+    'ALTER TABLE `forward` ADD COLUMN `accept_proxy_protocol` INT(10) NOT NULL DEFAULT 0;',
     'SELECT "Column `accept_proxy_protocol` already exists in `forward`";'
   )
 );
@@ -734,7 +685,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- forward 表：添加 send_proxy_protocol 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -744,7 +694,7 @@ SET @sql = (
         AND table_name = 'forward'
         AND column_name = 'send_proxy_protocol'
     ),
-    'ALTER TABLE `forward` ADD COLUMN `send_proxy_protocol` INT(10) NOT NULL DEFAULT 0 COMMENT "发送Proxy Protocol";',
+    'ALTER TABLE `forward` ADD COLUMN `send_proxy_protocol` INT(10) NOT NULL DEFAULT 0;',
     'SELECT "Column `send_proxy_protocol` already exists in `forward`";'
   )
 );
@@ -752,7 +702,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- forward 表：添加 ip_limit 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -762,7 +711,7 @@ SET @sql = (
         AND table_name = 'forward'
         AND column_name = 'ip_limit'
     ),
-    'ALTER TABLE `forward` ADD COLUMN `ip_limit` INT(10) NOT NULL DEFAULT 0 COMMENT "单IP连接数限制";',
+    'ALTER TABLE `forward` ADD COLUMN `ip_limit` INT(10) NOT NULL DEFAULT 0;',
     'SELECT "Column `ip_limit` already exists in `forward`";'
   )
 );
@@ -770,7 +719,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- forward 表：添加 conn_limit 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -780,7 +728,7 @@ SET @sql = (
         AND table_name = 'forward'
         AND column_name = 'conn_limit'
     ),
-    'ALTER TABLE `forward` ADD COLUMN `conn_limit` INT(10) NOT NULL DEFAULT 0 COMMENT "总连接数限制";',
+    'ALTER TABLE `forward` ADD COLUMN `conn_limit` INT(10) NOT NULL DEFAULT 0;',
     'SELECT "Column `conn_limit` already exists in `forward`";'
   )
 );
@@ -788,7 +736,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- package_plan 表：添加 duration_days 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -798,7 +745,7 @@ SET @sql = (
         AND table_name = 'package_plan'
         AND column_name = 'duration_days'
     ),
-    'ALTER TABLE `package_plan` ADD COLUMN `duration_days` INT(10) NOT NULL DEFAULT 0 COMMENT "有效天数，0为永久";',
+    'ALTER TABLE `package_plan` ADD COLUMN `duration_days` INT(10) NOT NULL DEFAULT 0;',
     'SELECT "Column `duration_days` already exists in `package_plan`";'
   )
 );
@@ -806,7 +753,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 创建 device_group 表（如果不存在）
 CREATE TABLE IF NOT EXISTS `device_group` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `name` varchar(200) NOT NULL,
@@ -822,7 +768,6 @@ CREATE TABLE IF NOT EXISTS `device_group` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- forward 表：添加 in_device_group_id 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -840,7 +785,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- forward 表：添加 out_device_group_id 字段（如果不存在）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -858,7 +802,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- forward 表：设备组模式不创建 tunnel 记录，tunnel_id 必须允许为空
 SET @sql = (
   SELECT IF(
     EXISTS (
@@ -877,7 +820,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 创建 orders 表（如果不存在）
 CREATE TABLE IF NOT EXISTS `orders` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `order_no` varchar(64) NOT NULL,
@@ -899,7 +841,6 @@ CREATE TABLE IF NOT EXISTS `orders` (
   UNIQUE KEY `unique_order_no` (`order_no`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- orders 表：添加 redeem_code 字段（如果不存在，兼容已创建过 orders 表但缺少该字段的情况）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -917,7 +858,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 补齐旧版订单表中的支付渠道和网关交易号。
 SET @sql = IF(EXISTS (
   SELECT 1 FROM information_schema.COLUMNS
   WHERE table_schema = DATABASE() AND table_name = 'orders' AND column_name = 'channel_id'
@@ -934,7 +874,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 创建 redeem_code 表（如果不存在）
 CREATE TABLE IF NOT EXISTS `redeem_code` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `code` varchar(100) NOT NULL,
@@ -950,8 +889,6 @@ CREATE TABLE IF NOT EXISTS `redeem_code` (
   UNIQUE KEY `unique_redeem_code` (`code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 兑换码新增「兑换套餐（免费）」「兑换余额」两种类型：type 字段区分兑换类型（discount-折扣购买套餐，package-直接免费兑换套餐，balance-直接兑换钱包余额），
--- amount 字段供 balance 类型使用；package_id 改为允许为空（balance 类型不关联套餐）
 ALTER TABLE `redeem_code` MODIFY `package_id` bigint(20) DEFAULT NULL;
 SET @sql = (
   SELECT IF(
@@ -967,7 +904,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 创建 device_group_chain_hop 表（如果不存在）：链式出口设备组（direction='chain'）的多跳配置
 CREATE TABLE IF NOT EXISTS `device_group_chain_hop` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `device_group_id` bigint(20) NOT NULL,
@@ -979,10 +915,8 @@ CREATE TABLE IF NOT EXISTS `device_group_chain_hop` (
   KEY `idx_device_group_id` (`device_group_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- device_group.node_id 允许为空：链式出口设备组（direction='chain'）没有自己的物理节点
 ALTER TABLE `device_group` MODIFY `node_id` bigint(20) DEFAULT NULL;
 
--- 设备离线通知：device_group 按设备组覆盖的离线宽限期/保留期（为空则继承全局默认设置）
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -997,8 +931,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 创建 user_daily_raw_flow 表（如果不存在）：用户按自然日累计的原始流量（不计流量倍率），
--- 供"我的转发规则"页「统计数据」弹窗的今日/昨日流量展示使用
 CREATE TABLE IF NOT EXISTS `user_daily_raw_flow` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `user_id` int(10) NOT NULL,
@@ -1009,16 +941,12 @@ CREATE TABLE IF NOT EXISTS `user_daily_raw_flow` (
   UNIQUE KEY `uniq_user_day` (`user_id`,`day`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 简化"分配隧道权限"：不再让管理员为每个用户隧道权限单独设置 流量限制/转发数量/流量重置日期/到期时间/限速规则，
--- 这些改由账号本身的套餐额度统一控制（避免账号层与隧道层两套限制重复配置、互相打架）。
--- 放开这几列的 NOT NULL 约束，新建/编辑的记录不再写入这些字段（保留旧数据，不做破坏性删除）。
 ALTER TABLE `user_tunnel`
   MODIFY `num` int(10) DEFAULT NULL,
   MODIFY `flow` bigint(20) DEFAULT NULL,
   MODIFY `flow_reset_time` bigint(20) DEFAULT NULL,
   MODIFY `exp_time` bigint(20) DEFAULT NULL;
 
--- 创建 invite_code 表（如果不存在）：邀请码/注册码，配合站点设置里的 invite_register_policy 使用
 CREATE TABLE IF NOT EXISTS `invite_code` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `code` varchar(100) NOT NULL,
@@ -1030,12 +958,8 @@ CREATE TABLE IF NOT EXISTS `invite_code` (
   UNIQUE KEY `unique_invite_code` (`code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- user.exp_time 允许为空：支持新增/编辑用户时把过期时间留空表示"永不过期"
 ALTER TABLE `user` MODIFY `exp_time` bigint(20) DEFAULT NULL;
 
--- 创建通用任务重试队列 task_queue / task_queue_node（如果不存在）：
--- 任务类型化的异步重试队列，取代原先只服务转发同步的 forward_sync_queue，
--- 目前接入了 FORWARD_SYNC（转发同步）与 TELEGRAM_NOTIFY（Telegram 通知发送）两种任务类型
 CREATE TABLE IF NOT EXISTS `task_queue` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `task_type` varchar(50) NOT NULL,
@@ -1062,7 +986,6 @@ CREATE TABLE IF NOT EXISTS `task_queue_node` (
   KEY `idx_task_queue_node_node` (`node_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- task_queue 表在本次更新之前已存在时（上一版 update.sql 已跑过），为其补上 status/completed_time 字段
 SET @sql = (
   SELECT IF(
     EXISTS (
@@ -1080,7 +1003,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 为已有的任务队列补上按状态和重试次数查询的索引
 SET @sql = (
   SELECT IF(
     EXISTS (
@@ -1098,8 +1020,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 用可索引的生成列计算退避时间，已有任务直接沿用原来的重试次数和更新时间。
--- 转发路径恢复任务在切换前登记，留出一分钟作为补救等待；切换失败时仍由调用方立即派发。
 SET @sql = (
   SELECT IF(
     EXISTS (
@@ -1138,11 +1058,8 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- forward_sync_queue 已被 task_queue 取代（本次更新一并引入，未见于早期版本），此前若已执行过
--- 上一版 update.sql 创建过该表，这里清理掉，避免和新的通用队列表混淆
 DROP TABLE IF EXISTS `forward_sync_queue`;
 
--- device_group 表：添加 protocol 字段（如果不存在），出口/入口＋出口设备组用来配置出口协议类型
 SET @sql = (
   SELECT IF(
     EXISTS (
@@ -1160,7 +1077,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- device_group 表：添加 owner_user_id / shared 字段（如果不存在），用于"单端隧道"用户自建设备组
 SET @sql = (
   SELECT IF(
     EXISTS (
@@ -1178,7 +1094,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 创建 single_tunnel_group 表（如果不存在）：单端组，普通用户自己建立用来给自己的单端隧道设备分组分类
 CREATE TABLE IF NOT EXISTS `single_tunnel_group` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `name` varchar(200) DEFAULT NULL,
@@ -1191,7 +1106,6 @@ CREATE TABLE IF NOT EXISTS `single_tunnel_group` (
   KEY `idx_single_tunnel_group_owner` (`owner_user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 旧版的全局分组没有所有者。先补字段，再按数据状态清理，以便中断后重试。
 SET @single_tunnel_group_owner_existed = (
   SELECT COUNT(*)
   FROM information_schema.COLUMNS
@@ -1208,7 +1122,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- device_group 表：添加 single_tunnel_group_id 字段（如果不存在），用户自建单端隧道设备时选择所属单端组
 SET @sql = (
   SELECT IF(
     EXISTS (
@@ -1226,7 +1139,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 先解除旧组和已删除组的引用；有所有者的分组及其引用保留。
 UPDATE `device_group` SET `single_tunnel_group_id` = NULL
 WHERE `single_tunnel_group_id` IS NOT NULL AND NOT EXISTS (
   SELECT 1 FROM `single_tunnel_group` g
@@ -1234,8 +1146,6 @@ WHERE `single_tunnel_group_id` IS NOT NULL AND NOT EXISTS (
 );
 DELETE FROM `single_tunnel_group` WHERE owner_user_id IS NULL;
 
--- 创建 device_group_user_group_relation 表（如果不存在）：设备组与用户组的多对多关联，
--- 一个设备组可以同时对多个用户组可见，取代原本 device_group.user_group_id 单一字段
 CREATE TABLE IF NOT EXISTS `device_group_user_group_relation` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `device_group_id` bigint(20) NOT NULL,
@@ -1246,9 +1156,6 @@ CREATE TABLE IF NOT EXISTS `device_group_user_group_relation` (
   KEY `idx_device_group_user_group_relation_user_group` (`user_group_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- device_group 表：把既有的 user_group_id 单值迁移进 device_group_user_group_relation，再删除该列。
--- 用 @device_group_user_group_id_exists 记录列是否原本就存在，确保数据搬迁只在这次真正做了迁移时
--- 执行一次，往后重复执行 update.sql 不会因为列已删除而报错，也不会重复插入关联记录
 SET @device_group_user_group_id_exists = (
   SELECT COUNT(*)
   FROM information_schema.COLUMNS
@@ -1280,15 +1187,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- user 表：补齐自动续费成功/失败、到期提醒、流量提醒这三类通知的用户级开关（此前只有收款/设备状态两类有开关，
--- 其余三类不受用户控制、只要绑定了 Telegram 就必发）。默认开启（1），保持迁移前"绑定即必发"的既有行为不变
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
       SELECT 1 FROM information_schema.COLUMNS
       WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'notify_renew_mode'
     ),
-    'ALTER TABLE `user` ADD COLUMN `notify_renew_mode` tinyint(4) NOT NULL DEFAULT 1 COMMENT "自动续费成功/失败推送（0-不接收，1-接收）";',
+    'ALTER TABLE `user` ADD COLUMN `notify_renew_mode` tinyint(4) NOT NULL DEFAULT 1;',
     'SELECT "Column `notify_renew_mode` already exists in `user`";'
   )
 );
@@ -1302,7 +1207,7 @@ SET @sql = (
       SELECT 1 FROM information_schema.COLUMNS
       WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'notify_expiry_mode'
     ),
-    'ALTER TABLE `user` ADD COLUMN `notify_expiry_mode` tinyint(4) NOT NULL DEFAULT 1 COMMENT "套餐到期提醒推送（0-不接收，1-接收）";',
+    'ALTER TABLE `user` ADD COLUMN `notify_expiry_mode` tinyint(4) NOT NULL DEFAULT 1;',
     'SELECT "Column `notify_expiry_mode` already exists in `user`";'
   )
 );
@@ -1316,7 +1221,7 @@ SET @sql = (
       SELECT 1 FROM information_schema.COLUMNS
       WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'notify_flow_mode'
     ),
-    'ALTER TABLE `user` ADD COLUMN `notify_flow_mode` tinyint(4) NOT NULL DEFAULT 1 COMMENT "流量即将用尽提醒推送（0-不接收，1-接收）";',
+    'ALTER TABLE `user` ADD COLUMN `notify_flow_mode` tinyint(4) NOT NULL DEFAULT 1;',
     'SELECT "Column `notify_flow_mode` already exists in `user`";'
   )
 );
@@ -1324,9 +1229,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- user 表：把原本共用的 telegram_last_reminder_date 去重字段拆分为到期/流量各自独立的字段，
--- 避免同一天内两类提醒共用一个去重标记、互相影响（例如当天已发过到期提醒就不再检查流量提醒）。
--- 用 @telegram_last_reminder_date_exists 记录旧列是否原本存在，确保数据搬迁只在真正做了迁移时执行一次
 SET @telegram_last_reminder_date_exists = (
   SELECT COUNT(*) FROM information_schema.COLUMNS
   WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'telegram_last_reminder_date'
@@ -1384,9 +1286,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 创建 telegram_send_log 表（如果不存在）：Telegram 通知发送记录，每次尝试发送（无论成功/失败）都登记一条，
--- 供管理员查看送达状态；与 task_queue 的 TELEGRAM_NOTIFY 类型不同，后者只登记失败后待重试的任务，
--- 这里覆盖全部发送历史
 CREATE TABLE IF NOT EXISTS `telegram_send_log` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `user_id` bigint(20) DEFAULT NULL,
@@ -1401,9 +1300,6 @@ CREATE TABLE IF NOT EXISTS `telegram_send_log` (
   KEY `idx_telegram_send_log_type_status` (`type`,`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 创建 node_daily_raw_flow 表（如果不存在）：节点按自然日累计的原始流量（不计流量倍率），
--- 供管理员仪表盘「今日/昨日节点流量排行」使用；此前这两张排行表一直是前端写死的空数组占位，
--- 从未真正统计过节点维度的流量，这里补上数据来源（与 user_daily_raw_flow 同一次流量上报各自累计）
 CREATE TABLE IF NOT EXISTS `node_daily_raw_flow` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `node_id` bigint(20) NOT NULL,
@@ -1414,8 +1310,6 @@ CREATE TABLE IF NOT EXISTS `node_daily_raw_flow` (
   UNIQUE KEY `uniq_node_day` (`node_id`,`day`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 创建 task_error_log 表（如果不存在）：任务队列报错日志，任务首次登记进队列以及每次重试失败时各记一条，
--- 供队列监控页统计报错数量，默认超过 7 天由定时任务清理，可在站点设置中修改
 CREATE TABLE IF NOT EXISTS `task_error_log` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `task_type` varchar(50) NOT NULL,
@@ -1425,8 +1319,6 @@ CREATE TABLE IF NOT EXISTS `task_error_log` (
   KEY `idx_task_error_log_created` (`created_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 创建 node_traffic_cycle 表（如果不存在）：节点状态页的周期流量（默认每月 1 日重置，重置日可在站点设置
--- node_traffic_reset_day 调整），由节点上报的网卡累计流量按差值累加得到，服务器重启导致网卡计数器归零时也不会丢失已累计的部分
 CREATE TABLE IF NOT EXISTS `node_traffic_cycle` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `node_id` bigint(20) NOT NULL,
@@ -1440,15 +1332,13 @@ CREATE TABLE IF NOT EXISTS `node_traffic_cycle` (
   UNIQUE KEY `uniq_node` (`node_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- user 表新增 flow_reset_clock：用户流量重置时刻（HH:mm，默认 00:00），与 flow_reset_time（每月第几日）配合，
--- 用户管理里可自定义每月重置日的几点几分重置
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
       SELECT 1 FROM information_schema.COLUMNS
       WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'flow_reset_clock'
     ),
-    'ALTER TABLE `user` ADD COLUMN `flow_reset_clock` varchar(5) NOT NULL DEFAULT "00:00" COMMENT "流量重置时刻（HH:mm）";',
+    'ALTER TABLE `user` ADD COLUMN `flow_reset_clock` varchar(5) NOT NULL DEFAULT "00:00";',
     'SELECT "Column `flow_reset_clock` already exists in `user`";'
   )
 );
@@ -1456,15 +1346,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- package_plan 表新增流量重置：flow_reset_time（-1 沿用用户当前设置，0 不重置，1-31 每月第几日）与 flow_reset_clock（HH:mm），
--- 用户购买/续费套餐时，非 -1 的重置设置会写入用户；已有套餐默认 -1，不改变原有行为
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
       SELECT 1 FROM information_schema.COLUMNS
       WHERE table_schema = DATABASE() AND table_name = 'package_plan' AND column_name = 'flow_reset_time'
     ),
-    'ALTER TABLE `package_plan` ADD COLUMN `flow_reset_time` bigint(20) NOT NULL DEFAULT -1 COMMENT "流量重置日：-1沿用用户设置，0不重置，1-31每月第几日";',
+    'ALTER TABLE `package_plan` ADD COLUMN `flow_reset_time` bigint(20) NOT NULL DEFAULT -1;',
     'SELECT "Column `flow_reset_time` already exists in `package_plan`";'
   )
 );
@@ -1478,7 +1366,7 @@ SET @sql = (
       SELECT 1 FROM information_schema.COLUMNS
       WHERE table_schema = DATABASE() AND table_name = 'package_plan' AND column_name = 'flow_reset_clock'
     ),
-    'ALTER TABLE `package_plan` ADD COLUMN `flow_reset_clock` varchar(5) NOT NULL DEFAULT "00:00" COMMENT "流量重置时刻（HH:mm）";',
+    'ALTER TABLE `package_plan` ADD COLUMN `flow_reset_clock` varchar(5) NOT NULL DEFAULT "00:00";',
     'SELECT "Column `flow_reset_clock` already exists in `package_plan`";'
   )
 );
@@ -1486,8 +1374,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 创建 node_online_history 表（如果不存在）：节点在线数量的定时采样记录（每 5 分钟一条，默认保留 31 天），
--- 供管理员仪表盘「节点在线」曲线图使用
 CREATE TABLE IF NOT EXISTS `node_online_history` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `sample_time` bigint(20) NOT NULL,
@@ -1497,15 +1383,13 @@ CREATE TABLE IF NOT EXISTS `node_online_history` (
   KEY `idx_sample_time` (`sample_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- forward 表新增 weights：各目标地址的权重（与 remote_addr 按顺序对应，逗号分隔的正整数），
--- 随机、轮询负载均衡策略按权重分配流量；为空表示不加权，已有规则不受影响
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
       SELECT 1 FROM information_schema.COLUMNS
       WHERE table_schema = DATABASE() AND table_name = 'forward' AND column_name = 'weights'
     ),
-    'ALTER TABLE `forward` ADD COLUMN `weights` VARCHAR(500) DEFAULT NULL COMMENT "各目标地址的权重（逗号分隔）";',
+    'ALTER TABLE `forward` ADD COLUMN `weights` VARCHAR(500) DEFAULT NULL;',
     'SELECT "Column `weights` already exists in `forward`";'
   )
 );
@@ -1513,14 +1397,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- user 表新增 demo_mode：演示模式（0 关闭，1 开启），开启后是演示管理员：能看完整后台，但不能修改，敏感数据打码；已有用户默认关闭
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
       SELECT 1 FROM information_schema.COLUMNS
       WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'demo_mode'
     ),
-    'ALTER TABLE `user` ADD COLUMN `demo_mode` tinyint(4) NOT NULL DEFAULT 0 COMMENT "演示模式：0关闭，1开启";',
+    'ALTER TABLE `user` ADD COLUMN `demo_mode` tinyint(4) NOT NULL DEFAULT 0;',
     'SELECT "Column `demo_mode` already exists in `user`";'
   )
 );
@@ -1528,7 +1411,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 演示账号的权限分配：可编辑区域与恢复时间；demo_change_log 记录演示账号的改动，到时间只撤销这些改动
 
 SET @sql = (
   SELECT IF(
@@ -1536,7 +1418,7 @@ SET @sql = (
       SELECT 1 FROM information_schema.COLUMNS
       WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'demo_areas'
     ),
-    'ALTER TABLE `user` ADD COLUMN `demo_areas` varchar(255) DEFAULT NULL COMMENT "演示账号可编辑区域（逗号分隔）";',
+    'ALTER TABLE `user` ADD COLUMN `demo_areas` varchar(255) DEFAULT NULL;',
     'SELECT "Column `demo_areas` already exists in `user`";'
   )
 );
@@ -1550,7 +1432,7 @@ SET @sql = (
       SELECT 1 FROM information_schema.COLUMNS
       WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'demo_restore_time'
     ),
-    'ALTER TABLE `user` ADD COLUMN `demo_restore_time` varchar(5) DEFAULT NULL COMMENT "每天恢复的时刻（HH:mm），NULL不自动恢复";',
+    'ALTER TABLE `user` ADD COLUMN `demo_restore_time` varchar(5) DEFAULT NULL;',
     'SELECT "Column `demo_restore_time` already exists in `user`";'
   )
 );
@@ -1558,10 +1440,8 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- demo_areas 曾是 varchar(100)，放不下全部区域；重复执行不会有影响
-ALTER TABLE `user` MODIFY COLUMN `demo_areas` varchar(255) DEFAULT NULL COMMENT "演示账号可编辑区域（逗号分隔）";
+ALTER TABLE `user` MODIFY COLUMN `demo_areas` varchar(255) DEFAULT NULL;
 
--- 恢复时间曾按时长存储，含义不同无法换算，直接删除旧列
 SET @sql = (
   SELECT IF(
     EXISTS (
@@ -1602,14 +1482,13 @@ CREATE TABLE IF NOT EXISTS `demo_change_log` (
   UNIQUE KEY `uk_user_row` (`user_id`,`table_name`,`row_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- node 表新增 ss：是否屏蔽 Shadowsocks 等全加密协议（0 否，1 是），按统计特征判断，可能误伤，默认关闭
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
       SELECT 1 FROM information_schema.COLUMNS
       WHERE table_schema = DATABASE() AND table_name = 'node' AND column_name = 'ss'
     ),
-    'ALTER TABLE `node` ADD COLUMN `ss` int(10) NOT NULL DEFAULT 0 COMMENT "是否屏蔽 Shadowsocks 等全加密协议";',
+    'ALTER TABLE `node` ADD COLUMN `ss` int(10) NOT NULL DEFAULT 0;',
     'SELECT "Column `ss` already exists in `node`";'
   )
 );
@@ -1617,14 +1496,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- user 表新增 menu_permissions：账号能使用的页面（逗号分隔），NULL 表示该角色的全部页面；已有账号不受影响
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
       SELECT 1 FROM information_schema.COLUMNS
       WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'menu_permissions'
     ),
-    'ALTER TABLE `user` ADD COLUMN `menu_permissions` varchar(500) DEFAULT NULL COMMENT "账号能使用的页面，NULL表示全部";',
+    'ALTER TABLE `user` ADD COLUMN `menu_permissions` varchar(500) DEFAULT NULL;',
     'SELECT "Column `menu_permissions` already exists in `user`";'
   )
 );
@@ -1632,14 +1510,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- user 表新增 remark：管理员给用户写的备注
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
       SELECT 1 FROM information_schema.COLUMNS
       WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'remark'
     ),
-    'ALTER TABLE `user` ADD COLUMN `remark` varchar(500) DEFAULT NULL COMMENT "备注";',
+    'ALTER TABLE `user` ADD COLUMN `remark` varchar(500) DEFAULT NULL;',
     'SELECT "Column `remark` already exists in `user`";'
   )
 );
@@ -1647,7 +1524,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 连接地址不再限制个数：隧道的入口地址会复制节点的连接地址，放宽为 longtext（重复执行无影响）
 SET @sql = (
     SELECT IF(
         EXISTS (
@@ -1665,7 +1541,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- device_group 表：添加 config 字段（高级编辑保存的 JSON 配置，重复执行无影响）
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
@@ -1674,7 +1549,7 @@ SET @sql = (
               AND table_name = 'device_group'
               AND column_name = 'config'
         ),
-        'ALTER TABLE `device_group` ADD COLUMN `config` LONGTEXT COMMENT "高级编辑保存的 JSON 配置";',
+        'ALTER TABLE `device_group` ADD COLUMN `config` LONGTEXT;',
         'SELECT "Column `config` already exists in `device_group`";'
     )
 );
@@ -1682,7 +1557,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- user 表：添加 disable_reason 字段（停用原因：0-未停用，1-管理员禁用，2-账号到期；重复执行无影响）
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
@@ -1691,7 +1565,7 @@ SET @sql = (
               AND table_name = 'user'
               AND column_name = 'disable_reason'
         ),
-        'ALTER TABLE `user` ADD COLUMN `disable_reason` INT(10) NOT NULL DEFAULT 0 COMMENT "停用原因：0-未停用，1-管理员禁用，2-账号到期";',
+        'ALTER TABLE `user` ADD COLUMN `disable_reason` INT(10) NOT NULL DEFAULT 0;',
         'SELECT "Column `disable_reason` already exists in `user`";'
     )
 );
@@ -1699,13 +1573,11 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 恢复旧到期任务停用的账号；到期时间继续限制规则，原因不明的停用账号保留禁用状态。
 UPDATE `user` SET `status` = 1, `disable_reason` = 0
 WHERE `status` = 0 AND `disable_reason` = 2;
 UPDATE `user` SET `disable_reason` = 1
 WHERE `status` = 0 AND `disable_reason` = 0;
 
--- 补上历史版本漏掉的字段迁移：这些字段只写进了 install.sql，老库升级上来可能没有（重复执行无影响）
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
@@ -1818,14 +1690,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- node 表新增 proxy：节点连接面板使用的 SOCKS5 代理，如 socks5://user:pass@host:port，为空表示直连
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'node' AND column_name = 'proxy'
         ),
-        'ALTER TABLE `node` ADD COLUMN `proxy` varchar(500) DEFAULT NULL COMMENT "节点连接面板使用的 SOCKS5 代理";',
+        'ALTER TABLE `node` ADD COLUMN `proxy` varchar(500) DEFAULT NULL;',
         'SELECT "Column `proxy` already exists in `node`";'
     )
 );
@@ -1833,14 +1704,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- orders 表新增 pay_amount：充值订单实付金额（含手续费）
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'orders' AND column_name = 'pay_amount'
         ),
-        'ALTER TABLE `orders` ADD COLUMN `pay_amount` decimal(10,2) DEFAULT NULL COMMENT "充值订单实付金额（含手续费）";',
+        'ALTER TABLE `orders` ADD COLUMN `pay_amount` decimal(10,2) DEFAULT NULL;',
         'SELECT "Column `pay_amount` already exists in `orders`";'
     )
 );
@@ -1848,14 +1718,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- orders 表新增 pay_type：充值订单付款方式
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'orders' AND column_name = 'pay_type'
         ),
-        'ALTER TABLE `orders` ADD COLUMN `pay_type` varchar(20) DEFAULT NULL COMMENT "充值订单付款方式";',
+        'ALTER TABLE `orders` ADD COLUMN `pay_type` varchar(20) DEFAULT NULL;',
         'SELECT "Column `pay_type` already exists in `orders`";'
     )
 );
@@ -1863,14 +1732,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- device_group 表新增 allowed_out_group_ids：入口设备组限制可选的出口设备组（英文逗号分隔的 ID），为空表示不限制
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'device_group' AND column_name = 'allowed_out_group_ids'
         ),
-        'ALTER TABLE `device_group` ADD COLUMN `allowed_out_group_ids` varchar(500) DEFAULT NULL COMMENT "限制出口：允许使用的出口设备组ID，英文逗号分隔，为空不限制";',
+        'ALTER TABLE `device_group` ADD COLUMN `allowed_out_group_ids` varchar(500) DEFAULT NULL;',
         'SELECT "Column `allowed_out_group_ids` already exists in `device_group`";'
     )
 );
@@ -1878,14 +1746,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- device_group 表新增 allowed_in_group_ids：出口设备组限制可搭配的入口设备组（英文逗号分隔的 ID），为空表示不限制
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'device_group' AND column_name = 'allowed_in_group_ids'
         ),
-        'ALTER TABLE `device_group` ADD COLUMN `allowed_in_group_ids` varchar(500) DEFAULT NULL COMMENT "限制入口：允许使用的入口设备组ID，英文逗号分隔，为空不限制";',
+        'ALTER TABLE `device_group` ADD COLUMN `allowed_in_group_ids` varchar(500) DEFAULT NULL;',
         'SELECT "Column `allowed_in_group_ids` already exists in `device_group`";'
     )
 );
@@ -1893,14 +1760,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- device_group 表新增 udp_source_in_out：入口设备组开启后，UDP 服务监听每个网卡的 IP 地址，实现 UDP 源进源出
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'device_group' AND column_name = 'udp_source_in_out'
         ),
-        'ALTER TABLE `device_group` ADD COLUMN `udp_source_in_out` tinyint(1) NOT NULL DEFAULT 0 COMMENT "UDP源进源出：1-入口UDP监听每个网卡的IP";',
+        'ALTER TABLE `device_group` ADD COLUMN `udp_source_in_out` tinyint(1) NOT NULL DEFAULT 0;',
         'SELECT "Column `udp_source_in_out` already exists in `device_group`";'
     )
 );
@@ -1908,14 +1774,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- device_group 表新增 direct_forward_mode：入口直出策略（0-禁止直接转发，1-可选，2-强制），默认 1 与旧版行为一致
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'device_group' AND column_name = 'direct_forward_mode'
         ),
-        'ALTER TABLE `device_group` ADD COLUMN `direct_forward_mode` tinyint(1) NOT NULL DEFAULT 1 COMMENT "直接转发策略：0-禁止，1-可选，2-强制";',
+        'ALTER TABLE `device_group` ADD COLUMN `direct_forward_mode` tinyint(1) NOT NULL DEFAULT 1;',
         'SELECT "Column `direct_forward_mode` already exists in `device_group`";'
     )
 );
@@ -1923,14 +1788,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- device_group 表新增 failover_group_id：出口设备组的故障转移组（备用出口设备组 ID），为空表示无
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'device_group' AND column_name = 'failover_group_id'
         ),
-        'ALTER TABLE `device_group` ADD COLUMN `failover_group_id` bigint(20) DEFAULT NULL COMMENT "故障转移组：备用出口设备组ID，为空表示无";',
+        'ALTER TABLE `device_group` ADD COLUMN `failover_group_id` bigint(20) DEFAULT NULL;',
         'SELECT "Column `failover_group_id` already exists in `device_group`";'
     )
 );
@@ -1938,15 +1802,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- forward 表新增 backup_out_node_ids：出口设备组配置了故障转移组时，规则创建/更新时实际部署的备用出口节点（英文逗号分隔，按优先级），
--- 暂停、恢复、删除时按它处理，不受之后修改故障转移组设置的影响
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'forward' AND column_name = 'backup_out_node_ids'
         ),
-        'ALTER TABLE `forward` ADD COLUMN `backup_out_node_ids` varchar(100) DEFAULT NULL COMMENT "故障转移：实际部署的备用出口节点ID，英文逗号分隔，按优先级";',
+        'ALTER TABLE `forward` ADD COLUMN `backup_out_node_ids` varchar(100) DEFAULT NULL;',
         'SELECT "Column `backup_out_node_ids` already exists in `forward`";'
     )
 );
@@ -1954,25 +1816,19 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- package_plan 套餐类型：原 normal 拆为 traffic（不限时流量包）、traffic_stack（不限时流量包，可叠加）、monthly（月付）、daily（日付），
--- duration_days 改作时长倍数（月付为月数，日付为天数）。旧套餐有效天数大于 0 的改为日付（天数不变），否则改为不限时流量包；
--- 购买效果与原来一致
 UPDATE `package_plan` SET `type` = 'daily' WHERE (`type` = 'normal' OR `type` = '' OR `type` IS NULL) AND `duration_days` > 0;
 UPDATE `package_plan` SET `type` = 'traffic', `duration_days` = 0 WHERE `type` = 'normal' OR `type` = '' OR `type` IS NULL;
 ALTER TABLE `package_plan` ALTER COLUMN `type` SET DEFAULT 'traffic';
 
--- 永久（不限时）套餐的到期时间由 2099-12-31 23:59:59（4102415999000）改为 9999-09-09 08:09:09（UTC+8，253392451749000）
 UPDATE `user` SET `exp_time` = 253392451749000 WHERE `exp_time` = 4102415999000;
 
--- forward 表新增 chain_hops：出口是链式出口设备组时，规则创建/更新时实际部署的路径（JSON 数组，每一跳的节点、设备组、端口、协议），
--- 暂停、恢复、删除、重新推送都按它处理，不受之后修改链式出口配置的影响
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'forward' AND column_name = 'chain_hops'
         ),
-        'ALTER TABLE `forward` ADD COLUMN `chain_hops` varchar(1000) DEFAULT NULL COMMENT "链式出口：实际部署的路径（JSON，每一跳的节点、设备组、端口、协议）";',
+        'ALTER TABLE `forward` ADD COLUMN `chain_hops` varchar(1000) DEFAULT NULL;',
         'SELECT "Column `chain_hops` already exists in `forward`";'
     )
 );
@@ -1980,7 +1836,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 移除旧用户组的节点范围字段。
 UPDATE demo_change_log
 SET before_json = JSON_REMOVE(before_json, '$.node_group_ids'),
     after_json = JSON_REMOVE(after_json, '$.node_group_ids')
@@ -2020,14 +1875,13 @@ CREATE TABLE IF NOT EXISTS `node_group_relation` (
   KEY `idx_node_memberships` (`node_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- node 表新增 last_info / offline_time：设备离线保留期内，节点状态页继续显示离线前最后一次上报的状态
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'node' AND column_name = 'last_info'
         ),
-        'ALTER TABLE `node` ADD COLUMN `last_info` text DEFAULT NULL COMMENT "离线前最后一次上报的状态（JSON）";',
+        'ALTER TABLE `node` ADD COLUMN `last_info` text DEFAULT NULL;',
         'SELECT "Column `last_info` already exists in `node`";'
     )
 );
@@ -2041,7 +1895,7 @@ SET @sql = (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'node' AND column_name = 'offline_time'
         ),
-        'ALTER TABLE `node` ADD COLUMN `offline_time` bigint(20) DEFAULT NULL COMMENT "最近一次被标记为离线的时间（毫秒）";',
+        'ALTER TABLE `node` ADD COLUMN `offline_time` bigint(20) DEFAULT NULL;',
         'SELECT "Column `offline_time` already exists in `node`";'
     )
 );
@@ -2049,15 +1903,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- node_traffic_cycle 新增 last_boot_time：节点上报的开机时间，周期流量据此区分服务器重启和统计范围变化
--- （容器的虚拟网卡消失、节点程序升级后只统计物理网卡时读数会变小，不再当作重启把开机以来的流量重复累加）
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'node_traffic_cycle' AND column_name = 'last_boot_time'
         ),
-        'ALTER TABLE `node_traffic_cycle` ADD COLUMN `last_boot_time` bigint(20) DEFAULT NULL COMMENT "节点上次上报的开机时间（Unix 秒）";',
+        'ALTER TABLE `node_traffic_cycle` ADD COLUMN `last_boot_time` bigint(20) DEFAULT NULL;',
         'SELECT "Column `last_boot_time` already exists in `node_traffic_cycle`";'
     )
 );
@@ -2065,14 +1917,13 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- user 新增 sub_token：订阅流量查询地址（openApi/subStore?token=...）用的 Token，地址里不再需要账号密码；可在个人中心重置
 SET @sql = (
     SELECT IF(
         NOT EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'sub_token'
         ),
-        'ALTER TABLE `user` ADD COLUMN `sub_token` varchar(64) DEFAULT NULL COMMENT "订阅流量查询地址用的 Token，可在个人中心重置";',
+        'ALTER TABLE `user` ADD COLUMN `sub_token` varchar(64) DEFAULT NULL;',
         'SELECT "Column `sub_token` already exists in `user`";'
     )
 );
@@ -2136,7 +1987,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- Existing rows have no checkpoint, so begin tracking at upgrade time without clearing existing balances.
 UPDATE `user` SET `last_flow_reset_at` = UNIX_TIMESTAMP() * 1000 WHERE `last_flow_reset_at` = 0;
 UPDATE `user_tunnel` SET `last_flow_reset_at` = UNIX_TIMESTAMP() * 1000 WHERE `last_flow_reset_at` = 0;
 
@@ -2283,7 +2133,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- Reconcile previously installed device rules before recording their applied protocol.
 SET @sql = (
     SELECT IF(NOT EXISTS (
         SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
@@ -2308,7 +2157,6 @@ CREATE TABLE IF NOT EXISTS `forward_import_request` (
     PRIMARY KEY (`actor_id`, `request_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 保存下单时的原始名称，旧订单继续使用原摘要。
 SET @sql = (
     SELECT IF(NOT EXISTS (
         SELECT 1 FROM information_schema.columns
@@ -2319,7 +2167,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 套餐说明
 SET @sql = (
     SELECT IF(NOT EXISTS (
         SELECT 1 FROM information_schema.columns
@@ -2370,8 +2217,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- Older panels stored this switch without enforcing it. Only normalize it on the first
--- installation of registration verification. Later upgrades preserve the administrator's policy.
 SET @legacy_invite_verification = NOT EXISTS (
     SELECT 1 FROM information_schema.tables
     WHERE table_schema = DATABASE() AND table_name = 'invite_telegram_verification'
@@ -2384,9 +2229,9 @@ UPDATE `config` SET `value` = 'false', `time` = UNIX_TIMESTAMP() * 1000.0
 WHERE `name` = 'invite_require_telegram' AND BINARY `value` = 'true'
   AND @legacy_invite_verification AND NOT @invite_bot_configured;
 SELECT '旧版邀请注册尚未配置 Telegram 机器人，已关闭旧验证开关。启用机器人后可在邀请设置中重新开启。' AS migration_notice
-WHERE ROW_COUNT() > 0;
+FROM DUAL WHERE ROW_COUNT() > 0;
 SELECT '邀请注册要求 Telegram 验证，但机器人未配置。请在推送通知中启用机器人，或由管理员关闭邀请验证。' AS migration_notice
-WHERE NOT @legacy_invite_verification AND NOT @invite_bot_configured
+FROM DUAL WHERE NOT @legacy_invite_verification AND NOT @invite_bot_configured
   AND EXISTS (SELECT 1 FROM `config` WHERE `name` = 'invite_require_telegram' AND BINARY `value` = 'true');
 
 CREATE TABLE IF NOT EXISTS `invite_telegram_verification` (

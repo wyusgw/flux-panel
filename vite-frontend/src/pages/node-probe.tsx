@@ -142,7 +142,7 @@ const buildStatusContent = (node: Node, groupMeta: DeviceGroup | undefined, effe
   const monitorOnly = groupMeta?.direction === 'monitor';
   return (
     <>
-      <PopRow><b>{node.name}</b></PopRow>
+      <PopRow><b>{node.name} | ID: {node.id}</b></PopRow>
       <PopRow>服务器：{node.serverIp || '—'}</PopRow>
       {effectiveAdmin && !monitorOnly && (
         <>

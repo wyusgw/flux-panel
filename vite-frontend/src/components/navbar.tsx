@@ -4,14 +4,11 @@ import {
   NavbarBrand,
   NavbarContent,
 } from "@heroui/navbar";
-import { useNavigate } from "react-router-dom";
 
-import { GuestMenu } from "@/components/user-menu";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { useSiteName } from "@/config/site";
 
 export const Navbar = () => {
-  const navigate = useNavigate();
   const appName = useSiteName();
 
   return (
@@ -30,7 +27,6 @@ export const Navbar = () => {
         </NavbarContent>
 
         <NavbarContent className="basis-1/5 sm:basis-full" justify="end">
-          {!localStorage.getItem('token') && <GuestMenu onLogin={() => navigate('/')} />}
           <ThemeSwitch />
         </NavbarContent>
       </HeroUINavbar>

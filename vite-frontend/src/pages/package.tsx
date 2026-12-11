@@ -157,7 +157,7 @@ export default function PackagePlanPage() {
   // 按表单从上到下的顺序，一次只提示第一项
   const validateForm = (): boolean => {
     const messages: string[] = [];
-    if (!form.name.trim()) messages.push('套餐名称不能为空');
+    if (!form.name.trim()) messages.push('请输入套餐名称');
     if (!fitsMoneyColumn(form.price)) messages.push('价格最多 8 位整数、2 位小数');
     if (form.price < 0) messages.push('价格不能小于 0');
     if (!form.type) messages.push('请选择套餐类型');

@@ -629,7 +629,7 @@ export default function ConfigPage() {
     if (!configuringChannel) return;
     const name = (configuringChannel.name ?? '').trim();
     if (!name) {
-      toast.error('请填写渠道名称');
+      showApiFailure(editingChannel ? '编辑支付渠道' : '添加支付渠道', { code: 400, msg: '请输入渠道名称' });
       return;
     }
     if (Array.from(name).length > 100) {
@@ -1085,7 +1085,7 @@ export default function ConfigPage() {
                   }}
                 />
               </div>
-              {paymentJsonError && <p id="payment-json-error" role="alert" className="text-sm text-danger">{paymentJsonError}</p>}
+              {paymentJsonError && <p id="payment-json-error" role="alert" className="sr-only">{paymentJsonError}</p>}
             </ModalBody>
             <ModalFooter>
               <Button className="dialog-btn" size="sm" variant="bordered" onPress={onPaymentJsonClose}>取消</Button>

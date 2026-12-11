@@ -195,7 +195,7 @@ const MAX_RULE_NAME_LENGTH = 50;
 const COPY_NAME_SUFFIX = ' - 副本';
 
 const ruleNameError = (name: string): string | undefined => {
-  if (!name) return '名称不能为空';
+  if (!name) return '请输入转发规则名称';
   if (name.length < 2 || name.length > MAX_RULE_NAME_LENGTH) {
     return `转发名称长度应在2-${MAX_RULE_NAME_LENGTH}个字符之间`;
   }
@@ -871,6 +871,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       return { error: 'JSON 格式错误' };
     }
     if (!json || typeof json !== 'object' || Array.isArray(json)) return { error: '应为 JSON 对象' };
+    const name = json.name !== undefined ? String(json.name ?? '').trim() : forward.name.trim();
+    const nameError = ruleNameError(name);
+    if (nameError) return { error: nameError };
     const unknown = Object.keys(json).filter(key => !ADVANCED_KEYS.includes(key));
     if (unknown.length > 0) return { error: `不支持的字段：${unknown.join('、')}，可用字段：${ADVANCED_KEYS.join('、')}` };
 
@@ -896,9 +899,6 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     }
     // 只有多个目标、轮询 / 随机策略时权重才有意义
     if (addresses.length <= 1 || !strategySupportsWeights(strategy)) weights = '';
-    const name = json.name !== undefined ? String(json.name).trim() : forward.name.trim();
-    const nameError = ruleNameError(name);
-    if (nameError) return { error: nameError };
 
     const num = (key: string) => (json[key] != null ? json[key] : 0);
     return {

@@ -248,6 +248,8 @@ const applyAdvancedJson = (base: DeviceGroupForm, text: string): { form?: Device
   }
   if (!json || typeof json !== 'object' || Array.isArray(json)) return { error: '应为 JSON 对象' };
 
+  const name = (json.name === undefined ? base.name : String(json.name ?? '')).trim();
+  if (!name) return { error: '请输入设备组名称' };
   const type = (json.type ?? base.direction) as DeviceGroupForm['direction'];
   if (!ADVANCED_TYPES.includes(type)) return { error: `type 只能是 ${ADVANCED_TYPES.join(' / ')}` };
   if ((type === 'chain') !== (base.direction === 'chain')) return { error: '链式出口和其它类型之间不能在高级编辑里切换，请使用编辑' };
@@ -259,9 +261,7 @@ const applyAdvancedJson = (base: DeviceGroupForm, text: string): { form?: Device
   for (const key of ['user_groups', 'allowed_in', 'allowed_out']) {
     if (json[key] !== undefined && !isIdList(json[key])) return { error: `${key} 应为设备组 / 用户组 ID 组成的数组，例如 [1, 2]` };
   }
-  const f: DeviceGroupForm = { ...base, direction: type };
-  if (json.name !== undefined) f.name = String(json.name).trim();
-  if (!f.name) return { error: 'name 不能为空' };
+  const f: DeviceGroupForm = { ...base, name, direction: type };
   if (json.user_groups !== undefined) f.userGroupIds = json.user_groups;
   if (!f.userGroupIds.length) return { error: '请选择用户组' };
   if (json.ratio !== undefined) {
@@ -495,8 +495,9 @@ export default function DeviceGroupPage() {
 
   const validateForm = (): boolean => {
     const newErrors: { [key: string]: string } = {};
-    if (!form.userGroupIds.length) newErrors.userGroupIds = '请选择用户组';
     if (!form.name.trim()) newErrors.name = '请输入设备组名称';
+    if (!form.userGroupIds.length) newErrors.userGroupIds = '请选择用户组';
+    if (form.ratio < 0) newErrors.ratio = '流量倍率不能小于0';
     if (!typeChosen) {
       newErrors.direction = '请选择类型';
     } else if (form.direction === 'chain') {
@@ -509,7 +510,6 @@ export default function DeviceGroupPage() {
       if (!form.serverIp.trim()) newErrors.serverIp = '请输入服务器 IP 或域名';
       if (portRangeText.trim() && !parsePortRange(portRangeText)) newErrors.portRange = PORT_RANGE_ERROR;
     }
-    if (form.ratio < 0) newErrors.ratio = '流量倍率不能小于0';
     setErrors(newErrors);
     const firstError = Object.values(newErrors)[0];
     if (firstError) showApiFailure(saveAction, { code: 400, msg: firstError });
@@ -1149,7 +1149,7 @@ export default function DeviceGroupPage() {
                           </div>
                           <div className="space-y-3 p-3">
                             <p className="text-xs text-default-500">流量依次经过每一跳，最后一跳连到目标地址。</p>
-                            {errors.chainHops && <p className="text-xs text-danger">{errors.chainHops}</p>}
+                            {errors.chainHops && <p role="alert" className="sr-only">{errors.chainHops}</p>}
                             {form.chainHops.length === 0 && (
                               <p className="text-sm text-default-600">当前没有配置任何出口链，请点击“添加跳数”按钮。</p>
                             )}

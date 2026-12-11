@@ -726,6 +726,31 @@ html.theme-transparent [role="dialog"] {
 
 /* 弹窗统一：圆角 8px、24px 内边距，取消与确定两字按钮带字距 */
 section[role="dialog"] { border-radius: 8px; }
+[role="dialog"] [data-slot="error-message"],
+[role="dialog"] [data-slot="helper-wrapper"]:has(> [data-slot="error-message"]:only-child) {
+  @apply sr-only;
+}
+[role="dialog"] [data-required="true"] [data-slot="label"]::after,
+[role="dialog"] [data-field-label] > .text-danger { color: inherit; }
+
+/* HeroUI 给无效字段的标签和值设置了重要颜色，弹窗内统一跟随主题文字色。 */
+@layer utilities {
+  [role="dialog"] [data-invalid="true"] :is([data-slot="label"], [data-slot="input"], [data-slot="value"], [data-slot="selectorIcon"]) {
+    color: hsl(var(--heroui-foreground)) !important;
+  }
+  [role="dialog"] [data-invalid="true"] :is([data-slot="input-wrapper"], [data-slot="trigger"]):is(.bg-danger-50, .\!bg-danger-50) {
+    background-color: hsl(var(--heroui-default-100)) !important;
+  }
+  [role="dialog"] [data-invalid="true"] [data-slot="input"]::placeholder {
+    color: hsl(var(--heroui-default-500)) !important;
+  }
+  [role="dialog"] [data-invalid="true"] :is([data-slot="input-wrapper"], [data-slot="trigger"]) {
+    border-color: hsl(var(--heroui-default-300)) !important;
+  }
+  [role="dialog"] [data-invalid="true"] :is([data-slot="input-wrapper"], [data-slot="trigger"]):focus-within {
+    border-color: hsl(var(--heroui-focus)) !important;
+  }
+}
 html.dark:not(.theme-transparent) section[role="dialog"] { background-color: #1f1f1f; }
 section[role="dialog"] > header { padding: 20px 24px 12px; font-size: 16px; font-weight: 600; }
 [role="dialog"] > button[aria-label="Close"] { z-index: 1; }

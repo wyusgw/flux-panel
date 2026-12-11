@@ -1,3 +1,4 @@
+import { showApiFailure } from "@/components/error-dialog";
 import { StepNumberInput } from "@/components/step-number-input";
 import { TipButton } from "@/components/tip-button";
 import { Collapse } from "@/components/collapse";
@@ -229,7 +230,9 @@ export default function TunnelPage() {
     
     if (newErrors.tcpListenAddr || newErrors.udpListenAddr || newErrors.protocol) setAdvancedOpen(true);
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    const firstError = Object.values(newErrors)[0];
+    if (firstError) showApiFailure(isEdit ? '编辑隧道' : '新增隧道', { code: 400, msg: firstError });
+    return !firstError;
   };
 
   // 新增隧道

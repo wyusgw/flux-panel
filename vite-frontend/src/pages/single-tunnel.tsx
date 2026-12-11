@@ -304,11 +304,13 @@ export default function SingleTunnelPage() {
 
   const validateForm = (): boolean => {
     const newErrors: { [key: string]: string } = {};
-    if (!form.name.trim()) newErrors.name = '请输入名称';
+    if (!form.name.trim()) newErrors.name = '请输入设备名称';
     if (!form.serverIp.trim()) newErrors.serverIp = '请输入服务器 IP 或域名';
     if (portRangeText.trim() && !parsePortRange(portRangeText)) newErrors.portRange = PORT_RANGE_ERROR;
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    const firstError = Object.values(newErrors)[0];
+    if (firstError) showApiFailure(isEdit ? '编辑设备' : '添加设备', { code: 400, msg: firstError });
+    return !firstError;
   };
 
   const handleSubmit = async () => {

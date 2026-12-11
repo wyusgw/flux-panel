@@ -678,6 +678,17 @@ export default function NodeProbePage() {
     }
   }, [detailNode, detailKind, groupMetaByNodeId, effectiveAdmin, probeGroups]);
 
+  if (loading) {
+    return (
+      <main className="grid min-h-[100dvh] place-items-center bg-[#141416] text-[#dedade]">
+        <div role="status" className="flex items-center gap-5 text-2xl font-semibold">
+          <span aria-hidden="true" className="h-12 w-12 rounded-full border-[5px] border-transparent border-r-[#cfbafa] motion-safe:animate-spin" />
+          正拉取数据
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="probe-page min-h-screen">
       <header className="probe-topbar app-topbar">
@@ -707,9 +718,7 @@ export default function NodeProbePage() {
       </header>
 
       <div className="probe-content">
-        {loading ? (
-          <EmptyState loading className="py-[120px]" />
-        ) : probeGroups.sections.length === 0 ? (
+        {probeGroups.sections.length === 0 ? (
           <div className="probe-empty">
             <EmptyState className="pb-3" text="暂无节点数据" />
           </div>

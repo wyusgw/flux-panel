@@ -159,18 +159,6 @@ export default function TunnelPage() {
     loadData();
   }, []);
 
-  // 手动刷新：不切换到整页加载状态，按钮上的图标转圈直到数据返回；至少转满一圈，避免请求太快看不到反馈
-  const handleRefresh = async () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    const minSpin = new Promise(resolve => setTimeout(resolve, 700));
-    try {
-      await Promise.all([loadData(false), minSpin]);
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
   // 加载所有数据
   const loadData = async (showLoading = true) => {
     setLoading(showLoading);
@@ -538,19 +526,6 @@ export default function TunnelPage() {
     </HeaderCell>
   );
 
-  if (loading) {
-    return (
-      
-        <div className="flex items-center justify-center h-64">
-          <div className="flex items-center gap-3">
-            <Spinner size="sm" />
-            <span className="text-default-600">正在加载...</span>
-          </div>
-        </div>
-      
-    );
-  }
-
   return (
     
       <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
@@ -562,7 +537,7 @@ export default function TunnelPage() {
         <CardBody className="p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-3.5">
           <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>新增隧道</Button>
-          <RefreshButton refreshing={refreshing} onRefresh={handleRefresh} />
+          <RefreshButton refreshing={refreshing} onRefreshingChange={setRefreshing} isDisabled={loading} onRefresh={() => loadData(false)} />
           {hasFilters && (
             <Button size="sm" variant="light" onPress={() => {
               setTextFilters(EMPTY_TEXT_FILTERS);
@@ -595,7 +570,7 @@ export default function TunnelPage() {
                     <TableColumn key="status">{optionHeader('status', '状态', STATUS_OPTIONS)}</TableColumn>
                     <TableColumn key="actions" align="end">操作</TableColumn>
                   </TableHeader>
-                  <TableBody items={displayedTunnels} emptyContent={<EmptyState text="没有符合筛选条件的隧道" />}>
+                  <TableBody items={loading || refreshing ? [] : displayedTunnels} emptyContent={<EmptyState loading={loading || refreshing} text="没有符合筛选条件的隧道" />}>
                     {(tunnel) => {
                       const statusDisplay = getStatusDisplay(tunnel);
                       const typeDisplay = getTypeDisplay(tunnel.type);
@@ -645,7 +620,7 @@ export default function TunnelPage() {
             </div>
         ) : (
           /* 空状态 */
-          <EmptyState />
+          <EmptyState loading={loading || refreshing} />
         )}
         </CardBody>
         </Card>

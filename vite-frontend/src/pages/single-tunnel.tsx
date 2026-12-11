@@ -14,7 +14,6 @@ import { Button } from "@heroui/button";
 import { Input, Textarea } from "@heroui/input";
 import { Select, SelectItem } from "@/components/select";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
-import { Spinner } from "@heroui/spinner";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
 import { Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, DropdownSection } from "@/components/dropdown";
 import { Chip } from "@heroui/chip";
@@ -109,6 +108,7 @@ const KeyIcon = ({ className }: { className?: string }) => (
 );
 
 export default function SingleTunnelPage() {
+  const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [groups, setGroups] = useState<MyDeviceGroup[]>([]);
   const [singleTunnelGroups, setSingleTunnelGroups] = useState<SingleTunnelGroupOption[]>([]);
@@ -429,17 +429,6 @@ export default function SingleTunnelPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="flex items-center gap-3">
-          <Spinner size="sm" />
-          <span className="text-default-600">正在加载...</span>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
       <Card className="management-table-card max-w-[1600px] mx-auto">
@@ -485,7 +474,7 @@ export default function SingleTunnelPage() {
           <div className="flex flex-wrap items-center gap-3.5">
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加设备</Button>
             <Button size="sm" variant="bordered" startContent={<FireOutlined />} isDisabled={selectedDevices.length === 0} onPress={() => setClearFlowOpen(true)}>重置流量</Button>
-            <RefreshButton onRefresh={() => loadData(false)} />
+            <RefreshButton refreshing={refreshing} onRefreshingChange={setRefreshing} isDisabled={loading} onRefresh={() => loadData(false)} />
           </div>
           <div>
           <div className="settings-table-scroll">
@@ -504,7 +493,7 @@ export default function SingleTunnelPage() {
                 <TableColumn>已用流量</TableColumn>
                 <TableColumn align="end">操作</TableColumn>
               </TableHeader>
-              <TableBody items={visibleDevices} emptyContent={<EmptyState text="还没有添加自己的设备" />}>
+              <TableBody items={loading || refreshing ? [] : visibleDevices} emptyContent={<EmptyState loading={loading || refreshing} text="还没有添加自己的设备" />}>
                 {(group: MyDeviceGroup) => (
                   <TableRow key={group.id}>
                     <TableCell className="font-medium">{group.name}</TableCell>

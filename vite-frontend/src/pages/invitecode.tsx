@@ -14,7 +14,6 @@ import {
 } from "@heroui/table";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Chip } from "@heroui/chip";
-import { Spinner } from "@heroui/spinner";
 import toast from 'react-hot-toast';
 
 import { EmptyState } from "@/components/empty-state";
@@ -49,6 +48,7 @@ const DEFAULT_FORM: BatchForm = {
 };
 
 export default function InviteCodePage() {
+  const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [codes, setCodes] = useState<InviteCodeItem[]>([]);
 
@@ -165,17 +165,6 @@ export default function InviteCodePage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="flex items-center gap-3">
-          <Spinner size="sm" />
-          <span className="text-default-600">正在加载...</span>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
       <Card className="management-table-card max-w-[1600px] mx-auto">
@@ -185,7 +174,7 @@ export default function InviteCodePage() {
         <CardBody className="p-4 space-y-3">
           <div className="flex flex-wrap items-center gap-3.5">
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>批量添加邀请码</Button>
-            <RefreshButton onRefresh={() => loadData(false)} />
+            <RefreshButton refreshing={refreshing} onRefreshingChange={setRefreshing} isDisabled={loading} onRefresh={() => loadData(false)} />
           </div>
           <div>
           <div className="settings-table-scroll">
@@ -196,7 +185,7 @@ export default function InviteCodePage() {
                 <TableColumn className="w-32">剩余次数</TableColumn>
                 <TableColumn align="end" className="w-28 text-right">操作</TableColumn>
               </TableHeader>
-              <TableBody items={codes} emptyContent={<EmptyState />}>
+              <TableBody items={loading || refreshing ? [] : codes} emptyContent={<EmptyState loading={loading || refreshing} />}>
                 {(code: InviteCodeItem) => (
                   <TableRow key={code.id}>
                     <TableCell>

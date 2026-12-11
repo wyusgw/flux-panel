@@ -166,6 +166,7 @@ interface PackagePlanInfo {
 }
 
 export default function UserPage() {
+  const [refreshing, setRefreshing] = useState(false);
   // 状态管理
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1127,7 +1128,7 @@ export default function UserPage() {
               </Button>
               <Button size="sm" variant="bordered" onPress={() => handleOpenCleanup('users')} startContent={<DeleteOutlined />}>清理无效用户</Button>
               <Button size="sm" variant="bordered" onPress={() => handleOpenCleanup('forwards')} startContent={<DeleteOutlined />}>清理无效规则</Button>
-              <RefreshButton onRefresh={async () => { await loadUsers(false); if (countRuleSearch(ruleFilters) > 0) await applyRuleSearch(ruleFilters); }} />
+              <RefreshButton refreshing={refreshing} onRefreshingChange={setRefreshing} isDisabled={loading} onRefresh={async () => { await loadUsers(false); if (countRuleSearch(ruleFilters) > 0) await applyRuleSearch(ruleFilters); }} />
             </div>
             <div className="settings-table-scroll">
             <Table
@@ -1160,10 +1161,8 @@ export default function UserPage() {
                 )}
               </TableHeader>
               <TableBody
-                items={pagedUsers}
-                isLoading={loading}
-                loadingContent={<Spinner size="sm" label="正在加载..." />}
-                emptyContent={<EmptyState />}
+                items={loading || refreshing ? [] : pagedUsers}
+                emptyContent={<EmptyState loading={loading || refreshing} />}
               >
                 {(user) => (
                   <TableRow key={user.id}>

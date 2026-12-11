@@ -654,18 +654,6 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     }
   };
 
-  // 手动刷新：不切换到整页加载状态，按钮上的图标转圈直到数据返回；至少转满一圈，避免请求太快看不到反馈
-  const handleRefresh = async () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    const minSpin = new Promise(resolve => setTimeout(resolve, 700));
-    try {
-      await Promise.all([loadData(false), minSpin]);
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
   // 加载所有数据
   const loadData = async (lod = true) => {
     setLoading(lod);
@@ -1942,19 +1930,6 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     }
   };
 
-  if (loading) {
-    return (
-      
-        <div className="flex items-center justify-center h-64">
-          <div className="flex items-center gap-3">
-            <Spinner size="sm" />
-            <span className="text-default-600">正在加载...</span>
-          </div>
-        </div>
-      
-    );
-  }
-
   const myForwards = getSortedForwards();
   const displayForwards = getDisplayForwards();
   const myForwardsAll = forwards.filter(f => f.userId === scopeUserId);
@@ -1975,7 +1950,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
               {isImpersonating ? `用户转发规则${impersonateUserName ? ` ${impersonateUserName}` : ''} (UID=${impersonateUserId})` : '我的转发规则'}
             </h1>
             <Button size="sm" variant="bordered" startContent={<IconSearch />} onPress={() => setSearchModalOpen(true)}>{activeSearchCount > 0 ? `搜索规则（${activeSearchCount}）` : '搜索规则'}</Button>
-            <RefreshButton refreshing={refreshing} isDisabled={loading} onRefresh={handleRefresh} />
+            <RefreshButton refreshing={refreshing} onRefreshingChange={setRefreshing} isDisabled={loading} onRefresh={() => loadData(false)} />
             <Button size="sm" variant="bordered" startContent={<IconStats />} onPress={openStats}>统计数据</Button>
           </div>
           <div className="flex items-center gap-2">
@@ -2107,7 +2082,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                     </TableColumn>
                     <TableColumn key="actions">操作</TableColumn>
                   </TableHeader>
-                  <TableBody items={displayForwards} emptyContent={<EmptyState />}>
+                  <TableBody items={loading || refreshing ? [] : displayForwards} emptyContent={<EmptyState loading={loading || refreshing} />}>
                     {(forward) => {
                       const statusDisplay = getStatusDisplay(getRuleStatusKey(forward));
                       const strategyDisplay = getStrategyDisplay(forward.strategy, forward.weights);

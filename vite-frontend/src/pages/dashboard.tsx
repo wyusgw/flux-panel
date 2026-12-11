@@ -528,20 +528,6 @@ export default function DashboardPage() {
     return inFlow + outFlow;
   };
 
-      if (loading) {
-      return (
-        
-          <div className="px-3 lg:px-6 flex-grow pt-2 lg:pt-4">
-            <div className="flex items-center justify-center h-64">
-              <div className="flex items-center gap-3">
-                <div className="animate-spin h-5 w-5 border-2 border-gray-200 dark:border-gray-700 border-t-gray-600 dark:border-t-gray-300 rounded-full"></div>
-                <span className="text-default-600">正在加载数据...</span>
-              </div>
-            </div>
-          </div>
-        
-      );
-    }
 
       return (
 
@@ -677,8 +663,8 @@ export default function DashboardPage() {
              </div>
            </CardHeader>
            <CardBody className="pt-0">
-             {statisticsFlows.length === 0 ? (
-               <EmptyState />
+             {loading || statisticsFlows.length === 0 ? (
+               <EmptyState loading={loading} />
              ) : (
                <div className="space-y-4">
 
@@ -751,8 +737,8 @@ export default function DashboardPage() {
              </div>
            </CardHeader>
            <CardBody className="pt-0">
-            {userTunnels.length === 0 ? (
-              <EmptyState />
+            {loading || userTunnels.length === 0 ? (
+              <EmptyState loading={loading} />
             ) : (
                              <div className="space-y-3">
                  {userTunnels.map((tunnel) => {
@@ -825,8 +811,8 @@ export default function DashboardPage() {
              </div>
            </CardHeader>
            <CardBody className="pt-0">
-            {groupedForwards().length === 0 ? (
-              <EmptyState />
+            {loading || groupedForwards().length === 0 ? (
+              <EmptyState loading={loading} />
             ) : (
                              <div className="space-y-4">
                  {groupedForwards().map((group) => (

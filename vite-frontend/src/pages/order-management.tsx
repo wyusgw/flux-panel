@@ -17,7 +17,6 @@ import {
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Dropdown, DropdownTrigger, DropdownMenu, DropdownItem } from "@/components/dropdown";
 import { Chip } from "@heroui/chip";
-import { Spinner } from "@heroui/spinner";
 import toast from 'react-hot-toast';
 import { useOrderTableFilters } from "@/components/order-table-filters";
 import { HEADER_COLUMN_CLASS, HEADER_TABLE_CLASS_NAMES } from "@/components/table-header-filter";
@@ -90,6 +89,7 @@ const IconDelete = () => (
 );
 
 export default function OrderManagementPage() {
+  const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [users, setUsers] = useState<UserOption[]>([]);
@@ -246,17 +246,6 @@ export default function OrderManagementPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="flex items-center gap-3">
-          <Spinner size="sm" />
-          <span className="text-default-600">正在加载...</span>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
       <Card className="management-table-card max-w-[1600px] mx-auto">
@@ -267,7 +256,7 @@ export default function OrderManagementPage() {
           <div className="flex flex-wrap items-center gap-3.5">
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={openManualModal}>手动记账</Button>
             <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} isDisabled={selectedIds.length === 0} onPress={() => openDeleteModal(selectedIds)}>删除选中{selectedIds.length > 0 ? `（${selectedIds.length}）` : ''}</Button>
-            <RefreshButton onRefresh={() => loadOrders(false)} />
+            <RefreshButton refreshing={refreshing} onRefreshingChange={setRefreshing} isDisabled={loading} onRefresh={() => loadOrders(false)} />
           </div>
           <div>
           <div className="settings-table-scroll border-b border-default-100">
@@ -290,7 +279,7 @@ export default function OrderManagementPage() {
                 <TableColumn className={HEADER_COLUMN_CLASS}>{headers.status}</TableColumn>
                 <TableColumn align="end">操作</TableColumn>
               </TableHeader>
-              <TableBody items={pagedOrders} emptyContent={<EmptyState />}>
+              <TableBody items={loading || refreshing ? [] : pagedOrders} emptyContent={<EmptyState loading={loading || refreshing} />}>
                 {(order: OrderItem) => {
                   const status = getStatusDisplay(order.orderStatus);
                   return (

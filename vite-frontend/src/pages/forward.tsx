@@ -1776,7 +1776,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     return sorted.slice((safePage - 1) * pageSize, safePage * pageSize);
   };
 
-  // 手动排序：拖动规则名前的把手调整顺序，按排序值（inx）保存。点了表头排序时按表头排，不能拖动
+  // 手动排序：拖动排序列的把手调整顺序，按排序值（inx）保存。点了表头排序时按表头排，不能拖动
   const canDragSort = !sortDescriptor?.column;
   const handleForwardRowDrop = async (draggedId: number, targetId: number) => {
     if (!canDragSort || draggedId === targetId) return;
@@ -2039,6 +2039,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                   classNames={{ base: "w-full", table: "w-full management-table-selectable forward-table", th: "management-table-heading", td: "management-table-cell", sortIcon: "hidden" }}
                 >
                   <TableHeader>
+                    <TableColumn key="reorder" className="w-16">排序</TableColumn>
                     <TableColumn key="id" allowsSorting><SortableHeader label="ID" columnKey="id" sort={sortDescriptor} /></TableColumn>
                     <TableColumn key="name" allowsSorting><SortableHeader label="规则名" columnKey="name" sort={sortDescriptor} /></TableColumn>
                     <TableColumn key="in" allowsSorting><SortableHeader label="入口" columnKey="in" sort={sortDescriptor} /></TableColumn>
@@ -2089,15 +2090,11 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                       const outGroup = findDeviceGroup(forward.outDeviceGroupId);
                       return (
                         <TableRow key={forward.id}>
-                          <TableCell className="whitespace-nowrap tabular-nums">#{forward.id}</TableCell>
                           <TableCell>
-                            <span className="inline-flex items-center gap-1.5 text-sm text-foreground whitespace-nowrap">
-                              {canDragSort && (
-                                <RowReorderHandle id={forward.id} name={forward.name} />
-                              )}
-                              {forward.name}
-                            </span>
+                            {canDragSort && <RowReorderHandle id={forward.id} name={forward.name} />}
                           </TableCell>
+                          <TableCell className="whitespace-nowrap tabular-nums">#{forward.id}</TableCell>
+                          <TableCell className="whitespace-nowrap text-sm text-foreground">{forward.name}</TableCell>
                           <TableCell>
                             {/* 第一行：入口名称 + 设备状态、倍率标签；第二行：完整入口地址（地址:端口），多个地址时可点开列表 */}
                             <div className="space-y-1.5">

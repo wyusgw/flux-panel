@@ -452,6 +452,34 @@ html:not(.theme-transparent) .auth-card [data-slot="input-wrapper"] {
   background: #3563d9;
   font-size: 14px;
 }
+.auth-card[aria-busy="true"] {
+  --login-disabled-bg: #f5f5f5;
+  --login-disabled-border: #d9d9d9;
+  --login-disabled-text: #888;
+}
+.dark .auth-card[aria-busy="true"] {
+  --login-disabled-bg: #2a2a2a;
+  --login-disabled-border: #424242;
+  --login-disabled-text: #888;
+}
+.auth-card[aria-busy="true"] [data-disabled="true"] { opacity: 1; }
+.auth-card[aria-busy="true"] [data-slot="input-wrapper"],
+.auth-card[aria-busy="true"] .auth-submit {
+  --field-surface: var(--login-disabled-bg);
+  background: var(--field-surface);
+  border: 1px solid var(--login-disabled-border);
+  color: var(--login-disabled-text);
+  outline: none;
+}
+.auth-card[aria-busy="true"] [data-slot="input"],
+.auth-card[aria-busy="true"] [data-slot="inner-wrapper"] :is(svg, button) {
+  color: var(--login-disabled-text);
+  -webkit-text-fill-color: currentColor;
+}
+.auth-card[aria-busy="true"] .auth-submit {
+  transition: none;
+  box-shadow: 0 0 0 5px rgb(53 99 217 / 12%);
+}
 .auth-link {
   color: #3563d9;
 }

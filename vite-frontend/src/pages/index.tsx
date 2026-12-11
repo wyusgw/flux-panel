@@ -213,7 +213,7 @@ export default function IndexPage() {
   };
 
   const handleLogin = async () => {
-    if (!validateForm()) return;
+    if (loading || !validateForm()) return;
 
     setLoading(true);
 
@@ -267,7 +267,7 @@ export default function IndexPage() {
     <DefaultLayout>
       <section className="flex flex-col items-center gap-4 pt-6 pb-20 sm:pt-[90px]">
         <div className="w-full max-w-[400px] px-4 sm:px-0">
-          <Card className="auth-card w-full">
+          <Card className="auth-card w-full" aria-busy={loading}>
             <CardHeader className="px-6 py-4">
               <h1 className="text-base font-bold text-foreground">登录</h1>
             </CardHeader>
@@ -304,6 +304,7 @@ export default function IndexPage() {
                       type="button"
                       className="text-gray-400 dark:text-gray-300 hover:text-gray-600 dark:hover:text-white focus:outline-none"
                       onClick={() => setShowPassword(prev => !prev)}
+                      disabled={loading}
                       tabIndex={-1}
                     >
                       {showPassword ? <EyeIcon className="w-4 h-4" /> : <EyeOffIcon className="w-4 h-4" />}
@@ -317,10 +318,10 @@ export default function IndexPage() {
                     color="primary"
                     className="auth-submit"
                     onClick={handleLogin}
-                    isLoading={loading}
-                    disabled={loading}
+                    isDisabled={loading}
+                    aria-label={loading ? "正在登录" : undefined}
                   >
-                    {loading ? (showCaptcha ? "验证中..." : "登录中...") : "登 录"}
+                    登 录
                   </Button>
 
                   {allowRegister && (

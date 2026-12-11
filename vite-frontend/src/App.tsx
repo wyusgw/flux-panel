@@ -1,7 +1,8 @@
+import { ErrorNotice } from '@/components/error-notice';
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { canAccessPath, MenuPermissionContext, useMenuPermissions, useServerMenuPermissions } from "@/utils/menu-permissions";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import { getToken, isLoggedIn } from "@/utils/auth";
 
@@ -72,29 +73,11 @@ const useH5Mode = () => {
   return isH5;
 };
 
-// 原生模态框也会阻止页面挂在 body 上的弹窗接收鼠标和键盘输入。
-function PermissionErrorDialog() {
-  const navigate = useNavigate();
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
-  return (
-    <dialog ref={ref} aria-label="权限验证失败" onCancel={event => event.preventDefault()}
-      className="m-auto rounded-lg bg-content1 p-5 text-foreground backdrop:bg-background">
-      <p className="text-sm">暂时无法确认访问权限。</p>
-      <button type="button" className="permission-return mt-3 text-sm text-primary focus:outline-none focus-visible:underline" onClick={() => navigate('/dashboard', { replace: true })}>返回主页</button>
-    </dialog>
-  );
-}
-
 // 简化的路由保护组件 - 使用 React Router 导航避免循环
 const ProtectedRoute = ({ children, skipLayout = false }: { children: React.ReactNode, skipLayout?: boolean }) => {
   const authenticated = isLoggedIn();
   const { pathname } = useLocation();
-  const { loaded, interrupted, permissions } = useMenuPermissions();
+  const { loaded, interrupted, permissions, errorDetail } = useMenuPermissions();
   const permissionsLoaded = loaded || canAccessPath(pathname, []);
   const preserveDraft = interrupted && !permissionsLoaded;
   const pageAllowed = canAccessPath(pathname, permissions);
@@ -122,7 +105,8 @@ const ProtectedRoute = ({ children, skipLayout = false }: { children: React.Reac
   return (
     <>
       {skipLayout ? content : <Layout><Suspense fallback={null}>{content}</Suspense></Layout>}
-      {preserveDraft && <PermissionErrorDialog />}
+      {preserveDraft && <ErrorNotice message="暂时无法确认访问权限。" detail={errorDetail}
+        actionLabel="返回主页" onAction={() => navigate('/dashboard', { replace: true })} />}
     </>
   );
 };

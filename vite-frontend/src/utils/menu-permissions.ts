@@ -51,6 +51,7 @@ export const canAccessPath = (path: string, permissions: string[] | null): boole
 interface PermissionState {
   loaded: boolean;
   interrupted: boolean;
+  errorDetail?: string;
   permissions: string[] | null;
 }
 
@@ -86,20 +87,24 @@ export function useServerMenuPermissions(): PermissionState {
       window.clearTimeout(timer);
       inFlight = true;
       let state = pending;
+      let errorDetail: string | undefined;
       try {
         const res = await getMyMenuPermissions();
         const permissions: unknown = res.data?.permissions;
         if (res.code === 0 && (permissions === null ||
             (Array.isArray(permissions) && permissions.every(code => typeof code === 'string')))) {
           state = { loaded: true, interrupted: false, permissions };
+        } else {
+          errorDetail = res.code === 0 ? '服务端返回的权限列表格式无效。'
+            : res.msg || `获取菜单权限失败（错误码 ${res.code}）`;
         }
-      } catch {
-        // 查询失败时收起受限内容，稍后重新校验。
+      } catch (error) {
+        errorDetail = error instanceof Error ? error.message : typeof error === 'string' ? error : '权限请求失败。';
       } finally {
         inFlight = false;
         if (active && getToken() === token) {
           if (state.loaded) previouslyAllowed = canAccessPath(location.pathname, state.permissions);
-          else if (previouslyAllowed) state = { ...pending, interrupted: true };
+          else if (previouslyAllowed) state = { ...pending, interrupted: true, errorDetail };
           setSnapshot({ visit, state });
           timer = window.setTimeout(refresh, state.loaded ? 30000 : 5000);
         }

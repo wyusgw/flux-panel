@@ -67,6 +67,12 @@ export default function AdminLayout({
       icon: navIcons['/forward']
     },
     {
+      path: '/single-tunnel',
+      label: '单端隧道',
+      hidden: !singleTunnelEnabled,
+      icon: navIcons['/single-tunnel']
+    },
+    {
       path: '/shop',
       label: '商城',
       icon: navIcons['/shop']
@@ -75,12 +81,6 @@ export default function AdminLayout({
       path: '/orders',
       label: '我的订单',
       icon: navIcons['/orders']
-    },
-    {
-      path: '/single-tunnel',
-      label: '单端隧道',
-      hidden: !singleTunnelEnabled,
-      icon: navIcons['/single-tunnel']
     },
     {
       path: '/looking-glass',

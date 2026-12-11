@@ -170,6 +170,14 @@ html, body {
   min-height: 112px;
 }
 
+.dashboard-home :is(button, a, [role="button"]) {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.dashboard-home :is(button, a, [role="button"]):is(:hover, :active, :focus):not(:focus-visible) {
+  outline: none;
+}
+
 .dark .dashboard-home .dashboard-action {
   border-color: #3a3d43;
   color: #d8dadd;
@@ -937,7 +945,7 @@ html.dark:not(.theme-transparent) .hover-dropdown-content { background-color: #1
       outline: 1px solid hsl(var(--heroui-primary));
       outline-offset: -1px;
     }
-    button:is(.border-medium, .border, .rail-btn, .dock-btn, .bg-transparent):hover,
+    button:is(.border-medium, .border, .rail-btn, .dock-btn, .bg-transparent):not(:where(.dashboard-home *)):hover,
     .management-page td.management-table-cell button.px-0:hover {
       border-color: hsl(var(--heroui-primary)) !important;
       color: hsl(var(--heroui-primary)) !important;

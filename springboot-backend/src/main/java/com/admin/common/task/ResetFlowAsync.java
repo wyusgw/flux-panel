@@ -132,8 +132,9 @@ public class ResetFlowAsync {
     }
 
     public void user() {
-        List<User> expiredUsers = userService.list(new QueryWrapper<User>()
-                .ne("role_id", 0).eq("status", 1).le("exp_time", System.currentTimeMillis()));
+        List<User> expiredUsers = userService.list(new QueryWrapper<User>().select("id", "exp_time")
+                .ne("role_id", 0).eq("status", 1).le("exp_time", System.currentTimeMillis())
+                .inSql("id", "SELECT user_id FROM `forward` WHERE status <> 0"));
         for (User user : expiredUsers) {
             pauseExpired(user.getId(), user.getExpTime(), false);
         }

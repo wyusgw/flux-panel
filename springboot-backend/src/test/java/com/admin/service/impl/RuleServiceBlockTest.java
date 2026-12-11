@@ -99,7 +99,7 @@ class RuleServiceBlockTest {
 
     /** 走真实的创建流程：账号没到期，隧道授权到期了（状态还没被 0 点的任务改掉）也要拦住 */
     @Test
-    void expiredTunnelGrantBlocksRuleCreation() {
+    void creationChecksAccountExpiryAndTunnelGrantExpiry() {
         org.springframework.test.util.ReflectionTestUtils.setField(com.admin.common.utils.JwtUtil.class, "SECRET_KEY", "test-secret");
         long now = System.currentTimeMillis();
         User owner = user(1L, 100L, 0L, 0L, now + 86400000L);
@@ -143,6 +143,16 @@ class RuleServiceBlockTest {
 
             assertEquals(403, result.getCode());
             assertEquals("隧道权限已到期", result.getMsg());
+
+            owner.setExpTime(now);
+            assertEquals("当前账号已到期", service.checkCreateAccess(null).getMsg());
+            assertEquals("当前账号已到期", service.createForward(dto).getMsg());
+
+            owner.setStatus(0);
+            owner.setDisableReason(User.DISABLE_REASON_EXPIRED);
+            assertEquals("当前账号已到期", service.createForward(dto).getMsg());
+            owner.setDisableReason(User.DISABLE_REASON_MANUAL);
+            assertEquals("用户已被禁用", service.createForward(dto).getMsg());
         } finally {
             org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
         }

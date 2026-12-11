@@ -962,7 +962,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         if (currentUser.getRoleId() != ADMIN_ROLE_ID) {
             User user = userService.getById(currentUser.getUserId());
             if (user == null) return R.err("用户不存在");
-            if (user.getStatus() == 0) return R.err("用户已到期或被禁用");
             // 更新会下发配置，先确认当前账号可以使用转发服务。
             String blockReason = currentRuleServiceBlockReason(user);
             if (blockReason != null) {
@@ -996,8 +995,9 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             if (adminBlockReason != null) {
                 return R.err(RULE_SERVICE_BLOCKED_CODE, adminBlockReason);
             }
-        } else if (currentUser.getRoleId() == ADMIN_ROLE_ID && isOwnerInactive(existForward)) {
-            return R.err(RULE_SERVICE_BLOCKED_CODE, "规则所属用户已停用、到期或没有套餐");
+        } else if (currentUser.getRoleId() == ADMIN_ROLE_ID) {
+            String reason = inactiveOwnerReason(userService.getById(existForward.getUserId()));
+            if (reason != null) return R.err(RULE_SERVICE_BLOCKED_CODE, reason);
         }
 
         // 3. 检查隧道是否存在和可用
@@ -1381,7 +1381,8 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         if (!admin) {
             User user = userService.getById(currentUser.getUserId());
             if (user == null) return R.err("用户不存在");
-            if (Objects.equals(user.getStatus(), 0)) return R.err("用户已到期或被禁用");
+            if (User.disabledByAdmin(user)) return R.err("用户已被禁用");
+            if (resume && User.disabledByExpiry(user)) return R.err(RULE_SERVICE_BLOCKED_CODE, "当前账号已到期");
         }
 
         Forward forward = validateForwardExists(id, currentUser);
@@ -1432,10 +1433,12 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             if (reason != null) {
                 return R.err(RULE_SERVICE_BLOCKED_CODE, reason);
             }
-        } else if (isOwnerInactive(owner)) {
-            return R.err(RULE_SERVICE_BLOCKED_CODE, "规则所属用户已停用、到期或没有套餐");
-        } else if (owner != null && owner.hasExhaustedTraffic()) {
-            return R.err(RULE_SERVICE_BLOCKED_CODE, "规则所属用户流量已用完");
+        } else {
+            String reason = inactiveOwnerReason(owner);
+            if (reason != null) return R.err(RULE_SERVICE_BLOCKED_CODE, reason);
+            if (owner != null && owner.hasExhaustedTraffic()) {
+                return R.err(RULE_SERVICE_BLOCKED_CODE, "规则所属用户流量已用完");
+            }
         }
 
         // 按当前配置恢复，避免节点直接启动暂停前的旧套餐限速。
@@ -1512,11 +1515,10 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                         userTunnelService.update(null, new UpdateWrapper<UserTunnel>().eq("id", id).set("status", 0));
                     }
                 } else {
-                    User user = userService.getOne(new QueryWrapper<User>().eq("id", id).ne("role_id", ADMIN_ROLE_ID)
+                    User user = userService.getOne(new QueryWrapper<User>().select("id").eq("id", id).ne("role_id", ADMIN_ROLE_ID)
                             .eq("status", 1).eq("exp_time", expectedExpiry).last("FOR UPDATE"));
-                    if (user != null && pauseExpiredRules(new QueryWrapper<Forward>().eq("user_id", id))) {
-                        userService.update(null, new UpdateWrapper<User>().eq("id", id).set("status", 0)
-                                .set("disable_reason", User.DISABLE_REASON_EXPIRED));
+                    if (user != null) {
+                        pauseExpiredRules(new QueryWrapper<Forward>().eq("user_id", id).ne("status", FORWARD_STATUS_PAUSED));
                     }
                 }
             });
@@ -1525,7 +1527,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
     private boolean pauseExpiredRules(QueryWrapper<Forward> query) {
         boolean saved = true;
-        for (Forward forward : this.list(query)) {
+        for (Forward forward : this.list(query.select("id"))) {
             R result = pauseForwardForPolicy(forward.getId(), null);
             if (result.getCode() != 0) {
                 saved = false;
@@ -1540,15 +1542,14 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         return tunnel == null ? unassignedDeviceTunnel(forward) : tunnel;
     }
 
-    private boolean isOwnerInactive(Forward forward) {
-        return isOwnerInactive(userService.getById(forward.getUserId()));
-    }
-
-    private boolean isOwnerInactive(User owner) {
-        return owner != null && (Objects.equals(owner.getStatus(), 0)
-                || (!Objects.equals(owner.getRoleId(), ADMIN_ROLE_ID)
-                    && (owner.getPackageId() == null || packagePlanService.getById(owner.getPackageId()) == null
-                        || (owner.getExpTime() != null && owner.getExpTime() <= System.currentTimeMillis()))));
+    private String inactiveOwnerReason(User owner) {
+        if (owner == null) return null;
+        if (User.disabledByAdmin(owner)) return "规则所属用户已被禁用";
+        if (User.disabledByExpiry(owner)) return "规则所属用户已到期";
+        if (Objects.equals(owner.getRoleId(), ADMIN_ROLE_ID)) return null;
+        if (owner.getPackageId() == null) return "规则所属用户未购买套餐";
+        if (owner.getExpTime() != null && owner.getExpTime() <= System.currentTimeMillis()) return "规则所属用户已到期";
+        return packagePlanService.getById(owner.getPackageId()) == null ? "规则所属用户套餐已不存在" : null;
     }
 
     private boolean isGrantInactive(Forward forward, UserTunnel grant) {
@@ -1559,7 +1560,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
     private boolean isForwardBlocked(Forward forward, UserTunnel grant) {
         User owner = userService.getById(forward.getUserId());
-        return isGrantInactive(forward, grant) || isOwnerInactive(owner)
+        return isGrantInactive(forward, grant) || inactiveOwnerReason(owner) != null
                 || (owner != null && owner.hasExhaustedTraffic())
                 || (forward.getTunnelId() != null && hasExhaustedGrantQuota(grant));
     }
@@ -2238,15 +2239,14 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         if (user == null) {
             return "用户不存在";
         }
+        if (User.disabledByAdmin(user)) return "用户已被禁用";
+        if (User.disabledByExpiry(user)) return "当前账号已到期";
         // 放在到期判断前面：新注册用户的到期时间就是注册时刻，没买过套餐不该提示「已到期」
         if (user.getPackageId() == null) {
             return "用户未购买套餐";
         }
         if (user.getExpTime() != null && user.getExpTime() <= now) {
             return "当前账号已到期";
-        }
-        if (Integer.valueOf(0).equals(user.getStatus())) {
-            return "用户已被禁用";
         }
         return isFlowExhausted(user) ? "用户流量已用完" : null;
     }

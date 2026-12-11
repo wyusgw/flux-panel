@@ -2,6 +2,7 @@ package com.admin.service;
 
 import com.admin.common.dto.FlowDto;
 import com.admin.common.task.ResetFlowAsync;
+import com.admin.common.lang.R;
 import com.admin.common.utils.TunnelResolver;
 import com.admin.controller.FlowController;
 import com.admin.entity.Forward;
@@ -9,10 +10,12 @@ import com.admin.entity.StatisticsFlow;
 import com.admin.entity.Tunnel;
 import com.admin.entity.User;
 import com.admin.mapper.NodeDailyRawFlowMapper;
+import com.admin.mapper.ForwardMapper;
 import com.admin.mapper.UserDailyRawFlowMapper;
 import com.admin.mapper.UserMapper;
 import com.admin.mapper.StatisticsFlowMapper;
 import com.admin.service.impl.UserServiceImpl;
+import com.admin.service.impl.ForwardServiceImpl;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
@@ -45,6 +48,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -172,6 +177,39 @@ class FlowAccountingStorageTest {
         assertTrue(history.routeAt(10L, 99L, next).rate().singleDirection());
         assertTrue(history.routeAt(10L, 199L, next).sameAttachment(next));
         assertEquals(4L, history.routeAt(10L, 200L, next).entryNodeId());
+    }
+
+    @Test
+    void accountExpiryPausesRulesWithoutBanningTheirOwner() throws Exception {
+        jdbc.execute("CREATE TABLE `user` (id bigint PRIMARY KEY, role_id int, status int, exp_time bigint, disable_reason int)");
+        jdbc.execute("CREATE TABLE `forward` (id bigint PRIMARY KEY, user_id bigint, status int)");
+        jdbc.update("INSERT INTO `user` VALUES (1, 1, 1, 1, 0), (2, 1, 1, ?, 0)", Long.MAX_VALUE);
+        jdbc.update("INSERT INTO `forward` VALUES (10, 1, 1), (11, 1, 0), (12, 2, 1)");
+
+        SqlSessionTemplate session = mappers(UserMapper.class, ForwardMapper.class);
+        UserServiceImpl users = new UserServiceImpl();
+        ReflectionTestUtils.setField(users, "baseMapper", session.getMapper(UserMapper.class));
+        ForwardServiceImpl forwards = spy(new ForwardServiceImpl());
+        ReflectionTestUtils.setField(forwards, "baseMapper", session.getMapper(ForwardMapper.class));
+        ReflectionTestUtils.setField(forwards, "userService", users);
+        ReflectionTestUtils.setField(forwards, "transactionTemplate", transactions);
+        doAnswer(call -> {
+            Long id = call.getArgument(0);
+            jdbc.update("UPDATE `forward` SET status = 0 WHERE id = ?", id);
+            return R.ok();
+        }).when(forwards).pauseForwardForPolicy(anyLong(), eq(null));
+
+        ResetFlowAsync task = new ResetFlowAsync();
+        ReflectionTestUtils.setField(task, "userService", users);
+        ReflectionTestUtils.setField(task, "forwardService", forwards);
+        task.user();
+        task.user();
+
+        assertEquals(1, jdbc.queryForObject("SELECT status FROM `user` WHERE id = 1", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT disable_reason FROM `user` WHERE id = 1", Integer.class));
+        assertEquals(List.of(0, 0, 1), jdbc.queryForList("SELECT status FROM `forward` ORDER BY id", Integer.class));
+        verify(forwards).pauseForwardForPolicy(10L, null);
+        verify(forwards, never()).pauseForwardForPolicy(11L, null);
     }
 
     @Test

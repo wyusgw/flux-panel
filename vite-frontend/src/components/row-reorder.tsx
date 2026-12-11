@@ -46,7 +46,7 @@ export function RowReorder<Id extends UniqueIdentifier>({ items, onMove, childre
 
 export function DragGripIcon() {
   return (
-    <svg className="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <svg className="size-4" viewBox="3 3 18 18" fill="currentColor" aria-hidden="true">
       <circle cx="9" cy="6" r="1.5" /><circle cx="15" cy="6" r="1.5" />
       <circle cx="9" cy="12" r="1.5" /><circle cx="15" cy="12" r="1.5" />
       <circle cx="9" cy="18" r="1.5" /><circle cx="15" cy="18" r="1.5" />

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Modal, ModalBody, ModalContent, ModalHeader } from "@/components/draggable-modal";
@@ -7,6 +7,7 @@ import { CloseOutlined } from "@/components/ant-icons";
 import { EmptyState } from "@/components/empty-state";
 import { FieldLabel } from "@/components/form-field";
 import { DeleteIcon, EditIcon } from "@/components/icons";
+import { Popconfirm } from "@/components/popconfirm";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
 interface GroupManageDrawerProps<T extends { id: number; name: string }> {
@@ -42,14 +43,15 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
 }: GroupManageDrawerProps<T>) {
   // 删除分组：弹出与其它删除确认同样样式的确认框
   const [groupToDelete, setGroupToDelete] = useState<T | null>(null);
-  const [submitConfirmOpen, setSubmitConfirmOpen] = useState(false);
+  const popoverHost = useRef<HTMLDivElement>(null);
+  const [addOpen, setAddOpen] = useState(false);
 
   return (
     <>
     <Modal
       isOpen={isOpen}
       onOpenChange={(open) => {
-        if (!open) setSubmitConfirmOpen(false);
+        if (!open) setAddOpen(false);
         onOpenChange(open);
       }}
       hideCloseButton
@@ -108,20 +110,20 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
 
               <div>
                 <FieldLabel>{editing ? '更新分组' : '新增分组'}</FieldLabel>
-                <Input
-                  aria-label="分组名称" size="sm" autoComplete="off" variant="bordered"
-                  placeholder="请输入分组名称"
-                  value={nameInput}
-                  onChange={(e) => onNameInputChange(e.target.value)}
-                />
-                <div className="mt-3 flex items-center gap-2">
-                  <Button size="sm" color="primary" isLoading={submitting} onPress={() => setSubmitConfirmOpen(true)}>
-                    {editing ? '更 新' : '添 加'}
-                  </Button>
-                  {editing && (
-                    <Button size="sm" variant="light" onPress={onCancelEdit}>
-                      取消
-                    </Button>
+                <Input aria-label="分组名称" size="sm" autoComplete="off" variant="bordered"
+                  placeholder="请输入分组名称" value={nameInput} isDisabled={submitting}
+                  onChange={(event) => onNameInputChange(event.target.value)} />
+                <div className="mt-2 flex items-center gap-2">
+                  {editing ? (
+                    <>
+                      <Button size="sm" color="primary" isLoading={submitting} onPress={onSubmit}>更 新</Button>
+                      <Button size="sm" variant="light" onPress={onCancelEdit}>取消</Button>
+                    </>
+                  ) : (
+                    <Popconfirm title="确定添加?" placement="top" portalContainer={popoverHost.current ?? undefined}
+                      isOpen={addOpen} onOpenChange={setAddOpen}
+                      trigger={<Button size="sm" color="primary" className="dialog-btn" isLoading={submitting}>添加</Button>}
+                      onConfirm={() => { setAddOpen(false); onSubmit(); }} />
                   )}
                 </div>
               </div>
@@ -130,18 +132,12 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
                 若您对项目进行了添加/删除操作，分组的项目数量可能不会及时更新。可以点击“刷新”按钮更新。
               </p>
             </ModalBody>
+            {/* 浮层留在侧栏的焦点范围内，以视口宽度定位，避免侧栏左边界将箭头推离按钮中心。 */}
+            <div ref={popoverHost} className="pointer-events-none absolute inset-y-0 right-0 w-screen [&>*]:pointer-events-auto" />
           </>
         )}
       </ModalContent>
     </Modal>
-
-    <ConfirmDialog
-      isOpen={isOpen && submitConfirmOpen}
-      onOpenChange={setSubmitConfirmOpen}
-      title={editing ? '更新分组' : '添加分组'}
-      message={editing ? '确定要更新此分组吗？' : '确定要添加此分组吗？'}
-      onConfirm={() => { setSubmitConfirmOpen(false); onSubmit(); }}
-    />
 
     <ConfirmDialog
       isOpen={groupToDelete !== null}

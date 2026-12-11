@@ -13,11 +13,12 @@ interface PopconfirmProps {
   onConfirm: () => void;
   confirmText?: string;
   loading?: boolean;
+  portalContainer?: HTMLElement;
 }
 
-export function Popconfirm({ trigger, title, children, placement = "top", isOpen, onOpenChange, onConfirm, confirmText = "确定", loading = false }: PopconfirmProps) {
+export function Popconfirm({ trigger, title, children, placement = "top", isOpen, onOpenChange, onConfirm, confirmText = "确定", loading = false, portalContainer }: PopconfirmProps) {
   return (
-    <Popover placement={placement} showArrow offset={9} radius="sm" isOpen={isOpen}
+    <Popover portalContainer={portalContainer} placement={placement} showArrow offset={9} radius="sm" isOpen={isOpen}
       classNames={{ base: "dark:before:bg-[#202020]", content: "dark:bg-[#202020]" }}
       onOpenChange={open => { if (!loading) onOpenChange(open); }} dialogProps={{ "aria-label": title }}>
       <PopoverTrigger>{trigger}</PopoverTrigger>

@@ -352,6 +352,7 @@ export default function NodeProbePage() {
   const [viewAsUser, setViewAsUser] = useState(false);
   const effectiveAdmin = admin && !viewAsUser;
   const [nodes, setNodes] = useState<Node[]>([]); const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<{ message: string; detail: string } | null>(null);
   const [roster, setRoster] = useState<Node[]>([]);
   const [groups, setGroups] = useState<DeviceGroup[]>([]);
   const [userGroups, setUserGroups] = useState<UserGroup[]>([]);
@@ -383,7 +384,13 @@ export default function NodeProbePage() {
     try {
       const [nodeResponse, userGroupResponse] = await Promise.all([getNodeList(), getUserGroupNames(), loadDeviceGroups()]);
       if (request !== nodeListRequest.current) return;
-      const visibleNodes: Node[] = nodeResponse.code === 0 ? (nodeResponse.data || []) : [];
+      if (nodeResponse.code !== 0) throw new Error(nodeResponse.msg || '节点列表请求失败');
+      if (!Array.isArray(nodeResponse.data)) {
+        setLoadError({ message: '服务端返回了无法识别的节点状态。', detail: 'Error: 节点状态不是数组' });
+        return;
+      }
+      setLoadError(null);
+      const visibleNodes: Node[] = nodeResponse.data;
       setRoster(visibleNodes);
       // 离线但还在保留期内的节点，先显示离线前最后一次上报的状态
       const now = Date.now();
@@ -406,6 +413,10 @@ export default function NodeProbePage() {
         });
       });
       if (userGroupResponse.code === 0) setUserGroups(userGroupResponse.data || []);
+    } catch (error) {
+      if (request === nodeListRequest.current) {
+        setLoadError({ message: '无法获取节点状态。', detail: String(error) });
+      }
     } finally {
       if (request === nodeListRequest.current) setLoading(false);
     }
@@ -678,7 +689,7 @@ export default function NodeProbePage() {
     }
   }, [detailNode, detailKind, groupMetaByNodeId, effectiveAdmin, probeGroups]);
 
-  if (loading) {
+  if (loading && !loadError) {
     return (
       <main className="grid min-h-[100dvh] place-items-center bg-[#141416] text-[#dedade]">
         <div role="status" className="flex items-center gap-5 text-2xl font-semibold">
@@ -691,7 +702,7 @@ export default function NodeProbePage() {
 
   return (
     <main className="probe-page min-h-screen">
-      <header className="probe-topbar app-topbar">
+      <header className="probe-topbar" {...(loadError ? { inert: '' } : {})}>
         <div className="probe-brand">
           <Button size="sm" variant="flat" color="default" onPress={() => navigate(admin ? '/admin/dashboard' : '/dashboard')} startContent={<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h4a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1h4a1 1 0 001-1V10" /></svg>}>
             返回主页
@@ -717,7 +728,7 @@ export default function NodeProbePage() {
         </div>
       </header>
 
-      <div className="probe-content">
+      <div className="probe-content" {...(loadError ? { inert: '' } : {})}>
         {probeGroups.sections.length === 0 ? (
           <div className="probe-empty">
             <EmptyState className="pb-3" text="暂无节点数据" />
@@ -732,7 +743,16 @@ export default function NodeProbePage() {
         )}
       </div>
 
-      {detailKey && detailRect && createPortal(
+      {loadError && (
+        <div className="fixed inset-0 z-50 overflow-auto bg-transparent pt-[10dvh] text-[#e5e1e6] backdrop-blur-lg">
+          <section role="alert" className="mx-auto w-[calc(100%-2rem)] rounded-lg bg-[#020202] px-4 py-7 text-center sm:w-1/2">
+            <h1 className="text-[28px] font-semibold leading-9">错误</h1>
+            <p className="mt-1 text-sm font-semibold leading-5">{loadError.message}</p>
+            <p className="mt-1 break-words text-sm font-semibold leading-5">{loadError.detail}</p>
+          </section>
+        </div>
+      )}
+      {!loadError && detailKey && detailRect && createPortal(
         <div ref={popoverRef} className="probe-node-popover open" style={{ position: 'fixed', top: detailRect.bottom + 8, left: detailRect.left, maxWidth: 'calc(100vw - 16px)' }}>
           {detailContent}
         </div>,

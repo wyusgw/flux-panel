@@ -37,26 +37,23 @@ MENU_COMMAND="/usr/local/bin/flux-node"
 download_with_fallback() {
   local output="$1" arch="$2" tag="$RELEASE_TAG" expected="" digest prefix url metadata pair
   local asset="gost-$arch" releases="https://github.com/wyusgw/flux-panel/releases"
-  local release_path="latest" checksum_path="latest/download"
+  local release_path="latest"
   local candidates=() curl_opts=(--proto '=https' --proto-redir '=https' --connect-timeout 10)
   if [[ -n "$tag" ]]; then
     release_path="tags/$tag"
-    checksum_path="download/$tag"
     if [[ "$tag" == "$PINNED_TAG" ]]; then
       case "$arch" in amd64) expected="$AMD64_SHA" ;; arm64) expected="$ARM64_SHA" ;; esac
     fi
   fi
   if [[ -z "$expected" ]]; then
-    if ! pair=$(curl "${curl_opts[@]}" -fsSL --max-time 20 "$releases/$checksum_path/$asset.sha256"); then
-      metadata=$(curl "${curl_opts[@]}" -fsSL --max-time 20 "https://api.github.com/repos/wyusgw/flux-panel/releases/$release_path") || return 1
-      pair=$(python3 -c '
+    metadata=$(curl "${curl_opts[@]}" -fsSL --max-time 20 "https://api.github.com/repos/wyusgw/flux-panel/releases/$release_path") || return 1
+    pair=$(python3 -c '
 import json, sys
 release = json.load(sys.stdin)
 digest = next(a["digest"] for a in release["assets"] if a["name"] == sys.argv[1])
 assert digest.startswith("sha256:")
 print(release["tag_name"], digest[7:])
 ' "$asset" <<< "$metadata") || return 1
-    fi
     local checksum_tag
     read -r checksum_tag expected <<< "$pair"
     [[ -z "$tag" || "$checksum_tag" == "$tag" ]] || return 1

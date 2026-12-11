@@ -42,8 +42,9 @@ configure_downloads() {
   PANEL_RELEASE_TAG=$tag
   DOCKER_COMPOSEV4_URL="$base/docker-compose-v4.yml"
   DOCKER_COMPOSEV6_URL="$base/docker-compose-v6.yml"
-  INSTALL_SQL_URL="$base/install.sql"
-  UPDATE_SQL_URL="$base/update.sql"
+  local database_base="${prefix}https://raw.githubusercontent.com/wyusgw/flux-panel/refs/tags/$tag/database"
+  INSTALL_SQL_URL="$database_base/install.sql"
+  UPDATE_SQL_URL="$database_base/update.sql"
 }
 
 download_panel_asset() {

@@ -94,12 +94,12 @@ const getExpireStatus = (expTime: number) => {
 };
 
 // 用户列表的列定义：sortable 表头可点击排序；filter 表头带漏斗筛选（text 输入搜索，options 勾选）；
-// 「显示列」里可以勾选要显示哪些列（操作列固定显示），状态默认隐藏，需要时再打开
-type UserColumn = { key: string; label: string; sortable: boolean; filter?: 'text' | 'options'; defaultHidden?: boolean };
+// 「显示列」里可以勾选要显示哪些列（操作列固定显示）
+type UserColumn = { key: string; label: string; sortable: boolean; filter?: 'text' | 'options' };
 const USER_COLUMNS: UserColumn[] = [
   { key: 'id', label: 'UID', sortable: true, filter: 'text' },
   { key: 'user', label: '用户名', sortable: true, filter: 'text' },
-  { key: 'status', label: '状态', sortable: true, defaultHidden: true },
+  { key: 'status', label: '状态', sortable: true },
   { key: 'expTime', label: '过期时间', sortable: true },
   { key: 'flow', label: '流量', sortable: true },
   { key: 'package', label: '套餐', sortable: false, filter: 'options' },
@@ -109,7 +109,7 @@ const USER_COLUMNS: UserColumn[] = [
   { key: 'remark', label: '备注', sortable: false },
   { key: 'actions', label: '操作', sortable: false },
 ];
-const USER_COLUMNS_STORAGE_KEY = 'user_table_visible_columns_v2';
+const USER_COLUMNS_STORAGE_KEY = 'user_table_visible_columns_v3';
 // 筛选里表示「没有套餐 / 没有用户组」的选项值
 const FILTER_NONE = 'none';
 
@@ -127,14 +127,12 @@ const STATUS_TEXT_CLASS: Record<string, string> = {
   danger: 'text-danger-600'
 };
 
-// 获取用户状态（根据status字段）
-const getUserStatus = (user: User) => {
-  if (user.status === 1) {
-    return { color: 'success' as const, text: '正常' };
-  } else {
-    return { color: 'danger' as const, text: '禁用' };
-  }
-};
+// 旧版会把到期账号写成 status=0、disableReason=2，管理员封禁才点亮封禁开关。
+const isUserBanned = (user: User) => user.status === 0 && user.disableReason !== 2;
+
+const getUserStatus = (user: User) => isUserBanned(user)
+  ? { color: 'danger', text: '封禁' }
+  : { color: 'success', text: '正常' };
 
 const calculateUserTotalUsedFlow = (user: User): number => {
   return (user.inFlow || 0) + (user.outFlow || 0);
@@ -185,10 +183,12 @@ export default function UserPage() {
   const [optionFilters, setOptionFilters] = useState<Record<string, string[]>>({ package: [], group: [] });
   const [visibleColumnKeys, setVisibleColumnKeys] = useState<string[]>(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(USER_COLUMNS_STORAGE_KEY) || 'null');
+      const current = localStorage.getItem(USER_COLUMNS_STORAGE_KEY);
+      const saved = JSON.parse(current ?? localStorage.getItem('user_table_visible_columns_v2') ?? 'null');
+      if (Array.isArray(saved) && current === null && !saved.includes('status')) saved.push('status');
       if (Array.isArray(saved)) return saved.filter((k: string) => USER_COLUMNS.some(c => c.key === k));
     } catch { /* 读取失败时使用默认列 */ }
-    return USER_COLUMNS.filter(c => !c.defaultHidden).map(c => c.key);
+    return USER_COLUMNS.map(c => c.key);
   });
 
   // 用户表单相关状态
@@ -446,7 +446,7 @@ export default function UserPage() {
       name: user.name,
       user: user.user,
       pwd: '',
-      status: user.status,
+      status: isUserBanned(user) ? 0 : 1,
       flow: user.flow,
       num: user.num,
       expTime: user.expTime ? new Date(user.expTime) : null,
@@ -840,7 +840,7 @@ export default function UserPage() {
     const valueOf = (u: User): string | number => {
       switch (sortDescriptor?.column) {
         case 'user': return (u.name || u.user || '').toLowerCase();
-        case 'status': return u.status;
+        case 'status': return getUserStatus(u).text;
         case 'expTime': return u.expTime || Number.MAX_SAFE_INTEGER; // 永久排在最后
         case 'flow': return calculateUserTotalUsedFlow(u);
         case 'package': return packageNameOf(u.packageId) || '';
@@ -926,7 +926,6 @@ export default function UserPage() {
               {user.name || user.user}
               {user.demoMode === 1 && <span className="ml-1.5 text-xs font-normal text-warning-600">演示</span>}
               {user.roleId === 0 && user.demoMode !== 1 && <span className="ml-1.5 text-xs font-normal text-primary">管理员</span>}
-              {user.status === 0 && <span className="ml-1.5 text-xs font-normal text-danger">{user.disableReason === 2 ? '到期停用' : '封禁'}</span>}
             </p>
             {user.name && <p className="mt-0.5 text-xs text-default-500">@{user.user}</p>}
           </div>

@@ -85,7 +85,7 @@ function PermissionErrorDialog() {
     <dialog ref={ref} aria-label="权限验证失败" onCancel={event => event.preventDefault()}
       className="m-auto rounded-lg bg-content1 p-5 text-foreground backdrop:bg-background">
       <p className="text-sm">暂时无法确认访问权限。</p>
-      <button type="button" className="mt-3 text-sm text-primary focus:outline-none focus-visible:underline" onClick={() => navigate('/dashboard', { replace: true })}>返回主页</button>
+      <button type="button" className="permission-return mt-3 text-sm text-primary focus:outline-none focus-visible:underline" onClick={() => navigate('/dashboard', { replace: true })}>返回主页</button>
     </dialog>
   );
 }

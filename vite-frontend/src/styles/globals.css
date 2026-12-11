@@ -949,7 +949,7 @@ html.dark:not(.theme-transparent) .hover-dropdown-content { background-color: #1
   button:disabled { pointer-events: auto; cursor: not-allowed; }
 
   @layer utilities {
-    button:not([data-slot="trigger"], .theme-toggle):hover,
+    button:not([data-slot="trigger"], .theme-toggle, .permission-return):hover,
     [role="button"]:not(button):hover {
       outline: 1px solid hsl(var(--heroui-primary));
       outline-offset: -1px;

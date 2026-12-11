@@ -90,12 +90,12 @@ function isBracketedIpv6Target(address: string): boolean {
 }
 
 // 右侧浮动工具列上的一个图示按钮：图示 + 文字标签
-const RailButton = ({ icon, label, onPress, disabled, danger }: { icon: React.ReactNode; label: string; onPress: () => void; disabled?: boolean; danger?: boolean }) => (
+const RailButton = ({ icon, label, onPress, disabled }: { icon: React.ReactNode; label: string; onPress: () => void; disabled?: boolean }) => (
   <button
     type="button"
     disabled={disabled}
     onClick={onPress}
-    className={`rail-btn ${danger ? 'rail-btn-danger' : ''}`}
+    className="rail-btn"
   >
     {icon}
     <span>{label}</span>
@@ -2226,7 +2226,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                 <RailButton icon={<IconFlow />} label="流量" onPress={handleBatchClearFlow} disabled={selectedIds.length === 0} />
                 <RailButton icon={<IconPause />} label="暂停" onPress={() => handleBatchServiceChange(false)} disabled={batchActionsDisabled} />
                 <RailButton icon={<IconPlay />} label="启动" onPress={() => handleBatchServiceChange(true)} disabled={batchActionsDisabled} />
-                <RailButton icon={<IconDelete />} label="删除" onPress={handleBatchDelete} disabled={batchActionsDisabled} danger />
+                <RailButton icon={<IconDelete />} label="删除" onPress={handleBatchDelete} disabled={batchActionsDisabled} />
               </div>
             </Collapse>
           </div>

@@ -59,7 +59,7 @@ export const ThemeSwitch = ({ className }: { className?: string }) => {
     <button
       type="button"
       onClick={toggleTheme}
-      className={`p-1.5 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-200 dark:hover:text-gray-200 transition-colors outline-none focus:outline-none focus-visible:outline-none active:bg-transparent [-webkit-tap-highlight-color:transparent] ${className || ''}`}
+      className={`theme-toggle p-1.5 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-200 dark:hover:text-gray-200 transition-colors active:bg-transparent ${className || ''}`}
       title={isDark ? '切换到浅色模式' : '切换到深色模式'}
       aria-label="切换主题"
     >

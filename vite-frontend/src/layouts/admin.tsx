@@ -293,35 +293,19 @@ export default function AdminLayout({
         />
       )}
 
-      {/* 左侧菜单栏：桌面端是与顶栏、窗口边缘留出间距的圆角悬浮卡片；扁平列表，线条图标 + 常规字重，没有分隔线；「管理」是可折叠的分组标题，展开后子项缩进并带浅底色 */}
-      <aside className={`
-        ${isMobile ? 'fixed' : 'relative'} 
-        ${isMobile && !mobileMenuVisible ? '-translate-x-full' : 'translate-x-0'}
-        ${isMobile ? 'w-64' : 'w-[200px] mt-3 ml-3 rounded-t-lg overflow-hidden border border-b-0 border-gray-200 dark:border-[#171717]'} 
-        bg-white dark:bg-[#171717]
-        shadow-none
-        z-50 
-        transition-transform duration-300 ease-in-out
-        flex flex-col shrink-0
-        ${isMobile ? 'h-screen' : ''}
-        ${isMobile ? 'top-0 left-0' : ''}
-      `}>
-        <nav className="flex-1 min-h-0 py-0.5 overflow-y-auto hide-scrollbar">
-          <ul>
+      <aside className={`z-50 flex flex-col shrink-0 bg-white dark:bg-[#141414] ${isMobile
+        ? `fixed top-0 left-0 h-screen w-64 transition-transform duration-300 ${mobileMenuVisible ? 'translate-x-0' : '-translate-x-full'}`
+        : 'relative w-[200px] mt-3 ml-3'}`}>
+        <nav aria-label="主导航" className="flex-1 min-h-0 overflow-y-auto hide-scrollbar p-1">
+          <ul className="grid gap-1">
             {primaryMenuItems.map((item) => {
               const isActive = location.pathname === item.path;
               return (
                 <li key={item.path}>
                   <button
                     onClick={() => handleMenuClick(item.path)}
-                    className={`
-                      w-full flex items-center gap-3 px-6 text-left text-sm
-                      transition-colors duration-200 h-11
-                      ${isActive
-                        ? 'bg-primary-100 dark:bg-primary-500/15 text-primary-600 dark:text-primary-300'
-                        : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/[0.04]'
-                      }
-                    `}
+                    aria-current={isActive ? 'page' : undefined}
+                    className="panel-nav-item ps-6"
                   >
                     <span className="flex-shrink-0">{item.icon}</span>
                     <span>{item.label}</span>
@@ -336,23 +320,22 @@ export default function AdminLayout({
                   type="button"
                   onClick={() => setManagementMenuOpen(open => !open)}
                   aria-expanded={managementMenuOpen}
-                  className="w-full flex items-center justify-between gap-3 px-6 h-11 text-left text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/[0.04] transition-colors"
+                  className="panel-nav-item ps-6 justify-between"
                 >
                   <span>管理</span>
                   <DownOutlined className="w-2.5 h-2.5" />
                 </button>
 
                 <div className={`nav-collapse${managementMenuOpen ? ' is-open' : ''}`}>
-                  <ul className="bg-gray-50/70 dark:bg-[#141414]">
+                  <ul className="grid gap-1">
                     {managementMenuItems.map((item) => {
                       const isActive = location.pathname === item.path;
                       return (
                         <li key={item.path}>
                           <button
                             onClick={() => handleMenuClick(item.path)}
-                            className={`w-full flex items-center gap-3 pl-10 pr-6 h-11 text-left text-sm transition-colors duration-200 ${isActive
-                              ? 'bg-primary-100 dark:bg-primary-500/15 text-primary-600 dark:text-primary-300'
-                              : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/[0.04]'}`}
+                            aria-current={isActive ? 'page' : undefined}
+                            className="panel-nav-item ps-10"
                           >
                             <span className="flex-shrink-0">{item.icon}</span>
                             <span>{item.label}</span>

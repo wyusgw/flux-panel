@@ -242,6 +242,35 @@ html.theme-transparent .home-accordion {
   }
 }
 
+.panel-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding-inline-end: 16px;
+  border-radius: 8px;
+  text-align: start;
+  font-size: 14px;
+  font-weight: 500;
+  color: hsl(var(--heroui-foreground));
+  -webkit-tap-highlight-color: transparent;
+}
+.panel-nav-item[aria-current="page"] {
+  background: #e6f4ff;
+  color: #1677ff;
+}
+.dark .panel-nav-item[aria-current="page"] {
+  background: #111b2c;
+  color: #1677ff;
+}
+@media (hover: hover) {
+  .panel-nav-item:hover { outline: none; }
+  .panel-nav-item:not([aria-current]):hover { background: rgb(0 0 0 / 6%); }
+  .dark .panel-nav-item:not([aria-current]):hover { background: rgb(255 255 255 / 15%); }
+}
+.panel-nav-item:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+
 /* 后台桌面端内容区：各页面根元素的内边距统一成与侧栏、顶栏等距 */
 .admin-main > * {
   padding: 12px 16px 16px 14px;
@@ -651,11 +680,6 @@ html.theme-transparent .bg-content1:not([role="dialog"]) {
   border-color: var(--surface-glass-border) !important;
   -webkit-backdrop-filter: blur(14px) saturate(1.15);
   backdrop-filter: blur(14px) saturate(1.15);
-}
-
-/* 侧栏里展开的「管理」子菜单原本有自己的纯色底，也改成半透明 */
-html.theme-transparent aside ul {
-  background: var(--surface-glass-head) !important;
 }
 
 /* 表格表头比卡片底再深/浅一点，保持层次 */

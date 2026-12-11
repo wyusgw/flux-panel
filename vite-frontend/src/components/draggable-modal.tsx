@@ -10,7 +10,7 @@ const steps: Record<string, Point> = {
   ArrowUp: { x: 0, y: -24 }, ArrowDown: { x: 0, y: 24 },
 };
 
-export function ModalHeader({ children, className = "" }: { children: ReactNode; className?: string }) {
+export function ModalHeader({ children, className = "", hideGrip = false }: { children: ReactNode; className?: string; hideGrip?: boolean }) {
   const header = useRef<HTMLElement>(null);
   const position = useRef<Point>(origin);
   const drag = useRef<{ pointerId: number; start: Point; position: Point } | null>(null);
@@ -68,7 +68,7 @@ export function ModalHeader({ children, className = "" }: { children: ReactNode;
     move({ x: initial.position.x + event.clientX - initial.start.x, y: initial.position.y + event.clientY - initial.start.y });
   }
 
-  function moveWithKeyboard(event: KeyboardEvent<HTMLButtonElement>) {
+  function moveWithKeyboard(event: KeyboardEvent<HTMLElement>) {
     const step = steps[event.key];
     if (!step && event.key !== "Home") return;
     event.preventDefault();
@@ -77,12 +77,14 @@ export function ModalHeader({ children, className = "" }: { children: ReactNode;
 
   return (
     <HeroHeader ref={header} className={`relative group/window touch-none cursor-move select-none ${className}`}
-      style={{ paddingRight: hideCloseButton ? 48 : 72 }}
+      style={hideGrip ? undefined : { paddingRight: hideCloseButton ? 48 : 72 }}
+      tabIndex={hideGrip ? 0 : undefined}
+      onKeyDown={hideGrip ? moveWithKeyboard : undefined}
       onPointerDown={startDrag} onPointerMove={moveDrag} onLostPointerCapture={() => { drag.current = null; }}>
       {children}
-      <button type="button" data-window-grip aria-label="移动窗口，使用方向键移动，Home 键复位" title="拖动窗口"
+      {!hideGrip && <button type="button" data-window-grip aria-label="移动窗口，使用方向键移动，Home 键复位" title="拖动窗口"
         className={`absolute top-1/2 -translate-y-1/2 ${hideCloseButton ? "right-4" : "right-10"} flex size-6 cursor-move items-center justify-center rounded text-default-500 [@media(hover:hover)]:opacity-0 group-hover/window:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-primary`}
-        onKeyDown={moveWithKeyboard} />
+        onKeyDown={moveWithKeyboard} />}
     </HeroHeader>
   );
 }

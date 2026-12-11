@@ -69,7 +69,7 @@ export function ErrorDialogHost() {
       <ModalContent>
         {() => (
           <>
-            <ModalHeader className="flex items-center gap-2.5 pb-2">
+            <ModalHeader hideGrip className="flex items-center gap-2.5 pb-2">
               {/* 全局样式 .toast-icon 把图标固定为 16px（且不在样式层内），这里用 ! 强制设为 24px（对照参考截图：图标约比标题文字略大） */}
               <span className="inline-flex w-6 h-6 flex-shrink-0 [&_svg]:!w-6 [&_svg]:!h-6">{current?.type === 'info' ? <ToastInfoIcon /> : <ToastErrorIcon />}</span>
               <h2 className="text-lg font-semibold break-words min-w-0">{current?.title}</h2>

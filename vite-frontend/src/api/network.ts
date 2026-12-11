@@ -1,4 +1,5 @@
 import axios, { AxiosResponse } from 'axios';
+import { matchPath } from 'react-router-dom';
 
 const baseURL = import.meta.env.VITE_API_BASE ? `${import.meta.env.VITE_API_BASE}/api/v1/` : '/api/v1/';
 axios.defaults.baseURL = baseURL;
@@ -27,8 +28,9 @@ function handleTokenExpired(requestToken: string | null) {
   window.localStorage.removeItem('role_id');
   window.localStorage.removeItem('name');
   
-  // 跳转到登录页面
-  if (window.location.pathname !== '/') {
+  // 注册是公开页面，接口鉴权失败时保留表单，让页面显示对应的提示。
+  const { pathname } = window.location;
+  if (pathname !== '/' && !matchPath('/register', pathname)) {
     window.location.href = '/';
   }
 }

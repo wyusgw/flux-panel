@@ -7,9 +7,16 @@ import { useNavigate, Link } from "react-router-dom";
 import toast from 'react-hot-toast';
 import DefaultLayout from "@/layouts/default";
 import { inviteRegistrationPolicy } from "@/utils/invite-registration";
-import { register } from "@/api";
+import { ToastErrorIcon, ToastSuccessIcon } from "@/components/toast-icons";
+import { checkUsernameAvailable, register } from "@/api";
 import { getCachedConfigSync, fetchSiteConfigs } from "@/config/site";
 import { UserIcon, LockIcon, TicketIcon, EyeIcon, EyeOffIcon } from "@/components/icons";
+
+const USERNAME_TAKEN = "用戶名已被占用";
+
+function isUsernameTakenMessage(message: string) {
+  return [USERNAME_TAKEN, '用户名已被占用', '用户名已存在', '用户名已被其他用户使用'].includes(message);
+}
 
 interface RegisterForm {
   username: string;
@@ -17,6 +24,15 @@ interface RegisterForm {
   confirmPassword: string;
   inviteCode: string;
   telegramBindCode: string;
+}
+
+function FieldStatus({ error, success }: { error?: string; success?: string }) {
+  return (
+    <span role="status" className="inline-flex shrink-0">
+      {error ? <ToastErrorIcon /> : success ? <ToastSuccessIcon /> : null}
+      <span className="sr-only">{error || success}</span>
+    </span>
+  );
 }
 
 export default function RegisterPage() {
@@ -48,13 +64,42 @@ export default function RegisterPage() {
     }).catch(() => {});
   }, []);
 
+  const username = form.username.trim();
+  const [checked, setChecked] = useState<{ name: string; available?: boolean } | null>(null);
+  const validLength = username.length >= 3 && username.length <= 50;
+  const result = checked?.name === username ? checked : null;
+  const nameError = errors.username || (username && !validLength ? '用户名长度需在3-50位之间' : '') ||
+    (result?.available === false ? USERNAME_TAKEN : '');
+  const mismatch = !!form.confirmPassword && form.confirmPassword !== form.password;
+  const confirmError = mismatch ? '两次密码输入不一致' : (!form.confirmPassword ? errors.confirmPassword : undefined);
+
+  useEffect(() => {
+    setChecked(null);
+    if (!validLength) return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      const response = await checkUsernameAvailable(username);
+      if (!active) return;
+      const available = response.code === 0 && typeof response.data === 'boolean'
+        ? response.data
+        : isUsernameTakenMessage(response.msg) ? false : undefined;
+      setChecked({ name: username, available });
+    }, 350);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [username, validLength]);
+
   const validateForm = (): boolean => {
     const newErrors: Partial<RegisterForm> = {};
 
     if (!form.username.trim()) {
       newErrors.username = '请输入用户名';
-    } else if (form.username.trim().length < 3) {
-      newErrors.username = '用户名长度至少3位';
+    } else if (!validLength) {
+      newErrors.username = '用户名长度需在3-50位之间';
+    } else if (result?.available === false) {
+      newErrors.username = USERNAME_TAKEN;
     }
 
     if (!form.password) {
@@ -99,6 +144,11 @@ export default function RegisterPage() {
       });
 
       if (response.code !== 0) {
+        if (isUsernameTakenMessage(response.msg)) {
+          setChecked({ name: username, available: false });
+          setErrors(prev => ({ ...prev, username: USERNAME_TAKEN }));
+          return;
+        }
         toast.error(response.msg || "注册失败");
         return;
       }
@@ -123,7 +173,7 @@ export default function RegisterPage() {
     <DefaultLayout>
       <section className="flex flex-col items-center gap-4 pt-6 pb-20 sm:pt-[90px]">
         <div className="w-full max-w-[400px] px-4 sm:px-0">
-          <Card className="auth-card w-full">
+          <Card className="auth-card register-card w-full">
             <CardHeader className="px-6 py-4">
               <h1 className="text-base font-bold text-foreground">注册</h1>
             </CardHeader>
@@ -138,13 +188,18 @@ export default function RegisterPage() {
                   onKeyDown={handleKeyPress}
                   variant="bordered"
                   isDisabled={loading}
-                  isInvalid={!!errors.username}
-                  errorMessage={errors.username}
+                  aria-label="用户名"
+                  isInvalid={!!nameError}
+                  classNames={{ errorMessage: "text-sm leading-5" }}
+                  errorMessage={nameError}
+                  description={result && result.available === undefined && !nameError ? '暂时无法检查用户名，提交时将再次验证' : undefined}
+                  endContent={<FieldStatus error={nameError} success={result?.available ? '用户名可用' : undefined} />}
                   startContent={<UserIcon className="w-4 h-4 text-gray-400 dark:text-gray-300 flex-shrink-0" />}
                 />
 
                 <Input autoComplete="off"
                   size="sm"
+                  className={nameError === USERNAME_TAKEN ? "-mt-5" : undefined}
                   placeholder="密码"
                   type={showPassword ? "text" : "password"}
                   value={form.password}
@@ -176,18 +231,22 @@ export default function RegisterPage() {
                   onKeyDown={handleKeyPress}
                   variant="bordered"
                   isDisabled={loading}
-                  isInvalid={!!errors.confirmPassword}
-                  errorMessage={errors.confirmPassword}
+                  aria-label="确认密码"
+                  isInvalid={!!confirmError}
+                  errorMessage={confirmError}
                   startContent={<LockIcon className="w-4 h-4 text-gray-400 dark:text-gray-300 flex-shrink-0" />}
                   endContent={
-                    <button
-                      type="button"
-                      className="text-gray-400 dark:text-gray-300 hover:text-gray-600 dark:hover:text-white focus:outline-none"
-                      onClick={() => setShowConfirmPassword(prev => !prev)}
-                      tabIndex={-1}
-                    >
-                      {showConfirmPassword ? <EyeIcon className="w-4 h-4" /> : <EyeOffIcon className="w-4 h-4" />}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        className="text-gray-400 dark:text-gray-300 hover:text-gray-600 dark:hover:text-white focus:outline-none"
+                        onClick={() => setShowConfirmPassword(prev => !prev)}
+                        tabIndex={-1}
+                      >
+                        {showConfirmPassword ? <EyeIcon className="w-4 h-4" /> : <EyeOffIcon className="w-4 h-4" />}
+                      </button>
+                      <FieldStatus error={confirmError} success={form.confirmPassword && !mismatch ? '两次密码一致' : undefined} />
+                    </div>
                   }
                 />
 

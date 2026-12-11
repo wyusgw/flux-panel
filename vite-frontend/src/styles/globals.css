@@ -435,6 +435,17 @@ html:not(.theme-transparent) .auth-card [data-slot="input-wrapper"] {
 .dark .auth-card [data-slot="input-wrapper"]:not(:hover):not(:focus-within) {
   border-color: #3a3a3d;
 }
+@layer utilities {
+  .register-card [data-invalid="true"] [data-slot="input-wrapper"] {
+    border-color: hsl(var(--heroui-danger)) !important;
+  }
+}
+.register-card [data-invalid="true"] [data-slot="input-wrapper"]:is(:focus-within, :hover) {
+  outline-color: hsl(var(--heroui-danger));
+}
+.register-card [data-invalid="true"] [data-slot="inner-wrapper"] > svg {
+  color: hsl(var(--heroui-danger));
+}
 .auth-submit {
   min-width: 64px;
   border-radius: 6px;

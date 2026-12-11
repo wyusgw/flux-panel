@@ -20,6 +20,7 @@ export interface LoginResponse {
 }
 
 export const login = (data: LoginData) => Network.post<LoginResponse>("/user/login", data);
+export const checkUsernameAvailable = (username: string) => Network.post<boolean>("/user/usernameAvailable", { username });
 export const register = (data: { username: string; password: string; confirmPassword: string; inviteCode?: string; telegramBindCode?: string }) => Network.post("/user/register", data);
 
 // 用户CRUD操作 - 全部使用POST请求

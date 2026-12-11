@@ -44,6 +44,16 @@ export function RowReorder<Id extends UniqueIdentifier>({ items, onMove, childre
   );
 }
 
+export function DragGripIcon() {
+  return (
+    <svg className="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="9" cy="6" r="1.5" /><circle cx="15" cy="6" r="1.5" />
+      <circle cx="9" cy="12" r="1.5" /><circle cx="15" cy="12" r="1.5" />
+      <circle cx="9" cy="18" r="1.5" /><circle cx="15" cy="18" r="1.5" />
+    </svg>
+  );
+}
+
 export function RowReorderHandle({ id, name }: { id: UniqueIdentifier; name: string }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging, isOver, activeIndex, index } = useSortable({ id });
   // HeroUI 管理表格行；按钮接收手势，整行作为放置目标。
@@ -60,6 +70,8 @@ export function RowReorderHandle({ id, name }: { id: UniqueIdentifier; name: str
       data-drop-edge={isOver && !isDragging ? (index < activeIndex ? 'top' : 'bottom') : undefined}
       onPointerDown={e => { e.stopPropagation(); listeners?.onPointerDown?.(e); }}
       onClick={e => e.stopPropagation()}
-    />
+    >
+      <DragGripIcon />
+    </button>
   );
 }

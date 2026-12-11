@@ -228,13 +228,13 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
   return (
     <div className="management-page p-3.5">
       <Card className="management-table-card w-full">
-        <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
+        <CardHeader className="min-h-14 flex-row items-center px-6 py-4 border-b border-default-100">
           <h1 className="text-base font-semibold text-foreground">{label}管理</h1>
         </CardHeader>
-        <CardBody className="p-4 space-y-3">
+        <CardBody className="gap-3.5 p-6">
           <div className="flex flex-wrap items-center gap-3.5">
-            <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加{label}</Button>
-            <Button size="sm" variant="bordered" startContent={<QuestionCircleOutlined />} onPress={() => setHelpOpen(true)}>查看说明</Button>
+            <Button size="sm" variant="bordered" className="rounded-md px-[15px] shadow-sm" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加{label}</Button>
+            <Button size="sm" variant="bordered" className="rounded-md px-[15px] shadow-sm" startContent={<QuestionCircleOutlined />} onPress={() => setHelpOpen(true)}>查看说明</Button>
             {api.batchRemove && selectedIds.length > 0 && (
               <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setBatchDeleteOpen(true)}>批量删除</Button>
             )}
@@ -245,7 +245,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
               showSelectionCheckboxes={false}
               selectedKeys={selectedKeys}
               onSelectionChange={setSelectedKeys}
-              classNames={{ base: "w-full", table: "w-full min-w-[600px] table-fixed", th: "management-table-heading", td: "management-table-cell" }}>
+              classNames={{ base: "w-full", table: "w-full min-w-[600px] table-fixed", th: "management-table-heading px-4", td: "management-table-cell px-4" }}>
               <TableHeader>
                 <TableColumn className="w-[15%]">排序</TableColumn>
                 <TableColumn className="w-[23%]">{label} ID</TableColumn>
@@ -262,8 +262,8 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
                     <TableCell>{group[countKey] ?? 0}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
-                        <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title="编辑"><EditIcon /></TipButton>
-                        <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDelete(group)} title="删除"><DeleteIcon /></TipButton>
+                        <TipButton isIconOnly size="sm" variant="bordered" className="size-8 rounded-md shadow-sm" onPress={() => handleEdit(group)} title="编辑"><EditIcon /></TipButton>
+                        <TipButton isIconOnly size="sm" variant="bordered" className="size-8 rounded-md shadow-sm" onPress={() => handleDelete(group)} title="删除"><DeleteIcon /></TipButton>
                       </div>
                     </TableCell>
                   </TableRow>

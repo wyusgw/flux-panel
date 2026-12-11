@@ -28,6 +28,8 @@ import { FieldLabel, UnitField } from '@/components/form-field';
 import { EmptyState } from "@/components/empty-state";
 import { ToastWarningIcon } from '@/components/toast-icons';
 
+const TRANSPARENT_THEME_POLICIES = ['transparent_only', 'prefer_transparent', 'prefer_classic'];
+
 type ConfigItem = {
   key: string;
   section: 'basic' | 'announcement' | 'advanced' | 'payment' | 'invitation';
@@ -36,7 +38,7 @@ type ConfigItem = {
   description?: string;
   options?: { label: string; value: string; description?: string }[];
   dependsOn?: string; // 依赖的配置项key
-  dependsValue?: string; // 依赖的配置项值
+  dependsValues?: string[]; // 依赖的配置项值
   secret?: boolean; // 密钥类输入框：以密码形式显示
   defaultValue?: string; // 没配置过（或配置值无效）时按这个值处理；下拉框会据此显示默认选中项，依赖它的项也据此判断显示
 } & (
@@ -272,7 +274,7 @@ const CONFIG_ITEMS: ConfigItem[] = [
     type: 'select',
     defaultValue: 'BUILT_IN',
     dependsOn: 'captcha_enabled',
-    dependsValue: 'true',
+    dependsValues: ['true'],
     options: [
       { label: '自带验证码', value: 'BUILT_IN', description: '面板内置，不依赖第三方服务' },
       { label: 'Google reCAPTCHA', value: 'GOOGLE', description: 'Google reCAPTCHA v2（我不是机器人），需要填写下方的站点密钥和服务端密钥' },
@@ -286,7 +288,7 @@ const CONFIG_ITEMS: ConfigItem[] = [
     description: '选择自带验证码的显示类型，不同类型有不同的安全级别',
     type: 'select',
     dependsOn: 'captcha_provider',
-    dependsValue: 'BUILT_IN',
+    dependsValues: ['BUILT_IN'],
     options: [
       { label: '随机类型', value: 'RANDOM', description: '系统随机选择验证码类型' },
       { label: '滑块验证码', value: 'SLIDER', description: '拖动滑块完成拼图验证' },
@@ -303,7 +305,7 @@ const CONFIG_ITEMS: ConfigItem[] = [
     description: '在 Google reCAPTCHA 管理后台创建 v2 复选框类型的密钥后获得，显示在登录页上。需要服务端也能访问 Google，两个密钥没填全时自动退回自带验证码',
     type: 'input',
     dependsOn: 'captcha_provider',
-    dependsValue: 'GOOGLE'
+    dependsValues: ['GOOGLE']
   },
   {
     key: 'captcha_google_secret_key',
@@ -313,7 +315,7 @@ const CONFIG_ITEMS: ConfigItem[] = [
     type: 'input',
     secret: true,
     dependsOn: 'captcha_provider',
-    dependsValue: 'GOOGLE'
+    dependsValues: ['GOOGLE']
   },
   {
     key: 'captcha_cloudflare_site_key',
@@ -323,7 +325,7 @@ const CONFIG_ITEMS: ConfigItem[] = [
     description: '在 Cloudflare 控制台的 Turnstile 里添加站点后获得，显示在登录页上。两个密钥没填全时自动退回自带验证码',
     type: 'input',
     dependsOn: 'captcha_provider',
-    dependsValue: 'CLOUDFLARE'
+    dependsValues: ['CLOUDFLARE']
   },
   {
     key: 'captcha_cloudflare_secret_key',
@@ -333,7 +335,7 @@ const CONFIG_ITEMS: ConfigItem[] = [
     type: 'input',
     secret: true,
     dependsOn: 'captcha_provider',
-    dependsValue: 'CLOUDFLARE'
+    dependsValues: ['CLOUDFLARE']
   },
   {
     key: 'user_device_group_enabled',
@@ -383,12 +385,16 @@ const CONFIG_ITEMS: ConfigItem[] = [
     key: 'transparent_theme_landscape_url',
     section: 'basic',
     label: '透明主题背景图 URL （横屏视角）',
+    dependsOn: 'theme_policy',
+    dependsValues: TRANSPARENT_THEME_POLICIES,
     type: 'input'
   },
   {
     key: 'transparent_theme_portrait_url',
     section: 'basic',
     label: '透明主题背景图 URL （竖屏视角）',
+    dependsOn: 'theme_policy',
+    dependsValues: TRANSPARENT_THEME_POLICIES,
     type: 'input'
   },
   {
@@ -677,7 +683,7 @@ export default function ConfigPage() {
     onChannelConfigClose();
   };
 
-  const showTransparentUrls = ['transparent_only', 'prefer_transparent', 'prefer_classic'].includes(configs.theme_policy);
+  const showTransparentUrls = TRANSPARENT_THEME_POLICIES.includes(configs.theme_policy);
 
   const handleSave = async (section: ConfigItem['section']) => {
     if (loading || loadFailed) return;
@@ -747,7 +753,7 @@ export default function ConfigPage() {
 
   // 检查配置项是否应该显示（依赖检查）
   const shouldShowItem = (item: ConfigItem): boolean => {
-    if (!item.dependsOn || !item.dependsValue) {
+    if (!item.dependsOn || !item.dependsValues) {
       return true;
     }
     // 依赖的配置项自己也被隐藏时（例如验证码关闭后「验证码类型」被隐藏），依赖它的项一并隐藏
@@ -755,7 +761,7 @@ export default function ConfigPage() {
     if (parent && !shouldShowItem(parent)) {
       return false;
     }
-    return (configs[item.dependsOn] || parent?.defaultValue) === item.dependsValue;
+    return item.dependsValues.includes(configs[item.dependsOn] || parent?.defaultValue || '');
   };
 
   // 渲染不同类型的配置项

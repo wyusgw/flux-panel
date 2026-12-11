@@ -1,4 +1,4 @@
-import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
+import { DragGripIcon, RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch } from "@/components/rule-search-modal";
 import { Collapse } from "@/components/collapse";
@@ -2242,7 +2242,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                 if (railDragRef.current?.pointerId === event.pointerId) railDragRef.current = null;
               }}
               onClick={event => { if (event.detail === 0) setRailExpanded(open => !open); }}
-            />
+            >
+              <DragGripIcon />
+            </button>
             <Collapse id={railPanelId} isOpen={railExpanded}>
               <div className="rail-actions">
                 <RailButton icon={<IconGroup />} label="分组" onPress={() => setGroupManageModalOpen(true)} />

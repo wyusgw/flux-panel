@@ -137,7 +137,7 @@ const PopRow = ({ children }: { children: React.ReactNode }) => <div className="
 // 当"快照"存进 state——那样的话，弹窗打开着的时候节点数据再更新（CPU/RAM/连接数变化、上下线等），
 // 弹窗内容也不会跟着变，得关掉重开才能看到新的。现在父组件每次渲染都用最新的 nodes 数据重新算一遍，
 // 哪个弹窗开着，内容就跟着 WebSocket 推送实时刷新，交互方式（点击/悬停才展开）本身不变
-const buildStatusContent = (node: Node, groupMeta: DeviceGroup | undefined, effectiveAdmin: boolean, userGroupNames: (ids?: number[]) => string) => {
+const buildStatusContent = (node: Node, groupMeta: DeviceGroup | undefined, effectiveAdmin: boolean, groupNames: string) => {
   const isOnline = node.connectionStatus === 'online';
   const monitorOnly = groupMeta?.direction === 'monitor';
   return (
@@ -150,7 +150,7 @@ const buildStatusContent = (node: Node, groupMeta: DeviceGroup | undefined, effe
           <PopRow>端口：{node.portSta ?? '—'} - {node.portEnd ?? '—'}</PopRow>
         </>
       )}
-      {effectiveAdmin && <PopRow>可见用户组：{userGroupNames(groupMeta?.userGroupIds)}</PopRow>}
+      {effectiveAdmin && <PopRow>可见用户组：{groupNames}</PopRow>}
       {!monitorOnly && <PopRow>流量倍率：{groupMeta?.ratio ?? '—'}</PopRow>}
       {effectiveAdmin && <PopRow>备注：{groupMeta?.remark || '—'}</PopRow>}
       {(!effectiveAdmin || monitorOnly) && <PopRow>状态：{isOnline ? '在线' : '离线'}</PopRow>}
@@ -294,13 +294,14 @@ const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers
 });
 
 interface ProbeTableProps {
+  title: string;
   members: number[];
   nodes: Node[];
   regionCodes: Record<number, { v4?: string | null; v6?: string | null }>;
   detailHandlers: NodeRowProps['detailHandlers'];
 }
 
-const ProbeTable = memo(function ProbeTable({ members, nodes, regionCodes, detailHandlers }: ProbeTableProps) {
+const ProbeTable = memo(function ProbeTable({ members, nodes, title, regionCodes, detailHandlers }: ProbeTableProps) {
   const totalSpeed = (direction: 'uploadSpeed' | 'downloadSpeed') => members.reduce<number | undefined>((sum, index) => {
     const speed = nodes[index].systemInfo?.[direction];
     return speed === undefined ? sum : (sum ?? 0) + speed;
@@ -310,7 +311,7 @@ const ProbeTable = memo(function ProbeTable({ members, nodes, regionCodes, detai
   return (
     <section className="probe-group" style={{ containIntrinsicBlockSize: `auto ${80 + members.length * 55}px` }}>
       <div className="probe-group-head">
-        <span className="probe-title">节点状态</span>
+        <h2 className="probe-title">{title}</h2>
         <div className="probe-totals"><span className="probe-total"><UploadIcon />{formatSpeed(up)}</span><span className="probe-total"><DownloadIcon />{formatSpeed(down)}</span></div>
       </div>
       <div className="probe-scroll">
@@ -337,7 +338,7 @@ const ProbeTable = memo(function ProbeTable({ members, nodes, regionCodes, detai
     </section>
   );
 }, (prev, next) =>
-  prev.members === next.members && prev.regionCodes === next.regionCodes &&
+  prev.title === next.title && prev.members === next.members && prev.regionCodes === next.regionCodes &&
   prev.detailHandlers === next.detailHandlers &&
   next.members.every(index => prev.nodes[index] === next.nodes[index])
 );
@@ -457,8 +458,6 @@ export default function NodeProbePage() {
     window.addEventListener('scroll', closeDetail, true);
     return () => { document.removeEventListener('click', closeOutside); window.removeEventListener('scroll', closeDetail, true); };
   }, [pinnedDetailKey, closeDetail]);
-
-  const userGroupNames = useCallback((ids?: number[]) => !ids || ids.length === 0 ? '所有用户可见' : ids.map(id => userGroups.find(g => g.id === id)?.name || `#${id}`).join('、'), [userGroups]);
 
   // 生成某个可点击/悬停单元格的事件处理器：桌面端悬停显示，桌面/移动端点击可"钉住"（再点一次关闭）。
   // 悬停切换详情时保持回调稳定，避免整张节点表重绘。
@@ -621,23 +620,45 @@ export default function NodeProbePage() {
     [groups],
   );
 
-  const visibleNodes = useMemo(() => {
-    // 设备列表已按拖动顺序返回。一个节点只取首次出现的位置，未配置的节点排在末尾。
-    const remaining = new Map(roster.map((node, index) => [node.id, index]));
-    const ordered: number[] = [];
-    for (const id of groupMetaByNodeId.keys()) {
-      const index = remaining.get(id);
-      if (index !== undefined) {
-        ordered.push(index);
-        remaining.delete(id);
-      }
+  const probeGroups = useMemo(() => {
+    const names = new Map(userGroups.map(group => [String(group.id), group.name]));
+    const indexById = new Map(roster.map((node, index) => [node.id, index]));
+    const buckets = new Map<string, { title: string; members: Set<number> }>();
+    const titlesByNode = new Map<number, Set<string>>();
+    const assigned = new Set<number>();
+
+    function add(key: string, title: string, index: number) {
+      const bucket = buckets.get(key) ?? { title, members: new Set<number>() };
+      bucket.members.add(index);
+      buckets.set(key, bucket);
+      const id = roster[index].id;
+      const titles = titlesByNode.get(id) ?? new Set<string>();
+      titles.add(title);
+      titlesByNode.set(id, titles);
     }
 
-    return ordered.concat(Array.from(remaining.values())).filter(index => {
-      const id = roster[index].id;
-      return !hiddenProbeNodeIds.has(id) && (effectiveAdmin || !groupMetaByNodeId.get(id)?.hideInProbe);
+    // 设备组按管理端的排序返回，同一节点在同一权限分组只统计一次。
+    for (const group of groups) {
+      const index = indexById.get(group.nodeId);
+      if (index === undefined) continue;
+      assigned.add(index);
+      if (hiddenProbeNodeIds.has(group.nodeId) || (!effectiveAdmin && group.hideInProbe)) continue;
+      if (group.ownerUserId != null) {
+        add('private', '仅所属用户可见', index);
+      } else if (!group.userGroupIds?.length) {
+        add('public', '所有用户可见', index);
+      } else {
+        for (const id of group.userGroupIds) add(String(id), names.get(String(id)) || `#${id}`, index);
+      }
+    }
+    roster.forEach((_, index) => {
+      if (!assigned.has(index)) add('unassigned', '未分组', index);
     });
-  }, [roster, groupMetaByNodeId, hiddenProbeNodeIds, effectiveAdmin]);
+    return {
+      sections: Array.from(buckets, ([key, { title, members }]) => ({ key, title, members: [...members] })),
+      titlesByNode,
+    };
+  }, [roster, groups, userGroups, effectiveAdmin, hiddenProbeNodeIds]);
 
   // 状态详情 popover 的实际内容：每次渲染都从当前最新的 nodes/groupMetaByNodeId 现算，
   // 而不是打开时存一份快照，这样弹窗开着的时候节点数据更新了也能跟着刷新
@@ -646,7 +667,7 @@ export default function NodeProbePage() {
   const detailContent = useMemo(() => {
     if (!detailNode) return null;
     switch (detailKind) {
-      case 'status': return buildStatusContent(detailNode, groupMetaByNodeId.get(detailNode.id), effectiveAdmin, userGroupNames);
+      case 'status': return buildStatusContent(detailNode, groupMetaByNodeId.get(detailNode.id), effectiveAdmin, [...(probeGroups.titlesByNode.get(detailNode.id) ?? [])].join('、') || '—');
       case 'os': return buildOsContent(detailNode);
       case 'cpu': return buildCpuContent(detailNode);
       case 'ram': return buildRamContent(detailNode);
@@ -655,7 +676,7 @@ export default function NodeProbePage() {
       case 'conn-send': return buildSendConnContent(detailNode);
       default: return null;
     }
-  }, [detailNode, detailKind, groupMetaByNodeId, effectiveAdmin, userGroupNames]);
+  }, [detailNode, detailKind, groupMetaByNodeId, effectiveAdmin, probeGroups]);
 
   return (
     <main className="probe-page min-h-screen">
@@ -688,13 +709,16 @@ export default function NodeProbePage() {
       <div className="probe-content">
         {loading ? (
           <div className="probe-loading"><div className="probe-loading-ring" /><p>加载节点状态…</p></div>
-        ) : visibleNodes.length === 0 ? (
+        ) : probeGroups.sections.length === 0 ? (
           <div className="probe-empty">
             <EmptyState className="pb-3" text="暂无节点数据" />
           </div>
         ) : (
           <div className="probe-groups">
-            <ProbeTable members={visibleNodes} nodes={nodes} regionCodes={regionCodes} detailHandlers={detailHandlers} />
+            {probeGroups.sections.map(group => (
+              <ProbeTable key={group.key} title={group.title} members={group.members} nodes={nodes}
+                regionCodes={regionCodes} detailHandlers={detailHandlers} />
+            ))}
           </div>
         )}
       </div>

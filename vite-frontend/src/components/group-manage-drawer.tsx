@@ -8,7 +8,6 @@ import { EmptyState } from "@/components/empty-state";
 import { FieldLabel } from "@/components/form-field";
 import { DeleteIcon, EditIcon } from "@/components/icons";
 import { Popconfirm } from "@/components/popconfirm";
-import { ConfirmDialog } from "@/components/confirm-dialog";
 
 interface GroupManageDrawerProps<T extends { id: number; name: string }> {
   isOpen: boolean;
@@ -41,17 +40,18 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
   onEdit,
   onDelete,
 }: GroupManageDrawerProps<T>) {
-  // 删除分组：弹出与其它删除确认同样样式的确认框
-  const [groupToDelete, setGroupToDelete] = useState<T | null>(null);
+  const [deleteGroupId, setDeleteGroupId] = useState<number | null>(null);
   const popoverHost = useRef<HTMLDivElement>(null);
   const [addOpen, setAddOpen] = useState(false);
 
   return (
-    <>
     <Modal
       isOpen={isOpen}
       onOpenChange={(open) => {
-        if (!open) setAddOpen(false);
+        if (!open) {
+          setAddOpen(false);
+          setDeleteGroupId(null);
+        }
         onOpenChange(open);
       }}
       hideCloseButton
@@ -93,14 +93,26 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
                           <p className="text-sm font-semibold text-foreground truncate">{group.name}</p>
                           <p className="mt-1 text-sm text-default-500">项目数量: {count(group)}</p>
                         </div>
-                        <div className="flex items-center flex-shrink-0">
-                          <Button isIconOnly size="sm" variant="light" color="primary" aria-label={`编辑分组 ${group.name}`} onPress={() => onEdit(group)}>
-                            <EditIcon className="w-4 h-4" />
-                          </Button>
-                          <span className="h-3.5 w-px bg-default-200" />
-                          <Button isIconOnly size="sm" variant="light" color="danger" aria-label={`删除分组 ${group.name}`} onPress={() => setGroupToDelete(group)}>
-                            <DeleteIcon className="w-4 h-4" />
-                          </Button>
+                        <div className="group-row-actions flex shrink-0 items-center gap-1">
+                          <button type="button" className="text-primary" aria-label={`编辑分组 ${group.name}`} onClick={() => onEdit(group)}>
+                            <EditIcon className="size-3.5" />
+                          </button>
+                          <span aria-hidden="true" className="h-3.5 w-px bg-default-200" />
+                          <Popconfirm
+                            title="删除后项目会变回未分组。确定删除？"
+                            portalContainer={popoverHost.current ?? undefined}
+                            isOpen={deleteGroupId === group.id}
+                            onOpenChange={open => setDeleteGroupId(current => open ? group.id : current === group.id ? null : current)}
+                            trigger={
+                              <button type="button" className="text-danger" aria-label={`删除分组 ${group.name}`}>
+                                <DeleteIcon className="size-3.5" />
+                              </button>
+                            }
+                            onConfirm={() => {
+                              setDeleteGroupId(null);
+                              onDelete(group);
+                            }}
+                          />
                         </div>
                       </div>
                     ))}
@@ -138,15 +150,5 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
         )}
       </ModalContent>
     </Modal>
-
-    <ConfirmDialog
-      isOpen={groupToDelete !== null}
-      onOpenChange={(open) => { if (!open) setGroupToDelete(null); }}
-      title="删除分组"
-      message={<>你确定要删除分组 {groupToDelete?.name} (#{groupToDelete?.id}) 吗？</>}
-      confirmText="确定"
-      onConfirm={() => { if (groupToDelete) onDelete(groupToDelete); setGroupToDelete(null); }}
-    />
-    </>
   );
 }

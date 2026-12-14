@@ -74,7 +74,7 @@ export const JsonEditor = ({ value, onChange, ariaLabel, className = "h-[560px]"
           autoComplete="off"
           autoCapitalize="off"
           wrap="off"
-          className={`absolute inset-0 h-full w-full resize-none overflow-auto border-0 bg-transparent text-transparent caret-foreground outline-none selection:bg-primary/30 ${textClass}`}
+          className={`json-editor-input absolute inset-0 h-full w-full resize-none overflow-auto border-0 bg-transparent text-transparent caret-foreground outline-none selection:bg-primary/30 ${textClass}`}
         />
       </div>
     </div>

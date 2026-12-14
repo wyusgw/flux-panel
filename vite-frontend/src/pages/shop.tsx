@@ -416,7 +416,7 @@ export default function ShopPage() {
                       </div>
                       <div className="flex items-baseline gap-3">
                         <dt className="shrink-0 font-semibold">最大规则数</dt>
-                        <dd title={plan.maxRules > 0 ? undefined : '不限'}>{plan.maxRules ?? 0}</dd>
+                        <dd>{plan.maxRules ?? 0}</dd>
                       </div>
                       <div className="flex items-baseline gap-3">
                         <dt className="shrink-0 font-semibold">流量</dt>

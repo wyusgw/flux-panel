@@ -406,7 +406,7 @@ export default function PackagePlanPage() {
                     <TableCell>{(plan.groupIds ?? [plan.groupId]).map(groupName).join("、") || "不分配"}</TableCell>
                     <TableCell>{plan.traffic > 0 ? `${plan.traffic} GiB` : '不限流量'}</TableCell>
                     <TableCell>{packageDurationLabel(plan.type, plan.durationDays)}</TableCell>
-                    <TableCell>{plan.maxRules > 0 ? plan.maxRules : '不限'}</TableCell>
+                    <TableCell>{plan.maxRules ?? 0}</TableCell>
                     <TableCell>{plan.userSpeedLimit > 0 ? `${plan.userSpeedLimit} Mbps` : '不限速'}</TableCell>
                     <TableCell>{formatFlowReset(plan.flowResetTime, plan.flowResetClock)}</TableCell>
                     <TableCell>{plan.price > 0 ? `${plan.price} 元` : '免费'}</TableCell>
@@ -557,7 +557,7 @@ export default function PackagePlanPage() {
                       <div className="space-y-3 pt-3">
                         <StepNumberInput labelPlacement="outside-top"
                           size="sm" autoComplete="off"
-                          label={<HelpTooltip content="购买后可创建的最大转发规则数，留空或填 0 表示不限">最大规则数</HelpTooltip>}
+                          label={<HelpTooltip content="购买后可创建的最大转发规则数，留空或填 0 时不设上限">最大规则数</HelpTooltip>}
                           aria-label="最大规则数" min={0} step={1} unit="条"
                           placeholder="0"
                           value={form.maxRules?.toString() ?? ''}

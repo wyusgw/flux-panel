@@ -966,7 +966,7 @@ export default function UserPage() {
       case 'group':
         return membershipNames(user);
       case 'num':
-        return user.num === UNLIMITED_QUOTA ? '不限' : user.num;
+        return user.num;
       case 'wallet':
         return <span className="whitespace-nowrap">{Number(user.walletBalance ?? 0)} 元</span>;
       case 'remark':
@@ -1309,7 +1309,7 @@ export default function UserPage() {
               </div>
 
               <div>
-                <FieldLabel tip="留空保存后回填 0，表示不限规则数；手动输入 0 表示无配额。">最大规则数</FieldLabel>
+                <FieldLabel tip="留空保存后回填 0，此时可继续添加规则。手动输入 0 表示无配额。">最大规则数</FieldLabel>
                 <StepNumberInput
                   aria-label="最大规则数" autoComplete="off" variant="bordered"
                   placeholder="0"

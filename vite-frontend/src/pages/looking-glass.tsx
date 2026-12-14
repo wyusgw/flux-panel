@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Textarea } from "@heroui/input";
@@ -6,7 +6,10 @@ import { Select, SelectItem } from "@/components/select";
 import { Chip } from "@heroui/chip";
 import toast from 'react-hot-toast';
 
-import { getNodeList, runLookingGlass } from "@/api";
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from "@heroui/table";
+import { HEADER_TABLE_CLASS_NAMES } from "@/components/table-header-filter";
+import { Modal, ModalContent, ModalHeader, ModalBody } from "@/components/draggable-modal";
+import { getDeviceGroupList, getNodeList, runLookingGlass } from "@/api";
 import { EmptyState } from "@/components/empty-state";
 import { TerminalBox, TERM_TEXT, TERM_DIM, TERM_ERR } from "@/components/terminal-box";
 import { renderDiagnosisLines } from "@/components/tcp-ping-diagnosis";
@@ -15,6 +18,41 @@ interface NodeOption {
   id: number;
   name: string;
   status: number; // 1: 在线, 0: 离线
+}
+
+const directionLabels = {
+  inbound: "入口", outbound: "出口", both: "入口＋出口", monitor: "仅监控", chain: "链式出口",
+};
+
+interface DeviceGroup {
+  id: number;
+  name: string;
+  direction: keyof typeof directionLabels;
+  nodeId: number | null;
+  chainHops?: { targetDeviceGroupId: number }[];
+}
+
+function buildDeviceRows(groups: DeviceGroup[], nodes: NodeOption[]) {
+  const visible = new Map(nodes.map(node => [node.id, node]));
+  const groupNodes = new Map(groups.map(group => [group.id, group.nodeId]));
+  const assigned = new Set(groupNodes.values());
+  const rows = groups.map(group => {
+    const ids = group.direction === "chain"
+      ? (group.chainHops ?? []).map(hop => groupNodes.get(hop.targetDeviceGroupId))
+      : [group.nodeId];
+    const online = Array.from(new Set(ids)).flatMap(id => {
+      const node = id == null ? undefined : visible.get(id);
+      return node?.status === 1 ? [node] : [];
+    });
+    return { key: `group-${group.id}`, name: group.name, type: directionLabels[group.direction] ?? "—", online };
+  });
+  // 管理员还可诊断尚未分配到设备组的节点。
+  for (const node of nodes) {
+    if (!assigned.has(node.id)) {
+      rows.push({ key: `node-${node.id}`, name: node.name, type: "未分组", online: node.status === 1 ? [node] : [] });
+    }
+  }
+  return rows;
 }
 
 interface PingAttempt {
@@ -77,20 +115,30 @@ export default function LookingGlassPage() {
   const [nodeListStatus, setNodeListStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [nodes, setNodes] = useState<NodeOption[]>([]);
-  const [nodeId, setNodeId] = useState<number | null>(null);
+  const [groups, setGroups] = useState<DeviceGroup[]>([]);
+  const rows = useMemo(() => buildDeviceRows(groups, nodes), [groups, nodes]);
+  const [selectedNode, setSelectedNode] = useState<NodeOption | null>(null);
   const [type, setType] = useState<DiagnosisType>('ping');
   const [target, setTarget] = useState('');
+  const runVersion = useRef(0);
   const [running, setRunning] = useState(false);
   // 每个目标一项：按顺序逐个诊断，诊断完一个显示一个
   const [items, setItems] = useState<TargetRun[]>([]);
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    // 开始按钮进入加载状态后会失去焦点，让键盘操作留在弹窗内。
+    if (running) resultHeading.current?.focus({ preventScroll: true });
+  }, [running]);
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const res = await getNodeList();
+        const [res, groupRes] = await Promise.all([getNodeList(), getDeviceGroupList()]);
         if (!active) return;
-        if (res.code === 0) {
+        if (res.code === 0 && groupRes.code === 0) {
+          setGroups(groupRes.data || []);
           setNodes(res.data || []);
           setNodeListStatus('ready');
         } else {
@@ -100,10 +148,12 @@ export default function LookingGlassPage() {
         if (active) setNodeListStatus('error');
       }
     })();
-    return () => { active = false; };
+    return () => { active = false; runVersion.current++; };
   }, [loadAttempt]);
 
   const handleRun = async () => {
+    if (running) return;
+    const nodeId = selectedNode?.id;
     if (!nodeId) {
       toast.error('请选择发起诊断的节点');
       return;
@@ -117,15 +167,17 @@ export default function LookingGlassPage() {
       toast.error(`一次最多诊断 ${MAX_TARGETS} 个目标`);
       return;
     }
+    const version = ++runVersion.current;
     setRunning(true);
     const runs: TargetRun[] = targets.map(t => ({ target: t, status: 'pending' }));
     setItems(runs);
     const update = (index: number, patch: Partial<TargetRun>) => {
+      if (version !== runVersion.current) return;
       runs[index] = { ...runs[index], ...patch };
       setItems([...runs]);
     };
     try {
-      for (let i = 0; i < targets.length; i++) {
+      for (let i = 0; i < targets.length && version === runVersion.current; i++) {
         update(i, { status: 'running' });
         try {
           const res = await runLookingGlass({ nodeId, type, target: targets[i] });
@@ -139,7 +191,7 @@ export default function LookingGlassPage() {
         }
       }
     } finally {
-      setRunning(false);
+      if (version === runVersion.current) setRunning(false);
     }
   };
 
@@ -171,141 +223,134 @@ export default function LookingGlassPage() {
     </TerminalBox>
   );
 
-  // 与仪表盘、队列监控一致：不单独放页面标题，两张卡片直接开头，卡片标题栏（小号粗体标题 + 分隔线）说明用途
   return (
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
-      <div className="max-w-[1600px] mx-auto grid grid-cols-1 lg:grid-cols-[380px_minmax(0,1fr)] gap-5 items-start">
-        <Card className="management-table-card" shadow="none">
-          <CardHeader className="px-6 py-4 border-b border-default-100">
-            <h2 className="text-sm font-semibold">发起诊断</h2>
-          </CardHeader>
-          <CardBody className="px-6 py-5 space-y-4">
-            {nodeListStatus === 'loading' ? (
-              <EmptyState loading />
-            ) : nodeListStatus === 'error' ? (
-              <div className="flex items-center justify-between gap-3">
-                <span role="alert">节点列表加载失败</span>
-                <Button size="sm" variant="bordered" onPress={() => {
-                  setNodeListStatus('loading');
-                  setLoadAttempt(attempt => attempt + 1);
-                }}>重试</Button>
-              </div>
-            ) : nodes.length === 0 ? (
-              <EmptyState text="暂无可用节点" />
-            ) : (
-              <>
-                <Select
-                  size="sm"
-                  labelPlacement="outside-top"
-                  label="发起节点"
-                  placeholder="请选择发起诊断的节点"
-                  listboxProps={{ emptyContent: <EmptyState compact /> }}
-                  selectedKeys={nodeId ? [nodeId.toString()] : []}
-                  onSelectionChange={(keys) => {
-                    const selectedKey = Array.from(keys)[0] as string;
-                    if (selectedKey) {
-                      setNodeId(parseInt(selectedKey));
-                    }
-                  }}
-                  variant="bordered"
-                  isDisabled={running}
-                >
-                  {nodes.map((node) => (
-                    <SelectItem
-                      key={node.id}
-                      textValue={`${node.name} (${node.status === 1 ? '在线' : '离线'})`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span>{node.name}</span>
-                        <Chip color={node.status === 1 ? 'success' : 'danger'} variant="light" size="sm">
-                          {node.status === 1 ? '在线' : '离线'}
-                        </Chip>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </Select>
-
-                <Select
-                  size="sm"
-                  labelPlacement="outside-top"
-                  label="诊断类型"
-                  listboxProps={{ emptyContent: <EmptyState compact /> }}
-                  selectedKeys={[type]}
-                  onSelectionChange={(keys) => {
-                    const selectedKey = Array.from(keys)[0] as DiagnosisType;
-                    if (selectedKey) {
-                      setType(selectedKey);
-                    }
-                  }}
-                  variant="bordered"
-                  isDisabled={running}
-                  disallowEmptySelection
-                >
-                  <SelectItem key="ping">TCP Ping</SelectItem>
-                  <SelectItem key="icmp_ping">ICMP Ping</SelectItem>
-                  <SelectItem key="traceroute">Traceroute</SelectItem>
-                  <SelectItem key="mtr">MTR</SelectItem>
-                  <SelectItem key="dns">DNS 查询</SelectItem>
-                </Select>
-
-                <Textarea
-                  size="sm"
-                  labelPlacement="outside-top"
-                  autoComplete="off"
-                  label="目标地址"
-                  placeholder={`${TARGET_PLACEHOLDERS[type]}，可填多个，一行一个`}
-                  value={target}
-                  onValueChange={setTarget}
-                  variant="bordered"
-                  isDisabled={running}
-                  disableAutosize
-                  rows={3}
-                  classNames={{ inputWrapper: 'p-0', input: 'h-[4.5rem] min-h-[calc(2rem-4px)] resize-y px-2 py-1' }}
-                  onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleRun(); }}
-                />
-
-                <div className="flex justify-end pt-1">
-                  <Button size="sm" color="primary" onPress={handleRun} isLoading={running}>
-                    开始诊断
-                  </Button>
+      <Card className="management-table-card w-full [html.dark:not(.theme-transparent)_&]:bg-[#141414]!" shadow="none">
+        <CardHeader className="flex-row px-6 py-4 border-b border-default-100">
+          <h1 className="text-base font-semibold text-foreground">LookingGlass</h1>
+        </CardHeader>
+        <CardBody className="p-6">
+          <div className="settings-table-scroll border-b border-default-100">
+            <Table removeWrapper aria-label="LookingGlass 设备列表"
+              classNames={{
+                ...HEADER_TABLE_CLASS_NAMES,
+                table: "w-full table-fixed min-w-[420px]",
+                th: `${HEADER_TABLE_CLASS_NAMES.th} px-4 !rounded-b-none border-b border-default-100`,
+                td: `${HEADER_TABLE_CLASS_NAMES.td} px-4`,
+              }}>
+              <TableHeader>
+                <TableColumn className="w-[28.85%]">名称</TableColumn>
+                <TableColumn className="w-[28.85%]">类型</TableColumn>
+                <TableColumn>在线设备</TableColumn>
+              </TableHeader>
+              <TableBody items={rows} emptyContent={nodeListStatus === 'error' ? (
+                <div className="flex items-center justify-center gap-3 py-12">
+                  <span role="alert">设备列表加载失败</span>
+                  <Button size="sm" variant="bordered" onPress={() => {
+                    setNodeListStatus('loading');
+                    setLoadAttempt(attempt => attempt + 1);
+                  }}>重试</Button>
                 </div>
-              </>
-            )}
-          </CardBody>
-        </Card>
+              ) : <EmptyState loading={nodeListStatus === 'loading'} />}>
+                {row => (
+                  <TableRow key={row.key}>
+                    <TableCell><span className="whitespace-normal break-all">{row.name}</span></TableCell>
+                    <TableCell>{row.type}</TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-2">
+                        {row.online.length === 0 && <span className="text-default-400">—</span>}
+                        {row.online.map(node => (
+                          <Button key={node.id} size="sm" variant="light" color="primary"
+                            className="max-w-full" title={`发起诊断：${node.name}`}
+                            onPress={() => {
+                              setSelectedNode(node);
+                              setItems([]);
+                            }}>
+                            <span className="truncate">{node.name}</span>
+                          </Button>
+                        ))}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardBody>
+      </Card>
 
-        <Card className="management-table-card lg:min-h-[420px]" shadow="none">
-          <CardHeader className="px-6 py-4 border-b border-default-100 flex items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold min-w-0 truncate">
-              诊断结果{items.length === 1 && items[0].result ? `：${items[0].result.nodeName} → ${items[0].target}` : ''}
-            </h2>
-            {items.length === 1 && items[0].status === 'done' && (
-              <Chip size="sm" variant="light" color={items[0].result?.data.success ? 'success' : 'danger'}>
-                {items[0].result?.data.success ? '成功' : '失败'}
-              </Chip>
-            )}
-          </CardHeader>
-          <CardBody className="px-6 py-5">
-            {items.length === 0 ? (
-              <div className="flex items-center justify-center h-full min-h-[320px]">
-                <EmptyState text="填写左侧信息并开始诊断，结果将显示在这里" />
+      <Modal isOpen={selectedNode !== null} onOpenChange={open => {
+        if (!open) {
+          runVersion.current++;
+          setRunning(false);
+          setSelectedNode(null);
+        }
+      }}
+        size="2xl" scrollBehavior="inside" placement="center" backdrop="opaque">
+        <ModalContent>
+          <ModalHeader className="break-all">发起诊断 · {selectedNode?.name}</ModalHeader>
+          <ModalBody className="pb-6">
+            <div className="dialog-form space-y-4">
+              <Select
+                size="sm"
+                labelPlacement="outside-top"
+                label="诊断类型"
+                listboxProps={{ emptyContent: <EmptyState compact /> }}
+                selectedKeys={[type]}
+                onSelectionChange={(keys) => {
+                  const selectedKey = Array.from(keys)[0] as DiagnosisType;
+                  if (selectedKey) {
+                    setType(selectedKey);
+                  }
+                }}
+                variant="bordered"
+                isDisabled={running}
+                disallowEmptySelection
+              >
+                <SelectItem key="ping">TCP Ping</SelectItem>
+                <SelectItem key="icmp_ping">ICMP Ping</SelectItem>
+                <SelectItem key="traceroute">Traceroute</SelectItem>
+                <SelectItem key="mtr">MTR</SelectItem>
+                <SelectItem key="dns">DNS 查询</SelectItem>
+              </Select>
+
+              <Textarea
+                size="sm"
+                labelPlacement="outside-top"
+                autoComplete="off"
+                label="目标地址"
+                placeholder={`${TARGET_PLACEHOLDERS[type]}，可填多个，一行一个`}
+                value={target}
+                onValueChange={setTarget}
+                variant="bordered"
+                isDisabled={running}
+                disableAutosize
+                rows={3}
+                classNames={{ inputWrapper: 'p-0', input: 'h-[4.5rem] min-h-[calc(2rem-4px)] resize-y px-2 py-1' }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleRun(); }}
+              />
+
+              <div className="flex justify-end pt-1">
+                <Button size="sm" color="primary" onPress={handleRun} isLoading={running}>
+                  开始诊断
+                </Button>
               </div>
-            ) : (
+            </div>
+            {items.length > 0 && (
               <div className="space-y-4">
+                <h2 ref={resultHeading} tabIndex={-1} className="text-sm font-semibold outline-none">诊断结果</h2>
                 {items.map((item) => (
                   <div key={item.target} className="space-y-2">
-                    {items.length > 1 && (
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-sm font-semibold text-foreground min-w-0 truncate">
-                          {item.result ? `${item.result.nodeName} → ${item.target}` : item.target}
-                        </span>
-                        {item.status === 'done' && (
-                          <Chip size="sm" variant="light" color={item.result?.data.success ? 'success' : 'danger'}>
-                            {item.result?.data.success ? '成功' : '失败'}
-                          </Chip>
-                        )}
-                      </div>
-                    )}
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-sm font-semibold text-foreground min-w-0 truncate">
+                        {item.result ? `${item.result.nodeName} → ${item.target}` : item.target}
+                      </span>
+                      {item.status === 'done' && (
+                        <Chip size="sm" variant="light" color={item.result?.data.success ? 'success' : 'danger'}>
+                          {item.result?.data.success ? '成功' : '失败'}
+                        </Chip>
+                      )}
+                    </div>
                     {item.status === 'pending' ? (
                       <div className="text-xs text-default-400">等待诊断...</div>
                     ) : item.status === 'running' ? (
@@ -319,9 +364,9 @@ export default function LookingGlassPage() {
                 ))}
               </div>
             )}
-          </CardBody>
-        </Card>
-      </div>
+          </ModalBody>
+        </ModalContent>
+      </Modal>
     </div>
   );
 }

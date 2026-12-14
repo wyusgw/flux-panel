@@ -25,7 +25,6 @@ import {
   getInviteCodeList,
   deleteInviteCode
 } from "@/api";
-import RefreshButton from "@/components/refresh-button";
 
 interface InviteCodeItem {
   id: number;
@@ -48,7 +47,6 @@ const DEFAULT_FORM: BatchForm = {
 };
 
 export default function InviteCodePage() {
-  const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [codes, setCodes] = useState<InviteCodeItem[]>([]);
 
@@ -174,7 +172,6 @@ export default function InviteCodePage() {
         <CardBody className="p-4 space-y-3">
           <div className="flex flex-wrap items-center gap-3.5">
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>批量添加邀请码</Button>
-            <RefreshButton refreshing={refreshing} onRefreshingChange={setRefreshing} isDisabled={loading} onRefresh={() => loadData(false)} />
           </div>
           <div>
           <div className="settings-table-scroll">
@@ -185,7 +182,7 @@ export default function InviteCodePage() {
                 <TableColumn className="w-32">剩余次数</TableColumn>
                 <TableColumn align="end" className="w-28 text-right">操作</TableColumn>
               </TableHeader>
-              <TableBody items={loading || refreshing ? [] : codes} emptyContent={<EmptyState loading={loading || refreshing} />}>
+              <TableBody items={loading ? [] : codes} emptyContent={<EmptyState loading={loading} />}>
                 {(code: InviteCodeItem) => (
                   <TableRow key={code.id}>
                     <TableCell>

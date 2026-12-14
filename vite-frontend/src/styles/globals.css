@@ -180,11 +180,6 @@ html, body {
   outline: none;
 }
 
-.dark .dashboard-home .dashboard-action {
-  border-color: #3a3d43;
-  color: #d8dadd;
-}
-
 /* 面板卡片的浅色模式：与深色模式保持同一套扁平边框 + 6px 圆角，避免各页面卡片阴影、圆角不一致 */
 .management-table-card,
 .settings-panel,

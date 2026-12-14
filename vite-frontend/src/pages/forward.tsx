@@ -58,7 +58,6 @@ import {
 import { JwtUtil } from "@/utils/jwt";
 import { isAdmin } from "@/utils/auth";
 import { isTimeConfigured, formatExpiryTime } from "@/utils/time";
-import RefreshButton from "@/components/refresh-button";
 
 // ========== 图标（转发规则页专用的一批简单线性小图标） ==========
 const IconSearch = () => <SearchOutlined />;
@@ -304,7 +303,6 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   const scopeUserId = isImpersonating ? impersonateUserId : JwtUtil.getUserIdFromToken();
 
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [forwards, setForwards] = useState<Forward[]>([]);
   const [tunnels, setTunnels] = useState<Tunnel[]>([]);
   
@@ -1942,14 +1940,12 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
 
       <div className={`management-page pl-4 lg:pl-6 py-5 lg:py-6 forward-page ${isMobile ? "pr-4" : "pr-16"}`}>
         <Card className="management-table-card max-w-[1600px] mx-auto">
-        {/* 页面头部：标题与搜索/刷新放在同一行，统计数据紧跟其后 */}
         <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
           <div className="flex items-center gap-3 flex-wrap">
             <h1 className="text-base font-semibold text-foreground">
               {isImpersonating ? `用户转发规则${impersonateUserName ? ` ${impersonateUserName}` : ''} (UID=${impersonateUserId})` : '我的转发规则'}
             </h1>
             <Button size="sm" variant="bordered" startContent={<IconSearch />} onPress={() => setSearchModalOpen(true)}>{activeSearchCount > 0 ? `搜索规则（${activeSearchCount}）` : '搜索规则'}</Button>
-            <RefreshButton refreshing={refreshing} onRefreshingChange={setRefreshing} isDisabled={loading} onRefresh={() => loadData(false)} />
             <Button size="sm" variant="bordered" startContent={<IconStats />} onPress={openStats}>统计数据</Button>
           </div>
           <div className="flex items-center gap-2">
@@ -2082,7 +2078,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                     </TableColumn>
                     <TableColumn key="actions">操作</TableColumn>
                   </TableHeader>
-                  <TableBody items={loading || refreshing ? [] : displayForwards} emptyContent={<EmptyState loading={loading || refreshing} />}>
+                  <TableBody items={loading ? [] : displayForwards} emptyContent={<EmptyState loading={loading} />}>
                     {(forward) => {
                       const statusDisplay = getStatusDisplay(getRuleStatusKey(forward));
                       const strategyDisplay = getStrategyDisplay(forward.strategy, forward.weights);

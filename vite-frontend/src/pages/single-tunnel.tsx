@@ -38,7 +38,6 @@ import { EditIcon, DeleteIcon } from "@/components/icons";
 import { HelpTooltip } from "@/components/help-tooltip";
 import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import RefreshButton from "@/components/refresh-button";
 
 interface MyDeviceGroup {
   id: number;
@@ -108,7 +107,6 @@ const KeyIcon = ({ className }: { className?: string }) => (
 );
 
 export default function SingleTunnelPage() {
-  const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [groups, setGroups] = useState<MyDeviceGroup[]>([]);
   const [singleTunnelGroups, setSingleTunnelGroups] = useState<SingleTunnelGroupOption[]>([]);
@@ -194,8 +192,8 @@ export default function SingleTunnelPage() {
     }).catch(() => {});
   }, []);
 
-  const loadData = async (showLoading = true) => {
-    setLoading(showLoading);
+  const loadData = async () => {
+    setLoading(true);
     try {
       const [res, groupRes] = await Promise.all([getMyDeviceGroupList(), getMySingleTunnelGroupList()]);
       if (res.code === 0) {
@@ -476,7 +474,6 @@ export default function SingleTunnelPage() {
           <div className="flex flex-wrap items-center gap-3.5">
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加设备</Button>
             <Button size="sm" variant="bordered" startContent={<FireOutlined />} isDisabled={selectedDevices.length === 0} onPress={() => setClearFlowOpen(true)}>重置流量</Button>
-            <RefreshButton refreshing={refreshing} onRefreshingChange={setRefreshing} isDisabled={loading} onRefresh={() => loadData(false)} />
           </div>
           <div>
           <div className="settings-table-scroll">
@@ -495,7 +492,7 @@ export default function SingleTunnelPage() {
                 <TableColumn>已用流量</TableColumn>
                 <TableColumn align="end">操作</TableColumn>
               </TableHeader>
-              <TableBody items={loading || refreshing ? [] : visibleDevices} emptyContent={<EmptyState loading={loading || refreshing} text="还没有添加自己的设备" />}>
+              <TableBody items={loading ? [] : visibleDevices} emptyContent={<EmptyState loading={loading} text="还没有添加自己的设备" />}>
                 {(group: MyDeviceGroup) => (
                   <TableRow key={group.id}>
                     <TableCell className="font-medium">{group.name}</TableCell>

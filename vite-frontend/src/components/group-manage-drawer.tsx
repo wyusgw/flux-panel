@@ -155,7 +155,7 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
               </div>
 
               <p className="mt-3.5 border-l-[3px] border-default-200 pl-2.5 text-sm leading-[22px] text-default-600 dark:border-[#303030] dark:text-[#ccc]">
-                若您对项目进行了添加/删除操作，分组的项目数量可能不会及时更新。可以点击“刷新”按钮更新。
+                添加或删除项目后，分组的项目数量可能会延迟更新。
               </p>
             </ModalBody>
             {/* 浮层留在侧栏的焦点范围内，以视口宽度定位，避免侧栏左边界将箭头推离按钮中心。 */}

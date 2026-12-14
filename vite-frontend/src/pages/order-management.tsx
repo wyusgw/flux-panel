@@ -27,7 +27,6 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { TablePagination } from "@/components/table-pagination";
 import { HelpTooltip } from "@/components/help-tooltip";
 import { getAdminOrderList, createManualOrder, batchDeleteOrders, updateOrderStatus, getAllUsers } from "@/api";
-import RefreshButton from "@/components/refresh-button";
 
 interface OrderItem extends OrderSummary {
   id: number;
@@ -89,7 +88,6 @@ const IconDelete = () => (
 );
 
 export default function OrderManagementPage() {
-  const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [users, setUsers] = useState<UserOption[]>([]);
@@ -109,8 +107,8 @@ export default function OrderManagementPage() {
   const [statusChangeTarget, setStatusChangeTarget] = useState<{ order: OrderItem; status: number } | null>(null);
   const [statusChangeLoading, setStatusChangeLoading] = useState(false);
 
-  const loadOrders = useCallback(async (showLoading = true) => {
-    setLoading(showLoading);
+  const loadOrders = useCallback(async () => {
+    setLoading(true);
     try {
       const res = await getAdminOrderList();
       if (res.code === 0) {
@@ -256,7 +254,6 @@ export default function OrderManagementPage() {
           <div className="flex flex-wrap items-center gap-3.5">
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={openManualModal}>手动记账</Button>
             <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} isDisabled={selectedIds.length === 0} onPress={() => openDeleteModal(selectedIds)}>删除选中{selectedIds.length > 0 ? `（${selectedIds.length}）` : ''}</Button>
-            <RefreshButton refreshing={refreshing} onRefreshingChange={setRefreshing} isDisabled={loading} onRefresh={() => loadOrders(false)} />
           </div>
           <div>
           <div className="settings-table-scroll border-b border-default-100">
@@ -279,7 +276,7 @@ export default function OrderManagementPage() {
                 <TableColumn className={HEADER_COLUMN_CLASS}>{headers.status}</TableColumn>
                 <TableColumn align="end">操作</TableColumn>
               </TableHeader>
-              <TableBody items={loading || refreshing ? [] : pagedOrders} emptyContent={<EmptyState loading={loading || refreshing} />}>
+              <TableBody items={loading ? [] : pagedOrders} emptyContent={<EmptyState loading={loading} />}>
                 {(order: OrderItem) => {
                   const status = getStatusDisplay(order.orderStatus);
                   return (

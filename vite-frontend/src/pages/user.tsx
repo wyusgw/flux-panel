@@ -76,7 +76,6 @@ import { SearchIcon, EditIcon, DeleteIcon } from '@/components/icons';
 import { EmptyState } from '@/components/empty-state';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { FieldLabel, UnitField } from '@/components/form-field';
-import RefreshButton from "@/components/refresh-button";
 import { DayOfMonthPicker } from "@/components/day-of-month-picker";
 import { daysInMonth, isTimeConfigured, formatExpiryTime } from "@/utils/time";
 
@@ -163,7 +162,6 @@ interface PackagePlanInfo {
 }
 
 export default function UserPage() {
-  const [refreshing, setRefreshing] = useState(false);
   // 状态管理
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1129,7 +1127,6 @@ export default function UserPage() {
               </Button>
               <Button size="sm" variant="bordered" onPress={() => handleOpenCleanup('users')} startContent={<DeleteOutlined />}>清理无效用户</Button>
               <Button size="sm" variant="bordered" onPress={() => handleOpenCleanup('forwards')} startContent={<DeleteOutlined />}>清理无效规则</Button>
-              <RefreshButton refreshing={refreshing} onRefreshingChange={setRefreshing} isDisabled={loading} onRefresh={async () => { await loadUsers(false); if (countRuleSearch(ruleFilters) > 0) await applyRuleSearch(ruleFilters); }} />
             </div>
             <div className="settings-table-scroll">
             <Table
@@ -1162,8 +1159,8 @@ export default function UserPage() {
                 )}
               </TableHeader>
               <TableBody
-                items={loading || refreshing ? [] : pagedUsers}
-                emptyContent={<EmptyState loading={loading || refreshing} />}
+                items={loading ? [] : pagedUsers}
+                emptyContent={<EmptyState loading={loading} />}
               >
                 {(user) => (
                   <TableRow key={user.id}>

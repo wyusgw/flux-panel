@@ -1,5 +1,4 @@
 import { AnnouncementContent } from "@/components/announcement-content";
-import RefreshButton from "@/components/refresh-button";
 import { EmptyState } from "@/components/empty-state";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
@@ -66,7 +65,6 @@ interface StatisticsFlow {
 
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [userInfo, setUserInfo] = useState<UserInfo>({} as UserInfo);
   const [userTunnels, setUserTunnels] = useState<UserTunnel[]>([]);
@@ -540,12 +538,9 @@ export default function DashboardPage() {
               <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">仪表盘</h1>
               <p className="mt-1 text-sm text-default-500">查看账户资源、流量使用情况与转发状态。</p>
             </div>
-            <div className="flex items-center gap-2">
-              <RefreshButton label="刷新数据" className="dashboard-action" onRefresh={loadPackageData} refreshing={refreshing} onRefreshingChange={setRefreshing} isDisabled={loading} />
-              <Button size="sm" color="default" className="font-medium" onPress={() => navigate('/forward')}>
-                管理转发
-              </Button>
-            </div>
+            <Button size="sm" color="default" className="font-medium" onPress={() => navigate('/forward')}>
+              管理转发
+            </Button>
           </div>
 
           {/* 站点公告 */}
@@ -663,8 +658,8 @@ export default function DashboardPage() {
              </div>
            </CardHeader>
            <CardBody className="pt-0">
-             {loading || refreshing || statisticsFlows.length === 0 ? (
-               <EmptyState loading={loading || refreshing} />
+             {loading || statisticsFlows.length === 0 ? (
+               <EmptyState loading={loading} />
              ) : (
                <div className="space-y-4">
 
@@ -737,8 +732,8 @@ export default function DashboardPage() {
              </div>
            </CardHeader>
            <CardBody className="pt-0">
-            {loading || refreshing || userTunnels.length === 0 ? (
-              <EmptyState loading={loading || refreshing} />
+            {loading || userTunnels.length === 0 ? (
+              <EmptyState loading={loading} />
             ) : (
                              <div className="space-y-3">
                  {userTunnels.map((tunnel) => {
@@ -811,8 +806,8 @@ export default function DashboardPage() {
              </div>
            </CardHeader>
            <CardBody className="pt-0">
-            {loading || refreshing || groupedForwards().length === 0 ? (
-              <EmptyState loading={loading || refreshing} />
+            {loading || groupedForwards().length === 0 ? (
+              <EmptyState loading={loading} />
             ) : (
                              <div className="space-y-4">
                  {groupedForwards().map((group) => (

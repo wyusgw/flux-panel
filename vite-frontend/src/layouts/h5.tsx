@@ -1,5 +1,5 @@
 import { DownOutlined, MenuOutlined } from "@/components/ant-icons";
-import React, { useState, useEffect } from 'react';
+import React, { startTransition, useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 import toast from 'react-hot-toast';
@@ -75,7 +75,7 @@ export default function H5Layout({
       window.open(path, '_blank');
       return;
     }
-    navigate(path);
+    startTransition(() => navigate(path));
   };
 
   const handleLogout = () => {
@@ -138,7 +138,7 @@ export default function H5Layout({
                   <button
                     key={item.path}
                     onClick={() => handleMenuNavigate(item.path)}
-                    className={`w-full flex items-center gap-3 py-3 text-sm transition-colors ${isActive ? 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/20' : 'text-gray-700 dark:text-gray-300 active:bg-gray-100 dark:active:bg-gray-800'} px-4`}
+                    className={`w-full flex items-center gap-3 py-3 text-sm motion-safe:transition-colors ${isActive ? 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/20' : 'text-gray-700 dark:text-gray-300 active:bg-gray-100 dark:active:bg-gray-800'} px-4`}
                   >
                     {item.icon}
                     <span className="font-medium">{item.label}</span>
@@ -154,7 +154,7 @@ export default function H5Layout({
                     className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-gray-700 dark:text-gray-300 active:bg-gray-100 dark:active:bg-gray-800 transition-colors"
                   >
                     <span>管理</span>
-                    <DownOutlined className="w-2.5 h-2.5 text-gray-400" />
+                    <DownOutlined className={`w-2.5 h-2.5 text-gray-400 motion-safe:transition-transform motion-safe:duration-200 ${manageOpen ? '' : '-rotate-90'}`} />
                   </button>
                   <div className={`nav-collapse${manageOpen ? ' is-open' : ''}`}>
                     <div>
@@ -164,7 +164,7 @@ export default function H5Layout({
                           <button
                             key={item.path}
                             onClick={() => handleMenuNavigate(item.path)}
-                            className={`w-full flex items-center gap-3 py-3 text-sm transition-colors ${isActive ? 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/20' : 'text-gray-700 dark:text-gray-300 active:bg-gray-100 dark:active:bg-gray-800'} pl-8 pr-4`}
+                            className={`w-full flex items-center gap-3 py-3 text-sm motion-safe:transition-colors ${isActive ? 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/20' : 'text-gray-700 dark:text-gray-300 active:bg-gray-100 dark:active:bg-gray-800'} pl-8 pr-4`}
                           >
                             {item.icon}
                             <span className="font-medium">{item.label}</span>

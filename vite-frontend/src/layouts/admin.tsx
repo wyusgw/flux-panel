@@ -1,5 +1,5 @@
 import { DownOutlined, MenuOutlined } from "@/components/ant-icons";
-import React, { useState, useEffect } from 'react';
+import React, { startTransition, useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from "@heroui/button";
 import toast from 'react-hot-toast';
@@ -236,7 +236,7 @@ export default function AdminLayout({
       if (isMobile) hideMobileMenu();
       return;
     }
-    navigate(path);
+    startTransition(() => navigate(path));
     if (isMobile) {
       hideMobileMenu();
     }
@@ -329,7 +329,7 @@ export default function AdminLayout({
                   className="panel-nav-item ps-6 justify-between"
                 >
                   <span>管理</span>
-                  <DownOutlined className="w-2.5 h-2.5" />
+                  <DownOutlined className={`w-2.5 h-2.5 motion-safe:transition-transform motion-safe:duration-200 ${managementMenuOpen ? '' : '-rotate-90'}`} />
                 </button>
 
                 <div className={`nav-collapse${managementMenuOpen ? ' is-open' : ''}`}>

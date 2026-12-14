@@ -22,7 +22,7 @@ export function OfflineDeploymentDialog({ isOpen, onOpenChange, title, info, onC
       backdrop="opaque"
       scrollBehavior="inside"
       hideCloseButton
-      classNames={{ base: "mx-4 my-4 max-h-[calc(100dvh-2rem)] max-w-[416px] sm:mx-4 sm:my-4" }}
+      classNames={{ base: "offline-deployment-dialog mx-4 my-4 max-h-[calc(100dvh-2rem)] max-w-[416px] sm:mx-4 sm:my-4" }}
     >
       <ModalContent>
         {(onClose) => (

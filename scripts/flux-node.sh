@@ -81,6 +81,7 @@ print(release["tag_name"], digest[7:])
 show_gost_status() {
   local properties key value load="" active="" enabled=""
   local runtime_label="无法查询" startup_label="无法查询"
+  local color="" reset=""
   if properties=$(systemctl show gost.service -p LoadState -p ActiveState -p UnitFileState 2>/dev/null); then
     while IFS='=' read -r key value; do
       case "$key" in
@@ -95,9 +96,9 @@ show_gost_status() {
       startup_label="不适用"
     else
       case "$active" in
-        active) runtime_label="运行中" ;;
-        inactive) runtime_label="已停止" ;;
-        failed) runtime_label="运行失败" ;;
+        active) runtime_label="已运行"; color=$'\033[32m' ;;
+        inactive) runtime_label="未运行"; color=$'\033[31m' ;;
+        failed) runtime_label="运行失败"; color=$'\033[31m' ;;
         activating) runtime_label="启动中" ;;
         deactivating) runtime_label="停止中" ;;
         reloading) runtime_label="重新加载中" ;;
@@ -114,7 +115,12 @@ show_gost_status() {
       esac
     fi
   fi
-  printf 'GOST 运行状态：%s\n开机自启：%s\n' "$runtime_label" "$startup_label"
+  if [[ -t 1 && -n "$color" ]]; then
+    reset=$'\033[0m'
+  else
+    color=""
+  fi
+  printf 'GOST 运行状态：%s%s%s\n开机自启：%s\n' "$color" "$runtime_label" "$reset" "$startup_label"
 }
 
 # 显示菜单

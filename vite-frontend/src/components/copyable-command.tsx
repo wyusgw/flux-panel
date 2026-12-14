@@ -63,7 +63,7 @@ export function CopyableCommand({
   );
   const triggerStyle = isSection
     ? "min-h-7 flex-row-reverse justify-between font-medium"
-    : "min-h-8 pl-2 pr-8 text-xs text-default-600 hover:bg-default-100";
+    : "min-h-8 pl-2 pr-8 text-xs text-default-600";
   const codeStyle = isSection ? "px-4 py-4 pr-9 leading-relaxed" : "px-3 py-2";
 
   return (

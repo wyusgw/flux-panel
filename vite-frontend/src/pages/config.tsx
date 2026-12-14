@@ -220,10 +220,10 @@ const PAYMENT_TYPES: { label: string; value: PaymentChannel['type'] }[] = [
 
 const CONFIG_SECTIONS = [
   { key: 'basic', title: '基本', description: '站点名称、注册权限与主题展示策略' },
+  { key: 'advanced', title: '高级设置', description: '网络访问、流量重置与诊断参数' },
   { key: 'announcement', title: '站点公告', description: '显示在用户主页的公告内容' },
   { key: 'payment', title: '支付设置', description: '支付功能开关与服务商配置' },
-  { key: 'invitation', title: '邀请设置' },
-  { key: 'advanced', title: '高级设置', description: '网络访问、流量重置与诊断参数' }
+  { key: 'invitation', title: '邀请设置' }
 ] as const;
 
 // 网站配置项定义

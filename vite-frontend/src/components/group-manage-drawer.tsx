@@ -1,11 +1,10 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Modal, ModalBody, ModalContent, ModalHeader } from "@/components/draggable-modal";
 
 import { CloseOutlined } from "@/components/ant-icons";
 import { EmptyState } from "@/components/empty-state";
-import { FieldLabel } from "@/components/form-field";
 import { DeleteIcon, EditIcon } from "@/components/icons";
 import { Popconfirm } from "@/components/popconfirm";
 
@@ -40,6 +39,7 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
   onEdit,
   onDelete,
 }: GroupManageDrawerProps<T>) {
+  const nameId = useId();
   const [deleteGroupId, setDeleteGroupId] = useState<number | null>(null);
   const popoverHost = useRef<HTMLDivElement>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -60,8 +60,9 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
       radius="none"
       classNames={{
         wrapper: 'justify-end items-stretch',
+        backdrop: 'bg-black/50',
         // HeroUI 在宽屏下给弹窗加了 sm:mx-6 和圆角，要用 ! 覆盖才能贴住右边
-        base: '!m-0 h-full max-h-full w-[300px] max-w-full !rounded-none',
+        base: 'group-manage-drawer !m-0 h-full max-h-full w-[300px] max-w-full !rounded-none',
       }}
       motionProps={{
         variants: {
@@ -74,27 +75,27 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
       <ModalContent>
         {(onClose) => (
           <>
-            <ModalHeader className="flex items-center gap-3 px-5 py-4 border-b border-default-100">
-              <button type="button" aria-label="关闭" onClick={onClose} className="inline-flex items-center justify-center text-default-500 hover:text-foreground transition-colors">
+            <ModalHeader className="flex items-center gap-3.5 h-[57px] shrink-0 !pl-[26px] !pr-6 !py-4 border-b border-default-200 dark:border-[#424242]">
+              <button type="button" aria-label="关闭" onClick={onClose} className="inline-flex size-6 items-center justify-center text-default-500 hover:text-foreground transition-colors">
                 <CloseOutlined className="w-4 h-4" />
               </button>
               <h2 className="text-base font-semibold">分组管理</h2>
             </ModalHeader>
-            <ModalBody className="px-5 py-5 gap-5">
-              <div className="rounded-medium border border-default-200 overflow-hidden">
-                <div className="px-4 py-3 border-b border-default-200 text-sm font-semibold">现有分组列表</div>
+            <ModalBody className="p-6 gap-3.5">
+              <div className="shrink-0 rounded-lg border border-default-200 dark:border-[#424242] overflow-hidden">
+                <div className="px-6 py-3 border-b border-default-200 dark:border-[#424242] text-sm leading-[22px] font-semibold">现有分组列表</div>
                 {groups.length === 0 ? (
                   <div className="py-6"><EmptyState compact /></div>
                 ) : (
                   <div className="max-h-72 overflow-y-auto divide-y divide-default-100">
                     {groups.map(group => (
-                      <div key={group.id} className="flex items-center justify-between gap-2 px-4 py-2.5">
+                      <div key={group.id} className="flex items-center justify-between gap-2 px-6 py-3">
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-foreground truncate">{group.name}</p>
-                          <p className="mt-1 text-sm text-default-500">项目数量: {count(group)}</p>
+                          <p className="text-sm leading-[22px] font-semibold truncate">{group.name}</p>
+                          <p className="mt-1 text-sm leading-[22px] text-default-500 dark:text-[#929292]">项目数量: {count(group)}</p>
                         </div>
-                        <div className="group-row-actions flex shrink-0 items-center gap-1">
-                          <button type="button" className="text-primary" aria-label={`编辑分组 ${group.name}`} onClick={() => onEdit(group)}>
+                        <div className="group-row-actions mr-1 flex shrink-0 items-center gap-[3.5px]">
+                          <button type="button" className="text-primary dark:text-[#1677ff]" aria-label={`编辑分组 ${group.name}`} onClick={() => onEdit(group)}>
                             <EditIcon className="size-3.5" />
                           </button>
                           <span aria-hidden="true" className="h-3.5 w-px bg-default-200" />
@@ -104,7 +105,7 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
                             isOpen={deleteGroupId === group.id}
                             onOpenChange={open => setDeleteGroupId(current => open ? group.id : current === group.id ? null : current)}
                             trigger={
-                              <button type="button" className="text-danger" aria-label={`删除分组 ${group.name}`}>
+                              <button type="button" className="text-danger dark:text-[#ff4d4f]" aria-label={`删除分组 ${group.name}`}>
                                 <DeleteIcon className="size-3.5" />
                               </button>
                             }
@@ -121,8 +122,10 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
               </div>
 
               <div>
-                <FieldLabel>{editing ? '更新分组' : '新增分组'}</FieldLabel>
-                <Input aria-label="分组名称" size="sm" autoComplete="off" variant="bordered"
+                <label htmlFor={nameId} className="mb-1.5 block text-xs font-semibold leading-[19px] text-default-500 dark:text-[#929292]">
+                  {editing ? '编辑分组名称' : '新增分组'}
+                </label>
+                <Input id={nameId} classNames={{ inputWrapper: "h-8 min-h-8 rounded-md border px-3 dark:border-[#424242]", input: "text-sm dark:placeholder:text-[#606060]" }} size="sm" autoComplete="off" variant="bordered"
                   placeholder="请输入分组名称" value={nameInput} isDisabled={submitting}
                   onChange={(event) => onNameInputChange(event.target.value)} />
                 <div className="mt-2 flex items-center gap-2">
@@ -140,7 +143,7 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
                 </div>
               </div>
 
-              <p className="border-l-2 border-default-300 bg-default-50 dark:bg-default-100/30 px-3 py-2 text-xs leading-relaxed text-default-600">
+              <p className="mt-3.5 border-l-[3px] border-default-200 pl-2.5 text-sm leading-[22px] text-default-600 dark:border-[#303030] dark:text-[#ccc]">
                 若您对项目进行了添加/删除操作，分组的项目数量可能不会及时更新。可以点击“刷新”按钮更新。
               </p>
             </ModalBody>

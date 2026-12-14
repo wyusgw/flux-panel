@@ -965,6 +965,10 @@ html.dark:not(.theme-transparent) .hover-dropdown-content { background-color: #1
   backdrop-filter: blur(16px);
 }
 
+html.dark:not(.theme-transparent) section.group-manage-drawer[role="dialog"] {
+  background-color: #202020;
+  color: #e5e5e5;
+}
 .group-row-actions > button {
   display: grid;
   place-items: center;

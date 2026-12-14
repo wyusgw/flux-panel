@@ -1,31 +1,11 @@
--- phpMyAdmin SQL Dump
--- version 5.2.0
--- https://www.phpmyadmin.net/
---
--- 主机： localhost
--- 生成日期： 2025-08-14 21:52:52
--- 服务器版本： 5.7.40-log
--- PHP 版本： 7.4.33
-
 SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
 START TRANSACTION;
 SET time_zone = "+00:00";
 
-
-/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
-/*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;
-/*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;
-/*!40101 SET NAMES utf8mb4 */;
-
---
--- 数据库： `gost`
---
-
--- --------------------------------------------------------
-
---
--- 表的结构 `forward`
---
+SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT;
+SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS;
+SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION;
+SET NAMES utf8mb4;
 
 CREATE TABLE `forward` (
   `id` int(10) NOT NULL,
@@ -53,37 +33,31 @@ CREATE TABLE `forward` (
   `conn_limit` int(10) NOT NULL DEFAULT '0',
   `in_device_group_id` bigint(20) DEFAULT NULL,
   `out_device_group_id` bigint(20) DEFAULT NULL,
-  `backup_out_node_ids` varchar(100) DEFAULT NULL COMMENT '故障转移：实际部署的备用出口节点ID，英文逗号分隔，按优先级',
-  `chain_hops` varchar(1000) DEFAULT NULL COMMENT '链式出口：实际部署的路径（JSON，每一跳的节点、设备组、端口、协议）',
-  `exit_protocol` varchar(20) DEFAULT NULL COMMENT '普通出口实际部署的传输协议',
-  `device_config_synced` tinyint(1) NOT NULL DEFAULT 1 COMMENT '设备组规则已按当前配置格式同步',
+  `backup_out_node_ids` varchar(100) DEFAULT NULL,
+  `chain_hops` varchar(1000) DEFAULT NULL,
+  `exit_protocol` varchar(20) DEFAULT NULL,
+  `device_config_synced` tinyint(1) NOT NULL DEFAULT 1,
   `speed_limit` int(11) NOT NULL DEFAULT '0'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
-
---
--- 表的结构 `device_group`
---
 
 CREATE TABLE `device_group` (
   `id` int(10) NOT NULL,
   `name` varchar(200) NOT NULL,
-  `node_id` bigint(20) DEFAULT NULL COMMENT '链式出口设备组（direction=chain）没有自己的物理节点，此字段为空',
+  `node_id` bigint(20) DEFAULT NULL,
   `direction` varchar(20) NOT NULL DEFAULT 'inbound',
-  `protocol` varchar(20) NOT NULL DEFAULT 'tls' COMMENT '出口协议类型（TLS/WSS/TCP/MTLS/MWSS/MTCP），仅出口/入口＋出口设备组用到',
-  `owner_user_id` bigint(20) DEFAULT NULL COMMENT '单端隧道用户自建设备组的拥有者用户ID；管理员建立的设备组此字段为空',
-  `single_tunnel_group_id` int(10) DEFAULT NULL COMMENT '单端隧道设备所属的单端组ID（用户自建设备时选择），管理员建立的设备组此字段为空',
-  `shared` tinyint(1) NOT NULL DEFAULT '0' COMMENT '已弃用：共享功能已移除，自建设备组只有拥有者可用',
+  `protocol` varchar(20) NOT NULL DEFAULT 'tls',
+  `owner_user_id` bigint(20) DEFAULT NULL,
+  `single_tunnel_group_id` int(10) DEFAULT NULL,
+  `shared` tinyint(1) NOT NULL DEFAULT '0',
   `ratio` decimal(10,2) NOT NULL DEFAULT '1.00',
   `hide_in_probe` int(10) NOT NULL DEFAULT '0',
   `remark` varchar(500) DEFAULT NULL,
-  `config` longtext COMMENT '高级编辑保存的 JSON 配置',
-  `allowed_out_group_ids` varchar(500) DEFAULT NULL COMMENT '限制出口：允许使用的出口设备组ID，英文逗号分隔，为空不限制',
-  `direct_forward_mode` tinyint(1) NOT NULL DEFAULT '1' COMMENT '直接转发策略：0-禁止，1-可选，2-强制',
-  `udp_source_in_out` tinyint(1) NOT NULL DEFAULT '0' COMMENT 'UDP源进源出：1-入口UDP监听每个网卡的IP',
-  `failover_group_id` bigint(20) DEFAULT NULL COMMENT '故障转移组：备用出口设备组ID，为空表示无',
-  `allowed_in_group_ids` varchar(500) DEFAULT NULL COMMENT '限制入口：允许使用的入口设备组ID，英文逗号分隔，为空不限制',
+  `config` longtext,
+  `allowed_out_group_ids` varchar(500) DEFAULT NULL,
+  `direct_forward_mode` tinyint(1) NOT NULL DEFAULT '1',
+  `udp_source_in_out` tinyint(1) NOT NULL DEFAULT '0',
+  `failover_group_id` bigint(20) DEFAULT NULL,
+  `allowed_in_group_ids` varchar(500) DEFAULT NULL,
   `sort` int(10) NOT NULL DEFAULT '0',
   `offline_grace_enabled` tinyint(1) DEFAULT NULL,
   `offline_grace_seconds` int(10) DEFAULT NULL,
@@ -94,13 +68,6 @@ CREATE TABLE `device_group` (
   `status` int(10) NOT NULL DEFAULT '1'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- --------------------------------------------------------
-
---
--- 表的结构 `device_group_chain_hop`：链式出口设备组（direction='chain'）的多跳配置，
--- 每一跳复用一个已存在的出口（direction='outbound'）设备组作为中继节点
---
-
 CREATE TABLE `device_group_chain_hop` (
   `id` int(10) NOT NULL,
   `device_group_id` bigint(20) NOT NULL,
@@ -110,26 +77,12 @@ CREATE TABLE `device_group_chain_hop` (
   `created_time` bigint(20) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- --------------------------------------------------------
-
---
--- 表的结构 `device_group_user_group_relation`
--- 设备组与用户组的多对多关联：一个设备组可以同时对多个用户组可见
---
-
 CREATE TABLE `device_group_user_group_relation` (
   `id` int(10) NOT NULL,
   `device_group_id` bigint(20) NOT NULL,
   `user_group_id` bigint(20) NOT NULL,
   `created_time` bigint(20) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
-
---
--- 表的结构 `user_daily_raw_flow`：用户按自然日累计的原始流量（不计设备组流量倍率），
--- 供"我的转发规则"页「统计数据」弹窗的今日/昨日流量展示使用
---
 
 CREATE TABLE `user_daily_raw_flow` (
   `id` int(10) NOT NULL,
@@ -139,13 +92,6 @@ CREATE TABLE `user_daily_raw_flow` (
   `updated_time` bigint(20) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- --------------------------------------------------------
-
---
--- 表的结构 `node_daily_raw_flow`：节点按自然日累计的原始流量（不计流量倍率），
--- 供管理员仪表盘「今日/昨日节点流量排行」展示使用
---
-
 CREATE TABLE `node_daily_raw_flow` (
   `id` int(10) NOT NULL,
   `node_id` bigint(20) NOT NULL,
@@ -153,13 +99,6 @@ CREATE TABLE `node_daily_raw_flow` (
   `raw_bytes` bigint(20) NOT NULL DEFAULT '0',
   `updated_time` bigint(20) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
-
---
--- 表的结构 `node_traffic_cycle`：节点状态页的周期流量（默认每月 1 日重置，重置日可在站点设置 node_traffic_reset_day 调整），
--- 由节点上报的网卡累计流量按差值累加得到，服务器重启导致网卡计数器归零时也不会丢失已累计的部分
---
 
 CREATE TABLE `node_traffic_cycle` (
   `id` int(10) NOT NULL,
@@ -169,15 +108,9 @@ CREATE TABLE `node_traffic_cycle` (
   `down_bytes` bigint(20) NOT NULL DEFAULT '0',
   `last_raw_up` bigint(20) NOT NULL DEFAULT '0',
   `last_raw_down` bigint(20) NOT NULL DEFAULT '0',
-  `last_boot_time` bigint(20) DEFAULT NULL COMMENT '节点上次上报的开机时间（Unix 秒），用于区分服务器重启和统计范围变化',
+  `last_boot_time` bigint(20) DEFAULT NULL,
   `updated_time` bigint(20) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
-
---
--- 表的结构 `forward_group`
---
 
 CREATE TABLE `forward_group` (
   `id` int(10) NOT NULL,
@@ -188,12 +121,6 @@ CREATE TABLE `forward_group` (
   `updated_time` bigint(20) DEFAULT NULL,
   `status` int(10) NOT NULL DEFAULT '1'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
-
---
--- 表的结构 `node`
---
 
 CREATE TABLE `node` (
   `id` int(10) NOT NULL,
@@ -210,18 +137,12 @@ CREATE TABLE `node` (
   `ss` int(10) NOT NULL DEFAULT '0',
   `proxy` varchar(500) DEFAULT NULL,
   `settings_revision` bigint(20) NOT NULL DEFAULT 0,
-  `last_info` text DEFAULT NULL COMMENT '离线前最后一次上报的状态（JSON）',
-  `offline_time` bigint(20) DEFAULT NULL COMMENT '最近一次被标记为离线的时间（毫秒）',
+  `last_info` text DEFAULT NULL,
+  `offline_time` bigint(20) DEFAULT NULL,
   `created_time` bigint(20) NOT NULL,
   `updated_time` bigint(20) DEFAULT NULL,
   `status` int(10) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
-
---
--- 表的结构 `speed_limit`
---
 
 CREATE TABLE `speed_limit` (
   `id` int(10) NOT NULL,
@@ -234,12 +155,6 @@ CREATE TABLE `speed_limit` (
   `status` int(10) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- --------------------------------------------------------
-
---
--- 表的结构 `statistics_flow`
---
-
 CREATE TABLE `statistics_flow` (
   `id` int(10) NOT NULL,
   `user_id` int(10) NOT NULL,
@@ -248,12 +163,6 @@ CREATE TABLE `statistics_flow` (
   `time` varchar(100) NOT NULL,
   `created_time` bigint(20) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
-
---
--- 表的结构 `tunnel`
---
 
 CREATE TABLE `tunnel` (
   `id` int(10) NOT NULL,
@@ -275,12 +184,6 @@ CREATE TABLE `tunnel` (
   `is_auto` int(10) NOT NULL DEFAULT '0'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- --------------------------------------------------------
-
---
--- 表的结构 `user`
---
-
 CREATE TABLE `user` (
   `id` int(10) NOT NULL,
   `user` varchar(100) NOT NULL,
@@ -296,7 +199,7 @@ CREATE TABLE `user` (
   `created_time` bigint(20) NOT NULL,
   `updated_time` bigint(20) DEFAULT NULL,
   `status` int(10) NOT NULL,
-  `disable_reason` int(10) NOT NULL DEFAULT '0' COMMENT '停用原因：0-未停用，1-管理员禁用，2-账号到期',
+  `disable_reason` int(10) NOT NULL DEFAULT '0',
   `group_id` bigint(20) DEFAULT NULL,
   `additional_group_ids` text DEFAULT NULL,
   `package_id` bigint(20) DEFAULT NULL,
@@ -321,21 +224,11 @@ CREATE TABLE `user` (
   `demo_restore_time` varchar(5) DEFAULT NULL,
   `menu_permissions` varchar(500) DEFAULT NULL,
   `remark` varchar(500) DEFAULT NULL,
-  `sub_token` varchar(64) DEFAULT NULL COMMENT '订阅流量查询地址用的 Token，可在个人中心重置'
+  `sub_token` varchar(64) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
---
--- 转存表中的数据 `user`
---
 
 INSERT INTO `user` (`id`, `user`, `pwd`, `role_id`, `exp_time`, `flow`, `in_flow`, `out_flow`, `flow_reset_time`, `num`, `created_time`, `updated_time`, `status`) VALUES
 (1, 'admin', '21232f297a57a5a743894a0e4a801fc3', 0, 2727251700000, 99999, 0, 0, 1, 99999, 1748914865000, 1754011744252, 1);
-
--- --------------------------------------------------------
-
---
--- 表的结构 `user_group`
---
 
 CREATE TABLE `user_group` (
   `id` int(10) NOT NULL,
@@ -346,28 +239,15 @@ CREATE TABLE `user_group` (
   `status` int(10) NOT NULL DEFAULT '1'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- --------------------------------------------------------
-
---
--- 表的结构 `single_tunnel_group`
--- 单端组：普通用户自己建立、用来给自己的单端隧道设备分组分类，每个用户只能看到/管理自己建立的单端组
---
-
 CREATE TABLE `single_tunnel_group` (
   `id` int(10) NOT NULL,
   `name` varchar(200) DEFAULT NULL,
-  `owner_user_id` bigint(20) DEFAULT NULL COMMENT '拥有者用户ID，该单端组只属于这个用户',
+  `owner_user_id` bigint(20) DEFAULT NULL,
   `sort` int(10) NOT NULL DEFAULT '0',
   `created_time` bigint(20) NOT NULL,
   `updated_time` bigint(20) DEFAULT NULL,
   `status` int(10) NOT NULL DEFAULT '1'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
-
---
--- 表的结构 `package_plan`
---
 
 CREATE TABLE `package_plan` (
   `id` int(10) NOT NULL,
@@ -390,12 +270,6 @@ CREATE TABLE `package_plan` (
   `flow_reset_time` bigint(20) NOT NULL DEFAULT '-1',
   `flow_reset_clock` varchar(5) NOT NULL DEFAULT '00:00'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
-
---
--- 表的结构 `orders`
---
 
 CREATE TABLE `orders` (
   `id` int(10) NOT NULL,
@@ -420,12 +294,6 @@ CREATE TABLE `orders` (
   `status` int(10) NOT NULL DEFAULT '1'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- --------------------------------------------------------
-
---
--- 表的结构 `redeem_code`
---
-
 CREATE TABLE `redeem_code` (
   `id` int(10) NOT NULL,
   `code` varchar(100) NOT NULL,
@@ -438,12 +306,6 @@ CREATE TABLE `redeem_code` (
   `updated_time` bigint(20) DEFAULT NULL,
   `status` int(10) NOT NULL DEFAULT '1'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
-
---
--- 表的结构 `invite_code`
---
 
 CREATE TABLE IF NOT EXISTS `invite_telegram_verification` (
   `chat_id` varchar(32) NOT NULL PRIMARY KEY,
@@ -462,16 +324,6 @@ CREATE TABLE `invite_code` (
   `updated_time` bigint(20) DEFAULT NULL,
   `status` int(10) NOT NULL DEFAULT '1'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
-
---
--- 表的结构 `task_queue`
--- 通用异步任务重试队列：任务（如转发同步、Telegram 通知发送）失败时登记在这里，
--- 由对应的 TaskHandler 重试；重试成功后状态转为 SUCCESS 并保留 24 小时供查看（由定时任务清理），
--- 仍失败则累加 retry_count 并记录 last_error，状态保持 PENDING，等待下一次触发（节点上线、定时兜底扫描）再试。
--- payload 为任务自描述的 JSON，dedup_key 配合 task_type 去重（同一任务类型+key 只保留一条记录）
---
 
 CREATE TABLE `task_queue` (
   `id` int(10) NOT NULL,
@@ -497,26 +349,11 @@ CREATE TABLE `task_queue` (
   ) STORED
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- --------------------------------------------------------
-
---
--- 表的结构 `task_queue_node`
--- task_queue 记录与节点的关联表：节点重新上线时，据此找出所有与该节点相关、待重试的任务
---
-
 CREATE TABLE `task_queue_node` (
   `id` int(10) NOT NULL,
   `task_queue_id` bigint(20) NOT NULL,
   `node_id` bigint(20) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
-
---
--- 表的结构 `telegram_send_log`
--- Telegram 通知发送记录：每次尝试发送（无论成功/失败）都登记一条，供管理员查看送达状态；
--- 与 task_queue 的 TELEGRAM_NOTIFY 类型不同，后者只登记失败后待重试的任务，这里覆盖全部发送历史
---
 
 CREATE TABLE `telegram_send_log` (
   `id` int(10) NOT NULL,
@@ -529,25 +366,12 @@ CREATE TABLE `telegram_send_log` (
   `created_time` bigint(20) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- --------------------------------------------------------
-
---
--- 表的结构 `task_error_log`
--- 任务队列报错日志：任务首次登记进队列以及每次重试失败时各记一条，供队列监控页统计报错数量，默认超过 7 天由定时任务清理，可在站点设置中修改
---
-
 CREATE TABLE `task_error_log` (
   `id` int(10) NOT NULL,
   `task_type` varchar(50) NOT NULL,
   `error` varchar(500) DEFAULT NULL,
   `created_time` bigint(20) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
-
---
--- 表的结构 `user_tunnel`
---
 
 CREATE TABLE `user_tunnel` (
   `id` int(10) NOT NULL,
@@ -564,12 +388,6 @@ CREATE TABLE `user_tunnel` (
   `status` int(10) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- --------------------------------------------------------
-
---
--- 表的结构 `config`
---
-
 CREATE TABLE `config` (
   `id` int(10) NOT NULL,
   `name` varchar(200) NOT NULL,
@@ -577,16 +395,8 @@ CREATE TABLE `config` (
   `time` bigint(20) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
---
--- 转存表中的数据 `config`
---
-
 INSERT INTO `config` (`id`, `name`, `value`, `time`) VALUES
 (1, 'app_name', 'flux', 1755147963000);
-
---
--- 表的结构 `demo_change_log`：演示账号的改动记录，用于定时恢复
---
 
 CREATE TABLE IF NOT EXISTS `demo_change_log` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,
@@ -600,132 +410,71 @@ CREATE TABLE IF NOT EXISTS `demo_change_log` (
   UNIQUE KEY `uk_user_row` (`user_id`,`table_name`,`row_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
---
--- 转储表的索引
---
-
---
--- 表的索引 `forward`
---
 ALTER TABLE `forward`
   ADD PRIMARY KEY (`id`);
 
---
--- 表的索引 `device_group`
---
 ALTER TABLE `device_group`
   ADD PRIMARY KEY (`id`);
 
---
--- 表的索引 `device_group_chain_hop`
---
 ALTER TABLE `device_group_chain_hop`
   ADD PRIMARY KEY (`id`),
   ADD KEY `idx_device_group_id` (`device_group_id`);
 
---
--- 表的索引 `device_group_user_group_relation`
---
 ALTER TABLE `device_group_user_group_relation`
   ADD PRIMARY KEY (`id`),
   ADD KEY `idx_device_group_user_group_relation_group` (`device_group_id`),
   ADD KEY `idx_device_group_user_group_relation_user_group` (`user_group_id`);
 
---
--- 表的索引 `user_daily_raw_flow`
---
 ALTER TABLE `user_daily_raw_flow`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uniq_user_day` (`user_id`,`day`);
 
---
--- 表的索引 `node_daily_raw_flow`
---
 ALTER TABLE `node_daily_raw_flow`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uniq_node_day` (`node_id`,`day`);
 
---
--- 表的索引 `node_traffic_cycle`
---
 ALTER TABLE `node_traffic_cycle`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uniq_node` (`node_id`);
 
---
--- 表的索引 `node`
---
 ALTER TABLE `node`
   ADD PRIMARY KEY (`id`);
 
---
--- 表的索引 `speed_limit`
---
 ALTER TABLE `speed_limit`
   ADD PRIMARY KEY (`id`);
 
---
--- 表的索引 `statistics_flow`
---
 ALTER TABLE `statistics_flow`
   ADD PRIMARY KEY (`id`);
 
---
--- 表的索引 `tunnel`
---
 ALTER TABLE `tunnel`
   ADD PRIMARY KEY (`id`);
 
---
--- 表的索引 `user`
---
 ALTER TABLE `user`
   ADD KEY `idx_user_inviter` (`inviter_id`),
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uk_user_login` (`user`),
   ADD UNIQUE KEY `uk_user_sub_token` (`sub_token`);
 
---
--- 表的索引 `user_tunnel`
---
 ALTER TABLE `user_tunnel`
   ADD PRIMARY KEY (`id`);
 
---
--- 表的索引 `config`
---
 ALTER TABLE `config`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `name` (`name`);
 
---
--- 表的索引 `user_group`
---
 ALTER TABLE `user_group`
   ADD PRIMARY KEY (`id`);
 
---
--- 表的索引 `single_tunnel_group`
---
 ALTER TABLE `single_tunnel_group`
   ADD PRIMARY KEY (`id`),
   ADD KEY `idx_single_tunnel_group_owner` (`owner_user_id`);
 
---
--- 表的索引 `package_plan`
---
 ALTER TABLE `package_plan`
   ADD PRIMARY KEY (`id`);
 
---
--- 表的索引 `forward_group`
---
 ALTER TABLE `forward_group`
   ADD PRIMARY KEY (`id`);
 
---
--- 表的索引 `orders`
---
 ALTER TABLE `orders`
   ADD PRIMARY KEY (`id`),
   ADD KEY `idx_order_commission_retry` (`type`,`order_status`,`id`),
@@ -733,24 +482,15 @@ ALTER TABLE `orders`
   ADD KEY `idx_orders_user_type_id` (`user_id`,`type`,`id`),
   ADD KEY `idx_orders_type_trade_no` (`type`,`trade_no`);
 
---
--- 表的索引 `redeem_code`
---
 ALTER TABLE `redeem_code`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `unique_redeem_code` (`code`);
 
---
--- 表的索引 `invite_code`
---
 ALTER TABLE `invite_code`
   ADD KEY `idx_invite_code_inviter` (`inviter_id`),
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `unique_invite_code` (`code`);
 
---
--- 表的索引 `task_queue`
---
 ALTER TABLE `task_queue`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `unique_task_queue_type_dedup` (`task_type`,`dedup_key`),
@@ -758,180 +498,92 @@ ALTER TABLE `task_queue`
   ADD KEY `idx_task_queue_status_retry_count` (`status`,`retry_count`),
   ADD KEY `idx_task_queue_status_next_run` (`status`,`next_run_at`);
 
---
--- 表的索引 `telegram_send_log`
---
 ALTER TABLE `telegram_send_log`
   ADD PRIMARY KEY (`id`),
   ADD KEY `idx_telegram_send_log_created` (`created_time`),
   ADD KEY `idx_telegram_send_log_type_status` (`type`,`status`);
 
---
--- 表的索引 `task_error_log`
---
 ALTER TABLE `task_error_log`
   ADD PRIMARY KEY (`id`),
   ADD KEY `idx_task_error_log_created` (`created_time`);
 
---
--- 表的索引 `task_queue_node`
---
 ALTER TABLE `task_queue_node`
   ADD PRIMARY KEY (`id`),
   ADD KEY `idx_task_queue_node_task` (`task_queue_id`),
   ADD KEY `idx_task_queue_node_node` (`node_id`);
 
---
--- 在导出的表使用AUTO_INCREMENT
---
-
---
--- 使用表AUTO_INCREMENT `forward`
---
 ALTER TABLE `forward`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `device_group`
---
 ALTER TABLE `device_group`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `device_group_chain_hop`
---
 ALTER TABLE `device_group_chain_hop`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `device_group_user_group_relation`
---
 ALTER TABLE `device_group_user_group_relation`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `user_daily_raw_flow`
---
 ALTER TABLE `user_daily_raw_flow`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `node_daily_raw_flow`
---
 ALTER TABLE `node_daily_raw_flow`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `node_traffic_cycle`
---
 ALTER TABLE `node_traffic_cycle`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `node`
---
 ALTER TABLE `node`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `speed_limit`
---
 ALTER TABLE `speed_limit`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `statistics_flow`
---
 ALTER TABLE `statistics_flow`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `tunnel`
---
 ALTER TABLE `tunnel`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `user`
---
 ALTER TABLE `user`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `user_tunnel`
---
 ALTER TABLE `user_tunnel`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `config`
---
 ALTER TABLE `config`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `user_group`
---
 ALTER TABLE `user_group`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `single_tunnel_group`
---
 ALTER TABLE `single_tunnel_group`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `package_plan`
---
 ALTER TABLE `package_plan`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `forward_group`
---
 ALTER TABLE `forward_group`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `orders`
---
 ALTER TABLE `orders`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `redeem_code`
---
 ALTER TABLE `redeem_code`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `invite_code`
---
 ALTER TABLE `invite_code`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `task_queue`
---
 ALTER TABLE `task_queue`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `task_queue_node`
---
 ALTER TABLE `task_queue_node`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `task_error_log`
---
 ALTER TABLE `task_error_log`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
---
--- 使用表AUTO_INCREMENT `telegram_send_log`
---
 ALTER TABLE `telegram_send_log`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 CREATE TABLE IF NOT EXISTS `node_group` (
@@ -954,10 +606,9 @@ CREATE TABLE IF NOT EXISTS `node_group_relation` (
 
 COMMIT;
 
-/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
-/*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;
-/*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
-
+SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT;
+SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS;
+SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION;
 
 CREATE TABLE IF NOT EXISTS `recharge_checkout_request` (
     `request_no` char(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,

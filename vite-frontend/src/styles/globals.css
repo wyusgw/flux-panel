@@ -1042,3 +1042,56 @@ html.theme-reveal::view-transition-new(root) {
   from { clip-path: circle(0px at var(--theme-origin)); }
   to { clip-path: circle(var(--theme-radius) at var(--theme-origin)); }
 }
+
+/* 队列监控 */
+.queue-panel {
+  --queue-heading: #f5f5f5;
+  --queue-line: #dedede;
+  --queue-row-hover: #f5f6f6;
+  overflow: hidden;
+  background: #fff;
+  color: #494949;
+}
+.dark .queue-panel {
+  --queue-heading: #272727;
+  --queue-line: #414141;
+  --queue-row-hover: #292a2a;
+  background: #242424;
+  color: #c3beb6;
+}
+.queue-heading { padding: 14px 16px; font-size: 18px; line-height: 25px; background: var(--queue-heading); }
+.queue-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.queue-metric {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 132px;
+  padding: 24px;
+  overflow: hidden;
+  text-align: start;
+}
+.queue-metric + .queue-metric { border-inline-start: 1px solid var(--queue-line); }
+.queue-metric:focus-visible { outline-offset: -3px; }
+.queue-status-mark { position: absolute; right: -20px; bottom: -20px; width: 100px; pointer-events: none; }
+.queue-table thead::after { display: none; }
+.queue-table .queue-column, .queue-table .queue-cell {
+  height: 54px;
+  padding: 0 15px;
+  border-bottom: 1px solid var(--queue-line);
+  border-radius: 0;
+  font-size: 14px;
+}
+.queue-table .queue-column { color: inherit; background: var(--queue-heading); }
+.queue-table tr:last-child .queue-cell { border-bottom: 0; }
+@media (hover: hover) {
+  .queue-table tbody tr:hover .queue-cell { background-color: var(--queue-row-hover); }
+}
+@media (max-width: 639px) {
+  .queue-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .queue-metric { min-height: 110px; padding: 16px; }
+  .queue-metric:nth-child(3) { border-inline-start: 0; }
+  .queue-metric:nth-child(n+3) { border-top: 1px solid var(--queue-line); }
+  .queue-status-mark { width: 64px; right: -13px; bottom: -13px; }
+  .queue-table { min-width: 520px; }
+}

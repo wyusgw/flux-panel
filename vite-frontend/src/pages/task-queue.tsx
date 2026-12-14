@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from "react";
-import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Modal, ModalContent, ModalHeader, ModalBody } from "@/components/draggable-modal";
 import {
   Table,
@@ -12,7 +11,6 @@ import {
 import toast from 'react-hot-toast';
 
 import { EmptyState } from "@/components/empty-state";
-import { StatCell } from "@/components/stat-cell";
 import { getTaskQueueHealth, getTaskQueueOverview, getTaskQueueErrorLogs } from "@/api";
 
 interface TaskErrorLogItem {
@@ -117,37 +115,44 @@ export default function TaskQueuePage() {
 
   const pendingCount = (health?.queuedCount ?? 0) + (health?.retryingCount ?? 0) + (health?.exhaustedCount ?? 0);
 
-  return (
-    <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
-      <Card className="management-table-card mb-5">
-        <CardHeader className="px-6 py-4 border-b border-default-100"><h2 className="text-sm font-semibold">队列概览</h2></CardHeader>
-        <CardBody className="p-0">
-          <div className="grid grid-cols-2">
-            <StatCell
-              label="队列总状态"
-              value={health ? (
-                <span className="inline-flex items-center gap-2">
-                  <span className={`inline-block w-2 h-2 rounded-full ${health.running ? 'bg-success-500' : 'bg-danger-500'}`} />
-                  {health.running ? '运行中' : '异常'}
-                </span>
-              ) : '—'}
-              valueTone={health && !health.running ? 'danger' : 'default'}
-            />
-            <StatCell label="待处理" value={loading ? '—' : pendingCount} />
-            <StatCell label="近一小时成功" value={loading ? '—' : health?.successLastHour ?? 0} valueTone={(health?.successLastHour ?? 0) > 0 ? 'success' : 'default'} />
-            <StatCell label={`${health?.errorLogRetentionDays ?? 7}日内报错数量`} value={loading ? '—' : health?.errorLogCount ?? 0} valueTone={(health?.errorLogCount ?? 0) > 0 ? 'warning' : 'default'} onClick={openErrorLogs} />
-          </div>
-        </CardBody>
-      </Card>
+  const metrics = [
+    { label: '当前作业量', value: health ? pendingCount : '—' },
+    { label: '近一小时处理量', value: health?.successLastHour ?? '—' },
+    { label: health ? `${health.errorLogRetentionDays}日内报错数量` : '报错数量', value: health?.errorLogCount ?? '—', action: openErrorLogs },
+    { label: '状态', value: health ? (health.running ? '执行中' : '异常') : '—', running: health?.running },
+  ];
 
-      <Card className="management-table-card mb-5">
-        <CardHeader className="px-6 py-4 border-b border-default-100"><h2 className="text-sm font-semibold">当前作业详情</h2></CardHeader>
-        <CardBody className="p-0">
-          <div className="settings-table-scroll">
+  return (
+    <div className="space-y-5 px-4 py-5 lg:px-6 lg:py-6">
+      <section className="queue-panel" aria-labelledby="queue-overview">
+        <h2 id="queue-overview" className="queue-heading">队列总览</h2>
+        <div className="queue-metrics">
+          {metrics.map(metric => {
+            const Cell = metric.action ? 'button' : 'div';
+            return (
+              <Cell key={metric.label} className="queue-metric" onClick={metric.action}>
+                <span className="text-base">{metric.label}</span>
+                <span className="text-2xl tabular-nums">{loading ? '—' : metric.value}</span>
+                {!loading && metric.running !== undefined && (
+                  <svg aria-hidden="true" viewBox="0 0 100 100" fill="none" stroke="currentColor" strokeWidth="6"
+                    className={`queue-status-mark ${metric.running ? 'text-[#97b967]' : 'text-danger'}`}>
+                    <circle cx="50" cy="50" r="47" />
+                    <path d={metric.running ? 'm25 50 16 16 31-32' : 'm34 34 32 32m0-32L34 66'} strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                )}
+              </Cell>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="queue-panel" aria-labelledby="queue-details">
+        <h2 id="queue-details" className="queue-heading">当前作业详情</h2>
+        <div className="overflow-x-auto">
             <Table
               removeWrapper
               aria-label="当前作业详情"
-              classNames={{ base: "w-full", th: "management-table-heading", td: "management-table-cell" }}
+              classNames={{ table: "queue-table w-full table-fixed", th: "queue-column", td: "queue-cell" }}
             >
               <TableHeader>
                 <TableColumn>队列名称</TableColumn>
@@ -170,41 +175,47 @@ export default function TaskQueuePage() {
                 )}
               </TableBody>
             </Table>
-          </div>
-        </CardBody>
-      </Card>
+        </div>
+      </section>
 
       <Modal isOpen={errorLogsModalOpen} onOpenChange={setErrorLogsModalOpen} size="3xl" scrollBehavior="inside" backdrop="opaque" placement="center">
-        <ModalContent>
+        <ModalContent className="queue-panel">
           {() => (
             <>
-              <ModalHeader className="flex flex-col gap-1">
-                <h2 className="text-base font-semibold">{health?.errorLogRetentionDays ?? 7}日内报错详情</h2>
+              <ModalHeader className="queue-heading flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h2 className="text-lg font-normal">{health ? `${health.errorLogRetentionDays}日内报错详情` : '报错详情'}</h2>
                 {logResult && 'logs' in logResult && (
                   <span className="text-small text-default-500 font-normal">
                     {logResult.logs.length >= 200 ? '显示最近 200 条' : `共 ${logResult.logs.length} 条`}
                   </span>
                 )}
               </ModalHeader>
-              <ModalBody className="pb-6">
+              <ModalBody className="queue-panel overflow-auto! p-0!">
                 {!logResult ? (
                   <EmptyState loading className="py-8" />
                 ) : 'error' in logResult ? (
-                  <div role="alert" className="text-sm text-danger">{logResult.error}</div>
+                  <div role="alert" className="px-4 py-7 text-center text-sm text-danger">{logResult.error}</div>
                 ) : logResult.logs.length === 0 ? (
-                  <div className="text-xs text-default-400 border border-default-200 rounded-lg px-4 py-3">暂无报错记录，一切正常</div>
+                  <EmptyState text="暂无报错记录，一切正常" className="py-8" />
                 ) : (
-                  <div className="space-y-2">
-                    {logResult.logs.map((log) => (
-                      <div key={log.id} className="border border-default-200 rounded-lg px-4 py-3">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-medium text-foreground">{log.taskTypeLabel}</span>
-                          <span className="text-xs text-default-400">{formatDate(log.createdTime)}</span>
-                        </div>
-                        <p className="text-sm text-foreground whitespace-pre-wrap break-all mt-2">{log.error || '—'}</p>
-                      </div>
-                    ))}
-                  </div>
+                  <table className="queue-table w-full table-fixed text-left" aria-label="报错详情">
+                    <thead>
+                      <tr>
+                        <th scope="col" className="queue-column w-1/4">任务类型</th>
+                        <th scope="col" className="queue-column w-1/4">报错时间</th>
+                        <th scope="col" className="queue-column">错误详情</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {logResult.logs.map(log => (
+                        <tr key={log.id}>
+                          <td className="queue-cell [overflow-wrap:anywhere]">{log.taskTypeLabel || log.taskType}</td>
+                          <td className="queue-cell tabular-nums">{formatDate(log.createdTime)}</td>
+                          <td className="queue-cell whitespace-pre-wrap [overflow-wrap:anywhere]">{log.error || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 )}
               </ModalBody>
             </>

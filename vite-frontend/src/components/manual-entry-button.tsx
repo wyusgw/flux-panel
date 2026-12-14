@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button } from "@heroui/button";
-import { Input, Textarea } from "@heroui/input";
+import { Textarea } from "@heroui/input";
 import toast from "react-hot-toast";
 import { createInviteRecord, createManualOrder, previewInviteRecord, previewManualOrder, type EntryPreview } from "@/api";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
@@ -95,8 +95,8 @@ export function ManualEntryButton({ account, loading, onSaved }: ManualEntryProp
               <ModalBody className="py-0">
                 <p className="text-sm mb-4">{wallet ? "手动记账，负数金额代表扣除。" : "手动记账，负数金额代表扣除佣金，不影响钱包余额。"}</p>
                 <div className="dialog-form flex flex-col gap-4">
-                  <Input labelPlacement="outside-top" autoComplete="off" size="sm" variant="bordered"
-                    label="用户 ID" inputMode="numeric" value={form.userId} isReadOnly={saving}
+                  <StepNumberInput labelPlacement="outside-top" autoComplete="off" size="sm" variant="bordered"
+                    label="用户 ID" inputMode="numeric" min={1} step={1} value={form.userId} isReadOnly={saving}
                     onValueChange={userId => setForm(prev => ({ ...prev, userId }))}
                     isInvalid={!!errors.userId} errorMessage={errors.userId} />
                   <Textarea labelPlacement="outside-top" autoComplete="off" size="sm" variant="bordered"

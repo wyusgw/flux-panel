@@ -299,7 +299,7 @@ export default function AdminLayout({
         />
       )}
 
-      <aside className={`z-50 flex flex-col shrink-0 bg-white dark:bg-[#141414] ${isMobile
+      <aside className={`z-50 flex flex-col shrink-0 bg-white dark:bg-[#101010] ${isMobile
         ? `fixed top-0 left-0 h-screen w-64 transition-transform duration-300 ${mobileMenuVisible ? 'translate-x-0' : '-translate-x-full'}`
         : 'relative w-[200px] mt-3 ml-3'}`}>
         <nav aria-label="主导航" className="flex-1 min-h-0 overflow-y-auto hide-scrollbar p-1">

@@ -159,8 +159,10 @@ html, body {
   background: #000;
 }
 
+.dark .management-table-card,
+.dark .settings-panel,
 .dark .dashboard-home .dashboard-panel {
-  background: #171717;
+  background: #101010;
   border: 1px solid #2a2a2a;
   border-radius: 8px;
   box-shadow: none;
@@ -201,7 +203,7 @@ html, body {
 }
 .dark .home-inner-card {
   border-color: #2a2a2a;
-  background: #1c1c1c;
+  background: #161616;
 }
 .home-accordion {
   padding: 0;
@@ -318,8 +320,8 @@ html:not(.theme-transparent) .app-topbar {
   border-bottom: 1px solid #e4e4e7;
 }
 html.dark:not(.theme-transparent) .app-topbar {
-  background: #1a1a1a;
-  border-bottom-color: #1a1a1a;
+  background: #151515;
+  border-bottom-color: #242424;
 }
 .app-topbar-brand {
   font-size: 20px;
@@ -526,13 +528,6 @@ html:not(.theme-transparent) .auth-card [data-slot="input-wrapper"] {
   white-space: nowrap;
 }
 
-.dark .management-table-card {
-  background: #171717;
-  border: 1px solid #2a2a2a;
-  border-radius: 8px;
-  box-shadow: none;
-}
-
 .dark .management-search {
   background: #141414;
   border-color: #3a3a3d;
@@ -559,13 +554,6 @@ html:not(.theme-transparent) .auth-card [data-slot="input-wrapper"] {
   width: 44px;
   max-width: 44px;
   padding-inline-end: 0;
-}
-
-.dark .settings-panel {
-  background: #171717;
-  border: 1px solid #2a2a2a;
-  border-radius: 8px;
-  box-shadow: none;
 }
 
 .dark .settings-panel [data-slot="input-wrapper"],

@@ -337,6 +337,13 @@ export default function AccountCenterPage() {
     loadData();
   }, []);
 
+  const hasUserInfo = Boolean(userInfo);
+  useEffect(() => {
+    if (!hasUserInfo) return;
+    const toastId = toast.success('刷新用户信息成功');
+    return () => toast.dismiss(toastId);
+  }, [hasUserInfo]);
+
   const loadData = async () => {
     setLoading(true);
     try {

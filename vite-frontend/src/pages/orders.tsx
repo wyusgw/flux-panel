@@ -43,6 +43,10 @@ const getTypeText = (type: string): string => {
       return '余额消费';
     case 'recharge':
       return '钱包充值';
+    case 'invite_manual':
+      return '邀请记账';
+    case 'wallet_manual':
+      return '钱包记账';
     case 'manual':
       return '手动记账';
     case 'invite_commission':

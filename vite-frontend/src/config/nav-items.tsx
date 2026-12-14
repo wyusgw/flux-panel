@@ -120,7 +120,7 @@ export const managementNavItems: NavItem[] = [
   },
   {
     path: '/invitecode',
-    label: '邀请码管理',
+    label: '邀请记录',
     adminOnly: true,
     icon: navIcons['/invitecode']
   },

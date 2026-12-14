@@ -22,7 +22,7 @@ const AccountCenterPage = lazy(() => import("@/pages/account-center"));
 const SingleTunnelPage = lazy(() => import("@/pages/single-tunnel"));
 const LookingGlassPage = lazy(() => import("@/pages/looking-glass"));
 const RedeemCodePage = lazy(() => import("@/pages/redeemcode"));
-const InviteCodePage = lazy(() => import("@/pages/invitecode"));
+const InviteRecordsPage = lazy(() => import("@/pages/invite-records"));
 const TaskQueuePage = lazy(() => import("@/pages/task-queue"));
 const DeviceGroupPage = lazy(() => import("@/pages/devicegroup"));
 const NodeGroupPage = lazy(() => import("@/pages/nodegroup"));
@@ -266,7 +266,7 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
         path="/invitecode"
         element={
           <ProtectedRoute>
-            <InviteCodePage />
+            <InviteRecordsPage />
           </ProtectedRoute>
         }
       />

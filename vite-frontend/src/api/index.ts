@@ -128,7 +128,11 @@ export const createRechargeOrder = (amount: number, channelId: string, payType?:
   submitWalletOrder('/recharge/create', { amount, channelId, payType }, { replaceCancelledOrderNo }, session);
 export const getOrderList = () => Network.post("/order/list");
 export const getAdminOrderList = () => Network.post("/order/admin/list");
-export const createManualOrder = (data: { userId: number; info: string; amount: number }) => Network.post("/order/manualCreate", data);
+interface ManualEntry { userId: number; info: string; amount: number }
+export interface EntryPreview { userName: string; before: string; after: string; requestId?: string }
+export const previewManualOrder = (data: ManualEntry) => Network.post<EntryPreview>("/order/manualPreview", data);
+export const createManualOrder = (data: ManualEntry & { expectedBalance: string; requestId: string }) =>
+  Network.post("/order/manualCreate", data);
 export const batchDeleteOrders = (ids: number[]) => Network.post("/order/batchDelete", { ids });
 export const updateOrderStatus = (id: number, orderStatus: number) => Network.post("/order/updateStatus", { id, orderStatus });
 
@@ -137,10 +141,13 @@ export const batchCreateRedeemCodes = (data: any) => Network.post("/redeemCode/b
 export const getRedeemCodeList = () => Network.post("/redeemCode/list");
 export const deleteRedeemCode = (id: number) => Network.post("/redeemCode/delete", { id });
 
-// 邀请码（注册码）相关操作 - 全部使用POST请求
-export const batchCreateInviteCodes = (data: { inviterId?: number; usesRemaining: number; codes: string[] }) => Network.post("/inviteCode/batchCreate", data);
-export const getInviteCodeList = () => Network.post("/inviteCode/list");
-export const deleteInviteCode = (id: number) => Network.post("/inviteCode/delete", { id });
+// 邀请记录
+export const getInviteRecords = () => Network.post("/order/invite/list");
+export const previewInviteRecord = (data: ManualEntry) =>
+  Network.post<EntryPreview>("/order/invite/preview", data);
+export const createInviteRecord = (data: ManualEntry & { expectedBalance: string }) =>
+  Network.post("/order/invite/manualCreate", data);
+export const archiveInviteRecords = (ids: number[]) => Network.post("/order/invite/batchDelete", ids);
 
 // 任务重试队列相关操作 - 全部使用POST请求
 export const getTaskQueueList = () => Network.post("/taskQueue/list");

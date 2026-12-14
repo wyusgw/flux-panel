@@ -727,6 +727,28 @@ export default function AccountCenterPage() {
               </Button>
             }
           />
+          <Row
+            label={<HelpTooltip content="请勿分享，泄露后可重置。">订阅流量</HelpTooltip>}
+            value=""
+            action={
+              <>
+                <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<CopyOutlined />} isDisabled={subTokenResetting} onPress={handleCopySubscriptionUrl}>
+                  复制地址
+                </Button>
+                <Popconfirm title="重置订阅地址" isOpen={confirmation === 'resetSubscription'}
+                  onOpenChange={open => setConfirmation(open ? 'resetSubscription' : null)}
+                  loading={subTokenResetting}
+                  onConfirm={() => {
+                    setConfirmation(null);
+                    void handleResetSubscriptionToken();
+                  }}
+                  trigger={<Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<SyncOutlined />}
+                    isLoading={subTokenResetting}>重置</Button>}>
+                  重置后，原来的订阅地址会立即失效。
+                </Popconfirm>
+              </>
+            }
+          />
         </CardBody>
       </Card>
 
@@ -804,28 +826,6 @@ export default function AccountCenterPage() {
             </div>
             <Button size="sm" className="bg-[#c23c3c] text-white text-sm font-normal" isLoading={resetLoading} onPress={handleResetPassword}>重置密码</Button>
           </div>
-          <Row
-            label={<HelpTooltip content="请勿分享，泄露后可重置。">订阅流量</HelpTooltip>}
-            value=""
-            action={
-              <>
-                <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<CopyOutlined />} isDisabled={subTokenResetting} onPress={handleCopySubscriptionUrl}>
-                  复制地址
-                </Button>
-                <Popconfirm title="重置订阅地址" isOpen={confirmation === 'resetSubscription'}
-                  onOpenChange={open => setConfirmation(open ? 'resetSubscription' : null)}
-                  loading={subTokenResetting}
-                  onConfirm={() => {
-                    setConfirmation(null);
-                    void handleResetSubscriptionToken();
-                  }}
-                  trigger={<Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<SyncOutlined />}
-                    isLoading={subTokenResetting}>重置</Button>}>
-                  重置后，原来的订阅地址会立即失效。
-                </Popconfirm>
-              </>
-            }
-          />
         </CardBody>
       </Card>
 

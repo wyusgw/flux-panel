@@ -14,7 +14,7 @@ export function StepNumberInput({ label, unit, onValueChange, classNames, ...pro
 
   function step(up: boolean) {
     const input = ref.current;
-    if (!input) return;
+    if (!input || input.readOnly || input.disabled) return;
     if (up) input.stepUp();
     else input.stepDown();
     onValueChange(input.value);
@@ -30,7 +30,7 @@ export function StepNumberInput({ label, unit, onValueChange, classNames, ...pro
       }}
       endContent={
         <div className="flex h-full shrink-0 items-stretch">
-          <div className="invisible grid w-6 grid-rows-2 border-l border-default-300 text-default-500 group-hover/stepper:visible">
+          <div className="invisible grid w-6 grid-rows-2 border-l border-default-300 text-default-500 group-hover/stepper:visible group-focus-within/stepper:visible">
             <button type="button" aria-label={`增加${fieldName}`} onClick={() => step(true)}
               className="flex items-center justify-center border-b border-default-300 hover:bg-default-100">
               <UpOutlined className="h-2.5 w-2.5" />

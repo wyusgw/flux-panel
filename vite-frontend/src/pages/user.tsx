@@ -1374,7 +1374,7 @@ export default function UserPage() {
               onPress={handleSubmitUser}
               isLoading={userFormLoading}
             >
-              {isEdit ? '保存修改' : '确定'}
+              {isEdit ? '保存' : '确定'}
             </Button>
           </ModalFooter>
         </ModalContent>
@@ -1637,7 +1637,7 @@ export default function UserPage() {
           </ModalBody>
           <ModalFooter>
             <Button size="sm" variant="bordered" className="dialog-btn" onPress={onPackageModalClose}>取消</Button>
-            <Button size="sm" color="primary" className="dialog-btn" onPress={handleSavePackage} isLoading={packageSaving}>保存修改</Button>
+            <Button size="sm" color="primary" className="dialog-btn" onPress={handleSavePackage} isLoading={packageSaving}>保存</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>

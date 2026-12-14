@@ -1162,7 +1162,7 @@ export default function ConfigPage() {
             </ModalBody>
             <ModalFooter>
               <Button className="dialog-btn" size="sm" variant="bordered" onPress={onChannelConfigClose}>取消</Button>
-              <Button className="dialog-btn" size="sm" color="primary" onPress={saveChannelConfig}>{editingChannel ? '保存修改' : '确定'}</Button>
+              <Button className="dialog-btn" size="sm" color="primary" onPress={saveChannelConfig}>{editingChannel ? '保存' : '确定'}</Button>
             </ModalFooter>
           </ModalContent>
         </Modal>

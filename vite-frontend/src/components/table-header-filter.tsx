@@ -49,7 +49,7 @@ export const TableHeaderFilter = (props: FilterProps) => {
             type="button"
             aria-label={`筛选${label}`}
             title={`筛选${label}`}
-            className={`inline-flex items-center justify-center rounded p-0.5 transition-colors ${active ? 'text-primary' : 'text-default-400 hover:text-default-600'}`}
+            className={`table-filter-button inline-flex items-center justify-center rounded p-0.5 transition-colors ${active ? 'text-primary' : 'text-default-400 hover:text-default-600'}`}
           >
             <FilterIcon />
           </button>
@@ -73,7 +73,7 @@ export const TableHeaderFilter = (props: FilterProps) => {
                 </CheckboxGroup>
               </div>
             )}
-            <Button size="sm" variant="light" className="mt-2 w-full" isDisabled={!active} onPress={onClear}>清除筛选</Button>
+            <Button size="sm" variant="light" className="table-filter-button mt-2 w-full" isDisabled={!active} onPress={onClear}>清除筛选</Button>
           </div>
         </PopoverContent>
       </Popover>

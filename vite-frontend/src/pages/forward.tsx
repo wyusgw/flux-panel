@@ -2054,7 +2054,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                               type="button"
                               aria-label="筛选状态"
                               title="筛选状态"
-                              className={`inline-flex items-center justify-center rounded p-0.5 transition-colors ${statusFilter.length > 0 ? 'text-primary' : 'text-default-400 hover:text-default-600'}`}
+                              className={`table-filter-button inline-flex items-center justify-center rounded p-0.5 transition-colors ${statusFilter.length > 0 ? 'text-primary' : 'text-default-400 hover:text-default-600'}`}
                             >
                               <IconFilter />
                             </button>
@@ -2074,7 +2074,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                                   <Checkbox key={key} value={key}>{getStatusDisplay(key).text}</Checkbox>
                                 ))}
                               </CheckboxGroup>
-                              <Button size="sm" variant="light" className="mt-2 w-full" isDisabled={statusFilter.length === 0} onPress={() => { setStatusFilter([]); setPage(1); }}>清除筛选</Button>
+                              <Button size="sm" variant="light" className="table-filter-button mt-2 w-full" isDisabled={statusFilter.length === 0} onPress={() => { setStatusFilter([]); setPage(1); }}>清除筛选</Button>
                             </div>
                           </PopoverContent>
                         </Popover>

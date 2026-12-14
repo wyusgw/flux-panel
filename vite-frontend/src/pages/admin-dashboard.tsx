@@ -102,7 +102,7 @@ function RankTable({ title, rows: allRows, kind }: { title: string; rows: { name
                         type="button"
                         aria-label={`筛选${noun}`}
                         title={`筛选${noun}`}
-                        className={`inline-flex items-center justify-center rounded p-0.5 transition-colors ${filtering ? 'text-primary' : 'text-default-400 hover:text-default-600'}`}
+                        className={`table-filter-button inline-flex items-center justify-center rounded p-0.5 transition-colors ${filtering ? 'text-primary' : 'text-default-400 hover:text-default-600'}`}
                       >
                         <IconFilter />
                       </button>

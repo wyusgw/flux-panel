@@ -1,6 +1,6 @@
-import { DownOutlined, MenuOutlined } from "@/components/ant-icons";
+import { MenuOutlined } from "@/components/ant-icons";
 import React, { startTransition, useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Button } from "@heroui/button";
 import toast from 'react-hot-toast';
 
@@ -10,18 +10,7 @@ import { ToastWarningIcon } from '@/components/toast-icons';
 import { safeLogout } from '@/utils/logout';
 import { consumePasswordChangePrompt } from '@/utils/auth';
 import { useSiteName, getCachedConfigSync, getCachedConfigs } from '@/config/site';
-import { canAccessPath, useMenuPermissions } from '@/utils/menu-permissions';
-import { navIcons } from '@/config/nav-icons';
-
-
-interface MenuItem {
-  path: string;
-  label: string;
-  icon: React.ReactNode;
-  adminOnly?: boolean;
-  hidden?: boolean;
-}
-
+import { PanelNavigation } from '@/components/panel-navigation';
 export default function AdminLayout({
   children,
 }: {
@@ -29,143 +18,16 @@ export default function AdminLayout({
 }) {
   const appName = useSiteName();
   const navigate = useNavigate();
-  const location = useLocation();
 
   const [isMobile, setIsMobile] = useState(false);
   const [mobileMenuVisible, setMobileMenuVisible] = useState(false);
-  const [managementMenuOpen, setManagementMenuOpen] = useState(true);
   const [username, setUsername] = useState('');
   const [isAdmin, setIsAdmin] = useState(() => {
     const stored = localStorage.getItem('admin');
     return stored === null ? parseInt(localStorage.getItem('role_id') || '1', 10) === 0 : stored === 'true';
   });
   const [singleTunnelEnabled, setSingleTunnelEnabled] = useState(() => getCachedConfigSync('user_device_group_enabled') === 'true');
-  const { permissions: menuPermissions } = useMenuPermissions();
   const [lookingGlassEnabled, setLookingGlassEnabled] = useState(() => getCachedConfigSync('allow_looking_glass') === 'true');
-
-  // 菜单项配置
-  const menuItems: MenuItem[] = [
-    {
-      path: '/dashboard',
-      label: '主页',
-      icon: navIcons['/dashboard']
-    },
-    {
-      path: '/accountCenter',
-      label: '个人中心',
-      icon: navIcons['/accountCenter']
-    },
-    {
-      path: '/admin/dashboard',
-      label: '仪表盘',
-      adminOnly: true,
-      icon: navIcons['/admin/dashboard']
-    },
-    {
-      path: '/forward',
-      label: '转发管理',
-      icon: navIcons['/forward']
-    },
-    {
-      path: '/single-tunnel',
-      label: '单端隧道',
-      hidden: !singleTunnelEnabled,
-      icon: navIcons['/single-tunnel']
-    },
-    {
-      path: '/shop',
-      label: '商城',
-      icon: navIcons['/shop']
-    },
-    {
-      path: '/orders',
-      label: '我的订单',
-      icon: navIcons['/orders']
-    },
-    {
-      path: '/looking-glass',
-      label: '网络诊断',
-      hidden: !lookingGlassEnabled,
-      icon: navIcons['/looking-glass']
-    },
-    {
-      path: '/tunnel',
-      label: '隧道管理',
-      icon: navIcons['/tunnel'],
-      adminOnly: true
-    },
-    {
-      path: '/node',
-      label: '节点状态',
-      icon: navIcons['/node']
-    },
-    {
-      path: '/devicegroup',
-      label: '设备管理',
-      icon: navIcons['/devicegroup'],
-      adminOnly: true
-    },
-    {
-      path: '/nodegroup',
-      label: '节点组管理',
-      icon: navIcons['/nodegroup'],
-      adminOnly: true
-    },
-    {
-      path: '/user',
-      label: '用户管理',
-      icon: navIcons['/user'],
-      adminOnly: true
-    },
-    {
-      path: '/usergroup',
-      label: '用户组管理',
-      icon: navIcons['/usergroup'],
-      adminOnly: true
-    },
-    {
-      path: '/package',
-      label: '套餐管理',
-      icon: navIcons['/package'],
-      adminOnly: true
-    },
-    {
-      path: '/redeemcode',
-      label: '兑换码管理',
-      icon: navIcons['/redeemcode'],
-      adminOnly: true
-    },
-    {
-      path: '/invitecode',
-      label: '邀请记录',
-      icon: navIcons['/invitecode'],
-      adminOnly: true
-    },
-    {
-      path: '/order-management',
-      label: '订单管理',
-      icon: navIcons['/order-management'],
-      adminOnly: true
-    },
-    {
-      path: '/config',
-      label: '站点设置',
-      icon: navIcons['/config'],
-      adminOnly: true
-    },
-    {
-      path: '/push-notification',
-      label: '推送通知',
-      icon: navIcons['/push-notification'],
-      adminOnly: true
-    },
-    {
-      path: '/task-queue',
-      label: '队列监控',
-      icon: navIcons['/task-queue'],
-      adminOnly: true
-    }
-  ];
 
   // 检查移动端
   const checkMobile = () => {
@@ -242,29 +104,6 @@ export default function AdminLayout({
     }
   };
 
-  // 过滤菜单项（根据权限与站点配置开关）
-  const filteredMenuItems = menuItems.filter(item =>
-    (!item.adminOnly || isAdmin) && !item.hidden && canAccessPath(item.path, menuPermissions)
-  );
-  const primaryMenuItems = filteredMenuItems.filter(item => !item.adminOnly);
-  const managementMenuItems = filteredMenuItems
-    .filter(item => item.adminOnly)
-    .sort((a, b) => {
-      const order = ['/admin/dashboard', '/config'];
-      const aIndex = order.indexOf(a.path);
-      const bIndex = order.indexOf(b.path);
-      return (aIndex === -1 ? order.length : aIndex) - (bIndex === -1 ? order.length : bIndex);
-    });
-
-  useEffect(() => {
-    // managementMenuItems 每次渲染都是新数组引用，不能放进依赖数组——
-    // 否则用户手动点击收起后，这里会在下一次渲染时又把它强制打开
-    if (managementMenuItems.some(item => item.path === location.pathname)) {
-      setManagementMenuOpen(true);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pathname]);
-
   return (
     <div className="admin-shell flex flex-col min-h-screen bg-gray-100 dark:bg-black">
       {/* 顶栏：横跨整个窗口，左侧站点名称，右侧用户菜单与主题切换；侧边栏从顶栏下方开始，直接以菜单项起头 */}
@@ -290,7 +129,7 @@ export default function AdminLayout({
         </div>
       </header>
 
-      <div className={`flex flex-1 ${isMobile ? 'min-h-0' : 'overflow-hidden'}`}>
+      <div className={`flex flex-1 ${isMobile ? 'min-h-0' : 'overflow-clip'}`}>
       {/* 移动端遮罩层 */}
       {isMobile && mobileMenuVisible && (
         <button type="button" aria-label="关闭菜单"
@@ -299,63 +138,11 @@ export default function AdminLayout({
         />
       )}
 
-      <aside className={`z-50 flex flex-col shrink-0 bg-white dark:bg-[#101010] ${isMobile
-        ? `fixed top-0 left-0 h-screen w-64 transition-transform duration-300 ${mobileMenuVisible ? 'translate-x-0' : '-translate-x-full'}`
-        : 'relative w-[200px] mt-3 ml-3'}`}>
-        <nav aria-label="主导航" className="flex-1 min-h-0 overflow-y-auto hide-scrollbar p-1">
-          <ul className="grid gap-1">
-            {primaryMenuItems.map((item) => {
-              const isActive = location.pathname === item.path;
-              return (
-                <li key={item.path}>
-                  <button
-                    onClick={() => handleMenuClick(item.path)}
-                    aria-current={isActive ? 'page' : undefined}
-                    className="panel-nav-item ps-6"
-                  >
-                    <span className="flex-shrink-0">{item.icon}</span>
-                    <span>{item.label}</span>
-                  </button>
-                </li>
-              );
-            })}
-
-            {managementMenuItems.length > 0 && (
-              <li>
-                <button
-                  type="button"
-                  onClick={() => setManagementMenuOpen(open => !open)}
-                  aria-expanded={managementMenuOpen}
-                  className="panel-nav-item ps-6 justify-between"
-                >
-                  <span>管理</span>
-                  <DownOutlined className={`w-2.5 h-2.5 motion-safe:transition-transform motion-safe:duration-200 ${managementMenuOpen ? '' : '-rotate-90'}`} />
-                </button>
-
-                <div className={`nav-collapse${managementMenuOpen ? ' is-open' : ''}`}>
-                  <ul className="grid gap-1">
-                    {managementMenuItems.map((item) => {
-                      const isActive = location.pathname === item.path;
-                      return (
-                        <li key={item.path}>
-                          <button
-                            onClick={() => handleMenuClick(item.path)}
-                            aria-current={isActive ? 'page' : undefined}
-                            className="panel-nav-item ps-10"
-                          >
-                            <span className="flex-shrink-0">{item.icon}</span>
-                            <span>{item.label}</span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              </li>
-            )}
-          </ul>
-        </nav>
-
+      <aside className={`z-50 flex flex-col shrink-0 bg-white dark:bg-[#141414] ${isMobile
+        ? `fixed top-0 left-0 h-dvh w-[200px] max-w-full transition-transform duration-300 ${mobileMenuVisible ? 'translate-x-0' : '-translate-x-full'}`
+        : 'sticky top-3 w-[200px] max-h-[calc(100dvh-4.75rem)] mt-3 ml-3'}`}>
+        <PanelNavigation isAdmin={isAdmin} singleTunnelEnabled={singleTunnelEnabled}
+          lookingGlassEnabled={lookingGlassEnabled} onNavigate={handleMenuClick} />
       </aside>
 
       {/* 主内容区域 */}

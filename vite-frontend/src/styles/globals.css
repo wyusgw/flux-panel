@@ -222,6 +222,9 @@ html.theme-transparent .home-accordion {
   transition: grid-template-rows var(--disclosure-duration) var(--disclosure-ease),
     opacity 240ms ease-in-out, visibility 0s linear var(--disclosure-duration);
 }
+.dark .nav-collapse {
+  background-color: rgb(255 255 255 / 5%);
+}
 .nav-collapse.is-open,
 .collapse-panel.is-open {
   grid-template-rows: 1fr;
@@ -267,7 +270,9 @@ button.h5-menu-trigger:is(:hover, :active, :focus):not(:focus-visible),
   border-radius: 8px;
   text-align: start;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 400;
+  line-height: 22px;
+  white-space: nowrap;
   color: hsl(var(--heroui-foreground));
   -webkit-tap-highlight-color: transparent;
 }

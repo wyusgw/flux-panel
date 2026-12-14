@@ -8,11 +8,7 @@ export interface NavItem {
   adminOnly?: boolean;
 }
 
-/**
- * 导航项定义，与桌面端 admin.tsx 侧边栏保持同一份数据，
- * 供移动端 H5Layout 的导航菜单共用，避免图标/文案/路由各自维护导致不同步。
- */
-
+// 桌面侧栏与移动端抽屉共用同一显示顺序。
 export const primaryNavItems: NavItem[] = [
   {
     path: '/dashboard',
@@ -26,8 +22,13 @@ export const primaryNavItems: NavItem[] = [
   },
   {
     path: '/forward',
-    label: '转发管理',
+    label: '转发规则',
     icon: navIcons['/forward']
+  },
+  {
+    path: '/single-tunnel',
+    label: '单端隧道',
+    icon: navIcons['/single-tunnel']
   },
   {
     path: '/shop',
@@ -40,13 +41,8 @@ export const primaryNavItems: NavItem[] = [
     icon: navIcons['/orders']
   },
   {
-    path: '/single-tunnel',
-    label: '单端隧道',
-    icon: navIcons['/single-tunnel']
-  },
-  {
     path: '/looking-glass',
-    label: '网络诊断',
+    label: 'LookingGlass',
     icon: navIcons['/looking-glass']
   },
   {
@@ -56,7 +52,6 @@ export const primaryNavItems: NavItem[] = [
   }
 ];
 
-// 与 admin.tsx「管理」子菜单展示顺序一致：仪表盘 → 站点设置 → 隧道管理 → 设备管理 → 节点组管理 → 用户管理 → 用户组管理 → 套餐管理 → 兑换码管理
 export const managementNavItems: NavItem[] = [
   {
     path: '/admin/dashboard',
@@ -77,24 +72,6 @@ export const managementNavItems: NavItem[] = [
     icon: navIcons['/push-notification']
   },
   {
-    path: '/tunnel',
-    label: '隧道管理',
-    adminOnly: true,
-    icon: navIcons['/tunnel']
-  },
-  {
-    path: '/devicegroup',
-    label: '设备管理',
-    adminOnly: true,
-    icon: navIcons['/devicegroup']
-  },
-  {
-    path: '/nodegroup',
-    label: '节点组管理',
-    adminOnly: true,
-    icon: navIcons['/nodegroup']
-  },
-  {
     path: '/user',
     label: '用户管理',
     adminOnly: true,
@@ -105,6 +82,12 @@ export const managementNavItems: NavItem[] = [
     label: '用户组管理',
     adminOnly: true,
     icon: navIcons['/usergroup']
+  },
+  {
+    path: '/order-management',
+    label: '订单管理',
+    adminOnly: true,
+    icon: navIcons['/order-management']
   },
   {
     path: '/package',
@@ -119,16 +102,28 @@ export const managementNavItems: NavItem[] = [
     icon: navIcons['/redeemcode']
   },
   {
+    path: '/devicegroup',
+    label: '设备管理',
+    adminOnly: true,
+    icon: navIcons['/devicegroup']
+  },
+  {
     path: '/invitecode',
     label: '邀请记录',
     adminOnly: true,
     icon: navIcons['/invitecode']
   },
   {
-    path: '/order-management',
-    label: '订单管理',
+    path: '/tunnel',
+    label: '隧道管理',
     adminOnly: true,
-    icon: navIcons['/order-management']
+    icon: navIcons['/tunnel']
+  },
+  {
+    path: '/nodegroup',
+    label: '节点组管理',
+    adminOnly: true,
+    icon: navIcons['/nodegroup']
   },
   {
     path: '/task-queue',

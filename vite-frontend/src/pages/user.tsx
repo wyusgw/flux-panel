@@ -1352,7 +1352,7 @@ export default function UserPage() {
                     aria-expanded={accountSettingsOpen}
                     aria-controls={accountSettingsId}
                     onClick={() => setAccountSettingsOpen(open => !open)}
-                    className="flex w-full cursor-pointer items-center gap-2 rounded text-left text-sm font-semibold focus-visible:outline-offset-2"
+                    className="settings-disclosure-trigger flex w-full cursor-pointer items-center gap-2 rounded text-left text-sm font-semibold focus-visible:outline-offset-2"
                   >
                     <RightOutlined aria-hidden="true" className="size-3 shrink-0" />
                     账号与套餐设置

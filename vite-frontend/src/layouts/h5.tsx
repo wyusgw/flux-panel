@@ -105,7 +105,7 @@ export default function H5Layout({
           <button
             onClick={() => setMenuOpen(true)}
             aria-label="打开导航菜单"
-            className="p-1.5 -ml-1.5 rounded-lg text-gray-600 dark:text-gray-300 active:bg-gray-100 dark:active:bg-gray-800"
+            className="h5-menu-trigger p-1.5 -ml-1.5 rounded-lg bg-transparent text-gray-600 dark:text-gray-300"
           >
             <MenuOutlined className="w-5 h-5" />
           </button>
@@ -120,7 +120,7 @@ export default function H5Layout({
 
       {/* 导航菜单抽屉 */}
       <div
-        className={`fixed inset-0 z-40 transition-opacity duration-200 ${menuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
+        className={`h5-menu-drawer fixed inset-0 z-40 transition-opacity duration-200 ${menuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
         aria-hidden={!menuOpen}
       >
         <button type="button" aria-label="关闭菜单" tabIndex={menuOpen ? 0 : -1}

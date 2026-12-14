@@ -250,6 +250,16 @@ html.theme-transparent .home-accordion {
   }
 }
 
+button.h5-menu-trigger,
+.h5-menu-drawer button {
+  -webkit-tap-highlight-color: transparent;
+}
+button.h5-menu-trigger:is(:hover, :active, :focus):not(:focus-visible),
+.h5-menu-drawer button:is(:hover, :active, :focus):not(:focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+
 .panel-nav-item {
   display: flex;
   align-items: center;

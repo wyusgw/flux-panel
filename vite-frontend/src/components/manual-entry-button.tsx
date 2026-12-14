@@ -101,8 +101,8 @@ export function ManualEntryButton({ account, loading, onSaved }: ManualEntryProp
                     isInvalid={!!errors.userId} errorMessage={errors.userId} />
                   <Textarea labelPlacement="outside-top" autoComplete="off" size="sm" variant="bordered"
                     label="订单信息" maxLength={500} value={form.info} isReadOnly={saving}
-                    disableAutosize rows={wallet ? 1 : 4}
-                    classNames={{ inputWrapper: "p-0", input: wallet ? "h-[30px] min-h-[30px] resize-y px-2 py-1" : "h-24 min-h-8 resize-y px-2 py-1" }}
+                    disableAutosize rows={4}
+                    classNames={{ inputWrapper: "p-0", input: "h-24 min-h-8 resize-y px-2 py-1" }}
                     onValueChange={info => setForm(prev => ({ ...prev, info }))} />
                   <StepNumberInput labelPlacement="outside-top" autoComplete="off" size="sm" variant="bordered"
                     label="金额" unit="元" step="0.01" value={form.amount} isReadOnly={saving}

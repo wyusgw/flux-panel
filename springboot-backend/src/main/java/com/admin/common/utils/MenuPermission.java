@@ -36,7 +36,7 @@ public final class MenuPermission {
         USER_GROUP("userGroup", "用户组管理", true, null),
         PACKAGE("package", "套餐管理", true, null),
         REDEEM_CODE("redeemCode", "兑换码管理", true, null),
-        INVITE_CODE("inviteCode", "邀请码管理", true, null),
+        INVITE_CODE("inviteCode", "邀请记录", true, null),
         ORDER_MANAGEMENT("orderManagement", "订单管理", true, null),
         TASK_QUEUE("taskQueue", "任务队列", true, null);
 
@@ -114,14 +114,15 @@ public final class MenuPermission {
         gate(new String[]{"lookingGlass"}, "lookingGlass/run");
         gate(new String[]{"adminDashboard"}, "dashboard/flowStats", "dashboard/rechargeStats");
         gate(new String[]{"adminDashboard", "orderManagement"}, "order/admin/list");
-        gate(new String[]{"orderManagement"}, "order/batchDelete", "order/manualCreate", "order/updateStatus");
+        gate(new String[]{"orderManagement"}, "order/batchDelete", "order/manualPreview", "order/manualCreate", "order/updateStatus");
         gate(new String[]{"orders"}, "order/list");
         gate(new String[]{"shop"}, "order/redeem", "recharge/create", "recharge/status");
         gate(new String[]{"orders"}, "recharge/resume");
         gate(new String[]{"shop", "orders"}, "recharge/cancelUnrecoverable");
         gate(new String[]{"package"}, "package/create", "package/update", "package/delete", "package/batchDelete", "package/reorder", "package/pushUpdate");
         gate(new String[]{"redeemCode"}, "redeemCode/batchCreate", "redeemCode/delete", "redeemCode/list");
-        gate(new String[]{"inviteCode"}, "inviteCode/batchCreate", "inviteCode/delete", "inviteCode/list");
+        gate(new String[]{"inviteCode"}, "inviteCode/batchCreate", "inviteCode/delete", "inviteCode/list",
+                "order/invite/list", "order/invite/preview", "order/invite/manualCreate", "order/invite/batchDelete");
         gate(new String[]{"adminDashboard", "taskQueue"}, "taskQueue/health");
         gate(new String[]{"taskQueue"}, "taskQueue/delete", "taskQueue/errorLogs", "taskQueue/list", "taskQueue/overview", "taskQueue/retry");
     }

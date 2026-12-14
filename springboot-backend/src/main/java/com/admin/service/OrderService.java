@@ -1,12 +1,12 @@
 package com.admin.service;
 
+import com.admin.common.dto.ManualEntryDto;
 import com.admin.common.lang.R;
 import com.admin.entity.Order;
 import com.admin.entity.User;
 import com.baomidou.mybatisplus.extension.service.IService;
 
 import java.util.List;
-import java.util.Map;
 
 public interface OrderService extends IService<Order> {
 
@@ -53,12 +53,18 @@ public interface OrderService extends IService<Order> {
      */
     R getAllOrdersForAdmin();
 
-    /**
-     * 管理员手动记账：为指定用户创建一条不经过实际支付流程的订单记录（如线下收款、补偿等）
-     * @param params 包含 userId、info、amount
-     * @return 结果
-     */
-    R manualCreateOrder(Map<String, Object> params);
+    R getInviteRecords();
+
+    R previewInviteRecord(ManualEntryDto dto);
+
+    R createInviteRecord(ManualEntryDto dto);
+
+    R archiveInviteRecords(List<Long> ids);
+
+    R previewManualOrder(ManualEntryDto dto);
+
+    /** 确认预览后，同一事务内调整钱包并保存凭证。 */
+    R manualCreateOrder(ManualEntryDto dto);
 
     /**
      * 管理员批量删除订单

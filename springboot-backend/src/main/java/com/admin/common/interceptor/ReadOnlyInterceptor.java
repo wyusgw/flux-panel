@@ -57,6 +57,9 @@ public class ReadOnlyInterceptor implements HandlerInterceptor {
             PREFIX + "node/list",
             PREFIX + "node/regions",
             PREFIX + "order/admin/list",
+            PREFIX + "order/manualPreview",
+            PREFIX + "order/invite/list",
+            PREFIX + "order/invite/preview",
             PREFIX + "order/list",
             PREFIX + "package/list",
             PREFIX + "recharge/status",
@@ -139,7 +142,7 @@ public class ReadOnlyInterceptor implements HandlerInterceptor {
         addRoutes("user", DemoArea.USER, Arrays.asList("user", "user_tunnel", "forward"),
                 "create", "update", "delete", "assignPackage");
         addRoutes("order", DemoArea.ORDER, Arrays.asList("orders", "user"),
-                "manualCreate", "updateStatus", "batchDelete");
+                "manualCreate", "updateStatus", "batchDelete", "invite/manualCreate", "invite/batchDelete");
     }
 
     private static void addRoutes(String module, DemoArea area, List<String> tables, String... actions) {

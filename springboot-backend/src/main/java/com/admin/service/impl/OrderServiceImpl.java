@@ -2,6 +2,7 @@ package com.admin.service.impl;
 
 import com.admin.common.utils.WebSocketServer;
 
+import com.admin.common.dto.ManualEntryDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.JwtUtil;
 import com.admin.entity.Order;
@@ -47,7 +48,9 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     private static final String ERROR_PACKAGE_NOT_FOUND = "套餐不存在或已下架";
     private static final String ERROR_INSUFFICIENT_BALANCE = "钱包余额不足，请先充值";
     private static final String ORDER_TYPE_PACKAGE = "package";
-    private static final String ORDER_TYPE_MANUAL = "manual";
+    private static final String WALLET_MANUAL = "wallet_manual";
+    private static final String INVITE_MANUAL = "invite_manual";
+    private static final List<String> INVITE_TYPES = List.of("invite_commission", INVITE_MANUAL);
     private static final String ORDER_TYPE_RECHARGE = "recharge";
     private static final String ORDER_TYPE_REDEEM_BALANCE = "redeem_balance";
     private static final Pattern REQUEST_ID_FORMAT = Pattern.compile("[0-9a-f]{32}");
@@ -615,39 +618,106 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     }
 
     @Override
+    public R previewManualOrder(ManualEntryDto dto) {
+        User user = manualEntryUser(dto.userId(), false);
+        if (user == null) return R.err(ERROR_USER_NOT_FOUND);
+        if (dto.amount().signum() == 0) return R.err("记账金额不能为零");
+        BigDecimal before = user.getWalletBalance();
+        BigDecimal after = before.add(dto.amount());
+        if (after.compareTo(User.WALLET_LIMIT) > 0) return R.err("钱包余额不能超过 99999999.99 元");
+        return R.ok(Map.of("userName", StringUtils.defaultString(user.getUser()), "before", before.stripTrailingZeros().toPlainString(),
+                "after", after.stripTrailingZeros().toPlainString(), "requestId", java.util.UUID.randomUUID()));
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
-    public R manualCreateOrder(Map<String, Object> params) {
-        Object userIdObj = params.get("userId");
-        if (userIdObj == null) {
-            return R.err("请选择用户");
-        }
-        Long userId = Long.valueOf(userIdObj.toString());
+    public R manualCreateOrder(ManualEntryDto dto) {
+        if (dto.expectedBalance() == null || dto.requestId() == null) return R.err("请先预览钱包余额");
+        if (dto.amount().signum() == 0) return R.err("记账金额不能为零");
+        User user = manualEntryUser(dto.userId(), true);
+        if (user == null) return R.err(ERROR_USER_NOT_FOUND);
 
-        User user = userService.getById(userId);
-        if (user == null) {
-            return R.err(ERROR_USER_NOT_FOUND);
+        String orderNo = "MW-" + dto.requestId();
+        String info = StringUtils.trimToEmpty(dto.info());
+        Order previous = getOne(new QueryWrapper<Order>().eq("order_no", orderNo));
+        if (previous != null) {
+            if (WALLET_MANUAL.equals(previous.getType()) && user.getId().equals(previous.getUserId())
+                    && dto.amount().compareTo(previous.getAmount()) == 0 && info.equals(previous.getInfo())) {
+                return R.ok("已记账");
+            }
+            return R.err("记账请求已变更，请重新预览");
         }
-
-        Object infoObj = params.get("info");
-        String info = infoObj == null ? "" : infoObj.toString().trim();
-        if (StringUtils.isBlank(info)) {
-            return R.err("请填写订单信息");
+        BigDecimal before = user.getWalletBalance();
+        if (before.compareTo(dto.expectedBalance()) != 0) return R.err("钱包余额已变化，请重新预览");
+        BigDecimal after = before.add(dto.amount());
+        if (after.signum() < 0) return R.err("钱包余额不足");
+        if (dto.amount().signum() > 0) {
+            // 待支付充值即使已从列表隐藏，仍可能收到支付回调。
+            BigDecimal reserved = baseMapper.pendingRechargeTotal(user.getId());
+            if (after.add(reserved).compareTo(User.WALLET_LIMIT) > 0) {
+                return R.err("钱包余额与待支付充值合计不能超过 99999999.99 元");
+            }
         }
-
-        BigDecimal amount;
-        try {
-            amount = new BigDecimal(params.get("amount") == null ? "0" : params.get("amount").toString());
-        } catch (NumberFormatException e) {
-            return R.err("金额格式不正确");
+        if (!userService.update(null, new UpdateWrapper<User>().eq("id", user.getId())
+                .set("wallet_balance", after).set("updated_time", System.currentTimeMillis()))) {
+            throw new IllegalStateException("钱包余额更新失败");
         }
+        return saveManualRecord(user, info, dto.amount(), WALLET_MANUAL, orderNo);
+    }
 
+    @Override
+    public R getInviteRecords() {
+        return R.ok(this.list(new QueryWrapper<Order>().eq("status", 1).in("type", INVITE_TYPES)
+                .orderByDesc("created_time", "id")));
+    }
+
+    private User manualEntryUser(Long userId, boolean lock) {
+        QueryWrapper<User> query = new QueryWrapper<User>().select("id", "`user`", "wallet_balance").eq("id", userId);
+        if (lock) query.last("FOR UPDATE");
+        return userService.getOne(query);
+    }
+
+    @Override
+    public R previewInviteRecord(ManualEntryDto dto) {
+        User user = manualEntryUser(dto.userId(), false);
+        if (user == null) return R.err(ERROR_USER_NOT_FOUND);
+        if (dto.amount().signum() == 0) return R.err("记账金额不能为零");
+        BigDecimal before = baseMapper.commissionBalance(user.getId());
+        BigDecimal after = before.add(dto.amount());
+        return R.ok(Map.of("userName", StringUtils.defaultString(user.getUser()), "before", before.stripTrailingZeros().toPlainString(),
+                "after", after.stripTrailingZeros().toPlainString()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public R createInviteRecord(ManualEntryDto dto) {
+        if (dto.expectedBalance() == null) return R.err("请先预览佣金余额");
+        if (dto.amount().signum() == 0) return R.err("记账金额不能为零");
+        // 与自动返佣按相同顺序锁定用户，串行校验并记账。
+        User user = manualEntryUser(dto.userId(), true);
+        if (user == null) return R.err(ERROR_USER_NOT_FOUND);
+        BigDecimal before = baseMapper.commissionBalance(user.getId());
+        if (before.compareTo(dto.expectedBalance()) != 0) return R.err("佣金余额已变化，请重新预览");
+        if (before.add(dto.amount()).signum() < 0) return R.err("佣金余额不足");
+        return saveManualRecord(user, StringUtils.trimToEmpty(dto.info()), dto.amount(), INVITE_MANUAL, generateOrderNo());
+    }
+
+    @Override
+    public R archiveInviteRecords(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) return R.err("请选择要删除的邀请记录");
+        // 保留返佣凭证，避免影响待入账重试和首次返佣判断。
+        boolean archived = this.update(new UpdateWrapper<Order>().in("id", ids)
+                .in("type", INVITE_TYPES).eq("status", 1).set("status", 0));
+        return archived ? R.ok("删除成功") : R.err("未找到可删除的邀请记录");
+    }
+
+    private R saveManualRecord(User user, String info, BigDecimal amount, String type, String orderNo) {
         long currentTime = System.currentTimeMillis();
-
         Order order = new Order();
-        order.setOrderNo(generateOrderNo());
+        order.setOrderNo(orderNo);
         order.setUserId(user.getId());
         order.setUserName(user.getUser());
-        order.setType(ORDER_TYPE_MANUAL);
+        order.setType(type);
         order.setInfo(info);
         order.setAmount(amount);
         order.setOrderStatus(ORDER_STATUS_PAID);
@@ -671,7 +741,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             return R.err("请选择要删除的订单");
         }
         // Keep payment and wallet receipts available for callbacks and retries after removal from order lists.
-        List<String> receiptTypes = List.of(ORDER_TYPE_RECHARGE, ORDER_TYPE_PACKAGE, ORDER_TYPE_REDEEM_BALANCE, "invite_commission");
+        List<String> receiptTypes = List.of(ORDER_TYPE_RECHARGE, ORDER_TYPE_PACKAGE, ORDER_TYPE_REDEEM_BALANCE, "invite_commission", INVITE_MANUAL, WALLET_MANUAL);
         boolean archived = this.update(new UpdateWrapper<Order>().in("id", ids)
                 .in("type", receiptTypes).eq("status", 1).set("status", 0));
         boolean removed = this.remove(new QueryWrapper<Order>().in("id", ids).notIn("type", receiptTypes));
@@ -690,7 +760,8 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             return R.err("订单不存在");
         }
 
-        if ("invite_commission".equals(order.getType())) return R.err("返佣订单由系统自动结算");
+        if (WALLET_MANUAL.equals(order.getType())) return R.err("钱包记账已生效，不能更改状态");
+        if (INVITE_TYPES.contains(order.getType())) return R.err("邀请记录不能手动更改状态");
         if (ORDER_TYPE_RECHARGE.equals(order.getType())) {
             Integer current = order.getOrderStatus();
             // 已支付的充值订单不能改回：余额不会退回，之后再标记已支付或网关重发通知都会再加一次钱

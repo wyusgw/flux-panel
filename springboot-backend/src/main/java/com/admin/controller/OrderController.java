@@ -2,11 +2,13 @@ package com.admin.controller;
 
 import com.admin.common.aop.LogAnnotation;
 import com.admin.common.annotation.RequireRole;
+import com.admin.common.dto.ManualEntryDto;
 import com.admin.common.lang.R;
 import com.admin.service.OrderService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
+import javax.validation.Valid;
 import java.util.List;
 import java.util.Map;
 
@@ -66,9 +68,44 @@ public class OrderController extends BaseController {
 
     @LogAnnotation
     @RequireRole
+    @PostMapping("/invite/list")
+    public R inviteList() {
+        return orderService.getInviteRecords();
+    }
+
+    @LogAnnotation
+    @RequireRole
+    @PostMapping("/invite/preview")
+    public R invitePreview(@Valid @RequestBody ManualEntryDto dto) {
+        return orderService.previewInviteRecord(dto);
+    }
+
+    @LogAnnotation
+    @RequireRole
+    @PostMapping("/invite/manualCreate")
+    public R inviteManualCreate(@Valid @RequestBody ManualEntryDto dto) {
+        return orderService.createInviteRecord(dto);
+    }
+
+    @LogAnnotation
+    @RequireRole
+    @PostMapping("/invite/batchDelete")
+    public R inviteBatchDelete(@RequestBody List<Long> ids) {
+        return orderService.archiveInviteRecords(ids);
+    }
+
+    @LogAnnotation
+    @RequireRole
+    @PostMapping("/manualPreview")
+    public R manualPreview(@Valid @RequestBody ManualEntryDto dto) {
+        return orderService.previewManualOrder(dto);
+    }
+
+    @LogAnnotation
+    @RequireRole
     @PostMapping("/manualCreate")
-    public R manualCreate(@RequestBody Map<String, Object> params) {
-        return orderService.manualCreateOrder(params);
+    public R manualCreate(@Valid @RequestBody ManualEntryDto dto) {
+        return orderService.manualCreateOrder(dto);
     }
 
     @LogAnnotation

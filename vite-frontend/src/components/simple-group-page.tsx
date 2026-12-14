@@ -311,7 +311,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api, loadNo
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>{editing ? '保存修改' : '确定'}</Button>
+                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>{editing ? '保存' : '确定'}</Button>
               </ModalFooter>
             </>
           )}

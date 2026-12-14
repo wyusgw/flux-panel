@@ -1205,7 +1205,7 @@ export default function DeviceGroupPage() {
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>{isEdit ? '保存修改' : '确定'}</Button>
+                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>{isEdit ? '保存' : '确定'}</Button>
               </ModalFooter>
             </>
           )}
@@ -1288,7 +1288,7 @@ export default function DeviceGroupPage() {
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={submitAdvancedEdit} isLoading={advancedLoading}>保存修改</Button>
+                <Button size="sm" color="primary" className="dialog-btn" onPress={submitAdvancedEdit} isLoading={advancedLoading}>保存</Button>
               </ModalFooter>
             </>
           )}

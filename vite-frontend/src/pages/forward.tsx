@@ -2601,7 +2601,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                     onPress={handleSubmit}
                     isLoading={submitLoading}
                   >
-                    {isEdit ? '保存修改' : '确定'}
+                    {isEdit ? '保存' : '确定'}
                   </Button>
                 </ModalFooter>
               </>

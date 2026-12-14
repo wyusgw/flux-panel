@@ -852,7 +852,7 @@ export default function TunnelPage() {
                     onPress={handleSubmit}
                     isLoading={submitLoading}
                   >
-                    {isEdit ? '保存修改' : '确定'}
+                    {isEdit ? '保存' : '确定'}
                   </Button>
                 </ModalFooter>
               </>

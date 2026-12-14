@@ -51,7 +51,6 @@ interface UserInfo {
   inFlow: number;
   outFlow: number;
   num: number;
-  ruleCount: number;
   walletBalance: number;
   autoRenew: number;
   telegramBound: boolean;
@@ -77,8 +76,8 @@ interface DeviceGroupOption {
 const GB = 1024 * 1024 * 1024;
 
 // 这个页面的按钮和输入框用细边框，和用户信息的文字同样大小
-const OUTLINE_BUTTON = 'border-1 border-default-300 text-sm font-normal';
-const DANGER_OUTLINE_BUTTON = 'border-1 !border-red-500 !text-red-500 text-sm font-normal';
+const OUTLINE_BUTTON = 'h-8 rounded-md px-3.5 border-1 border-default-300 text-sm font-normal';
+const DANGER_OUTLINE_BUTTON = 'h-8 rounded-md px-3.5 border-1 !border-red-500 !text-red-500 text-sm font-normal';
 const THIN_INPUT = { inputWrapper: 'border-1' };
 
 const LockIcon = () => (
@@ -349,7 +348,7 @@ export default function AccountCenterPage() {
 
       if (userRes.code === 0 && userRes.data?.userInfo) {
         const info = userRes.data.userInfo;
-        setUserInfo({ ...info, ruleCount: userRes.data.forwards.length });
+        setUserInfo(info);
         setPaymentMode(info.notifyPaymentMode ?? 0);
         setDeviceMode(info.notifyDeviceMode ?? 0);
         setSelectedGroupIds(info.notifyDeviceGroupIds ?? []);
@@ -647,16 +646,16 @@ export default function AccountCenterPage() {
   const expiryWarning = !isTimeConfigured(userInfo.expTime) || userInfo.expTime < Date.now() || flowWarning;
 
   return (
-    <div className="management-page px-4 lg:px-6 py-5 lg:py-6 max-w-[1600px] mx-auto space-y-4">
+    <div className="management-page px-4 lg:px-6 py-5 lg:py-6 w-full space-y-3.5">
       <Card className="management-table-card">
-        <CardHeader className="p-4 border-b border-default-100">
+        <CardHeader className="min-h-14 border-b border-default-200 px-6 py-4">
           <h2 className="text-base font-semibold text-foreground">用户信息</h2>
         </CardHeader>
-        <CardBody className="p-4 lg:p-5 space-y-1.5">
+        <CardBody className="p-6 gap-4">
           <Row label="用户名" value={userInfo.user} />
           <Row label="用户类型" value={isAdminUser ? '管理员' : '普通用户'} />
           <Row label="用户组" value={userInfo.groupName || (userInfo.groupId ? `#${userInfo.groupId}` : '未分组')} />
-          <Row label="套餐" value={userInfo.packageName || '无'} />
+          <Row label="套餐" value={userInfo.packageName || (userInfo.packageId ? `#${userInfo.packageId}` : '无')} />
           {/* 没有配置到期时间（后端默认 0，或留空）时也显示这一行，显示 1970/1/1 上午8:00:00 */}
           <Row
             label="套餐失效"
@@ -683,7 +682,7 @@ export default function AccountCenterPage() {
             />
           )}
           <Row label="流量" value={`${usedFlowGiB.toFixed(2)} GiB / ${userInfo.flow.toFixed(2)} GiB`} valueClassName={flowWarning ? 'text-orange-500' : undefined} />
-          <Row label="规则数" value={`${userInfo.ruleCount} / ${userInfo.num}`} />
+          <Row label="最大规则数" value={String(userInfo.num)} />
           <Row
             label="钱包余额"
             value={`${Number(userInfo.walletBalance ?? 0)} 元`}
@@ -707,7 +706,7 @@ export default function AccountCenterPage() {
                 }}
                 trigger={<Button size="sm" variant="bordered" className={userInfo.telegramBound ? DANGER_OUTLINE_BUTTON : OUTLINE_BUTTON}
                   startContent={userInfo.telegramBound ? <UnlinkIcon /> : <LinkIcon />} isLoading={unbindLoading || bindLoading}>
-                  {userInfo.telegramBound ? '取消绑定' : '关联'}
+                  {userInfo.telegramBound ? '取消关联' : '关联'}
                 </Button>} />
             }
           />
@@ -718,28 +717,6 @@ export default function AccountCenterPage() {
               <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<SettingsIcon />} onPress={() => { setPushChannelOpen(false); openPush(); }}>
                 设置
               </Button>
-            }
-          />
-          <Row
-            label={<HelpTooltip content="请勿分享，泄露后可重置。">订阅流量</HelpTooltip>}
-            value=""
-            action={
-              <>
-                <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<CopyOutlined />} isDisabled={subTokenResetting} onPress={handleCopySubscriptionUrl}>
-                  复制地址
-                </Button>
-                <Popconfirm title="重置订阅地址" isOpen={confirmation === 'resetSubscription'}
-                  onOpenChange={open => setConfirmation(open ? 'resetSubscription' : null)}
-                  loading={subTokenResetting}
-                  onConfirm={() => {
-                    setConfirmation(null);
-                    void handleResetSubscriptionToken();
-                  }}
-                  trigger={<Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<SyncOutlined />}
-                    isLoading={subTokenResetting}>重置</Button>}>
-                  重置后，原来的订阅地址会立即失效。
-                </Popconfirm>
-              </>
             }
           />
         </CardBody>
@@ -782,14 +759,14 @@ export default function AccountCenterPage() {
       )}
 
       <Card className="management-table-card">
-        <CardHeader className="p-4 border-b border-default-100">
+        <CardHeader className="min-h-14 border-b border-default-200 px-6 py-4">
           <h2 className="text-base font-semibold text-foreground">账户设置</h2>
         </CardHeader>
-        <CardBody className="p-4 lg:p-5 space-y-10">
+        <CardBody className="p-6 gap-10 sm:gap-14">
           <div className="flex flex-wrap items-center gap-x-3.5 gap-y-3">
             <div className="min-w-0">
-              <p className="text-lg font-semibold text-foreground">自动续费</p>
-              <p className="mt-2.5 pl-2.5 border-l-[3px] border-default-200 text-sm text-default-600">如果您的套餐临近到期，或者流量用完，系统将自动续费。请保证余额充足，否则会续费失败。</p>
+              <p className="text-xl font-semibold text-foreground">自动续费</p>
+              <p className="mt-3.5 pl-2.5 border-l-[3px] border-default-200 text-sm leading-[22px] text-default-600">如果您的套餐临近到期，或者流量用完，系统将自动续费。请保证余额充足，否则会续费失败。</p>
             </div>
             <Popconfirm title={userInfo.autoRenew === 1 ? '关闭自动续费' : '开启自动续费'}
               isOpen={confirmation === 'autoRenew'} onOpenChange={open => setConfirmation(open ? 'autoRenew' : null)}
@@ -799,8 +776,8 @@ export default function AccountCenterPage() {
               }}
               trigger={<Button isIconOnly role="switch" aria-label="自动续费" aria-checked={userInfo.autoRenew === 1}
                 isDisabled={autoRenewLoading} size="sm" radius="full"
-                className={`h-6 w-10 min-w-10 justify-start px-1 ${userInfo.autoRenew === 1 ? 'bg-primary' : 'bg-default-200'}`}>
-                <span className={`size-4 rounded-full bg-white shadow-small motion-safe:transition-transform ${userInfo.autoRenew === 1 ? 'translate-x-4' : ''}`} />
+                className={`h-[22px] w-11 min-w-11 justify-start px-0.5 ${userInfo.autoRenew === 1 ? 'bg-primary' : 'bg-default-200'}`}>
+                <span className={`size-[18px] rounded-full bg-white shadow-small motion-safe:transition-transform ${userInfo.autoRenew === 1 ? 'translate-x-[22px]' : ''}`} />
               </Button>}>
               {userInfo.autoRenew === 1 ? '关闭后，套餐需要手动续费。' : '套餐临近到期或流量用完时，将从钱包余额扣款续费。'}
             </Popconfirm>
@@ -808,8 +785,8 @@ export default function AccountCenterPage() {
 
           <div className="space-y-6">
             <div>
-              <p className="text-lg font-semibold text-foreground">重置密码</p>
-              <p className="mt-2.5 pl-2.5 border-l-[3px] border-default-200 text-sm text-default-600">如果您的密码已泄漏，可以在这里重置。用户名留空则不修改。重置操作会强制下线您在其他地方的登录。</p>
+              <p className="text-xl font-semibold text-foreground">重置密码</p>
+              <p className="mt-3.5 pl-2.5 border-l-[3px] border-default-200 text-sm leading-[22px] text-default-600">如果您的密码已泄漏，可以在这里重置。用户名留空则不修改。重置操作会强制下线您在其他地方的登录。</p>
             </div>
             <div className="space-y-6 max-w-[530px]">
               <Input autoComplete="off" placeholder="新用户名(选填)" value={newUsername} onChange={(e) => setNewUsername(e.target.value)} variant="bordered" size="sm" classNames={THIN_INPUT} startContent={<UserFieldIcon />} />
@@ -819,6 +796,28 @@ export default function AccountCenterPage() {
             </div>
             <Button size="sm" className="bg-[#c23c3c] text-white text-sm font-normal" isLoading={resetLoading} onPress={handleResetPassword}>重置密码</Button>
           </div>
+          <Row
+            label={<HelpTooltip content="请勿分享，泄露后可重置。">订阅流量</HelpTooltip>}
+            value=""
+            action={
+              <>
+                <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<CopyOutlined />} isDisabled={subTokenResetting} onPress={handleCopySubscriptionUrl}>
+                  复制地址
+                </Button>
+                <Popconfirm title="重置订阅地址" isOpen={confirmation === 'resetSubscription'}
+                  onOpenChange={open => setConfirmation(open ? 'resetSubscription' : null)}
+                  loading={subTokenResetting}
+                  onConfirm={() => {
+                    setConfirmation(null);
+                    void handleResetSubscriptionToken();
+                  }}
+                  trigger={<Button size="sm" variant="bordered" className={OUTLINE_BUTTON} startContent={<SyncOutlined />}
+                    isLoading={subTokenResetting}>重置</Button>}>
+                  重置后，原来的订阅地址会立即失效。
+                </Popconfirm>
+              </>
+            }
+          />
         </CardBody>
       </Card>
 
@@ -960,7 +959,7 @@ export default function AccountCenterPage() {
 }
 
 const Row = ({ label, value, action, valueClassName }: { label: ReactNode; value: string; action?: ReactNode; valueClassName?: string }) => (
-  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 min-h-8">
+  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 leading-[22px] [&>span]:leading-[22px]">
     <span className="text-sm font-semibold text-foreground flex-shrink-0">{label}</span>
     {value && <span className={`text-sm ${valueClassName || 'text-foreground'}`}>{value}</span>}
     {action}

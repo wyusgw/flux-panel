@@ -139,7 +139,7 @@ show_menu() {
   echo "7. 启动节点"
   echo "8. 停止节点"
   echo "9. 重启节点"
-  echo "10. 退出"
+  echo "0. 退出"
   echo "==============================================="
 }
 
@@ -716,8 +716,8 @@ view_node_logs() {
   local choice lines
   local -a options=()
   while true; do
-    printf '%s\n' '1. 最近 24 小时' '2. 完整日志' '3. 最后 N 行' '4. 返回主菜单'
-    read -r -p "请输入选项[1-4]:" choice || return 0
+    printf '%s\n' '1. 最近 24 小时' '2. 完整日志' '3. 最后 N 行' '0. 返回主菜单（回车返回）'
+    read -r -p $'\033[31m请输入选择 [0-3]：\033[0m' choice || return 0
     case "$choice" in
       1) options=(--since "24 hours ago"); break ;;
       2) break ;;
@@ -733,8 +733,8 @@ view_node_logs() {
         done
         break
         ;;
-      4|"") return 0 ;;
-      *) echo "无效选项，请输入 1-4" ;;
+      0|4|"") return 0 ;;
+      *) echo "无效选项，请输入 0-3" ;;
     esac
   done
   journalctl -u gost.service --no-pager "${options[@]}"
@@ -745,7 +745,7 @@ main() {
   # 显示交互式菜单
   while true; do
     show_menu
-    read -r -p "请输入选项[1-10]:" choice || return 0
+    read -r -p $'\033[31m请输入选择 [0-9]：\033[0m' choice || return 0
 
     case $choice in
       1)
@@ -774,12 +774,12 @@ main() {
       7) control_node_service start || echo "启动失败，可通过选项 6 查看节点日志。" >&2 ;;
       8) control_node_service stop || echo "停止失败，请检查节点状态。" >&2 ;;
       9) control_node_service restart || echo "重启失败，可通过选项 6 查看节点日志。" >&2 ;;
-      10|"")
+      0|10|"")
         echo "退出脚本"
         exit 0
         ;;
       *)
-        echo "无效选项，请输入 1-10"
+        echo "无效选项，请输入 0-9"
         echo ""
         ;;
     esac

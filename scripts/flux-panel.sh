@@ -276,7 +276,7 @@ show_menu() {
   echo "8. 启动面板"
   echo "9. 停止面板"
   echo "10. 重启面板"
-  echo "11. 退出"
+  echo "0. 退出"
   echo "==============================================="
 }
 
@@ -821,15 +821,15 @@ control_panel_containers() {
   esac
   echo "请选择要${label}的容器："
   while true; do
-    printf '%s\n' '1. 全部服务' '2. 前端 (frontend)' '3. 后端 (backend)' '4. 数据库 (mysql)' '5. 返回主菜单'
-    read -r -p "请输入选项[1-5]:" choice || return 0
+    printf '%s\n' '1. 全部服务' '2. 前端 (frontend)' '3. 后端 (backend)' '4. 数据库 (mysql)' '0. 返回主菜单（回车返回）'
+    read -r -p $'\033[31m请输入选择 [0-4]：\033[0m' choice || return 0
     case "$choice" in
       1) target="全部服务"; break ;;
       2) target="前端"; service=frontend; break ;;
       3) target="后端"; service=backend; break ;;
       4) target="数据库"; service=mysql; break ;;
-      5|"") return 0 ;;
-      *) echo "无效选项，请输入 1-5" ;;
+      0|5|"") return 0 ;;
+      *) echo "无效选项，请输入 0-4" ;;
     esac
   done
   check_docker existing || return 1
@@ -850,14 +850,14 @@ control_panel_containers() {
 enter_panel_container() {
   local choice service
   while true; do
-    printf '%s\n' '1. 前端 (frontend)' '2. 后端 (backend)' '3. 数据库 (mysql)' '4. 返回主菜单'
-    read -r -p "请输入选项[1-4]:" choice || return 0
+    printf '%s\n' '1. 前端 (frontend)' '2. 后端 (backend)' '3. 数据库 (mysql)' '0. 返回主菜单（回车返回）'
+    read -r -p $'\033[31m请输入选择 [0-3]：\033[0m' choice || return 0
     case "$choice" in
       1) service=frontend ;;
       2) service=backend ;;
       3) service=mysql ;;
-      4|"") return 0 ;;
-      *) echo "无效选项，请输入 1-4"; continue ;;
+      0|4|"") return 0 ;;
+      *) echo "无效选项，请输入 0-3"; continue ;;
     esac
     echo "正在进入 $service 容器，输入 exit 返回主菜单。"
     $DOCKER_CMD exec "$service" sh
@@ -869,20 +869,20 @@ view_panel_logs() {
   local choice lines ids id
   local -a services=() options=(--timestamps)
   while true; do
-    printf '%s\n' '1. 全部服务' '2. 前端 (frontend)' '3. 后端 (backend)' '4. 数据库 (mysql)' '5. 返回主菜单'
-    read -r -p "请输入选项[1-5]:" choice || return 0
+    printf '%s\n' '1. 全部服务' '2. 前端 (frontend)' '3. 后端 (backend)' '4. 数据库 (mysql)' '0. 返回主菜单（回车返回）'
+    read -r -p $'\033[31m请输入选择 [0-4]：\033[0m' choice || return 0
     case "$choice" in
       1) break ;;
       2) services=(frontend); break ;;
       3) services=(backend); break ;;
       4) services=(mysql); break ;;
-      5|"") return 0 ;;
-      *) echo "无效选项，请输入 1-5" ;;
+      0|5|"") return 0 ;;
+      *) echo "无效选项，请输入 0-4" ;;
     esac
   done
   while true; do
-    printf '%s\n' '1. 最近 24 小时' '2. 完整日志' '3. 最后 N 行（每个容器）' '4. 返回主菜单'
-    read -r -p "请输入选项[1-4]:" choice || return 0
+    printf '%s\n' '1. 最近 24 小时' '2. 完整日志' '3. 最后 N 行（每个容器）' '0. 返回主菜单（回车返回）'
+    read -r -p $'\033[31m请输入选择 [0-3]：\033[0m' choice || return 0
     case "$choice" in
       1)
         # 旧版 docker-compose logs 无时间筛选；通过项目容器 ID 使用 Docker 的时间筛选。
@@ -910,8 +910,8 @@ view_panel_logs() {
         done
         break
         ;;
-      4|"") return 0 ;;
-      *) echo "无效选项，请输入 1-4" ;;
+      0|4|"") return 0 ;;
+      *) echo "无效选项，请输入 0-3" ;;
     esac
   done
   $DOCKER_CMD logs "${options[@]}" "${services[@]}"
@@ -961,9 +961,9 @@ fi
 
 while true; do
   show_menu
-  read -r -p "请输入选项[1-11]:" choice || exit 0
+  read -r -p $'\033[31m请输入选择 [0-10]：\033[0m' choice || exit 0
   case "$choice" in
-    11|"") exit 0 ;;
+    0|11|"") exit 0 ;;
     1|2|3|4|5|6|7|8|9|10)
       if [[ ! -f docker-compose.yml || ! -f .env ]] && [[ "$choice" != 4 || ! -e .flux-panel-uninstall-pending ]]; then
         echo "部署目录缺少 docker-compose.yml 或 .env：$PWD" >&2
@@ -1000,6 +1000,6 @@ while true; do
       esac
       exit
       ;;
-    *) echo "无效选项，请输入 1-11" ;;
+    *) echo "无效选项，请输入 0-10" ;;
   esac
 done

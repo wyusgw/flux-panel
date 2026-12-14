@@ -1374,15 +1374,6 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
-CREATE TABLE IF NOT EXISTS `node_online_history` (
-  `id` int(10) NOT NULL AUTO_INCREMENT,
-  `sample_time` bigint(20) NOT NULL,
-  `online_count` int(10) NOT NULL DEFAULT '0',
-  `total_count` int(10) NOT NULL DEFAULT '0',
-  PRIMARY KEY (`id`),
-  KEY `idx_sample_time` (`sample_time`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
 SET @sql = (
   SELECT IF(
     NOT EXISTS (

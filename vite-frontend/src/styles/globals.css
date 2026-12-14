@@ -834,7 +834,18 @@ section[role="dialog"] { border-radius: 8px; }
 }
 html.dark:not(.theme-transparent) section[role="dialog"] { background-color: #1f1f1f; }
 section[role="dialog"] > header { padding: 20px 24px 12px; font-size: 16px; font-weight: 600; }
+[role="dialog"] .dialog-drag-header:focus { outline: 0; }
 [role="dialog"] > button[aria-label="Close"] { z-index: 1; }
+[role="dialog"] button:is([aria-label="Close"], [aria-label="关闭"]) {
+  background-color: transparent;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
+  box-shadow: none;
+}
+[role="dialog"] button:is([aria-label="Close"], [aria-label="关闭"]):focus-visible svg {
+  transform: scale(1.15);
+  stroke-width: 2.5;
+}
 section[role="dialog"] > footer { padding: 12px 24px 20px; gap: 8px; }
 .dialog-btn { height: 32px; min-width: 64px; font-size: 14px; font-weight: 400; letter-spacing: 0.2em; }
 .dialog-btn.border-medium { border-width: 1px; border-color: hsl(var(--heroui-default-300)); }

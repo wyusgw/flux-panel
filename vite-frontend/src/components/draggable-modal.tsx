@@ -10,7 +10,7 @@ const steps: Record<string, Point> = {
   ArrowUp: { x: 0, y: -24 }, ArrowDown: { x: 0, y: 24 },
 };
 
-export function ModalHeader({ children, className = "", hideGrip = false }: { children: ReactNode; className?: string; hideGrip?: boolean }) {
+export function ModalHeader({ children, className = "" }: { children: ReactNode; className?: string }) {
   const header = useRef<HTMLElement>(null);
   const position = useRef<Point>(origin);
   const drag = useRef<{ pointerId: number; start: Point; position: Point } | null>(null);
@@ -57,7 +57,7 @@ export function ModalHeader({ children, className = "", hideGrip = false }: { ch
   function startDrag(event: PointerEvent<HTMLElement>) {
     if (!event.isPrimary || event.button !== 0) return;
     const control = (event.target as Element).closest('button, a, input, textarea, select, label, [role="button"]');
-    if (control && !control.hasAttribute("data-window-grip")) return;
+    if (control) return;
     drag.current = { pointerId: event.pointerId, start: { x: event.clientX, y: event.clientY }, position: position.current };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
@@ -69,6 +69,7 @@ export function ModalHeader({ children, className = "", hideGrip = false }: { ch
   }
 
   function moveWithKeyboard(event: KeyboardEvent<HTMLElement>) {
+    if (event.target !== event.currentTarget) return;
     const step = steps[event.key];
     if (!step && event.key !== "Home") return;
     event.preventDefault();
@@ -76,15 +77,12 @@ export function ModalHeader({ children, className = "", hideGrip = false }: { ch
   }
 
   return (
-    <HeroHeader ref={header} className={`relative group/window touch-none cursor-move select-none ${className}`}
-      style={hideGrip ? undefined : { paddingRight: hideCloseButton ? 48 : 72 }}
-      tabIndex={hideGrip ? 0 : undefined}
-      onKeyDown={hideGrip ? moveWithKeyboard : undefined}
+    <HeroHeader ref={header} className={`dialog-drag-header relative touch-none cursor-move select-none focus-visible:underline ${className}`}
+      style={hideCloseButton ? undefined : { paddingRight: 48 }}
+      tabIndex={0}
+      onKeyDown={moveWithKeyboard}
       onPointerDown={startDrag} onPointerMove={moveDrag} onLostPointerCapture={() => { drag.current = null; }}>
       {children}
-      {!hideGrip && <button type="button" data-window-grip aria-label="移动窗口，使用方向键移动，Home 键复位" title="拖动窗口"
-        className={`absolute top-1/2 -translate-y-1/2 ${hideCloseButton ? "right-4" : "right-10"} flex size-6 cursor-move items-center justify-center rounded text-default-500 [@media(hover:hover)]:opacity-0 group-hover/window:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-primary`}
-        onKeyDown={moveWithKeyboard} />}
     </HeroHeader>
   );
 }

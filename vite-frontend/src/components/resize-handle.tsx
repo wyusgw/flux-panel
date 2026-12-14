@@ -37,7 +37,7 @@ export function ResizeHandle({ label, onResize }: {
     <button
       type="button"
       aria-label={`${label}，使用上下方向键调整，Home 键恢复`}
-      className="absolute right-0 bottom-0 size-6 touch-none cursor-ns-resize select-none rounded-sm text-current opacity-60 [@media(hover:hover)]:opacity-0 group-hover/diagnosis-output:opacity-60 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-primary focus-visible:-outline-offset-2"
+      className="diagnosis-resize-handle absolute right-0 bottom-0 size-6 touch-none cursor-ns-resize select-none rounded-sm text-current opacity-60 [@media(hover:hover)]:opacity-0 group-hover/diagnosis-output:opacity-60 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-current focus-visible:-outline-offset-2"
       onPointerDown={startResize}
       onPointerMove={moveResize}
       onLostPointerCapture={() => { drag.current = null; }}

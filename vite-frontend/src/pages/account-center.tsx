@@ -270,11 +270,10 @@ export default function AccountCenterPage() {
   const [generatedPassword, setGeneratedPassword] = useState('');
 
   // Telegram 绑定
-  const { isOpen: isBindOpen, onOpen: openBind, onOpenChange: onBindOpenChange } = useDisclosure();
+  const { isOpen: isBindOpen, onOpen: openBind, onClose: closeBind } = useDisclosure();
   const [bindCode, setBindCode] = useState('');
   const [botUsername, setBotUsername] = useState('');
   const [bindLoading, setBindLoading] = useState(false);
-  const [bindChecking, setBindChecking] = useState(false);
   const [unbindLoading, setUnbindLoading] = useState(false);
 
   // 推送设置
@@ -575,19 +574,21 @@ export default function AccountCenterPage() {
     }
   };
 
-  const handleRefreshBindStatus = async () => {
-    setBindChecking(true);
+  const handleCloseBind = async () => {
+    closeBind();
     try {
       const res = await getUserPackageInfo();
-      if (res.code === 0 && res.data?.userInfo?.telegramBound) {
-        toast.success('绑定成功');
-        onBindOpenChange();
-        loadData();
-      } else {
-        toast('尚未检测到绑定，请在 Telegram 中完成操作后重试');
+      if (getToken() !== session) return;
+      if (res.code !== 0 || !res.data?.userInfo) {
+        toast.error(res.msg || '获取绑定状态失败');
+        return;
       }
-    } finally {
-      setBindChecking(false);
+      if (res.data.userInfo.telegramBound) {
+        setUserInfo(prev => prev && { ...prev, telegramBound: true });
+        toast.success('绑定成功');
+      }
+    } catch {
+      if (getToken() === session) toast.error('获取绑定状态失败');
     }
   };
 
@@ -829,7 +830,7 @@ export default function AccountCenterPage() {
       </Card>
 
       {/* Telegram 绑定码弹窗 */}
-      <Modal isOpen={isBindOpen} onOpenChange={onBindOpenChange} size="sm" placement="center" backdrop="opaque">
+      <Modal isOpen={isBindOpen} onClose={handleCloseBind} size="sm" placement="center" backdrop="opaque">
         <ModalContent>
           <ModalHeader>关联 Telegram</ModalHeader>
           <ModalBody className="space-y-3 text-sm">
@@ -852,8 +853,7 @@ export default function AccountCenterPage() {
             )}
           </ModalBody>
           <ModalFooter>
-            <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} onPress={() => onBindOpenChange()}>关闭</Button>
-            <Button size="sm" color="primary" className="text-sm font-normal" isDisabled={bindChecking} onPress={handleRefreshBindStatus}>刷新状态</Button>
+            <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} onPress={handleCloseBind}>关闭</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>

@@ -8,6 +8,8 @@ import { EmptyState } from "@/components/empty-state";
 import { DeleteIcon, EditIcon } from "@/components/icons";
 import { Popconfirm } from "@/components/popconfirm";
 
+const primaryActionClass = "dialog-btn w-16 rounded-md border border-transparent px-0 dark:bg-[#1668dc]";
+
 interface GroupManageDrawerProps<T extends { id: number; name: string }> {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
@@ -131,13 +133,22 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
                 <div className="mt-2 flex items-center gap-2">
                   {editing ? (
                     <>
-                      <Button size="sm" color="primary" isLoading={submitting} onPress={onSubmit}>更 新</Button>
-                      <Button size="sm" variant="light" onPress={onCancelEdit}>取消</Button>
+                      <Button size="sm" color="primary" className={primaryActionClass}
+                        aria-label="更新" isLoading={submitting} onPress={onSubmit}>
+                        {!submitting && <span className="pl-[0.2em]">更新</span>}
+                      </Button>
+                      <Button size="sm" variant="bordered" className="dialog-btn w-16 rounded-md px-0 shadow-sm dark:!border-[#424242] dark:bg-[#141414] dark:text-[#e5e5e5]" onPress={onCancelEdit}>
+                        <span className="pl-[0.2em]">取消</span>
+                      </Button>
                     </>
                   ) : (
                     <Popconfirm title="确定添加?" placement="top" portalContainer={popoverHost.current ?? undefined}
                       isOpen={addOpen} onOpenChange={setAddOpen}
-                      trigger={<Button size="sm" color="primary" className="dialog-btn" isLoading={submitting}>添加</Button>}
+                      trigger={
+                        <Button size="sm" color="primary" className={primaryActionClass} aria-label="添加" isLoading={submitting}>
+                          {!submitting && <span className="pl-[0.2em]">添加</span>}
+                        </Button>
+                      }
                       onConfirm={() => { setAddOpen(false); onSubmit(); }} />
                   )}
                 </div>

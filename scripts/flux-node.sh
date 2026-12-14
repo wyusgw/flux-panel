@@ -181,24 +181,24 @@ check_and_install_tcpkill() {
   if command -v tcpkill &> /dev/null; then
     return 0
   fi
-  
+
   # 检测操作系统类型
   OS_TYPE=$(uname -s)
-  
+
   # 检查是否需要 sudo
   if [[ $EUID -ne 0 ]]; then
     SUDO_CMD="sudo"
   else
     SUDO_CMD=""
   fi
-  
+
   if [[ "$OS_TYPE" == "Darwin" ]]; then
     if command -v brew &> /dev/null; then
       brew install dsniff &> /dev/null
     fi
     return 0
   fi
-  
+
   # 检测 Linux 发行版并安装对应的包
   if [ -f /etc/os-release ]; then
     . /etc/os-release
@@ -210,7 +210,7 @@ check_and_install_tcpkill() {
   else
     return 0
   fi
-  
+
   case $DISTRO in
     ubuntu|debian)
       $SUDO_CMD apt update &> /dev/null
@@ -239,7 +239,7 @@ check_and_install_tcpkill() {
       $SUDO_CMD xbps-install -Sy dsniff &> /dev/null
       ;;
   esac
-  
+
   return 0
 }
 
@@ -248,15 +248,15 @@ check_and_install_tcpkill() {
 get_config_params() {
   if [[ -z "$SERVER_ADDR" || -z "$SECRET" ]]; then
     echo "请输入配置参数："
-    
+
     if [[ -z "$SERVER_ADDR" ]]; then
       read -p "服务器地址: " SERVER_ADDR
     fi
-    
+
     if [[ -z "$SECRET" ]]; then
       read -p "密钥: " SECRET
     fi
-    
+
     if [[ -z "$SERVER_ADDR" || -z "$SECRET" ]]; then
       echo "参数不完整，操作取消。"
       exit 1

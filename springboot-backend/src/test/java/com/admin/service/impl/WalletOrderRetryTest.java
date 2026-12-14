@@ -157,6 +157,91 @@ class WalletOrderRetryTest {
 
 
     @Test
+    void manualWalletOrderRequiresConfirmationAndReplaysEvenAfterArchive() throws Exception {
+        jdbc.update("UPDATE user SET wallet_balance=66 WHERE id=5");
+        String entry = "{\"userId\":5,\"amount\":1,\"info\":\"adjustment\"";
+        String response = submit("/api/v1/order/manualPreview", entry + "}", 0)
+                .andExpect(jsonPath("$.data.userName").value("fixture"))
+                .andExpect(jsonPath("$.data.before").value("66"))
+                .andExpect(jsonPath("$.data.after").value("67"))
+                .andReturn().getResponse().getContentAsString();
+        String requestId = com.jayway.jsonpath.JsonPath.read(response, "$.data.requestId");
+        String confirmed = entry + ",\"expectedBalance\":\"66\",\"requestId\":\"" + requestId + "\"}";
+        submit("/api/v1/order/manualCreate", entry + "}", -1);
+        assertEquals(new BigDecimal("66.00"), balance());
+        submit("/api/v1/order/manualCreate", confirmed, 0);
+        assertEquals(new BigDecimal("67.00"), balance());
+        Long id = jdbc.queryForObject("SELECT id FROM orders WHERE type='wallet_manual'", Long.class);
+        assertTrue(orders.updateOrderStatus(id, 2).getCode() != 0);
+        assertEquals(0, orders.batchDeleteOrders(List.of(id)).getCode());
+        submit("/api/v1/order/manualCreate", confirmed, 0);
+        submit("/api/v1/order/manualCreate", confirmed.replace("adjustment", "changed"), -1);
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE status=0", Integer.class));
+        assertEquals(new BigDecimal("67.00"), balance());
+    }
+
+    @Test
+    void walletAdjustmentsRespectCurrentBalanceAndPendingRecharges() throws Exception {
+        String request = "{\"userId\":5,\"expectedBalance\":30,\"requestId\":\"" + UUID.randomUUID() + "\",\"amount\":";
+        String url = "/api/v1/order/manualCreate";
+        submit(url, request + "-30.01}", -1);
+        submit(url, request + "0}", -1);
+        submit(url, request.replace(":30,", ":31,") + "1}", -1);
+        jdbc.update("INSERT INTO orders (order_no,user_id,type,created_time,order_status,amount,status) VALUES "
+                + "('pending',5,'recharge',1,0,99999969.99,0)");
+        submit(url, request + "0.01}", -1);
+        assertEquals(new BigDecimal("30.00"), balance());
+        submit(url, request + "-30}", 0);
+        assertEquals(new BigDecimal("0.00"), balance());
+    }
+
+    @Test
+    void commissionPreviewExcludesPendingAndCancelledOrdersAndAllowsExactDeduction() throws Exception {
+        jdbc.update("INSERT INTO orders (order_no,user_id,type,created_time,order_status,amount) VALUES "
+                + "('paid',5,'invite_commission',1,1,49),('pending',5,'invite_commission',2,0,10),"
+                + "('cancelled',5,'invite_commission',3,2,10),('other',6,'invite_commission',4,1,10)");
+        String body = "{\"userId\":5,\"amount\":1";
+        submit("/api/v1/order/invite/preview", body + "}", 0)
+                .andExpect(jsonPath("$.data.before").value("49"))
+                .andExpect(jsonPath("$.data.after").value("50"));
+        submit("/api/v1/order/invite/manualCreate", body + ",\"expectedBalance\":\"49\"}", 0);
+        submit("/api/v1/order/invite/list", "{}", 0)
+                .andExpect(jsonPath("$.data[0].userName").value("fixture"))
+                .andExpect(jsonPath("$.data[0].info").value(""));
+        submit("/api/v1/order/invite/manualCreate", body.replace(":1", ":-50") + ",\"expectedBalance\":\"50\"}", 0);
+        submit("/api/v1/order/invite/preview", body + "}", 0)
+                .andExpect(jsonPath("$.data.before").value("0"));
+    }
+
+    @Test
+    void inviteLedgerOnlyListsAndArchivesInviteOrdersWithoutChangingWallet() throws Exception {
+        jdbc.update("INSERT INTO orders (id,order_no,user_id,type,created_time) VALUES "
+                + "(1,'regular',5,'manual',1),(2,'commission',5,'invite_commission',2)");
+        jdbc.update("UPDATE orders SET amount=49 WHERE id=2");
+        String body = "{\"userId\":5,\"info\":\"adjustment\",\"amount\":-2.35";
+        submit("/api/v1/order/invite/preview", body + "}", 0)
+                .andExpect(jsonPath("$.data.userName").value("fixture"))
+                .andExpect(jsonPath("$.data.before").value("49"))
+                .andExpect(jsonPath("$.data.after").value("46.65"));
+        submit("/api/v1/order/invite/manualCreate", body + "}", -1);
+        submit("/api/v1/order/invite/manualCreate", body + ",\"expectedBalance\":49}", 0);
+        submit("/api/v1/order/invite/manualCreate", body + ",\"expectedBalance\":49}", -1);
+        submit("/api/v1/order/invite/list", "{}", 0)
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].type").value("invite_manual"))
+                .andExpect(jsonPath("$.data[0].amount").value(-2.35))
+                .andExpect(jsonPath("$.data[1].type").value("invite_commission"));
+        submit("/api/v1/order/invite/batchDelete", "[1,2,3]", 0);
+        submit("/api/v1/order/invite/list", "{}", 0).andExpect(jsonPath("$.data.length()").value(0));
+        submit("/api/v1/order/invite/preview", body + "}", 0)
+                .andExpect(jsonPath("$.data.before").value("46.65"));
+        submit("/api/v1/order/invite/manualCreate", body.replace("-2.35", "-46.66") + ",\"expectedBalance\":46.65}", -1);
+        assertEquals(1, jdbc.queryForObject("SELECT status FROM orders WHERE id=1", Integer.class));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE status=0", Integer.class));
+        assertEquals(new BigDecimal("30.00"), balance());
+    }
+
+    @Test
     void replayReturnsOriginalOrderAfterQueueCleanupAndArchiving() throws Exception {
         queue.wakePendingTasks();
         submit("/api/v1/order/purchase", "{\"packageId\":7}", -1);

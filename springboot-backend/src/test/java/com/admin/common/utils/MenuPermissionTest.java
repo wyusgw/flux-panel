@@ -36,8 +36,9 @@ class MenuPermissionTest {
         PAGE_ENDPOINTS.put("userGroup|usergroup", Arrays.asList("userGroup/batchDelete", "userGroup/create", "userGroup/delete", "userGroup/list", "userGroup/reorder", "userGroup/update"));
         PAGE_ENDPOINTS.put("package|package", Arrays.asList("nodeGroup/list", "package/batchDelete", "package/create", "package/delete", "package/list", "package/pushUpdate", "package/reorder", "package/update", "userGroup/list"));
         PAGE_ENDPOINTS.put("redeemCode|redeemcode", Arrays.asList("package/list", "redeemCode/batchCreate", "redeemCode/delete", "redeemCode/list"));
-        PAGE_ENDPOINTS.put("inviteCode|invitecode", Arrays.asList("inviteCode/batchCreate", "inviteCode/delete", "inviteCode/list"));
-        PAGE_ENDPOINTS.put("orderManagement|order-management", Arrays.asList("order/admin/list", "order/batchDelete", "order/manualCreate", "order/updateStatus", "user/list"));
+        PAGE_ENDPOINTS.put("inviteCode|invitecode", Arrays.asList("inviteCode/batchCreate", "inviteCode/delete", "inviteCode/list",
+                "order/invite/list", "order/invite/preview", "order/invite/manualCreate", "order/invite/batchDelete"));
+        PAGE_ENDPOINTS.put("orderManagement|order-management", Arrays.asList("order/admin/list", "order/batchDelete", "order/manualPreview", "order/manualCreate", "order/updateStatus", "user/list"));
         PAGE_ENDPOINTS.put("taskQueue|task-queue", Arrays.asList("taskQueue/delete", "taskQueue/errorLogs", "taskQueue/health", "taskQueue/list", "taskQueue/overview", "taskQueue/retry"));
         PAGE_ENDPOINTS.put("|account-center", Arrays.asList("deviceGroup/list", "order/purchase", "package/list", "user/autoRenew", "user/notifySettings", "user/package", "user/resetPassword", "user/telegram/bindCode", "user/telegram/unbind"));
         PAGE_ENDPOINTS.put("|home", Arrays.asList("config/backendInfo", "config/get"));
@@ -67,6 +68,9 @@ class MenuPermissionTest {
 
     @Test
     void ungrantedPagesAreRejected() {
+        assertFalse(MenuPermission.allowsEndpoint("inviteCode", "/api/v1/order/admin/list"));
+        assertFalse(MenuPermission.allowsEndpoint("inviteCode", "/api/v1/order/batchDelete"));
+        assertFalse(MenuPermission.allowsEndpoint("shop", "/api/v1/order/invite/manualCreate"));
         assertFalse(MenuPermission.allowsEndpoint("shop", "/api/v1/forward/create"));
         assertFalse(MenuPermission.allowsEndpoint("forward", "/api/v1/recharge/create"));
         assertFalse(MenuPermission.allowsEndpoint("config", "/api/v1/user/update"));

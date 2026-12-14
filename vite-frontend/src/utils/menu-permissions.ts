@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { startTransition, createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { matchRoutes, useLocation } from 'react-router-dom';
 import { getMyMenuPermissions } from '@/api';
 import { getToken, isAdmin } from './auth';
@@ -68,7 +68,7 @@ function subscribeToTokenChanges(notify: () => void) {
 }
 
 // 路由、菜单和页面操作共用当前会话的一份服务端权限结果。
-export function useServerMenuPermissions(): PermissionState {
+export function useServerMenuPermissions() {
   const token = useSyncExternalStore(subscribeToTokenChanges, getToken);
   const location = useLocation();
   // 即使浏览器后退到同一条历史记录，这也是一次新的导航。
@@ -105,7 +105,11 @@ export function useServerMenuPermissions(): PermissionState {
         if (active && getToken() === token) {
           if (state.loaded) previouslyAllowed = canAccessPath(location.pathname, state.permissions);
           else if (previouslyAllowed) state = { ...pending, interrupted: true, errorDetail };
-          setSnapshot({ visit, state });
+          if (state.loaded && previouslyAllowed) {
+            startTransition(() => setSnapshot({ visit, state }));
+          } else {
+            setSnapshot({ visit, state });
+          }
           timer = window.setTimeout(refresh, state.loaded ? 30000 : 5000);
         }
       }
@@ -119,5 +123,11 @@ export function useServerMenuPermissions(): PermissionState {
     };
   }, [visit]);
 
-  return snapshot?.visit === visit ? snapshot.state : pending;
+  // 切换后台页面时，权限结果和它对应的路由一起更新，避免先把菜单和内容清空。
+  if (snapshot && snapshot.visit !== visit && snapshot.visit.token === token &&
+      snapshot.state.loaded && canAccessPath(snapshot.visit.location.pathname, snapshot.state.permissions) &&
+      matchRoutes(permissionRoutes, location)) {
+    return { location: snapshot.visit.location, permissions: snapshot.state };
+  }
+  return { location, permissions: snapshot?.visit === visit ? snapshot.state : pending };
 }

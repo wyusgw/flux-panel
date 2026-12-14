@@ -135,10 +135,10 @@ const LoginRoute = () => {
   return <IndexPage />;
 };
 
-function AppRoutes() {
-  const { search, hash } = useLocation();
+function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
+  const { search, hash } = location;
   return (
-    <Routes>
+    <Routes location={location}>
       <Route path="/" element={<LoginRoute />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route
@@ -323,10 +323,10 @@ function AppRoutes() {
 }
 
 export default function App() {
-  const permissions = useServerMenuPermissions();
+  const { location, permissions } = useServerMenuPermissions();
   return (
     <MenuPermissionContext.Provider key={getToken()} value={permissions}>
-      <Suspense fallback={null}><AppRoutes /></Suspense>
+      <Suspense fallback={null}><AppRoutes location={location} /></Suspense>
     </MenuPermissionContext.Provider>
   );
 }

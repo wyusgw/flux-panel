@@ -127,7 +127,7 @@ export default function LookingGlassPage() {
   const resultHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    // 开始按钮进入加载状态后会失去焦点，让键盘操作留在弹窗内。
+    // 开始按钮禁用后会失去焦点，让键盘操作留在弹窗内。
     if (running) resultHeading.current?.focus({ preventScroll: true });
   }, [running]);
 
@@ -331,7 +331,7 @@ export default function LookingGlassPage() {
               />
 
               <div className="flex justify-end pt-1">
-                <Button size="sm" color="primary" onPress={handleRun} isLoading={running}>
+                <Button size="sm" color="primary" onPress={handleRun} isDisabled={running}>
                   开始诊断
                 </Button>
               </div>

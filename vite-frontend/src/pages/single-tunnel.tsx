@@ -4,7 +4,7 @@ import type { OfflineDownloadUrls } from "@/components/offline-deployment-downlo
 import { formatFlow } from "@/utils/format-flow";
 import { showApiFailure } from "@/components/error-dialog";
 import { TipButton } from "@/components/tip-button";
-import { CopyOutlined, InboxOutlined, FireOutlined, KeyOutlined, SettingOutlined } from "@/components/ant-icons";
+import { CopyOutlined, InboxOutlined, FireOutlined, DisconnectOutlined, SettingOutlined } from "@/components/ant-icons";
 import { GroupManageDrawer } from "@/components/group-manage-drawer";
 import { useState, useEffect } from "react";
 import type { Selection } from "@react-types/shared";
@@ -54,7 +54,6 @@ interface MyDeviceGroup {
   entryIp?: string;
   portSta?: number;
   portEnd?: number;
-  status?: number;
   usedFlow?: number;
 }
 
@@ -113,10 +112,6 @@ function orderedDevices(devices: MyDeviceGroup[], key: string | null) {
     return devices;
   }
 }
-
-const KeyIcon = ({ className }: { className?: string }) => (
-  <KeyOutlined className={className} />
-);
 
 export default function SingleTunnelPage() {
   const [loading, setLoading] = useState(true);
@@ -526,7 +521,6 @@ export default function SingleTunnelPage() {
                 <TableColumn>角色</TableColumn>
                 <TableColumn>服务器</TableColumn>
                 <TableColumn>所属分组</TableColumn>
-                <TableColumn>状态</TableColumn>
                 <TableColumn>已用流量</TableColumn>
                 <TableColumn>操作</TableColumn>
               </TableHeader>
@@ -539,11 +533,6 @@ export default function SingleTunnelPage() {
                     <TableCell>{group.direction === 'inbound' ? '入口' : '出口'}</TableCell>
                     <TableCell className="break-all">{group.serverIp || '—'}</TableCell>
                     <TableCell>{singleTunnelGroups.find(item => item.id === group.singleTunnelGroupId)?.name || '未分组'}</TableCell>
-                    <TableCell>
-                      <Chip size="sm" variant="light" color={group.status === 1 ? 'success' : 'danger'}>
-                        {group.status === 1 ? '在线' : '离线'}
-                      </Chip>
-                    </TableCell>
                     <TableCell>{formatFlow(group.usedFlow)}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
@@ -559,8 +548,8 @@ export default function SingleTunnelPage() {
                             </DropdownSection>
                           </DropdownMenu>
                         </HoverDropdown>
-                        <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleResetSecret(group)} title="重置 Token">
-                          <KeyIcon />
+                        <TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(group)} title="重置 Token">
+                          <DisconnectOutlined />
                         </TipButton>
                         <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title="编辑">
                           <EditIcon />

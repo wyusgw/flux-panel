@@ -12,6 +12,7 @@ import { Modal, ModalContent, ModalHeader, ModalBody } from "@/components/dragga
 import { getDeviceGroupList, getNodeList, runLookingGlass } from "@/api";
 import { EmptyState } from "@/components/empty-state";
 import { TerminalBox, TERM_TEXT, TERM_DIM, TERM_ERR } from "@/components/terminal-box";
+import { formatIcmpPing } from "@/utils/icmp-ping";
 import { renderDiagnosisLines } from "@/components/tcp-ping-diagnosis";
 
 interface NodeOption {
@@ -118,7 +119,7 @@ export default function LookingGlassPage() {
   const [groups, setGroups] = useState<DeviceGroup[]>([]);
   const rows = useMemo(() => buildDeviceRows(groups, nodes), [groups, nodes]);
   const [selectedNode, setSelectedNode] = useState<NodeOption | null>(null);
-  const [type, setType] = useState<DiagnosisType>('ping');
+  const [type, setType] = useState<DiagnosisType>('icmp_ping');
   const [target, setTarget] = useState('');
   const runVersion = useRef(0);
   const [running, setRunning] = useState(false);
@@ -214,11 +215,10 @@ export default function LookingGlassPage() {
     });
   };
 
-  // traceroute / mtr / dns / icmp ping 本来就是命令行输出，原样放进终端框，保留列对齐
-  const renderRawOutputResult = (data: RawOutputResultData) => (
+  const renderRawOutputResult = (data: RawOutputResultData, resultType: DiagnosisType) => (
     <TerminalBox resizeFromHeight={384}>
       {data.errorMessage && <div className={TERM_ERR}>{data.errorMessage}</div>}
-      {data.output && <div className={TERM_TEXT}>{data.output}</div>}
+      {data.output && <div className={TERM_TEXT}>{resultType === 'icmp_ping' ? formatIcmpPing(data.output) : data.output}</div>}
       {!data.output && !data.errorMessage && <div className={TERM_DIM}>no output</div>}
     </TerminalBox>
   );
@@ -307,8 +307,8 @@ export default function LookingGlassPage() {
                 isDisabled={running}
                 disallowEmptySelection
               >
-                <SelectItem key="ping">TCP Ping</SelectItem>
                 <SelectItem key="icmp_ping">ICMP Ping</SelectItem>
+                <SelectItem key="ping">TCP Ping</SelectItem>
                 <SelectItem key="traceroute">Traceroute</SelectItem>
                 <SelectItem key="mtr">MTR</SelectItem>
                 <SelectItem key="dns">DNS 查询</SelectItem>
@@ -356,7 +356,7 @@ export default function LookingGlassPage() {
                     ) : item.status === 'running' ? (
                       <EmptyState loading className="py-2" />
                     ) : item.result ? (
-                      item.result.type === 'ping' ? renderPingResult(item.result.data, item.result.target) : renderRawOutputResult(item.result.data)
+                      item.result.type === 'ping' ? renderPingResult(item.result.data, item.result.target) : renderRawOutputResult(item.result.data, item.result.type)
                     ) : (
                       <TerminalBox resizeFromHeight={384}><div className={TERM_ERR}>{item.error}</div></TerminalBox>
                     )}

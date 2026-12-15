@@ -1772,17 +1772,19 @@ func (w *WebSocketReporter) handleDnsQuery(data interface{}) (NetworkDiagnosisRe
 // handleIcmpPing 真实 ICMP Ping（区别于 TcpPing 的 TCP 连通性测试）：调用系统自带的 ping，
 // 不同系统的超时参数单位不同（Linux 秒/macOS 与 Windows 毫秒），按 GOOS 区分
 func (w *WebSocketReporter) handleIcmpPing(data interface{}) (NetworkDiagnosisResponse, error) {
+	const count = "10"
 	return w.runDiagnosisCommand(data, 12*time.Second,
 		"此节点未安装 ping 工具",
 		"ICMP Ping 超时",
 		func(ctx context.Context, host string, _ int) *exec.Cmd {
 			switch runtime.GOOS {
 			case "windows":
-				return exec.CommandContext(ctx, "ping", "-n", "4", "-w", "2000", host)
+				// Windows 逐包等待，十次无响应也要在 12 秒内完成。
+				return exec.CommandContext(ctx, "ping", "-n", count, "-w", "1000", host)
 			case "darwin":
-				return exec.CommandContext(ctx, "ping", "-c", "4", "-W", "2000", host)
+				return exec.CommandContext(ctx, "ping", "-c", count, "-W", "2000", host)
 			default:
-				return exec.CommandContext(ctx, "ping", "-c", "4", "-W", "2", host)
+				return exec.CommandContext(ctx, "ping", "-c", count, "-W", "2", host)
 			}
 		})
 }

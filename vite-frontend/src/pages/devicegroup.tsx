@@ -1,3 +1,4 @@
+import { DirectForwardSelect } from "@/components/direct-forward-select";
 import { GroupManageDrawer } from "@/components/group-manage-drawer";
 import { Chip } from "@heroui/chip";
 import type { Selection } from "@react-types/shared";
@@ -1180,27 +1181,10 @@ export default function DeviceGroupPage() {
                     </Collapse>
 
                     <Collapse isOpen={showInboundOptions} contentClassName="space-y-3 pt-3">
-                      <div className="flex items-center gap-3">
-                        <span className="whitespace-nowrap text-sm font-semibold text-foreground">
-                          <HelpTooltip content="保存后自动同步既有规则。禁止：暂停未选出口的规则，选好出口后可恢复。可选：保留规则当前的转发路径。强制：清除原出口并改为入口直出，原本暂停的规则保持暂停。目标不符合入口限制时会暂停。入口离线时等待同步，旧出口上线后自动清理。">直接转发 / 入口直出策略</HelpTooltip>
-                        </span>
-                        <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
-                          size="sm"
-                          aria-label="直接转发 / 入口直出策略"
-                          className="flex-1"
-                          disallowEmptySelection
-                          selectedKeys={[form.directForwardMode.toString()]}
-                          onSelectionChange={(keys) => {
-                            const selectedKey = Array.from(keys)[0] as string;
-                            if (selectedKey) setForm(prev => ({ ...prev, directForwardMode: parseInt(selectedKey) }));
-                          }}
-                          variant="bordered"
-                        >
-                          <SelectItem key="0">禁止直接转发</SelectItem>
-                          <SelectItem key="1">可选直接转发</SelectItem>
-                          <SelectItem key="2">强制直接转发</SelectItem>
-                        </Select>
-                      </div>
+                      <DirectForwardSelect
+                        value={form.directForwardMode}
+                        onChange={directForwardMode => setForm(prev => ({ ...prev, directForwardMode }))}
+                      />
                       <div className="flex items-center gap-3">
                         <span className="whitespace-nowrap text-sm font-semibold text-foreground">
                           <HelpTooltip content="监听入口节点的多个本机 IP，让 UDP 回包使用收到数据包的本机 IP。仅对设备组模式的 UDP 通配监听生效，需要节点版本 1.2.7 及以上。保存后会自动同步运行中的转发规则。">UDP 智能绑定 (源进源出)</HelpTooltip>

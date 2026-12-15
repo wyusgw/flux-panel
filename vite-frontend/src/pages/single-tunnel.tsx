@@ -1,3 +1,4 @@
+import { DirectForwardSelect } from "@/components/direct-forward-select";
 import { Collapse } from "@/components/collapse";
 import { OfflineDeploymentDialog } from "@/components/offline-deployment-dialog";
 import type { OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
@@ -48,6 +49,7 @@ interface MyDeviceGroup {
   name: string;
   direction: 'inbound' | 'outbound';
   protocol?: string;
+  directForwardMode?: number;
   singleTunnelGroupId?: number | null;
   nodeId: number | null;
   serverIp?: string;
@@ -72,6 +74,7 @@ interface GroupForm {
   portSta: number;
   portEnd: number;
   protocol: string;
+  directForwardMode: number;
   singleTunnelGroupId: number | null;
 }
 
@@ -90,6 +93,7 @@ const DEFAULT_FORM: GroupForm = {
   portSta: DEFAULT_PORT_STA,
   portEnd: DEFAULT_PORT_END,
   protocol: 'tls',
+  directForwardMode: 1,
   singleTunnelGroupId: null,
 };
 
@@ -321,6 +325,7 @@ export default function SingleTunnelPage() {
       portSta: group.portSta || DEFAULT_PORT_STA,
       portEnd: group.portEnd || DEFAULT_PORT_END,
       protocol: group.protocol || 'tls',
+      directForwardMode: group.directForwardMode ?? 1,
       singleTunnelGroupId: group.singleTunnelGroupId ?? null,
     });
     setPortRangeText(`${group.portSta || DEFAULT_PORT_STA}-${group.portEnd || DEFAULT_PORT_END}`);
@@ -344,14 +349,18 @@ export default function SingleTunnelPage() {
     if (submitLoading || !validateForm()) return;
     setSubmitLoading(true);
     try {
-      const { entryIps, ...rest } = form;
+      const { entryIps, directForwardMode, ...rest } = form;
       // 入口地址留空时默认使用服务器地址
-      const submitData = { ...rest, entryIp: joinEntryIps(entryIps) || form.serverIp.trim() };
+      const submitData = {
+        ...rest,
+        entryIp: joinEntryIps(entryIps) || form.serverIp.trim(),
+        directForwardMode: form.direction === 'inbound' ? directForwardMode : undefined,
+      };
       const res = isEdit
         ? await updateUserDeviceGroup(submitData)
         : await createUserDeviceGroup(submitData);
       if (res.code === 0) {
-        toast.success(isEdit ? '更新成功' : '添加成功');
+        toast.success(isEdit ? (res.msg || '更新成功') : '添加成功');
         setModalOpen(false);
         loadData();
       } else {
@@ -654,6 +663,12 @@ export default function SingleTunnelPage() {
                           variant="bordered"
                         />
 
+                        <Collapse isOpen={form.direction === 'inbound'} contentClassName="pt-3">
+                          <DirectForwardSelect
+                            value={form.directForwardMode}
+                            onChange={directForwardMode => setForm(prev => ({ ...prev, directForwardMode }))}
+                          />
+                        </Collapse>
                         <Collapse isOpen={form.direction === 'outbound'} contentClassName="pt-3">
                           <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                             size="sm"

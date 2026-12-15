@@ -136,7 +136,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         if (ALLOWED_OUT_INVALID.equals(allowedIn)) {
             return R.err(ERROR_ALLOWED_IN_FORMAT);
         }
-        if (dto.getDirectForwardMode() != null && (dto.getDirectForwardMode() < 0 || dto.getDirectForwardMode() > 2)) {
+        if (!validDirectMode(dto.getDirectForwardMode())) {
             return R.err("直接转发策略不正确");
         }
         Long failoverId = isExitDirection(normalizeDirection(dto.getDirection())) && dto.getFailoverGroupId() != null && dto.getFailoverGroupId() > 0
@@ -334,6 +334,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             item.put("direction", group.getDirection() == null ? "inbound" : group.getDirection());
             item.put("protocol", group.getProtocol() == null ? "tls" : group.getProtocol());
             item.put("ownerUserId", group.getOwnerUserId());
+            item.put("directForwardMode", Objects.requireNonNullElse(group.getDirectForwardMode(), 1));
             item.put("singleTunnelGroupId", group.getSingleTunnelGroupId());
             item.put("singleTunnelGroupName", group.getSingleTunnelGroupId() != null
                     ? singleTunnelGroupNameMap.getOrDefault(group.getSingleTunnelGroupId(), "未知分组")
@@ -485,7 +486,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         if (ALLOWED_OUT_INVALID.equals(allowedIn)) {
             return R.err(ERROR_ALLOWED_IN_FORMAT);
         }
-        if (dto.getDirectForwardMode() != null && (dto.getDirectForwardMode() < 0 || dto.getDirectForwardMode() > 2)) {
+        if (!validDirectMode(dto.getDirectForwardMode())) {
             return R.err("直接转发策略不正确");
         }
         Long failoverId = isExitDirection(normalizeDirection(dto.getDirection())) && dto.getFailoverGroupId() != null && dto.getFailoverGroupId() > 0
@@ -580,11 +581,8 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
                 || !Objects.equals(oldNodeId, group.getNodeId()) || !previousUserGroups.equals(nextUserGroups)) {
             notifyProbeVisibilityChanged();
         }
-        int directMode = group.getDirectForwardMode();
-        boolean policyChanged = previousDirectMode != directMode;
         Long demoUserId = ReadOnlyInterceptor.demoActor();
-        boolean policyQueued = (policyChanged || directMode != 1)
-                && forwardService.queueIngressPolicySync(group.getId(), group.getNodeId(), directMode, policyChanged, demoUserId);
+        boolean policyQueued = queuePolicySync(group, previousDirectMode, demoUserId);
         boolean refreshEntry = isEntryDirection(direction) && (previousUdpBinding != Integer.valueOf(1).equals(group.getUdpSourceInOut())
                 || (dto.getNode() != null && (containsIpv6(dto.getNode().getIp()) || containsIpv6(dto.getNode().getServerIp()))));
         Set<Long> exitGroups = affectedExitGroups(group, previousProtocol, previousFailover);
@@ -598,6 +596,13 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             return response;
         }
         return R.ok(SUCCESS_UPDATE_MSG);
+    }
+
+    private boolean queuePolicySync(DeviceGroup group, int previousMode, Long demoUserId) {
+        int mode = group.getDirectForwardMode();
+        boolean changed = previousMode != mode;
+        return (changed || mode != 1)
+                && forwardService.queueIngressPolicySync(group.getId(), group.getNodeId(), mode, changed, demoUserId);
     }
 
     private static boolean containsIpv6(String addresses) {
@@ -737,6 +742,10 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
 
     // ------------------------- 单端隧道：普通用户自建设备组 -------------------------
 
+    private static boolean validDirectMode(Integer mode) {
+        return mode == null || (mode >= 0 && mode <= 2);
+    }
+
     private R checkUserDeviceGroupEnabled() {
         com.admin.entity.ViteConfig config = viteConfigService.getOne(new QueryWrapper<com.admin.entity.ViteConfig>().eq("name", "user_device_group_enabled"));
         boolean enabled = config != null && "true".equals(config.getValue());
@@ -752,6 +761,9 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         }
         if (!"inbound".equals(dto.getDirection()) && !"outbound".equals(dto.getDirection())) {
             return R.err("单端隧道只能选择入口或出口");
+        }
+        if (!validDirectMode(dto.getDirectForwardMode())) {
+            return R.err("直接转发策略不正确");
         }
         if (dto.getSingleTunnelGroupId() != null && !singleTunnelGroupService.isOwnedByUser(dto.getSingleTunnelGroupId(), userId)) {
             return R.err("所选单端组不存在或无权限使用");
@@ -774,6 +786,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         group.setNodeId(node.getId());
         group.setDirection(dto.getDirection());
         group.setProtocol(dto.getProtocol() != null && !dto.getProtocol().isEmpty() ? dto.getProtocol() : "tls");
+        group.setDirectForwardMode("inbound".equals(dto.getDirection()) ? Objects.requireNonNullElse(dto.getDirectForwardMode(), 1) : 1);
         group.setOwnerUserId(userId.longValue());
         group.setSingleTunnelGroupId(dto.getSingleTunnelGroupId());
         group.setRatio(BigDecimal.ONE);
@@ -804,6 +817,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             item.put("name", group.getName());
             item.put("direction", group.getDirection());
             item.put("protocol", group.getProtocol() == null ? "tls" : group.getProtocol());
+            item.put("directForwardMode", Objects.requireNonNullElse(group.getDirectForwardMode(), 1));
             item.put("singleTunnelGroupId", group.getSingleTunnelGroupId());
             item.put("nodeId", group.getNodeId());
             if (node != null) {
@@ -833,9 +847,13 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
     @Override
     @Transactional
     public R updateUserDeviceGroup(Integer userId, UserDeviceGroupUpdateDto dto) {
-        DeviceGroup group = findOwnedGroupOrNull(userId, dto.getId());
+        DeviceGroup group = this.getOne(new QueryWrapper<DeviceGroup>()
+                .eq("id", dto.getId()).eq("owner_user_id", userId).last("FOR UPDATE"));
         if (group == null) {
             return R.err("设备组不存在或无权限操作");
+        }
+        if (!validDirectMode(dto.getDirectForwardMode())) {
+            return R.err("直接转发策略不正确");
         }
         if (dto.getSingleTunnelGroupId() != null && !singleTunnelGroupService.isOwnedByUser(dto.getSingleTunnelGroupId(), userId)) {
             return R.err("所选单端组不存在或无权限使用");
@@ -859,6 +877,9 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         if ("outbound".equals(group.getDirection())) {
             group.setProtocol(dto.getProtocol() != null && !dto.getProtocol().isEmpty() ? dto.getProtocol() : "tls");
         }
+        int previousMode = Objects.requireNonNullElse(group.getDirectForwardMode(), 1);
+        boolean savePolicy = "inbound".equals(group.getDirection()) && dto.getDirectForwardMode() != null;
+        if (savePolicy) group.setDirectForwardMode(dto.getDirectForwardMode());
         boolean clearSingleTunnelGroup = group.getSingleTunnelGroupId() != null && dto.getSingleTunnelGroupId() == null;
         group.setSingleTunnelGroupId(dto.getSingleTunnelGroupId());
         group.setUpdatedTime(System.currentTimeMillis());
@@ -867,9 +888,15 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
                         .eq(DeviceGroup::getId, group.getId()).set(DeviceGroup::getSingleTunnelGroupId, null))
                 : this.updateById(group);
         if (!result) {
-            org.springframework.transaction.interceptor.TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return R.err(ERROR_UPDATE_FAILED);
         }
-        return result ? R.ok(SUCCESS_UPDATE_MSG) : R.err(ERROR_UPDATE_FAILED);
+        if (savePolicy && queuePolicySync(group, previousMode, ReadOnlyInterceptor.demoActor())) {
+            R response = R.ok();
+            response.setMsg("设备已保存，正在同步既有转发规则");
+            return response;
+        }
+        return R.ok(SUCCESS_UPDATE_MSG);
     }
 
     @Override

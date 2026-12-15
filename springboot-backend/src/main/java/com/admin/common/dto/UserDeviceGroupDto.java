@@ -35,6 +35,9 @@ public class UserDeviceGroupDto {
 
     private Integer portEnd;
 
+    /** 入口直出策略：0 禁止，1 可选，2 强制。编辑时省略则保留原值。 */
+    private Integer directForwardMode;
+
     /**
      * 出口协议类型（TLS/WSS/TCP/MTLS/MWSS/MTCP），仅 direction=outbound 时有意义，为空时默认 tls
      */

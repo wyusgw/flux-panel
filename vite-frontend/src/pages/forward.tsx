@@ -2104,7 +2104,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                                 )}
                               </div>
                               <button type="button"
-                                className={`w-full text-left disabled:cursor-text text-sm text-foreground break-all ${hasMultipleAddresses(forward.inIp) ? 'cursor-pointer hover:text-primary' : ''}`}
+                                className={`w-full text-left disabled:cursor-text text-sm text-foreground break-all outline-none! focus-visible:underline ${hasMultipleAddresses(forward.inIp) ? 'cursor-pointer hover:text-primary' : ''}`}
                                 disabled={!hasMultipleAddresses(forward.inIp)}
                                 onClick={() => showAddressModal(forward.inIp, forward.inPort, '入口地址')}
                               >
@@ -2128,7 +2128,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                                 )}
                               </div>
                               <button type="button"
-                                className={`w-full text-left disabled:cursor-text text-sm text-foreground break-all ${hasMultipleAddresses(forward.remoteAddr) ? 'cursor-pointer hover:text-primary' : ''}`}
+                                className={`w-full text-left disabled:cursor-text text-sm text-foreground break-all outline-none! focus-visible:underline ${hasMultipleAddresses(forward.remoteAddr) ? 'cursor-pointer hover:text-primary' : ''}`}
                                 disabled={!hasMultipleAddresses(forward.remoteAddr)}
                                 onClick={() => showAddressModal(forward.remoteAddr, null, '目标地址')}
                               >

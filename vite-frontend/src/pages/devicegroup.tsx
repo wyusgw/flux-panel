@@ -1,3 +1,6 @@
+import { GroupManageDrawer } from "@/components/group-manage-drawer";
+import { Chip } from "@heroui/chip";
+import type { Selection } from "@react-types/shared";
 import { StepNumberInput } from "@/components/step-number-input";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { OfflineDeploymentDialog } from "@/components/offline-deployment-dialog";
@@ -24,6 +27,7 @@ import { copyText } from '@/utils/clipboard';
 import { DEFAULT_PORT_END, DEFAULT_PORT_STA, parsePortRange, PORT_RANGE_ERROR } from '@/utils/port-range';
 
 import {
+  type DeviceCategory, listDeviceCategories, createDeviceCategory, updateDeviceCategory, deleteDeviceCategory,
   createDeviceGroup,
   createDeviceGroupWithNode,
   getDeviceGroupList,
@@ -57,6 +61,7 @@ interface ChainHopItem {
 }
 
 interface DeviceGroupItem {
+  categoryId?: number;
   id: number;
   name: string;
   nodeId: number | null;
@@ -112,6 +117,7 @@ interface ChainHopForm {
 }
 
 interface DeviceGroupForm {
+  categoryId: number;
   id?: number;
   name: string;
   nodeId: number | null;
@@ -165,6 +171,7 @@ const idListToKeys = (value: string, groups: DeviceGroupItem[], allowed: (g: Dev
 };
 
 const DEFAULT_FORM: DeviceGroupForm = {
+  categoryId: 0,
   name: '',
   nodeId: null,
   serverIp: '',
@@ -385,7 +392,58 @@ export default function DeviceGroupPage() {
   const [resetTargetId, setResetTargetId] = useState<number | null>(null);
   const [resetLoading, setResetLoading] = useState(false);
 
-  const [selectedKeys, setSelectedKeys] = useState<any>(new Set([]));
+  const [selectedKeys, setSelectedKeys] = useState<Selection>(new Set());
+  const [categories, setCategories] = useState<DeviceCategory[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState<number | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<number | null>(null);
+  const [categoryName, setCategoryName] = useState('');
+  const [categoryBusy, setCategoryBusy] = useState(false);
+  const visibleGroups = categoryFilter === null ? groups : groups.filter(g => (g.categoryId || 0) === categoryFilter);
+  const visibleOrphans = categoryFilter ? [] : orphanNodes;
+  const categoryNames = new Map(categories.map(c => [c.id, c.name]));
+  const counts = new Map<number, number>([[0, orphanNodes.length]]);
+  for (const group of groups) {
+    const id = group.categoryId || 0;
+    counts.set(id, (counts.get(id) || 0) + 1);
+  }
+
+  const filterByCategory = (id: number | null) => {
+    setSelectedKeys(new Set());
+    setCategoryFilter(id);
+  };
+
+  const resetCategoryForm = () => {
+    setEditingCategory(null);
+    setCategoryName('');
+  };
+
+  const changeCategory = async (remove?: DeviceCategory) => {
+    if (categoryBusy) return;
+    const name = categoryName.trim();
+    if (!remove && (!name || name.length > 100)) {
+      toast.error('分组名称须为 1 到 100 个字符');
+      return;
+    }
+    setCategoryBusy(true);
+    try {
+      const res = remove ? await deleteDeviceCategory(remove.id)
+        : editingCategory ? await updateDeviceCategory(editingCategory, name)
+        : await createDeviceCategory(name);
+      if (res.code !== 0) {
+        toast.error(res.msg || '分组操作失败');
+        return;
+      }
+      if (!remove || editingCategory === remove.id) resetCategoryForm();
+      if (remove && categoryFilter === remove.id) filterByCategory(null);
+      toast.success(remove ? '分组已删除，设备已移至未分组' : '分组已保存');
+      await loadData(false);
+    } catch {
+      toast.error('分组操作失败');
+    } finally {
+      setCategoryBusy(false);
+    }
+  };
   const [batchDeleteModalOpen, setBatchDeleteModalOpen] = useState(false);
   const [batchDeleteLoading, setBatchDeleteLoading] = useState(false);
 
@@ -411,14 +469,16 @@ export default function DeviceGroupPage() {
   const loadData = async (showLoading = true) => {
     setLoading(showLoading);
     try {
-      const [groupsRes, nodesRes, userGroupsRes] = await Promise.all([
+      const [groupsRes, nodesRes, userGroupsRes, categoriesRes] = await Promise.all([
         getDeviceGroupList(),
         getNodeList(),
-        getUserGroupList()
+        getUserGroupList(),
+        listDeviceCategories()
       ]);
 
       if (groupsRes.code === 0) {
         setGroups(groupsRes.data || []);
+        setSelectedKeys(new Set());
       } else {
         toast.error(groupsRes.msg || '获取设备组失败');
       }
@@ -428,6 +488,14 @@ export default function DeviceGroupPage() {
         setNodes(loadedNodes);
         const groupNodeIds = new Set((groupsRes.data || []).map((group: DeviceGroupItem) => group.nodeId));
         setOrphanNodes(loadedNodes.filter((node: NodeItem) => !groupNodeIds.has(node.id)));
+      }
+
+      if (categoriesRes.code === 0) {
+        const items = categoriesRes.data || [];
+        setCategories(items);
+        setCategoryFilter(current => current && !items.some(c => c.id === current) ? null : current);
+      } else {
+        toast.error(categoriesRes.msg || '获取设备分组失败');
       }
 
       if (userGroupsRes.code === 0) {
@@ -446,7 +514,7 @@ export default function DeviceGroupPage() {
     setIsEdit(false);
     setChainPanelOpen(false);
     setTypeChosen(false);
-    setForm(DEFAULT_FORM);
+    setForm({ ...DEFAULT_FORM, categoryId: categoryFilter || 0 });
     setErrors({});
     setModalOpen(true);
   };
@@ -467,6 +535,7 @@ export default function DeviceGroupPage() {
       hideInProbe: group.hideInProbe,
       direction: group.direction || 'inbound',
       protocol: group.protocol || '',
+      categoryId: group.categoryId || 0,
       remark: group.remark || '',
       allowedOutGroupIds: group.allowedOutGroupIds || '',
       allowedInGroupIds: group.allowedInGroupIds || '',
@@ -528,6 +597,7 @@ export default function DeviceGroupPage() {
         userGroupIds: f.userGroupIds,
         ratio: f.ratio,
         hideInProbe: f.hideInProbe,
+        categoryId: f.categoryId,
         remark: f.remark,
         chainHops: f.chainHops.map(hop => ({ targetDeviceGroupId: hop.targetDeviceGroupId, mux: hop.mux }))
       };
@@ -811,13 +881,16 @@ export default function DeviceGroupPage() {
   const handleGroupRowDrop = async (draggedId: number, targetId: number) => {
     if (savingGroupOrder.current || draggedId === targetId) return;
 
-    const fromIndex = groups.findIndex(g => g.id === draggedId);
-    const toIndex = groups.findIndex(g => g.id === targetId);
+    const fromIndex = visibleGroups.findIndex(g => g.id === draggedId);
+    const toIndex = visibleGroups.findIndex(g => g.id === targetId);
     if (fromIndex === -1 || toIndex === -1) return;
 
-    const reordered = [...groups];
-    const [moved] = reordered.splice(fromIndex, 1);
-    reordered.splice(toIndex, 0, moved);
+    const visible = [...visibleGroups];
+    const [moved] = visible.splice(fromIndex, 1);
+    visible.splice(toIndex, 0, moved);
+    const visibleIds = new Set(visible.map(g => g.id));
+    let next = 0;
+    const reordered = groups.map(g => visibleIds.has(g.id) ? visible[next++] : g);
     savingGroupOrder.current = true;
     setGroups(reordered);
 
@@ -837,9 +910,9 @@ export default function DeviceGroupPage() {
     }
   };
 
-  const selectedGroupIds = Array.from(selectedKeys === 'all' ? new Set(groups.map(g => `group-${g.id}`)) : (selectedKeys as Set<any>))
-    .filter((key: any) => typeof key === 'string' && key.startsWith('group-'))
-    .map((key: any) => Number(key.replace('group-', '')));
+  const selectedGroupIds = visibleGroups
+    .filter(g => selectedKeys === 'all' || selectedKeys.has(`group-${g.id}`))
+    .map(g => g.id);
 
   const handleBatchDelete = async () => {
     setBatchDeleteLoading(true);
@@ -869,21 +942,47 @@ export default function DeviceGroupPage() {
           <h1 className="text-base font-semibold text-foreground">设备管理</h1>
         </CardHeader>
         <CardBody className="p-4 space-y-3">
-          {/* 工具列：与转发规则页一致，描边按钮 */}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="bordered" className="border-dashed" startContent={<SettingOutlined />} onPress={() => setDrawerOpen(true)}>管理分组</Button>
+            {[{ id: null, name: '全部' }, { id: 0, name: '未分组' }, ...categories].map(({ id, name }) => (
+              <Chip as="button" key={id ?? 'all'} size="sm" className="cursor-pointer"
+                aria-pressed={categoryFilter === id}
+                variant={categoryFilter === id ? 'solid' : 'light'}
+                color={categoryFilter === id ? 'primary' : 'default'}
+                onClick={() => filterByCategory(id)}>
+                {id === null ? name : `${name} (${counts.get(id) || 0})`}
+              </Chip>
+            ))}
+          </div>
           <div className="flex flex-wrap items-center gap-3.5">
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加设备</Button>
             <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} isDisabled={selectedGroupIds.length === 0} onPress={() => setBatchDeleteModalOpen(true)}>批量删除{selectedGroupIds.length > 0 ? `（${selectedGroupIds.length}）` : ''}</Button>
           </div>
-          <div><RowReorder items={groups} onMove={handleGroupRowDrop}>
-            <Table removeWrapper aria-label="设备列表" selectionMode="multiple" selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} disabledKeys={orphanNodes.map(node => `node-${node.id}`)} classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>
-          <TableHeader><TableColumn className="w-16">排序</TableColumn><TableColumn>设备 ID</TableColumn><TableColumn>名称</TableColumn><TableColumn>角色</TableColumn><TableColumn>服务器</TableColumn><TableColumn>可见用户组</TableColumn><TableColumn>倍率</TableColumn><TableColumn>备注</TableColumn><TableColumn>操作</TableColumn></TableHeader>
+          <div><RowReorder items={visibleGroups} onMove={handleGroupRowDrop}>
+            <Table removeWrapper aria-label="设备列表" selectionMode="multiple" selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} disabledKeys={visibleOrphans.map(node => `node-${node.id}`)} classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>
+          <TableHeader><TableColumn className="w-16">排序</TableColumn><TableColumn>设备 ID</TableColumn><TableColumn>名称</TableColumn><TableColumn>角色</TableColumn><TableColumn>服务器</TableColumn><TableColumn>所属分组</TableColumn><TableColumn>可见用户组</TableColumn><TableColumn>倍率</TableColumn><TableColumn>备注</TableColumn><TableColumn>操作</TableColumn></TableHeader>
           <TableBody emptyContent={<EmptyState loading={loading} />}>{loading ? [] : [
-            ...groups.map(group => { const isChainGroup = group.direction === 'chain'; return <TableRow key={`group-${group.id}`}><TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell><TableCell>#{group.id}</TableCell><TableCell className="font-medium">{group.name}</TableCell><TableCell>{{ inbound: '入口', outbound: '出口', monitor: '仅监控', both: '入口＋出口', chain: '链式出口' }[group.direction || 'inbound']}</TableCell><TableCell>{isChainGroup ? <span className="text-default-500">{(group.chainHops || []).length} 跳链路</span> : group.nodeName}</TableCell><TableCell>{userGroupNames(group.userGroupIds)}</TableCell><TableCell>{group.ratio}</TableCell><TableCell>{group.remark || '—'}</TableCell><TableCell><div className="flex items-center gap-2">{!isChainGroup && group.nodeId && renderDockMenu(group.nodeId, `${group.name} (#${group.id})`)}{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(group.nodeId!)} title="重置 Token"><KeyIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title="编辑"><EditIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleOpenJsonEdit(group)} title="高级编辑" aria-label="高级编辑"><EditFilled /></TipButton>{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(group.nodeId!)} title="设备设置" aria-label="设备设置"><DeviceSettingIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDelete(group)} title="删除"><DeleteIcon /></TipButton></div></TableCell></TableRow>; }),
-            ...orphanNodes.map(node => <TableRow key={`node-${node.id}`}><TableCell>—</TableCell><TableCell>—</TableCell><TableCell className="font-medium">{node.name}</TableCell><TableCell><span className="text-warning">未配置</span></TableCell><TableCell>{node.serverIp || node.ip || '—'}</TableCell><TableCell>—</TableCell><TableCell>—</TableCell><TableCell>此设备尚未建立设备组</TableCell><TableCell><div className="flex items-center gap-2">{renderDockMenu(node.id, `${node.name} (#${node.id})`)}<TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(node.id)} title="重置 Token"><KeyIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(node.id)} title="设备设置" aria-label="设备设置"><DeviceSettingIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDeleteNode(node)} title="删除"><DeleteIcon /></TipButton><Button size="sm" color="default" onPress={() => handleConfigureOrphan(node)}>补全配置</Button></div></TableCell></TableRow>)
+            ...visibleGroups.map(group => { const isChainGroup = group.direction === 'chain'; return <TableRow key={`group-${group.id}`}><TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell><TableCell>#{group.id}</TableCell><TableCell className="font-medium">{group.name}</TableCell><TableCell>{{ inbound: '入口', outbound: '出口', monitor: '仅监控', both: '入口＋出口', chain: '链式出口' }[group.direction || 'inbound']}</TableCell><TableCell>{isChainGroup ? <span className="text-default-500">{(group.chainHops || []).length} 跳链路</span> : group.nodeName}</TableCell><TableCell>{categoryNames.get(group.categoryId || 0) || '未分组'}</TableCell><TableCell>{userGroupNames(group.userGroupIds)}</TableCell><TableCell>{group.ratio}</TableCell><TableCell>{group.remark || '—'}</TableCell><TableCell><div className="flex items-center gap-2">{!isChainGroup && group.nodeId && renderDockMenu(group.nodeId, `${group.name} (#${group.id})`)}{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(group.nodeId!)} title="重置 Token"><KeyIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title="编辑"><EditIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleOpenJsonEdit(group)} title="高级编辑" aria-label="高级编辑"><EditFilled /></TipButton>{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(group.nodeId!)} title="设备设置" aria-label="设备设置"><DeviceSettingIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDelete(group)} title="删除"><DeleteIcon /></TipButton></div></TableCell></TableRow>; }),
+            ...visibleOrphans.map(node => <TableRow key={`node-${node.id}`}><TableCell>—</TableCell><TableCell>—</TableCell><TableCell className="font-medium">{node.name}</TableCell><TableCell><span className="text-warning">未配置</span></TableCell><TableCell>{node.serverIp || node.ip || '—'}</TableCell><TableCell>未分组</TableCell><TableCell>—</TableCell><TableCell>—</TableCell><TableCell>此设备尚未建立设备组</TableCell><TableCell><div className="flex items-center gap-2">{renderDockMenu(node.id, `${node.name} (#${node.id})`)}<TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(node.id)} title="重置 Token"><KeyIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(node.id)} title="设备设置" aria-label="设备设置"><DeviceSettingIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDeleteNode(node)} title="删除"><DeleteIcon /></TipButton><Button size="sm" color="default" onPress={() => handleConfigureOrphan(node)}>补全配置</Button></div></TableCell></TableRow>)
           ]}</TableBody>
         </Table>
           </RowReorder></div></CardBody>
       </Card>
+
+      <GroupManageDrawer
+        isOpen={drawerOpen}
+        onOpenChange={open => { setDrawerOpen(open); if (!open) resetCategoryForm(); }}
+        groups={categories}
+        count={category => counts.get(category.id) || 0}
+        nameInput={categoryName}
+        onNameInputChange={setCategoryName}
+        editing={editingCategory !== null}
+        onCancelEdit={resetCategoryForm}
+        onSubmit={() => changeCategory()}
+        submitting={categoryBusy}
+        onEdit={category => { setEditingCategory(category.id); setCategoryName(category.name); }}
+        onDelete={category => changeCategory(category)}
+      />
 
       <Modal isOpen={modalOpen} onOpenChange={setModalOpen} scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}>
         <ModalContent>
@@ -901,6 +1000,18 @@ export default function DeviceGroupPage() {
                     errorMessage={errors.name}
                     variant="bordered"
                   />
+
+                  <Select labelPlacement="outside-top" label="所属分组" size="sm" variant="bordered"
+                    selectedKeys={[String(form.categoryId)]}
+                    onSelectionChange={keys => {
+                      const key = Array.from(keys)[0];
+                      if (key !== undefined) setForm(prev => ({ ...prev, categoryId: Number(key) }));
+                    }}>
+                    {[
+                      <SelectItem key="0">未分组</SelectItem>,
+                      ...categories.map(category => <SelectItem key={String(category.id)}>{category.name}</SelectItem>)
+                    ]}
+                  </Select>
 
                   <div>
                     <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"

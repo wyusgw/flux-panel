@@ -162,6 +162,12 @@ export const retryTaskQueue = (id: number) => Network.post("/taskQueue/retry", {
 export const deleteTaskQueue = (id: number) => Network.post("/taskQueue/delete", { id });
 
 // 设备组CRUD操作 - 全部使用POST请求
+export interface DeviceCategory { id: number; name: string }
+export const listDeviceCategories = () => Network.post<DeviceCategory[]>("/deviceCategory/list");
+export const createDeviceCategory = (name: string) => Network.post("/deviceCategory/create", { name });
+export const updateDeviceCategory = (id: number, name: string) => Network.post("/deviceCategory/update", { id, name });
+export const deleteDeviceCategory = (id: number) => Network.post("/deviceCategory/delete", { id });
+
 export const createDeviceGroup = (data: any) => Network.post("/deviceGroup/create", data);
 export const createDeviceGroupWithNode = (data: any) => Network.post("/deviceGroup/createWithNode", data);
 export const getDeviceGroupList = () => Network.post("/deviceGroup/list");

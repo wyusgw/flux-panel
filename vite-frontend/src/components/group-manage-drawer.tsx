@@ -8,7 +8,7 @@ import { EmptyState } from "@/components/empty-state";
 import { DeleteIcon, EditIcon } from "@/components/icons";
 import { Popconfirm } from "@/components/popconfirm";
 
-const primaryActionClass = "dialog-btn w-16 rounded-md border border-transparent px-0 dark:bg-[#1668dc]";
+const primaryActionClass = "dialog-btn w-16 rounded-md px-0 text-white dark:bg-[#1668dc]";
 
 interface GroupManageDrawerProps<T extends { id: number; name: string }> {
   isOpen: boolean;

@@ -13,7 +13,8 @@ import { getDeviceGroupList, getNodeList, runLookingGlass } from "@/api";
 import { EmptyState } from "@/components/empty-state";
 import { TerminalBox, TERM_TEXT, TERM_DIM, TERM_ERR } from "@/components/terminal-box";
 import { formatIcmpPing } from "@/utils/icmp-ping";
-import { renderDiagnosisLines } from "@/components/tcp-ping-diagnosis";
+import type { PingAttempt } from "@/components/tcp-ping-diagnosis";
+import { formatTcpPing } from "@/utils/tcp-ping";
 
 interface NodeOption {
   id: number;
@@ -54,13 +55,6 @@ function buildDeviceRows(groups: DeviceGroup[], nodes: NodeOption[]) {
     }
   }
   return rows;
-}
-
-interface PingAttempt {
-  seq: number;
-  success: boolean;
-  timeMs?: number;
-  error?: string;
 }
 
 interface PingResultData {
@@ -196,23 +190,21 @@ export default function LookingGlassPage() {
     }
   };
 
-  // 目标形如 example.com:443 / 1.2.3.4（不填端口默认 80）；拆成地址和端口，用与转发诊断相同的终端 ping 样式展示
-  const splitTarget = (value: string): { host: string; port: number } => {
-    const m = value.match(/^(.*):(\d{1,5})$/);
-    return m && !m[1].includes(':') ? { host: m[1], port: Number(m[2]) } : { host: value, port: 80 };
-  };
-
   const renderPingResult = (data: PingResultData, targetText: string) => {
-    const fallback = splitTarget(targetText);
-    return renderDiagnosisLines({
-      success: data.success,
-      description: '',
-      nodeName: '',
-      targetIp: data.ip ?? fallback.host,
-      targetPort: data.port ?? fallback.port,
-      attempts: data.attempts,
-      message: data.errorMessage || (data.success ? 'TCP 连接成功' : '连接失败'),
-    });
+    const target = targetText.match(/^(?:\[([^\]]+)\]|([^:]+))(?::(\d+))?$/);
+    const host = data.ip ?? target?.[1] ?? target?.[2] ?? targetText;
+    const port = data.port ?? Number(target?.[3] ?? 80);
+    return (
+      <TerminalBox resizeFromHeight={384}>
+        {data.attempts?.length ? formatTcpPing(host, port, data.attempts).map((line, index) => (
+          <div key={index} className={line.failed ? TERM_ERR : TERM_TEXT}>{line.text}</div>
+        )) : (
+          <div className={data.success ? TERM_TEXT : TERM_ERR}>
+            {data.errorMessage || (data.success ? 'TCP 连接成功' : '连接失败')}
+          </div>
+        )}
+      </TerminalBox>
+    );
   };
 
   const renderRawOutputResult = (data: RawOutputResultData, resultType: DiagnosisType) => (

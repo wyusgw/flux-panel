@@ -42,7 +42,8 @@ public class LookingGlassServiceImpl implements LookingGlassService {
     /** DNS 查询很快，节点侧超时 8 秒 */
     private static final int DNS_QUERY_WAIT_SECONDS = 10;
     private static final Pattern IPV4_PATTERN = Pattern.compile("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b");
-    private static final int TCP_PING_WAIT_SECONDS = 16;
+    // 10 次连接各 2 秒，另留 DNS、连接间隔及回传时间，总计低于前端 30 秒超时。
+    private static final int TCP_PING_WAIT_SECONDS = 25;
     private static final Pattern IPV6_PATTERN = Pattern.compile(
             "(?<![a-zA-Z0-9_.:%-])(?=[0-9a-fA-F.]*:)[0-9a-fA-F:.]+(?:%[a-zA-Z0-9_.-]+)?(?![a-zA-Z0-9_:%-])");
 
@@ -102,8 +103,8 @@ public class LookingGlassServiceImpl implements LookingGlassService {
             JSONObject data = new JSONObject();
             data.put("ip", target.host());
             data.put("port", target.port());
-            data.put("count", 4);
-            data.put("timeout", 3000);
+            data.put("count", 10);
+            data.put("timeout", 2000);
             gostResult = WebSocketServer.send_msg(node.getId(), data, "TcpPing", TCP_PING_WAIT_SECONDS);
         } else {
             JSONObject data = new JSONObject();

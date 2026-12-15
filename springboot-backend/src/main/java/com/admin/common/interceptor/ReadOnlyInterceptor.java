@@ -48,6 +48,7 @@ public class ReadOnlyInterceptor implements HandlerInterceptor {
             PREFIX + "dashboard/flowStats",
             PREFIX + "dashboard/rechargeStats",
             PREFIX + "deviceGroup/list",
+            PREFIX + "deviceCategory/list",
             PREFIX + "forward/checkCreateAccess",
             PREFIX + "forward/dailyFlow",
             PREFIX + "forward/list",
@@ -128,6 +129,8 @@ public class ReadOnlyInterceptor implements HandlerInterceptor {
         addRoutes("forward", DemoArea.FORWARD, Collections.singletonList("forward"),
                 "create", "update", "delete", "forceDelete", "pause", "resume", "updateOrder", "clearFlow");
         addRoutes("forwardGroup", DemoArea.FORWARD_GROUP, Arrays.asList("forward_group", "forward"),
+                "create", "update", "delete");
+        addRoutes("deviceCategory", DemoArea.DEVICE_GROUP, Arrays.asList("device_category", "device_group"),
                 "create", "update", "delete");
         addRoutes("deviceGroup", DemoArea.DEVICE_GROUP,
                 Arrays.asList("device_group", "device_group_chain_hop", "device_group_user_group_relation"),

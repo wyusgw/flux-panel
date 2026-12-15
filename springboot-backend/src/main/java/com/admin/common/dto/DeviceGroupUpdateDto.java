@@ -19,6 +19,9 @@ public class DeviceGroupUpdateDto {
     @NotBlank(message = "设备组名称不能为空")
     private String name;
 
+    /** 管理端分类，0 为未分组，与可见用户组、用户单端隧道分组无关。 */
+    private Long categoryId;
+
     /**
      * 所属节点：链式出口设备组（direction = "chain"）没有自己的物理节点，可为空；
      * 其余类型必须指定，由服务层校验。

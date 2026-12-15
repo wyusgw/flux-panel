@@ -1,5 +1,6 @@
 package com.admin.entity;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
@@ -29,6 +30,10 @@ public class DeviceGroup extends BaseEntity {
     private Long id;
 
     private String name;
+
+    /** 管理端分类，0 为未分组，与可见用户组、用户单端隧道分组无关。 */
+    @TableField(updateStrategy = FieldStrategy.NEVER) // 仅管理员显式变更分组，避免个人设备保存时写回旧值
+    private Long categoryId;
 
     /**
      * 所属节点（实际承载连接的物理节点）

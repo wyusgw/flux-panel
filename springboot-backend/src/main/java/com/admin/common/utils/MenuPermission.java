@@ -100,7 +100,8 @@ public final class MenuPermission {
         gate(new String[]{"nodeProbe"}, "node/regions", "nodeGroup/probe");
         gate(new String[]{"deviceGroup"}, "node/config", "node/create", "node/delete", "node/install", "node/resetSecret", "node/update",
                 "deviceGroup/batchDelete", "deviceGroup/create", "deviceGroup/delete", "deviceGroup/reorder", "deviceGroup/update",
-                "deviceGroup/createWithNode", "deviceGroup/updateWithNode");
+                "deviceGroup/createWithNode", "deviceGroup/updateWithNode",
+                "deviceCategory/list", "deviceCategory/create", "deviceCategory/update", "deviceCategory/delete");
         gate(new String[]{"pushNotification"}, "deviceGroup/offlineConfig", "telegramLog/list", "user/telegram/test");
         gate(new String[]{"config", "pushNotification"}, "config/update");
         gate(new String[]{"nodeProbe"}, "userGroup/names");

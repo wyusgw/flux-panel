@@ -40,7 +40,13 @@ CREATE TABLE `forward` (
   `speed_limit` int(11) NOT NULL DEFAULT '0'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS `device_category` (
+  `id` int NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `name` varchar(100) NOT NULL UNIQUE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE `device_group` (
+  `category_id` int NOT NULL DEFAULT 0,
   `id` int(10) NOT NULL,
   `name` varchar(200) NOT NULL,
   `node_id` bigint(20) DEFAULT NULL,

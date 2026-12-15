@@ -24,6 +24,7 @@ import com.admin.mapper.DeviceGroupMapper;
 import com.admin.mapper.DeviceGroupUserGroupRelationMapper;
 import com.admin.entity.SingleTunnelGroup;
 import com.admin.service.DeviceGroupService;
+import com.admin.service.DeviceCategoryService;
 import com.admin.service.FlowBillingHistory;
 import com.admin.service.ForwardService;
 import com.admin.service.NodeService;
@@ -99,9 +100,15 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
     @Autowired
     private DeviceGroupUserGroupRelationMapper userGroupRelationMapper;
 
+    @Autowired
+    private DeviceCategoryService categories;
+
     @Override
     @Transactional
     public R createDeviceGroup(DeviceGroupDto dto) {
+        if (dto.getCategoryId() != null && !categories.lockForAssignment(dto.getCategoryId())) {
+            return R.err("设备分组不存在，请刷新后重试");
+        }
         if (dto.getNode() == null) {
             return createDeviceGroupRecord(dto);
         }
@@ -171,6 +178,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         group.setFailoverGroupId(failoverId);
         group.setDirectForwardMode(isEntryDirection(group.getDirection()) && dto.getDirectForwardMode() != null ? dto.getDirectForwardMode() : 1);
         group.setUdpSourceInOut(isEntryDirection(group.getDirection()) && Boolean.TRUE.equals(dto.getUdpSourceInOut()) ? 1 : 0);
+        group.setCategoryId(dto.getCategoryId());
         group.setSort(dto.getSort() != null ? dto.getSort() : 0);
 
         long currentTime = System.currentTimeMillis();
@@ -357,6 +365,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             item.put("hideInProbe", group.getHideInProbe());
             item.put("sort", group.getSort());
             if (isAdmin) {
+                item.put("categoryId", group.getCategoryId());
                 item.put("remark", group.getRemark());
                 item.put("offlineGraceEnabled", group.getOfflineGraceEnabled() != null && group.getOfflineGraceEnabled() == 1);
                 item.put("offlineGraceSeconds", group.getOfflineGraceSeconds());
@@ -398,6 +407,9 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
     @Override
     @Transactional
     public R updateDeviceGroup(DeviceGroupUpdateDto dto) {
+        if (dto.getCategoryId() != null && !categories.lockForAssignment(dto.getCategoryId())) {
+            return R.err("设备分组不存在，请刷新后重试");
+        }
         if (dto.getNode() == null) {
             return updateDeviceGroupRecord(dto);
         }
@@ -530,6 +542,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
 
         LambdaUpdateWrapper<DeviceGroup> update = Wrappers.<DeviceGroup>lambdaUpdate()
                 .eq(DeviceGroup::getId, group.getId())
+                .set(dto.getCategoryId() != null, DeviceGroup::getCategoryId, dto.getCategoryId())
                 .set(group.getAllowedOutGroupIds() == null, DeviceGroup::getAllowedOutGroupIds, null)
                 .set(group.getAllowedInGroupIds() == null, DeviceGroup::getAllowedInGroupIds, null)
                 .set(group.getFailoverGroupId() == null, DeviceGroup::getFailoverGroupId, null)

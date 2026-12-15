@@ -2266,3 +2266,16 @@ SET @sql = (SELECT IF(NOT EXISTS (
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
+
+CREATE TABLE IF NOT EXISTS `device_category` (
+  `id` int NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `name` varchar(100) NOT NULL UNIQUE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+SET @sql = (SELECT IF(NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
+      AND table_name = 'device_group' AND column_name = 'category_id'
+), 'ALTER TABLE `device_group` ADD COLUMN `category_id` int NOT NULL DEFAULT 0', 'SELECT 1'));
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;

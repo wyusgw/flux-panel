@@ -98,7 +98,6 @@ type UserColumn = { key: string; label: string; sortable: boolean; filter?: 'tex
 const USER_COLUMNS: UserColumn[] = [
   { key: 'id', label: 'UID', sortable: true, filter: 'text' },
   { key: 'user', label: '用户名', sortable: true, filter: 'text' },
-  { key: 'status', label: '状态', sortable: true },
   { key: 'expTime', label: '过期时间', sortable: true },
   { key: 'flow', label: '流量', sortable: true },
   { key: 'package', label: '套餐', sortable: false, filter: 'options' },
@@ -112,14 +111,6 @@ const USER_COLUMNS_STORAGE_KEY = 'user_table_visible_columns_v3';
 // 筛选里表示「没有套餐 / 没有用户组」的选项值
 const FILTER_NONE = 'none';
 
-// 状态圆点颜色：与队列监控一致，用「圆点 + 文字」展示状态，不再用带底色的标签
-const STATUS_DOT_CLASS: Record<string, string> = {
-  success: 'bg-success-500',
-  warning: 'bg-warning-500',
-  danger: 'bg-danger-500'
-};
-
-// 状态文字颜色：与圆点同色
 const STATUS_TEXT_CLASS: Record<string, string> = {
   success: 'text-success-600',
   warning: 'text-warning-600',
@@ -128,10 +119,6 @@ const STATUS_TEXT_CLASS: Record<string, string> = {
 
 // 旧版会把到期账号写成 status=0、disableReason=2，管理员封禁才点亮封禁开关。
 const isUserBanned = (user: User) => user.status === 0 && user.disableReason !== 2;
-
-const getUserStatus = (user: User) => isUserBanned(user)
-  ? { color: 'danger', text: '封禁' }
-  : { color: 'success', text: '正常' };
 
 const calculateUserTotalUsedFlow = (user: User): number => {
   return (user.inFlow || 0) + (user.outFlow || 0);
@@ -183,7 +170,6 @@ export default function UserPage() {
     try {
       const current = localStorage.getItem(USER_COLUMNS_STORAGE_KEY);
       const saved = JSON.parse(current ?? localStorage.getItem('user_table_visible_columns_v2') ?? 'null');
-      if (Array.isArray(saved) && current === null && !saved.includes('status')) saved.push('status');
       if (Array.isArray(saved)) return saved.filter((k: string) => USER_COLUMNS.some(c => c.key === k));
     } catch { /* 读取失败时使用默认列 */ }
     return USER_COLUMNS.map(c => c.key);
@@ -841,7 +827,6 @@ export default function UserPage() {
     const valueOf = (u: User): string | number => {
       switch (sortDescriptor?.column) {
         case 'user': return (u.name || u.user || '').toLowerCase();
-        case 'status': return getUserStatus(u).text;
         case 'expTime': return u.expTime || Number.MAX_SAFE_INTEGER; // 永久排在最后
         case 'flow': return calculateUserTotalUsedFlow(u);
         case 'package': return packageNameOf(u.packageId) || '';
@@ -912,7 +897,6 @@ export default function UserPage() {
 
   // 单元格渲染：按列 key 输出对应内容
   const renderUserCell = (user: User, key: string): React.ReactNode => {
-    const userStatus = getUserStatus(user);
     const expStatus = isTimeConfigured(user.expTime) ? getExpireStatus(user.expTime) : null;
     const usedFlow = calculateUserTotalUsedFlow(user);
     // 没有流量配额（0）或已用完时用橙色提醒
@@ -930,12 +914,6 @@ export default function UserPage() {
             </p>
             {user.name && <p className="mt-0.5 text-xs text-default-500">@{user.user}</p>}
           </div>
-        );
-      case 'status':
-        return (
-          <span className={`inline-flex items-center gap-1.5 ${STATUS_TEXT_CLASS[userStatus.color]}`}>
-            <span className={`inline-block w-1.5 h-1.5 rounded-full ${STATUS_DOT_CLASS[userStatus.color]}`} />{userStatus.text}
-          </span>
         );
       case 'expTime':
         return isTimeConfigured(user.expTime) ? (

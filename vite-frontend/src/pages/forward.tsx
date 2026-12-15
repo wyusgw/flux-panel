@@ -2250,7 +2250,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                         {showRuleRoute && (
                           <button
                             type="button"
-                            className="inline-flex items-center gap-1 rounded-sm text-primary hover:underline focus-visible:outline-primary"
+                            className="inline-flex items-center gap-1 rounded-sm text-primary hover:underline focus-visible:underline outline-none! [-webkit-tap-highlight-color:transparent]"
                             aria-label={entryMode === 'device' ? '切换为隧道转发' : '切换为入口 / 出口'}
                             onClick={() => setEntryMode(mode => mode === 'device' ? 'tunnel' : 'device')}
                           >
@@ -2709,7 +2709,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                   {/* 切换按钮不要悬停 / 点击时的灰色底和聚焦外框，只变图标颜色 */}
                   {accessReason === null && (
                     <button type="button" title={importMode === 'device' ? '切换为导入到隧道' : '切换为导入到入口 / 出口'} aria-label={importMode === 'device' ? '切换为导入到隧道' : '切换为导入到入口 / 出口'}
-                      className="inline-flex items-center justify-center w-6 h-6 text-default-500 hover:text-foreground transition-colors outline-none focus:outline-none focus-visible:outline-none active:bg-transparent [-webkit-tap-highlight-color:transparent]"
+                      className="inline-flex items-center justify-center w-6 h-6 text-default-500 hover:text-foreground transition-colors outline-none! focus-visible:text-foreground active:bg-transparent [-webkit-tap-highlight-color:transparent]"
                       onClick={() => setImportMode(m => m === 'device' ? 'tunnel' : 'device')}>
                       <SwapOutlined className={`w-3.5 h-3.5 flex-shrink-0 transition-transform duration-300 ease-in-out motion-reduce:transition-none ${importMode === 'tunnel' ? 'rotate-180' : ''}`} />
                     </button>

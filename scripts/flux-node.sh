@@ -774,7 +774,11 @@ main() {
       7) control_node_service start || echo "启动失败，可通过选项 6 查看节点日志。" >&2 ;;
       8) control_node_service stop || echo "停止失败，请检查节点状态。" >&2 ;;
       9) control_node_service restart || echo "重启失败，可通过选项 6 查看节点日志。" >&2 ;;
-      0|10|"")
+      "")
+        printf '\033[31m请输入选择 [0-9]\033[0m\n'
+        exit 0
+        ;;
+      0|10)
         echo "退出脚本"
         exit 0
         ;;

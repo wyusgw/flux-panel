@@ -1,5 +1,6 @@
 package com.admin.common.utils;
 
+import com.admin.common.dto.NodeSettingsSnapshot;
 import com.admin.entity.DeviceGroup;
 import com.admin.entity.Node;
 import com.admin.entity.User;
@@ -12,6 +13,7 @@ import com.admin.service.TaskQueueNodeService;
 import com.admin.service.TaskQueueService;
 import com.admin.service.ViteConfigService;
 import com.admin.service.impl.TaskQueueServiceImpl;
+import com.admin.service.impl.task.NodeSettingsSyncTaskHandler;
 import com.admin.service.impl.NodeTrafficCycleServiceImpl;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
@@ -55,6 +57,36 @@ class WebSocketNodeLifecycleTest {
         server.deviceGroupService = mock(DeviceGroupService.class);
         server.offlineRetainPolicy = mock(OfflineRetainPolicy.class);
         server.viteConfigService = mock(ViteConfigService.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, 120L})
+    void freshInstallReceivesPanelProtocolSettings(long revision) {
+        long id = 49140L;
+        Node node = node(id);
+        node.setHttp(1);
+        node.setSettingsRevision(revision);
+        server.taskQueueService = mock(TaskQueueService.class);
+        server.nodeSettingsSyncTaskHandler = mock(NodeSettingsSyncTaskHandler.class);
+        when(server.nodeService.getById(id)).thenReturn(node);
+        when(server.nodeService.update(any(), any())).thenAnswer(call -> {
+            if (call.getArgument(0) == null) {
+                UpdateWrapper<Node> update = call.getArgument(1);
+                assertFalse(update.getSqlSet().contains("http"));
+                assertTrue(update.getSqlSet().contains("settings_revision"));
+                node.setSettingsRevision(1L);
+            }
+            return true;
+        });
+        WebSocketSession socket = session(id, Map.of("type", "1", "id", id, "nodeSecret", "test-fixture",
+                "nodeVersion", "1.2.9", "nodeSettings", new NodeSettingsSnapshot(0, "", 0, 0, 0, 0)));
+        try {
+            server.afterConnectionEstablished(socket);
+            verify(server.nodeSettingsSyncTaskHandler, timeout(3000)).queue(id);
+            assertEquals(Math.max(1L, revision), node.getSettingsRevision());
+        } finally {
+            removeNodeSession(id);
+        }
     }
 
     @ParameterizedTest

@@ -370,15 +370,22 @@ public class WebSocketServer extends TextWebSocketHandler {
                     session.close(CloseStatus.POLICY_VIOLATION);
                     return;
                 }
-                if (settings != null) {
+                if (settings == null) {
+                    importLegacyProtocolSettings(nodeId, secret, session);
+                } else if (settings.revision() > 0) {
                     nodeService.update(null, new UpdateWrapper<Node>().eq("id", nodeId).eq("secret", secret)
-                            .lt(settings.revision() > 0, "settings_revision", settings.revision())
-                            .eq(settings.revision() == 0, "settings_revision", 0L)
+                            .lt("settings_revision", settings.revision())
                             .set("proxy", settings.proxy()).set("http", settings.http()).set("tls", settings.tls())
                             .set("socks", settings.socks()).set("ss", settings.ss())
                             .set("settings_revision", settings.revision()));
-                } else {
-                    importLegacyProtocolSettings(nodeId, secret, session);
+                } else if (Objects.equals(node.getSettingsRevision(), 0L)) {
+                    // 新装节点没有协议配置。保留首次连接使用的代理，协议以面板为准。
+                    NodeSettingsSnapshot desired = NodeSettingsSnapshot.from(node);
+                    boolean syncProtocols = desired.http() != settings.http() || desired.tls() != settings.tls()
+                            || desired.socks() != settings.socks() || desired.ss() != settings.ss();
+                    nodeService.update(null, new UpdateWrapper<Node>().eq("id", nodeId).eq("secret", secret)
+                            .eq("settings_revision", 0L).set("proxy", settings.proxy())
+                            .set(syncProtocols, "settings_revision", 1L));
                 }
                 previous = nodeSessions.put(nodeId, session);
                 pendingOffline.remove(nodeId);

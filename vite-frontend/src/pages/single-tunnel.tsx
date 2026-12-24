@@ -23,7 +23,7 @@ import { arrayMove } from "@dnd-kit/sortable";
 import { JwtUtil } from "@/utils/jwt";
 import { Chip } from "@heroui/chip";
 import toast from 'react-hot-toast';
-import { copyText } from '@/utils/clipboard';
+import { copyCommand, copyDockCommand } from '@/utils/copy-command';
 import { DEFAULT_PORT_END, DEFAULT_PORT_STA, parsePortRange, PORT_RANGE_ERROR } from '@/utils/port-range';
 
 import {
@@ -290,21 +290,6 @@ export default function SingleTunnelPage() {
     }
   };
 
-  const copyToClipboard = async (text: string, successMsg: string) => {
-    try {
-      const success = await copyText(text);
-      if (success) {
-        toast.success(successMsg);
-      } else {
-        toast.error('复制失败，请手动复制');
-      }
-      return success;
-    } catch (error) {
-      toast.error('复制失败，请手动复制');
-      return false;
-    }
-  };
-
   const handleAdd = () => {
     setIsEdit(false);
     setForm({ ...DEFAULT_FORM, singleTunnelGroupId: activeGroupFilter && activeGroupFilter > 0 ? activeGroupFilter : null });
@@ -442,11 +427,12 @@ export default function SingleTunnelPage() {
   const pickAutoCommand = (info: InstallInfo) => userCountry === 'CN' ? info.commandAuto : info.commandOverseas;
 
   const handleDockAction = async (group: MyDeviceGroup, action: string) => {
+    const title = `${group.name} (#${group.id})`;
     const cached = installInfoCache[group.id];
     if (cached) {
-      if (action === 'copy-auto') { copyToClipboard(pickAutoCommand(cached), '已复制在线安装命令（自动探测线路）'); return; }
-      if (action === 'copy-overseas') { copyToClipboard(cached.commandOverseas, '已复制在线安装命令（海外主线路）'); return; }
-      if (action === 'offline') { setOfflineInfo(cached); setOfflineTitle(`${group.name} (#${group.id})`); setOfflineModalOpen(true); return; }
+      if (action === 'copy-auto') { copyDockCommand(pickAutoCommand(cached), title); return; }
+      if (action === 'copy-overseas') { copyDockCommand(cached.commandOverseas, title); return; }
+      if (action === 'offline') { setOfflineInfo(cached); setOfflineTitle(title); setOfflineModalOpen(true); return; }
     }
 
     setDockLoadingId(group.id);
@@ -455,9 +441,9 @@ export default function SingleTunnelPage() {
       if (res.code !== 0) { toast.error(res.msg || '获取安装信息失败'); return; }
       const info = res.data as InstallInfo;
       setInstallInfoCache(prev => ({ ...prev, [group.id]: info }));
-      if (action === 'copy-auto') await copyToClipboard(pickAutoCommand(info), '已复制在线安装命令（自动探测线路）');
-      else if (action === 'copy-overseas') await copyToClipboard(info.commandOverseas, '已复制在线安装命令（海外主线路）');
-      else if (action === 'offline') { setOfflineInfo(info); setOfflineTitle(`${group.name} (#${group.id})`); setOfflineModalOpen(true); }
+      if (action === 'copy-auto') await copyDockCommand(pickAutoCommand(info), title);
+      else if (action === 'copy-overseas') await copyDockCommand(info.commandOverseas, title);
+      else if (action === 'offline') { setOfflineInfo(info); setOfflineTitle(title); setOfflineModalOpen(true); }
     } catch (error) {
       toast.error('获取安装信息失败');
     } finally {
@@ -709,7 +695,7 @@ export default function SingleTunnelPage() {
         onOpenChange={setOfflineModalOpen}
         title={offlineTitle}
         info={offlineInfo}
-        onCopy={copyToClipboard}
+        onCopy={copyCommand}
       />
 
       <ConfirmDialog

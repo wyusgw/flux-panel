@@ -24,7 +24,7 @@ import { DropdownMenu, DropdownItem, DropdownSection } from "@heroui/dropdown";
 import { HoverDropdown } from "@/components/hover-dropdown";
 import { Switch } from "@heroui/switch";
 import toast from 'react-hot-toast';
-import { copyText } from '@/utils/clipboard';
+import { copyCommand, copyDockCommand } from '@/utils/copy-command';
 import { DEFAULT_PORT_END, DEFAULT_PORT_STA, parsePortRange, PORT_RANGE_ERROR } from '@/utils/port-range';
 
 import {
@@ -698,21 +698,6 @@ export default function DeviceGroupPage() {
     setModalOpen(true);
   };
 
-  const copyToClipboard = async (text: string, successMsg: string) => {
-    try {
-      const success = await copyText(text);
-      if (success) {
-        toast.success(successMsg);
-      } else {
-        toast.error('复制失败，请手动复制');
-      }
-      return success;
-    } catch (error) {
-      toast.error('复制失败，请手动复制');
-      return false;
-    }
-  };
-
   const handleViewConfig = (nodeId: number) => {
     window.open(`/nodeConfig?id=${nodeId}`, '_blank');
   };
@@ -842,8 +827,8 @@ export default function DeviceGroupPage() {
 
     const cached = installInfoCache[nodeId];
     if (cached) {
-      if (action === 'copy-auto') { copyToClipboard(pickAutoCommand(cached), '已复制在线安装命令（自动探测线路）'); return; }
-      if (action === 'copy-overseas') { copyToClipboard(cached.commandOverseas, '已复制在线安装命令（海外主线路）'); return; }
+      if (action === 'copy-auto') { copyDockCommand(pickAutoCommand(cached), title); return; }
+      if (action === 'copy-overseas') { copyDockCommand(cached.commandOverseas, title); return; }
       if (action === 'offline') { setOfflineInfo(cached); setOfflineTitle(title); setOfflineModalOpen(true); return; }
     }
 
@@ -853,8 +838,8 @@ export default function DeviceGroupPage() {
       if (res.code !== 0) { toast.error(res.msg || '获取安装信息失败'); return; }
       const info = res.data as InstallInfo;
       setInstallInfoCache(prev => ({ ...prev, [nodeId]: info }));
-      if (action === 'copy-auto') await copyToClipboard(pickAutoCommand(info), '已复制在线安装命令（自动探测线路）');
-      else if (action === 'copy-overseas') await copyToClipboard(info.commandOverseas, '已复制在线安装命令（海外主线路）');
+      if (action === 'copy-auto') await copyDockCommand(pickAutoCommand(info), title);
+      else if (action === 'copy-overseas') await copyDockCommand(info.commandOverseas, title);
       else if (action === 'offline') { setOfflineInfo(info); setOfflineTitle(title); setOfflineModalOpen(true); }
     } catch (error) {
       toast.error('获取安装信息失败');
@@ -1340,7 +1325,7 @@ export default function DeviceGroupPage() {
         onOpenChange={setOfflineModalOpen}
         title={offlineTitle}
         info={offlineInfo}
-        onCopy={copyToClipboard}
+        onCopy={copyCommand}
       />
 
       {/* 设备设置：与添加设备组弹窗同一样式（紧凑宽度、无右上角关闭、标签加粗、32px 细边框控件、取消 / 确定带字距） */}

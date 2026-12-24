@@ -160,6 +160,7 @@ show_menu() {
     echo "9. 重启节点"
   else
     echo "2. 更新管理脚本"
+    echo "3. 卸载"
   fi
   echo "0. 退出"
   echo "==============================================="
@@ -771,11 +772,11 @@ main() {
       choices="0-9"
     else
       installed=false
-      choices="0-2"
+      choices="0-3"
     fi
     show_menu "$installed"
     read_menu_choice "$choices" || return 0
-    if [[ "$installed" == false && "$choice" != [012] && -n "$choice" ]]; then
+    if [[ "$installed" == false && "$choice" != [0-3] && -n "$choice" ]]; then
       echo "无效选项，请输入 $choices"
       continue
     fi

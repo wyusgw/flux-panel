@@ -107,7 +107,8 @@ class NodeProxyTest {
                 commands.getJSONObject("downloadUrls").getString("offlineScript"));
         for (String key : List.of("commandAuto", "commandOverseas", "offlineCommand")) {
             String command = commands.getString(key);
-            assertTrue(command.contains("GOST_INSTALL_SETTINGS=120,1,0,0,1 "));
+            assertFalse(command.contains(" -c "));
+            assertFalse(command.contains("GOST_INSTALL_SETTINGS"));
             assertTrue(command.contains("https://new-panel.invalid:8443"));
             assertTrue(command.contains(" -r " + String.join(",", previous)));
             assertFalse(command.contains("previous-secret"));
@@ -116,7 +117,7 @@ class NodeProxyTest {
         assertEquals("unzip -d /run/flux-panel-offline -o offline.zip gost"
                 + " && (if [ -f ./offline.sh ]; then install -m 700 ./offline.sh /run/flux-panel-offline/offline.sh; "
                 + "else unzip -d /run/flux-panel-offline -o offline.zip offline.sh; fi)"
-                + " && GOST_INSTALL_SETTINGS=120,1,0,0,1 bash /run/flux-panel-offline/offline.sh"
+                + " && bash /run/flux-panel-offline/offline.sh"
                 + " -a \"https://new-panel.invalid:8443\" -s \"current-secret\" -r " + String.join(",", previous), offline);
 
         ReflectionTestUtils.setField(service, "releaseTag", "0.2.6");
@@ -125,8 +126,20 @@ class NodeProxyTest {
         ReflectionTestUtils.setField(service, "nodeReleasePins", pins);
         JSONObject releaseCommands = (JSONObject) service.getInstallCommand(8L).getData();
         for (String key : List.of("commandAuto", "commandOverseas")) {
+            assertFalse(releaseCommands.getString(key).contains("GOST_INSTALL_SETTINGS"));
             assertTrue(releaseCommands.getString(key).contains("FLUX_NODE_RELEASE=0.2.6 FLUX_NODE_RELEASE_PINS=" + pins + " "));
         }
+        String bundleDigest = "e".repeat(64);
+        ReflectionTestUtils.setField(service, "bundledInstallerSha256", bundleDigest);
+        JSONObject bundled = (JSONObject) service.getInstallCommand(8L).getData();
+        String installer = "bash <(curl -fLSs https://github.com/wyusgw/flux-panel/releases/download/0.2.6/node-install.sh)";
+        String args = " rel_nodeclient \"-t current-secret -u https://new-panel.invalid:8443 -r " + String.join(",", previous);
+        assertEquals(installer + args + " -m\"", bundled.getString("commandAuto"));
+        assertEquals(installer + args + "\"", bundled.getString("commandOverseas"));
+        assertEquals(offline, bundled.getString("offlineCommand"));
+        node.setProxy("socks5://user:p%40ss@[::1]:1080");
+        JSONObject proxied = (JSONObject) service.getInstallCommand(8L).getData();
+        assertEquals(installer + args + " -p socks5://user:p%40ss@[::1]:1080\"", proxied.getString("commandOverseas"));
         JSONObject urls = releaseCommands.getJSONObject("downloadUrls");
         String versionedBase = "https://github.com/wyusgw/flux-panel/releases/download/0.2.6/";
         assertEquals("https://raw.githubusercontent.com/wyusgw/flux-panel/refs/tags/0.2.6/scripts/offline.sh", urls.getString("offlineScript"));

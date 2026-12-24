@@ -4,7 +4,6 @@ import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.StrUtil;
 import com.admin.common.dto.GostDto;
 import com.admin.common.dto.NodeDto;
-import com.admin.common.dto.NodeSettingsSnapshot;
 import com.admin.common.dto.NodeUpdateDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.ChainExit;
@@ -106,6 +105,9 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
 
     @Value("${NODE_INSTALL_SHA256:}")
     private String installScriptSha256;
+
+    @Value("${NODE_BUNDLE_SHA256:}")
+    private String bundledInstallerSha256;
 
     @Value("${NODE_RELEASE_PINS:}")
     private String nodeReleasePins;
@@ -739,53 +741,39 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         if (StrUtil.isBlank(processedServerAddr)) return R.err("无法自动识别面板地址，请检查访问域名或反向代理的 Host 配置");
 
         // 发布包与脚本使用同一版本；没有发布版本的开发环境沿用 latest。
-        boolean verified = isValidInstallPin(releaseTag, installScriptSha256);
+        boolean bundled = isValidInstallPin(releaseTag, bundledInstallerSha256);
+        String digest = bundled ? bundledInstallerSha256 : installScriptSha256;
+        boolean verified = isValidInstallPin(releaseTag, digest);
         String releaseBase = "https://github.com/wyusgw/flux-panel/releases/"
                 + (verified ? "download/" + releaseTag : "latest/download");
         String scriptBase = "https://raw.githubusercontent.com/wyusgw/flux-panel/refs/"
                 + (verified ? "tags/" + releaseTag : "heads/main") + "/scripts";
-        String scriptUrl = scriptBase + "/install.sh";
-        // 自动探测路线：依次尝试多个加速镜像下载安装脚本，全部失败则回退到 GitHub 原始地址，
-        // 适合大陆网络访问 GitHub 受限的服务器
-        String[] mirrorPrefixes = {
-                "https://ghfast.top/",
-                "https://gh-proxy.com/",
-                "https://ghproxy.net/"
-        };
-        // 脚本可能来自第三方加速镜像，面板命令是唯一可信的起点：校验不通过就不会执行脚本
-        String verifyScript = verified ? "echo \"" + installScriptSha256 + "  ./install.sh\" | sha256sum -c - && " : "";
-        NodeSettingsSnapshot settings = NodeSettingsSnapshot.from(node);
-        String installSettings = "GOST_INSTALL_SETTINGS=" + settings.revision() + "," + settings.http()
-                + "," + settings.tls() + "," + settings.socks() + "," + settings.ss();
-        String pins = verified && nodeReleasePins != null && nodeReleasePins.matches("[0-9a-f]{64}(,[0-9a-f]{64}){2}")
-                ? "FLUX_NODE_RELEASE_PINS=" + nodeReleasePins + " " : "";
-        String chmodAndRun = "chmod +x ./install.sh && " + (verified ? "FLUX_NODE_RELEASE=" + releaseTag + " " : "") + pins + installSettings + " ./install.sh"
-                + " -a " + processedServerAddr   // 服务器地址
-                + " -s " + node.getSecret();     // 节点密钥
+        String scriptUrl = bundled ? releaseBase + "/node-install.sh" : scriptBase + "/install.sh";
         Set<String> previousTokens = new LinkedHashSet<>(trafficSpoolAliases.previousTokens(node.getId()));
         if (previousSecret != null) {
             previousTokens.add(TrafficSpoolAliases.fingerprint(previousSecret));
         }
         String rotation = previousTokens.isEmpty() ? "" : " -r " + String.join(",", previousTokens);
-        chmodAndRun += rotation;
         boolean hasProxy = StrUtil.isNotBlank(node.getProxy()) && validateProxy(node.getProxy().trim()) == null;
-        if (hasProxy) {
-            chmodAndRun += " -p \"" + node.getProxy().trim() + "\"";   // 节点连接面板的 SOCKS5 代理
-        }
-
-        StringBuilder candidateUrls = new StringBuilder();
-        for (String prefix : verified ? mirrorPrefixes : new String[0]) {
-            candidateUrls.append("\"").append(prefix).append(scriptUrl).append("\" ");
-        }
-        candidateUrls.append("\"").append(scriptUrl).append("\"");
-        String commandAuto = "(for u in " + candidateUrls
-                + "; do curl --connect-timeout 10 --max-time 120 -fsSL \"$u\" -o ./install.sh && " + verifyScript
-                + "exit 0; done; exit 1) && " + chmodAndRun;
-        String commandOverseas = "curl --connect-timeout 10 --max-time 120 -fL " + scriptUrl + " -o ./install.sh && " + verifyScript + chmodAndRun;
-
+        String extraArgs = rotation + (hasProxy ? " -p \"" + node.getProxy().trim() + "\"" : "");
         JSONObject result = new JSONObject();
-        result.put("commandAuto", commandAuto);
-        result.put("commandOverseas", commandOverseas);
+        if (bundled || !verified) {
+            String installer = "bash <(curl -fLSs " + scriptUrl + ") rel_nodeclient \"-t " + node.getSecret()
+                    + " -u " + processedServerAddr + rotation + (hasProxy ? " -p " + node.getProxy().trim() : "");
+            result.put("commandAuto", installer + " -m\"");
+            result.put("commandOverseas", installer + "\"");
+        } else {
+            // 兼容只提供旧版 install.sh 和独立校验值的镜像。
+            String pins = nodeReleasePins != null && nodeReleasePins.matches("[0-9a-f]{64}(,[0-9a-f]{64}){2}")
+                    ? "FLUX_NODE_RELEASE_PINS=" + nodeReleasePins + " " : "";
+            String run = "FLUX_NODE_RELEASE=" + releaseTag + " " + pins
+                    + "bash install.sh -a " + processedServerAddr + " -s " + node.getSecret() + extraArgs;
+            String download = "curl --connect-timeout 10 --max-time 120 -fsSL -o install.sh ";
+            String verify = " && echo '" + digest + "  install.sh' | sha256sum -c - && ";
+            result.put("commandOverseas", download + scriptUrl + verify + run);
+            result.put("commandAuto", "(for p in https://ghfast.top/ https://gh-proxy.com/ https://ghproxy.net/ ''; do "
+                    + download + "\"${p}" + scriptUrl + "\"" + verify + "exit 0; done; exit 1) && " + run);
+        }
         result.put("addr", processedServerAddr);
         result.put("secret", node.getSecret());
 
@@ -795,19 +783,18 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         downloadUrls.put("offlineScript", scriptBase + "/offline.sh");
         result.put("downloadUrls", downloadUrls);
 
-        String offlineArgs = " -a \"" + processedServerAddr + "\" -s \"" + node.getSecret() + "\""
-                + rotation + (hasProxy ? " -p \"" + node.getProxy().trim() + "\"" : "");
-        result.put("offlineCommand", buildOfflineCommand(installSettings, offlineArgs));
+        String offlineArgs = " -a \"" + processedServerAddr + "\" -s \"" + node.getSecret() + "\"" + extraArgs;
+        result.put("offlineCommand", buildOfflineCommand(offlineArgs));
 
         return R.ok(result);
     }
 
-    private static String buildOfflineCommand(String installSettings, String arguments) {
+    private static String buildOfflineCommand(String arguments) {
         String directory = "/run/flux-panel-offline";
         return "unzip -d " + directory + " -o offline.zip gost && "
                 + "(if [ -f ./offline.sh ]; then install -m 700 ./offline.sh " + directory + "/offline.sh; "
                 + "else unzip -d " + directory + " -o offline.zip offline.sh; fi) && "
-                + installSettings + " bash " + directory + "/offline.sh" + arguments;
+                + "bash " + directory + "/offline.sh" + arguments;
     }
 
     /** 面板地址只允许主机名、IP（含 IPv6 方括号）、冒号和端口，其余字符一律拒绝，避免拼进安装命令后被当成 shell 语法 */

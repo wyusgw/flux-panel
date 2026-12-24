@@ -62,7 +62,18 @@ download_panel_asset() {
 download_panel_compose() {
   local target="$1" url="$2"
   download_panel_asset "$url" "$target.download" || return 1
-  sed -E 's#/(vite-frontend|springboot-backend):latest([[:space:]]*)$#/\1:'"$PANEL_RELEASE_TAG"'\2#' "$target.download" > "$target" || return 1
+  # 兼容旧发布包，仅去掉标准的后端端口映射。
+  sed -E '
+    /^    ports:$/ {
+      N
+      /\n      - "\$\{BACKEND_PORT\}:6365"$/d
+    }
+    s#/(vite-frontend|springboot-backend):latest([[:space:]]*)$#/\1:'"$PANEL_RELEASE_TAG"'\2#
+  ' "$target.download" > "$target" || return 1
+  if grep -q 'BACKEND_PORT' "$target"; then
+    echo "无法识别旧版后端端口映射，请检查 Compose 配置。" >&2
+    return 1
+  fi
   rm -f -- "$target.download"
 }
 
@@ -312,27 +323,17 @@ set_initial_admin_password() {
   mv "$install_sql_tmp" "$install_sql_file"
 }
 
-validate_panel_ports() {
-  local frontend="$1" backend="$2" value
-  for value in "$frontend" "$backend"; do
-    if [[ ! "$value" =~ ^[1-9][0-9]{0,4}$ ]] || (( value > 65535 )); then
-      echo "端口须为 1 至 65535 之间的整数。" >&2
-      return 1
-    fi
-  done
-  [[ "$frontend" != "$backend" ]] || { echo "前后端端口不能相同。" >&2; return 1; }
+validate_panel_port() {
+  local value="$1"
+  if [[ ! "$value" =~ ^[1-9][0-9]{0,4}$ ]] || (( value > 65535 )); then
+    echo "端口须为 1 至 65535 之间的整数。" >&2
+    return 1
+  fi
 }
 
 get_config_params() {
-  echo "请输入配置参数："
-
-
-
-  read -p "前端端口（默认 6366）: " FRONTEND_PORT
+  read -r -p "面板端口（默认 6366，节点共用）: " FRONTEND_PORT || return 1
   FRONTEND_PORT=${FRONTEND_PORT:-6366}
-
-  read -p "后端端口（默认 6365）: " BACKEND_PORT
-  BACKEND_PORT=${BACKEND_PORT:-6365}
 
   DB_NAME=$(generate_random)
   DB_USER=$(generate_random)
@@ -356,8 +357,8 @@ install_panel() (
     echo "检测到已有 mysql_data 数据卷。请恢复原部署的 .env 和 docker-compose.yml，再从原部署目录运行 panel_install.sh。" >&2
     return 1
   fi
-  get_config_params
-  validate_panel_ports "$FRONTEND_PORT" "$BACKEND_PORT" || return 1
+  get_config_params || return 1
+  validate_panel_port "$FRONTEND_PORT" || return 1
 
   echo "下载必要文件..."
   DOCKER_COMPOSE_URL=$(get_docker_compose_url)
@@ -398,7 +399,6 @@ DB_USER=$DB_USER
 DB_PASSWORD=$DB_PASSWORD
 JWT_SECRET=$JWT_SECRET
 FRONTEND_PORT=$FRONTEND_PORT
-BACKEND_PORT=$BACKEND_PORT
 EOF
 
   $DOCKER_CMD --project-directory "$PWD" --env-file "$stage/.env" -f "$stage/docker-compose.yml" config -q || return 1
@@ -434,6 +434,16 @@ finish_panel_install() (
 
 # 更新功能
 update_panel() {
+  local port legacy_port answer
+  port=$(sed -n 's/^FRONTEND_PORT=//p' .env)
+  validate_panel_port "$port" || return 1
+  if grep -q 'BACKEND_PORT' docker-compose.yml; then
+    legacy_port=$(sed -n 's/^BACKEND_PORT=//p' .env)
+    echo "更新后仅保留面板端口 $port，原后端端口 ${legacy_port:-未知} 将停止对外服务。"
+    echo "请先将直连后端的节点和反向代理改为面板端口 $port，并确认连接正常。"
+    read -r -p "已完成迁移，继续更新？[y/N] " answer || return 1
+    [[ "$answer" == y || "$answer" == Y ]] || { echo "已取消更新。"; return 0; }
+  fi
   configure_downloads || return 1
   echo "开始更新面板..."
   check_docker
@@ -477,7 +487,12 @@ SQL
     echo "拉取最新镜像..."
     $DOCKER_CMD "${compose_args[@]}" pull || exit 1
     mv -f -- "$stage/update.sql" "$update_sql_file" || exit 1
-    mv -f -- "$stage/docker-compose.yml" docker-compose.yml
+    mv -f -- "$stage/docker-compose.yml" docker-compose.yml || exit 1
+    if grep -q '^BACKEND_PORT=' .env; then
+      cp -p .env "$stage/.env" || exit 1
+      sed '/^BACKEND_PORT=/d' .env > "$stage/.env" || exit 1
+      mv -f -- "$stage/.env" .env || exit 1
+    fi
   ) || return $?
   echo "下载完成"
 
@@ -917,22 +932,22 @@ view_panel_logs() {
   $DOCKER_CMD logs "${options[@]}" "${services[@]}"
 }
 
-edit_panel_ports() (
+edit_panel_port() (
   check_docker
-  local frontend backend value
+  local frontend value stage
+  if grep -q 'BACKEND_PORT' docker-compose.yml; then
+    echo "当前为双端口部署，请先通过菜单 1 更新面板并迁移节点。" >&2
+    return 1
+  fi
   frontend=$(sed -n 's/^FRONTEND_PORT=//p' .env)
-  backend=$(sed -n 's/^BACKEND_PORT=//p' .env)
-  [[ -n "$frontend" && -n "$backend" ]] || { echo ".env 缺少面板端口配置。" >&2; return 1; }
-  read -r -p "前端端口 [$frontend]: " value || return 1
+  [[ -n "$frontend" ]] || { echo ".env 缺少面板端口配置。" >&2; return 1; }
+  read -r -p "面板端口（节点共用）[$frontend]: " value || return 1
   frontend=${value:-$frontend}
-  read -r -p "后端端口 [$backend]: " value || return 1
-  backend=${value:-$backend}
-  validate_panel_ports "$frontend" "$backend" || return 1
-  local stage
-  stage=$(mktemp -d ./.panel-ports.XXXXXX)
+  validate_panel_port "$frontend" || return 1
+  stage=$(mktemp -d ./.panel-ports.XXXXXX) || return 1
   trap 'rm -rf -- "$stage"' EXIT
-  cp -p .env "$stage/original"
-  sed -e "s/^FRONTEND_PORT=.*/FRONTEND_PORT=$frontend/" -e "s/^BACKEND_PORT=.*/BACKEND_PORT=$backend/" "$stage/original" > "$stage/edited"
+  cp -p .env "$stage/original" || return 1
+  sed -e "s/^FRONTEND_PORT=.*/FRONTEND_PORT=$frontend/" -e '/^BACKEND_PORT=/d' "$stage/original" > "$stage/edited" || return 1
   if cmp -s "$stage/original" "$stage/edited"; then
     echo "端口未修改。"
     return 0
@@ -946,7 +961,7 @@ edit_panel_ports() (
     $DOCKER_CMD up -d
     return 1
   fi
-  echo "面板端口已更新。"
+  echo "面板端口已更新为 $frontend，请同步修改直连节点地址和反向代理配置。"
 )
 
 if [[ ${1:-} == install ]]; then
@@ -972,7 +987,7 @@ while true; do
       fi
       case "$choice" in
         1) update_panel ;;
-        2) edit_panel_ports ;;
+        2) edit_panel_port ;;
         3) export_migration_sql ;;
         4) uninstall_panel ;;
         5)

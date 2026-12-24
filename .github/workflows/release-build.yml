@@ -134,14 +134,18 @@ jobs:
           DB_USER: flux_ci
           DB_PASSWORD: flux_ci_password
           JWT_SECRET: flux_ci_test_secret
-          BACKEND_PORT: 6365
           FRONTEND_PORT: 8080
         run: |
           for script in install.sh flux-node.sh offline.sh panel_install.sh flux-panel.sh; do
             bash -n "scripts/$script"
           done
           for config in docker-compose-v4.yml docker-compose-v6.yml; do
-            docker compose -f "$config" config --quiet
+            docker compose -f "$config" config --format json | jq -e '
+              [.services[] | .ports[]?] == .services.frontend.ports and
+              (.services.frontend.ports | length) == 1 and
+              .services.frontend.ports[0].target == 80 and
+              (.services.frontend.ports[0].published | tostring) == "8080"
+            '
           done
           test -s database/install.sql
           test -s database/update.sql

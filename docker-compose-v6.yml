@@ -38,8 +38,6 @@ services:
       NODE_WEBSOCKET_URL: ${NODE_WEBSOCKET_URL:-/system-info}
       LOG_DIR: /app/logs
       JAVA_OPTS: "-Xms256m -Xmx512m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai"
-    ports:
-      - "${BACKEND_PORT}:6365"
     volumes:
       - backend_logs:/app/logs
     depends_on:

@@ -11,7 +11,7 @@ if [[ -d .flux-panel-install-pending ]]; then
   echo "继续上次未完成的面板安装。"
 elif [[ -e docker-compose.yml || -e .env ]]; then
   if [[ -f docker-compose.yml && -f .env ]] && grep -q 'container_name: gost-mysql' docker-compose.yml &&
-      grep -q '^FRONTEND_PORT=' .env && grep -q '^BACKEND_PORT=' .env; then
+      grep -q '^FRONTEND_PORT=' .env; then
     existing=true
   else
     echo "当前目录已有其他配置或面板文件不完整，请检查部署目录：$deployment" >&2

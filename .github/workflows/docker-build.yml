@@ -216,12 +216,20 @@ jobs:
             [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
             pins="$pins,$digest"
           done
+          [[ "$TAG" =~ ^[A-Za-z0-9._-]+$ ]]
+          mkdir -p ./release-panel-files
+          installer=./release-panel-files/node-install.sh
+          {
+            echo '#!/bin/bash'
+            printf 'export FLUX_NODE_RELEASE=%s\nexport FLUX_NODE_RELEASE_PINS=%s\n' "$TAG" "$pins"
+            tail -n +2 scripts/install.sh
+          } > "$installer"
+          bash -n "$installer"
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
             --push \
             --build-arg RELEASE_TAG="$TAG" \
-            --build-arg NODE_RELEASE_PINS="$pins" \
-            --build-arg NODE_INSTALL_SHA256="$(sha256sum scripts/install.sh | cut -d' ' -f1)" \
+            --build-arg NODE_BUNDLE_SHA256="$(sha256sum "$installer" | cut -d' ' -f1)" \
             -t ${DOCKER_USER}/springboot-backend:${VERSION} \
             ./springboot-backend
 

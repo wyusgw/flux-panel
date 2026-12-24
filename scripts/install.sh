@@ -4,12 +4,24 @@ command_path="/usr/local/bin/flux-node"
 
 # 在下载和写入系统目录前检查安装参数，原样转交给节点安装流程。
 usage() {
-  echo "用法：bash install.sh [-a 面板地址] [-s 节点密钥] [-p 代理] [-r 旧凭证指纹]" >&2
+  echo "用法：bash install.sh rel_nodeclient '-t 节点密钥 -u 面板地址 [-p 代理] [-r 旧凭证指纹] [-m]'" >&2
   exit 2
 }
-while getopts ":a:s:p:r:" opt; do
+if [[ ${1:-} == rel_nodeclient ]]; then
+  [[ $# == 2 && "$2" != *$'\n'* && "$2" != *$'\r'* ]] || usage
+  # 只按空白分隔参数，不执行传入的 shell 表达式。
+  read -r -a options <<< "$2" || usage
+  [[ ${options[0]:-} == -t && -n ${options[1]:-} && ${options[2]:-} == -u && -n ${options[3]:-} ]] || usage
+  set -- "${options[@]}"
+fi
+args=()
+mirror_first=false
+while getopts ":ma:s:p:r:t:u:" opt; do
   case "$opt" in
-    a|s|p|r) ;;
+    m) mirror_first=true ;;
+    t) args+=(-s "$OPTARG") ;;
+    u) args+=(-a "$OPTARG") ;;
+    a|s|p|r) args+=("-$opt" "$OPTARG") ;;
     *) usage ;;
   esac
 done
@@ -35,9 +47,15 @@ pins=${FLUX_NODE_RELEASE_PINS:-}
 if [[ -n "$pins" ]]; then
   [[ -n "$tag" && "$pins" =~ ^[0-9a-f]{64},[0-9a-f]{64},[0-9a-f]{64}$ ]] || exit 1
   IFS=, read -r manager_sha amd64_sha arm64_sha <<< "$pins"
+  mirrors=()
   for prefix in https://ghfast.top/ https://gh-proxy.com/ https://ghproxy.net/; do
-    candidates+=("$prefix$url")
+    mirrors+=("$prefix$url")
   done
+  if [[ "$mirror_first" == true ]]; then
+    candidates=("${mirrors[@]}" "$url")
+  else
+    candidates+=("${mirrors[@]}")
+  fi
 fi
 downloaded=false
 for candidate in "${candidates[@]}"; do
@@ -60,4 +78,4 @@ if [[ -n "$pins" ]]; then
 fi
 chmod 755 "$staged" && mv -f -- "$staged" "$command_path" || exit 1
 echo "节点管理命令已安装，以后输入 flux-node 即可打开菜单。"
-exec "$command_path" install "$@"
+exec "$command_path" install "${args[@]}"

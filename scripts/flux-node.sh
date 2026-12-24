@@ -78,11 +78,19 @@ print(release["tag_name"], digest[7:])
 
 
 
+node_installed() {
+  [[ -f "$INSTALL_DIR/gost" && -x "$INSTALL_DIR/gost" && -f "$SERVICE_FILE" ]]
+}
+
 show_gost_status() {
   local properties key value load="" active="" enabled=""
   local runtime_label="无法查询" startup_label="无法查询"
   local color="" reset=""
-  if properties=$(systemctl show gost.service -p LoadState -p ActiveState -p UnitFileState 2>/dev/null); then
+  if ! node_installed; then
+    runtime_label="未安装"
+    startup_label="不适用"
+    color=$'\033[31m'
+  elif properties=$(systemctl show gost.service -p LoadState -p ActiveState -p UnitFileState 2>/dev/null); then
     while IFS='=' read -r key value; do
       case "$key" in
         LoadState) load="$value" ;;
@@ -92,7 +100,7 @@ show_gost_status() {
     done <<< "$properties"
 
     if [[ "$load" == not-found && "$active" == inactive ]]; then
-      runtime_label="未安装"
+      runtime_label="服务未加载"
       color=$'\033[31m'
       startup_label="不适用"
     else

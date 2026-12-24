@@ -123,6 +123,15 @@ show_gost_status() {
   printf 'GOST 运行状态：%s%s%s\n开机自启：%s\n' "$color" "$runtime_label" "$reset" "$startup_label"
 }
 
+read_menu_choice() {
+  local prompt="请输入选择 [0-$1]"
+  if [[ -t 0 ]]; then printf '%s：' "$prompt" >&2; fi
+  read -r choice || return 1
+  if [[ -z "$choice" ]]; then
+    printf '\033[31m%s\033[0m\n' "$prompt"
+  fi
+}
+
 # 显示菜单
 show_menu() {
   echo "==============================================="
@@ -717,7 +726,7 @@ view_node_logs() {
   local -a options=()
   while true; do
     printf '%s\n' '1. 最近 24 小时' '2. 完整日志' '3. 最后 N 行' '0. 返回主菜单（回车返回）'
-    read -r -p $'\033[31m请输入选择 [0-3]：\033[0m' choice || return 0
+    read_menu_choice 3 || return 0
     case "$choice" in
       1) options=(--since "24 hours ago"); break ;;
       2) break ;;
@@ -745,7 +754,7 @@ main() {
   # 显示交互式菜单
   while true; do
     show_menu
-    read -r -p $'\033[31m请输入选择 [0-9]：\033[0m' choice || return 0
+    read_menu_choice 9 || return 0
 
     case $choice in
       1)
@@ -774,10 +783,7 @@ main() {
       7) control_node_service start || echo "启动失败，可通过选项 6 查看节点日志。" >&2 ;;
       8) control_node_service stop || echo "停止失败，请检查节点状态。" >&2 ;;
       9) control_node_service restart || echo "重启失败，可通过选项 6 查看节点日志。" >&2 ;;
-      "")
-        printf '\033[31m请输入选择 [0-9]\033[0m\n'
-        exit 0
-        ;;
+      "") exit 0 ;;
       0|10)
         echo "退出脚本"
         exit 0

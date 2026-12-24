@@ -270,6 +270,15 @@ if data.get("ipv6") is not True:
   sleep 5
 }
 
+read_menu_choice() {
+  local prompt="请输入选择 [0-$1]"
+  if [[ -t 0 ]]; then printf '%s：' "$prompt" >&2; fi
+  read -r choice || return 1
+  if [[ -z "$choice" ]]; then
+    printf '\033[31m%s\033[0m\n' "$prompt"
+  fi
+}
+
 # 显示菜单
 show_menu() {
   echo "==============================================="
@@ -837,7 +846,7 @@ control_panel_containers() {
   echo "请选择要${label}的容器："
   while true; do
     printf '%s\n' '1. 全部服务' '2. 前端 (frontend)' '3. 后端 (backend)' '4. 数据库 (mysql)' '0. 返回主菜单（回车返回）'
-    read -r -p $'\033[31m请输入选择 [0-4]：\033[0m' choice || return 0
+    read_menu_choice 4 || return 0
     case "$choice" in
       1) target="全部服务"; break ;;
       2) target="前端"; service=frontend; break ;;
@@ -866,7 +875,7 @@ enter_panel_container() {
   local choice service
   while true; do
     printf '%s\n' '1. 前端 (frontend)' '2. 后端 (backend)' '3. 数据库 (mysql)' '0. 返回主菜单（回车返回）'
-    read -r -p $'\033[31m请输入选择 [0-3]：\033[0m' choice || return 0
+    read_menu_choice 3 || return 0
     case "$choice" in
       1) service=frontend ;;
       2) service=backend ;;
@@ -885,7 +894,7 @@ view_panel_logs() {
   local -a services=() options=(--timestamps)
   while true; do
     printf '%s\n' '1. 全部服务' '2. 前端 (frontend)' '3. 后端 (backend)' '4. 数据库 (mysql)' '0. 返回主菜单（回车返回）'
-    read -r -p $'\033[31m请输入选择 [0-4]：\033[0m' choice || return 0
+    read_menu_choice 4 || return 0
     case "$choice" in
       1) break ;;
       2) services=(frontend); break ;;
@@ -897,7 +906,7 @@ view_panel_logs() {
   done
   while true; do
     printf '%s\n' '1. 最近 24 小时' '2. 完整日志' '3. 最后 N 行（每个容器）' '0. 返回主菜单（回车返回）'
-    read -r -p $'\033[31m请输入选择 [0-3]：\033[0m' choice || return 0
+    read_menu_choice 3 || return 0
     case "$choice" in
       1)
         # 旧版 docker-compose logs 无时间筛选；通过项目容器 ID 使用 Docker 的时间筛选。
@@ -976,7 +985,7 @@ fi
 
 while true; do
   show_menu
-  read -r -p $'\033[31m请输入选择 [0-10]：\033[0m' choice || exit 0
+  read_menu_choice 10 || exit 0
   case "$choice" in
     0|11|"") exit 0 ;;
     1|2|3|4|5|6|7|8|9|10)

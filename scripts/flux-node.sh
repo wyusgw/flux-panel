@@ -93,6 +93,7 @@ show_gost_status() {
 
     if [[ "$load" == not-found && "$active" == inactive ]]; then
       runtime_label="未安装"
+      color=$'\033[31m'
       startup_label="不适用"
     else
       case "$active" in

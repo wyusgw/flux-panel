@@ -133,7 +133,7 @@ show_gost_status() {
 }
 
 read_menu_choice() {
-  local prompt="请输入选择 [0-$1]"
+  local prompt="请输入选择 [$1]"
   if [[ -t 0 ]]; then printf '%s：' "$prompt" >&2; fi
   read -r choice || return 1
   if [[ -z "$choice" ]]; then
@@ -149,14 +149,18 @@ show_menu() {
   show_gost_status
   echo "请选择操作："
   echo "1. 安装"
-  echo "2. 更新 GOST 节点程序"
-  echo "3. 卸载"
-  echo "4. 更新管理脚本"
-  echo "5. 编辑节点配置"
-  echo "6. 查看节点日志"
-  echo "7. 启动节点"
-  echo "8. 停止节点"
-  echo "9. 重启节点"
+  if [[ "$1" == true ]]; then
+    echo "2. 更新节点程序"
+    echo "3. 卸载"
+    echo "4. 更新管理脚本"
+    echo "5. 编辑节点配置"
+    echo "6. 查看节点日志"
+    echo "7. 启动节点"
+    echo "8. 停止节点"
+    echo "9. 重启节点"
+  else
+    echo "2. 更新管理脚本"
+  fi
   echo "0. 退出"
   echo "==============================================="
 }
@@ -735,7 +739,7 @@ view_node_logs() {
   local -a options=()
   while true; do
     printf '%s\n' '1. 最近 24 小时' '2. 完整日志' '3. 最后 N 行' '0. 返回主菜单（回车返回）'
-    read_menu_choice 3 || return 0
+    read_menu_choice 0-3 || return 0
     case "$choice" in
       1) options=(--since "24 hours ago"); break ;;
       2) break ;;
@@ -760,10 +764,21 @@ view_node_logs() {
 
 # 主逻辑
 main() {
-  # 显示交互式菜单
+  local choice installed choices
   while true; do
-    show_menu
-    read_menu_choice 9 || return 0
+    if node_installed; then
+      installed=true
+      choices="0-9"
+    else
+      installed=false
+      choices="0-2"
+    fi
+    show_menu "$installed"
+    read_menu_choice "$choices" || return 0
+    if [[ "$installed" == false && "$choice" != [012] && -n "$choice" ]]; then
+      echo "无效选项，请输入 $choices"
+      continue
+    fi
 
     case $choice in
       1)
@@ -771,7 +786,11 @@ main() {
         exit 0
         ;;
       2)
-        update_gost || exit $?
+        if [[ "$installed" == true ]]; then
+          update_gost || exit $?
+        else
+          update_menu_command || exit $?
+        fi
         exit 0
         ;;
       3)

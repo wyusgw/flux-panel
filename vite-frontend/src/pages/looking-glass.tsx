@@ -253,7 +253,7 @@ export default function LookingGlassPage() {
                         {row.online.length === 0 && <span className="text-default-400">—</span>}
                         {row.online.map(node => (
                           <Button key={node.id} size="sm" variant="light" color="primary"
-                            className="max-w-full" title={`发起诊断：${node.name}`}
+                            className="looking-glass-device max-w-full" title={`发起诊断：${node.name}`}
                             onPress={() => {
                               setSelectedNode(node);
                               setItems([]);

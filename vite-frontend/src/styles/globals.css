@@ -983,6 +983,12 @@ html.dark:not(.theme-transparent) section.group-manage-drawer[role="dialog"] {
 .group-row-actions > button:hover { opacity: .8; }
 .group-row-actions > button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 
+.looking-glass-device:is(:hover, [data-hover="true"]) {
+  background-color: transparent;
+  box-shadow: none;
+}
+.looking-glass-device:hover:not(:focus-visible) { outline: none; }
+
 /* 共用悬停样式：文字输入以外框高亮，实心按钮保留原有文字对比度。 */
 @media (hover: hover) {
   button:disabled { pointer-events: auto; cursor: not-allowed; }

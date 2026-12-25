@@ -27,8 +27,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-gost:
-    name: Build & Upload GOST Binary (${{ matrix.arch }})
+  build-node:
+    name: Build & Upload FluxNode Binary (${{ matrix.arch }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -64,29 +64,29 @@ jobs:
           sudo mv upx-4.2.1-amd64_linux/upx /usr/local/bin/
           rm -rf upx-4.2.1-amd64_linux*
 
-      - name: Build GOST binary
+      - name: Build FluxNode binary
         working-directory: ./go-gost
         run: |
           build_timestamp=$(date -u +%Y%m%dT%H%M%SZ)
-          CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.arch }} go build -ldflags="-s -w -X main.buildTimestamp=$build_timestamp" -o gost-${{ matrix.arch }}
+          CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.arch }} go build -ldflags="-s -w -X main.buildTimestamp=$build_timestamp" -o fluxnode_${{ matrix.arch }}
 
       - name: Compress with UPX
         working-directory: ./go-gost
         run: |
-          upx --best --lzma gost-${{ matrix.arch }}
+          upx --best --lzma fluxnode_${{ matrix.arch }}
 
       - name: Package offline deployment bundle
         run: |
           mkdir -p ./offline-${{ matrix.arch }}
-          cp ./go-gost/gost-${{ matrix.arch }} ./offline-${{ matrix.arch }}/gost
-          chmod +x ./offline-${{ matrix.arch }}/gost
-          (cd ./offline-${{ matrix.arch }} && zip -j ../flux-panel-offline-${{ matrix.arch }}.zip gost)
+          cp ./go-gost/fluxnode_${{ matrix.arch }} ./offline-${{ matrix.arch }}/fluxnode
+          chmod +x ./offline-${{ matrix.arch }}/fluxnode
+          (cd ./offline-${{ matrix.arch }} && zip -j ../flux-panel-offline-${{ matrix.arch }}.zip fluxnode)
 
-      - name: Upload GOST binary to the Release
+      - name: Upload FluxNode binary to the Release
         uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # v2.11.5
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: ./go-gost/gost-${{ matrix.arch }}
+          file: ./go-gost/fluxnode_${{ matrix.arch }}
           tag: ${{ env.TAG }}
           overwrite: true
 
@@ -134,7 +134,7 @@ jobs:
 
   build-java:
     name: Build & Push Spring Boot Backend
-    needs: build-gost
+    needs: build-node
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -176,10 +176,10 @@ jobs:
           DOCKER_USER: ${{ secrets.DOCKER_HUB_USERNAME }}
         run: |
           VERSION="$TAG"
-          pins=$(sha256sum scripts/flux-node.sh | cut -d' ' -f1)
-          gh release download "$TAG" --pattern 'gost-amd64' --pattern 'gost-arm64' --dir "$RUNNER_TEMP/node-binaries"
+          pins=$(sha256sum scripts/fluxnode.sh | cut -d' ' -f1)
+          gh release download "$TAG" --pattern 'fluxnode_amd64' --pattern 'fluxnode_arm64' --dir "$RUNNER_TEMP/node-binaries"
           for arch in amd64 arm64; do
-            digest=$(sha256sum "$RUNNER_TEMP/node-binaries/gost-$arch" | cut -d' ' -f1)
+            digest=$(sha256sum "$RUNNER_TEMP/node-binaries/fluxnode_$arch" | cut -d' ' -f1)
             [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
             pins="$pins,$digest"
           done

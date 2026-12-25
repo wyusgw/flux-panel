@@ -70,8 +70,8 @@ jobs:
               cmp /tmp/index.html /tmp/fallback.html
             '
 
-  gost-node:
-    name: Build GOST node and offline bundles
+  fluxnode:
+    name: Build FluxNode and offline bundles
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -86,7 +86,7 @@ jobs:
             go-gost/go.sum
             go-gost/x/go.sum
 
-      - name: Build GOST packages
+      - name: Build node packages
         working-directory: ./go-gost/x
         run: go test ./...
 
@@ -110,13 +110,13 @@ jobs:
             bundle="$RUNNER_TEMP/offline-$arch"
             archive="$RUNNER_TEMP/flux-panel-offline-$arch.zip"
             mkdir -p "$bundle"
-            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -ldflags="-s -w -X main.buildTimestamp=$build_timestamp" -o "$bundle/gost"
-            upx --best --lzma "$bundle/gost"
-            upx -t "$bundle/gost"
-            zip -j "$archive" "$bundle/gost"
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -ldflags="-s -w -X main.buildTimestamp=$build_timestamp" -o "$bundle/fluxnode"
+            upx --best --lzma "$bundle/fluxnode"
+            upx -t "$bundle/fluxnode"
+            zip -j "$archive" "$bundle/fluxnode"
             unzip -q "$archive" -d "$bundle/unpacked"
-            test "$(unzip -Z1 "$archive")" = gost
-            "$bundle/unpacked/gost" -V | grep -E "^gost [0-9]+\.[0-9]+\.[0-9]+\.$build_timestamp \([^ ]+ linux/$arch\)$"
+            test "$(unzip -Z1 "$archive")" = fluxnode
+            "$bundle/unpacked/fluxnode" -V | grep -E "^fluxnode [0-9]+\.[0-9]+\.[0-9]+\.$build_timestamp \([^ ]+ linux/$arch\)$"
           done
 
   deployment-config:
@@ -136,7 +136,7 @@ jobs:
           JWT_SECRET: flux_ci_test_secret
           FRONTEND_PORT: 8080
         run: |
-          for script in install.sh flux-node.sh offline.sh panel_install.sh flux-panel.sh; do
+          for script in install.sh fluxnode.sh offline.sh panel_install.sh flux-panel.sh; do
             bash -n "scripts/$script"
           done
           for config in docker-compose-v4.yml docker-compose-v6.yml; do

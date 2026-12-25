@@ -85,18 +85,24 @@ func worker(id int, args []string, ctx *context.Context, ret *int) {
 }
 
 func main() {
-	var printVersion bool
+	var printVersion, printNodeVersion bool
 
 	flag.Var(&services, "L", "service list")
 	flag.Var(&nodes, "F", "chain node list")
 	flag.StringVar(&cfgFile, "C", "", "configuration file")
 	flag.BoolVar(&printVersion, "V", false, "print version")
+	flag.BoolVar(&printNodeVersion, "node-version", false, "print the node version reported to the panel")
 	flag.StringVar(&outputFormat, "O", "", "output format, one of yaml|json format")
 	flag.BoolVar(&debug, "D", false, "debug mode")
 	flag.BoolVar(&trace, "DD", false, "trace mode")
 	flag.StringVar(&apiAddr, "api", "", "api service address")
 	flag.StringVar(&metricsAddr, "metrics", "", "metrics service address")
 	flag.Parse()
+
+	if printNodeVersion {
+		fmt.Println(versionWithBuildTimestamp(nodeVersion))
+		return
+	}
 
 	if printVersion {
 		fmt.Fprintf(os.Stdout, "fluxnode %s (%s %s/%s)\n",

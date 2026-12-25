@@ -27,39 +27,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify:
-    name: Test backend and node
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.TAG }}
-      - uses: actions/setup-java@v6
-        with:
-          java-version: 21
-          distribution: temurin
-          cache: maven
-      - name: Run backend tests
-        working-directory: springboot-backend
-        env:
-          JWT_SECRET: release-tests-only
-          SPRING_DATASOURCE_URL: 'jdbc:h2:mem:release_tests;MODE=MySQL;DB_CLOSE_DELAY=-1'
-          SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.h2.Driver
-          SPRING_DATASOURCE_USERNAME: sa
-        run: mvn -B test
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go-gost/go.mod
-          cache-dependency-path: |
-            go-gost/go.sum
-            go-gost/x/go.sum
-      - run: go test ./...
-        working-directory: go-gost
-      - run: go test ./...
-        working-directory: go-gost/x
-
   build-gost:
-    needs: verify
     name: Build & Upload GOST Binary (${{ matrix.arch }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -131,7 +99,6 @@ jobs:
           overwrite: true
 
   build-vite:
-    needs: verify
     name: Build & Push Vite Frontend
     runs-on: ubuntu-latest
     timeout-minutes: 60

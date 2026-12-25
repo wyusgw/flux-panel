@@ -77,7 +77,6 @@ export const updateNodeGroup = (data: any) => Network.post("/nodeGroup/update", 
 export const deleteNodeGroup = (id: number) => Network.post("/nodeGroup/delete", { id });
 export const batchDeleteNodeGroups = (ids: number[]) => Network.post("/nodeGroup/batchDelete", { ids });
 export const reorderNodeGroups = (groups: Array<{ id: number; sort: number }>) => Network.post("/nodeGroup/reorder", { groups });
-export const getNodeGroupNodes = () => Network.post<Array<{ id: number; name: string }>>("/nodeGroup/nodes");
 
 export const getUserGroupNames = () => Network.post("/userGroup/names");
 

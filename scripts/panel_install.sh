@@ -10,7 +10,8 @@ existing=false
 if [[ -d .flux-panel-install-pending ]]; then
   echo "继续上次未完成的面板安装。"
 elif [[ -e docker-compose.yml || -e .env ]]; then
-  if [[ -f docker-compose.yml && -f .env ]] && grep -q 'container_name: gost-mysql' docker-compose.yml &&
+  if [[ -f docker-compose.yml && -f .env ]] && grep -Eq '^[[:space:]]*container_name: springboot-backend[[:space:]]*$' docker-compose.yml &&
+      grep -Eq '^[[:space:]]*container_name: vite-frontend[[:space:]]*$' docker-compose.yml &&
       grep -q '^FRONTEND_PORT=' .env; then
     existing=true
   else

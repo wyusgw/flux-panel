@@ -312,10 +312,10 @@ wait_for_menu() {
 show_panel_status() {
   local names name count=0 label="无法查询" color="" reset=""
   if [[ -f docker-compose.yml ]] && names=$(docker ps \
-      --filter "label=com.docker.compose.project.working_dir=$PWD" --format '{{.Names}}' 2>/dev/null); then
+      --filter "label=com.docker.compose.project.working_dir=$PWD" --format '{{.Label "com.docker.compose.service"}}' 2>/dev/null); then
     while IFS= read -r name; do
       case "$name" in
-        vite-frontend|springboot-backend|gost-mysql) count=$((count + 1)) ;;
+        frontend|backend|mysql) count=$((count + 1)) ;;
       esac
     done <<< "$names"
     case "$count" in
@@ -539,7 +539,7 @@ update_panel() {
 
     # 在停机前发现旧库的重名账号，让管理员仍能在原面板里处理。
     local running_mysql duplicate_ids
-    running_mysql=$(docker ps --filter name=^/gost-mysql$ --format '{{.ID}}') || exit 1
+    running_mysql=$($DOCKER_CMD ps -q mysql) || exit 1
     if [[ -n "$running_mysql" ]]; then
       duplicate_ids=$($DOCKER_CMD exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -N -B -u "$MYSQL_USER" "$MYSQL_DATABASE"' <<'SQL'
 SELECT GROUP_CONCAT(id ORDER BY id) FROM `user` GROUP BY `user` HAVING COUNT(*) > 1;
@@ -553,33 +553,36 @@ SQL
 
     echo "拉取最新镜像..."
     $DOCKER_CMD "${compose_args[@]}" pull || exit 1
-    mv -f -- "$stage/update.sql" "$update_sql_file" || exit 1
-    mv -f -- "$stage/docker-compose.yml" docker-compose.yml || exit 1
     if grep -q '^BACKEND_PORT=' .env; then
       cp -p .env "$stage/.env" || exit 1
       sed '/^BACKEND_PORT=/d' .env > "$stage/.env" || exit 1
+    fi
+    echo "下载完成"
+    if check_ipv6_support; then
+      echo "系统支持 IPv6，自动启用 IPv6 配置..."
+      configure_docker_ipv6 || exit 1
+    fi
+
+    # 用原 Compose 配置移除原网络，避免新旧网络使用相同子网。保留数据卷。
+    echo "停止当前服务..."
+    $DOCKER_CMD down || exit 1
+    mv -f -- "$stage/update.sql" "$update_sql_file" || exit 1
+    mv -f -- "$stage/docker-compose.yml" docker-compose.yml || exit 1
+    if [[ -f "$stage/.env" ]]; then
       mv -f -- "$stage/.env" .env || exit 1
     fi
   ) || return $?
-  echo "下载完成"
-
-  # 自动检测并配置 IPv6 支持
-  if check_ipv6_support; then
-    echo "系统支持 IPv6，自动启用 IPv6 配置..."
-    configure_docker_ipv6
-  fi
-
-  echo "停止当前服务..."
-  $DOCKER_CMD down || return 1
 
   echo "启动数据库，等待结构更新完成后再启动面板..."
   $DOCKER_CMD up -d mysql || return 1
 
   # 检查数据库容器健康状态
+  local mysql_id
   echo "检查数据库服务状态..."
   for i in {1..60}; do
-    if docker ps --format "{{.Names}}" | grep -q "^gost-mysql$"; then
-      DB_HEALTH=$(docker inspect -f '{{.State.Health.Status}}' gost-mysql 2>/dev/null || echo "unknown")
+    mysql_id=$($DOCKER_CMD ps -q mysql) || return 1
+    if [[ -n "$mysql_id" ]]; then
+      DB_HEALTH=$(docker inspect -f '{{.State.Health.Status}}' "$mysql_id" 2>/dev/null || echo "unknown")
       if [[ "$DB_HEALTH" == "healthy" ]]; then
         echo "数据库服务健康检查通过"
         break
@@ -595,7 +598,7 @@ SQL
     fi
     if [ $i -eq 60 ]; then
       echo "数据库服务启动超时（60秒）"
-      echo "当前状态：$(docker inspect -f '{{.State.Health.Status}}' gost-mysql 2>/dev/null || echo '容器不存在')"
+      echo "当前状态：$(docker inspect -f '{{.State.Health.Status}}' "$mysql_id" 2>/dev/null || echo '容器不存在')"
       echo "更新终止"
       return 1
     fi
@@ -609,7 +612,7 @@ SQL
   # 从容器环境变量获取数据库信息
   echo "获取数据库配置信息..."
 
-  DB_INFO=$(docker exec gost-mysql env | grep -E '^MYSQL_(DATABASE|PASSWORD|USER)=' 2>/dev/null || echo "")
+  DB_INFO=$(docker exec "$mysql_id" env | grep -E '^MYSQL_(DATABASE|PASSWORD|USER)=' 2>/dev/null || echo "")
   DB_NAME=$(echo "$DB_INFO" | grep '^MYSQL_DATABASE=' | cut -d'=' -f2-)
   DB_PASSWORD=$(echo "$DB_INFO" | grep '^MYSQL_PASSWORD=' | cut -d'=' -f2-)
   DB_USER=$(echo "$DB_INFO" | grep '^MYSQL_USER=' | cut -d'=' -f2-)
@@ -635,8 +638,8 @@ SQL
   echo "执行数据库结构更新..."
 
   # 检查数据库容器
-  if ! docker ps --format "{{.Names}}" | grep -q "^gost-mysql$"; then
-    echo "数据库容器 gost-mysql 未运行"
+  if [[ "$(docker inspect -f '{{.State.Running}}' "$mysql_id" 2>/dev/null)" != true ]]; then
+    echo "数据库容器未运行"
     echo "当前运行的容器："
     docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Status}}"
     echo "数据库结构更新失败，请手动执行 database/update.sql"
@@ -644,15 +647,15 @@ SQL
   fi
 
   # 执行数据库迁移
-  if docker exec -i gost-mysql mysql -u "$DB_USER" -p"$DB_PASSWORD" "$DB_NAME" < "$update_sql_file" 2>/dev/null; then
+  if docker exec -i "$mysql_id" mysql -u "$DB_USER" -p"$DB_PASSWORD" "$DB_NAME" < "$update_sql_file" 2>/dev/null; then
     echo "数据库结构更新完成"
   else
     echo "使用用户密码失败，尝试root密码..."
-    if docker exec -i gost-mysql mysql -u root -p"$DB_PASSWORD" "$DB_NAME" < "$update_sql_file"; then
+    if docker exec -i "$mysql_id" mysql -u root -p"$DB_PASSWORD" "$DB_NAME" < "$update_sql_file"; then
       echo "数据库结构更新完成"
     else
       echo "数据库结构更新失败，请手动执行 database/update.sql"
-      echo "数据库容器状态: $(docker inspect -f '{{.State.Status}}' gost-mysql 2>/dev/null || echo '容器不存在')"
+      echo "数据库容器状态: $(docker inspect -f '{{.State.Status}}' "$mysql_id" 2>/dev/null || echo '容器不存在')"
       echo "更新终止"
       return 1
     fi
@@ -767,7 +770,10 @@ export_migration_sql() (
   echo "   用户名: $DB_USER"
 
   # 检查数据库容器是否运行
-  if ! docker ps --format "{{.Names}}" | grep -q "^gost-mysql$"; then
+  local mysql_id
+  check_docker existing || return 1
+  mysql_id=$($DOCKER_CMD ps -q mysql) || return 1
+  if [[ -z "$mysql_id" ]]; then
     echo "数据库容器未运行，无法导出数据"
     echo "当前运行的容器："
     docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Status}}"
@@ -780,9 +786,9 @@ export_migration_sql() (
   prefix="database_backup_$(date +%Y%m%d_%H%M%S)"
 
   echo "正在导出数据库..."
-  if ! docker exec gost-mysql mysqldump -u "$DB_USER" -p"$DB_PASSWORD" --single-transaction --routines --triggers "$DB_NAME" > "$stage" 2>/dev/null; then
+  if ! docker exec "$mysql_id" mysqldump -u "$DB_USER" -p"$DB_PASSWORD" --single-transaction --routines --triggers "$DB_NAME" > "$stage" 2>/dev/null; then
     echo "使用用户密码失败，尝试root密码..."
-    if ! docker exec gost-mysql mysqldump -u root -p"$DB_PASSWORD" --single-transaction --routines --triggers "$DB_NAME" > "$stage" 2>/dev/null; then
+    if ! docker exec "$mysql_id" mysqldump -u root -p"$DB_PASSWORD" --single-transaction --routines --triggers "$DB_NAME" > "$stage" 2>/dev/null; then
       echo "数据库导出失败"
       return 1
     fi

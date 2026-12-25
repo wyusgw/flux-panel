@@ -185,9 +185,13 @@ jobs:
           done
           [[ "$TAG" =~ ^[A-Za-z0-9._-]+$ ]]
           mkdir -p ./release-panel-files
+          target=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.target_commitish // empty')
+          branch=${target#refs/heads/}
+          if [[ "$branch" =~ ^[0-9a-fA-F]{40}$ ]]; then branch=""; fi
           installer=./release-panel-files/node-install.sh
           {
             echo '#!/bin/bash'
+            printf 'export FLUX_NODE_BRANCH=%q\n' "$branch"
             printf 'export FLUX_NODE_RELEASE=%s\nexport FLUX_NODE_RELEASE_PINS=%s\n' "$TAG" "$pins"
             tail -n +2 scripts/install.sh
           } > "$installer"

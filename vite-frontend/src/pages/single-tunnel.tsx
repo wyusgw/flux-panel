@@ -109,7 +109,19 @@ const joinEntryIps = (values: string[]): string => values.map(v => v.trim()).fil
 function orderedDevices(devices: MyDeviceGroup[], key: string | null) {
   if (!key) return devices;
   try {
-    const ids: number[] = JSON.parse(localStorage.getItem(key) ?? '[]');
+    // 兼容旧版个人排序，首次读取后迁移到新键。
+    let saved = localStorage.getItem(key);
+    if (saved === null) {
+      const previousKey = key.replace('singletunnelorder:', 'single-tunnel-order:');
+      saved = localStorage.getItem(previousKey);
+      if (saved !== null) {
+        try {
+          localStorage.setItem(key, saved);
+          localStorage.removeItem(previousKey);
+        } catch { /* 存储空间不足时仍沿用旧排序。 */ }
+      }
+    }
+    const ids: number[] = JSON.parse(saved ?? '[]');
     const ranks = new Map(ids.map((id, index) => [id, index]));
     return [...devices].sort((a, b) => (ranks.get(a.id) ?? -1) - (ranks.get(b.id) ?? -1));
   } catch {
@@ -120,7 +132,7 @@ function orderedDevices(devices: MyDeviceGroup[], key: string | null) {
 export default function SingleTunnelPage() {
   const [loading, setLoading] = useState(true);
   const userId = JwtUtil.getUserIdFromToken();
-  const orderKey = userId == null ? null : `single-tunnel-order:${userId}`;
+  const orderKey = userId == null ? null : `singletunnelorder:${userId}`;
   const [groups, setGroups] = useState<MyDeviceGroup[]>([]);
   const [singleTunnelGroups, setSingleTunnelGroups] = useState<SingleTunnelGroupOption[]>([]);
   const [activeGroupFilter, setActiveGroupFilter] = useState<number | null>(null); // null=全部, -1=未分组

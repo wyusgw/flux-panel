@@ -41,6 +41,7 @@ import {
   updateNode,
   deleteNode,
   getUserGroupList,
+  getNodeGroupList,
   getNodeInstallCommand,
   resetNodeSecret
 } from "@/api";
@@ -117,7 +118,15 @@ interface ChainHopForm {
   mux: boolean;
 }
 
+interface NodeGroupOption {
+  id: number;
+  name: string | null;
+  nodeIds: number[];
+}
+
 interface DeviceGroupForm {
+  // 只有用户主动修改才提交，避免其他编辑覆盖节点已有的分组。
+  nodeGroupIds?: number[];
   categoryId: number;
   id?: number;
   name: string;
@@ -340,6 +349,7 @@ export default function DeviceGroupPage() {
   const savingGroupOrder = useRef(false);
   const [nodes, setNodes] = useState<NodeItem[]>([]);
   const [orphanNodes, setOrphanNodes] = useState<NodeItem[]>([]);
+  const [nodeGroups, setNodeGroups] = useState<NodeGroupOption[] | null>(null);
   const [userGroups, setUserGroups] = useState<UserGroupItem[]>([]);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -370,6 +380,9 @@ export default function DeviceGroupPage() {
     setFormState(value);
   };
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
+  const currentNodeId = form.nodeId;
+  const selectedNodeGroups = form.nodeGroupIds ?? (currentNodeId == null ? [] :
+    nodeGroups?.filter(group => group.nodeIds.includes(currentNodeId)).map(group => group.id) ?? []);
   const showChainPanel = chainPanelOpen || form.chainHops.length > 0 || Boolean(errors.chainHops);
   const showInboundOptions = typeChosen && (form.direction === 'inbound' || form.direction === 'both');
   const showOutboundOptions = typeChosen && (form.direction === 'outbound' || form.direction === 'both');
@@ -470,11 +483,12 @@ export default function DeviceGroupPage() {
   const loadData = async (showLoading = true) => {
     setLoading(showLoading);
     try {
-      const [groupsRes, nodesRes, userGroupsRes, categoriesRes] = await Promise.all([
+      const [groupsRes, nodesRes, userGroupsRes, categoriesRes, nodeGroupsRes] = await Promise.all([
         getDeviceGroupList(),
         getNodeList(),
         getUserGroupList(),
-        listDeviceCategories()
+        listDeviceCategories(),
+        getNodeGroupList()
       ]);
 
       if (groupsRes.code === 0) {
@@ -497,6 +511,13 @@ export default function DeviceGroupPage() {
         setCategoryFilter(current => current && !items.some(c => c.id === current) ? null : current);
       } else {
         toast.error(categoriesRes.msg || '获取设备分组失败');
+      }
+
+      if (nodeGroupsRes.code === 0 && Array.isArray(nodeGroupsRes.data)) {
+        setNodeGroups(nodeGroupsRes.data);
+      } else {
+        setNodeGroups(null);
+        toast.error(nodeGroupsRes.msg || '获取节点组失败');
       }
 
       if (userGroupsRes.code === 0) {
@@ -987,17 +1008,22 @@ export default function DeviceGroupPage() {
                     variant="bordered"
                   />
 
-                  <Select labelPlacement="outside-top" label="所属分组" size="sm" variant="bordered"
-                    selectedKeys={[String(form.categoryId)]}
-                    onSelectionChange={keys => {
-                      const key = Array.from(keys)[0];
-                      if (key !== undefined) setForm(prev => ({ ...prev, categoryId: Number(key) }));
-                    }}>
-                    {[
-                      <SelectItem key="0">未分组</SelectItem>,
-                      ...categories.map(category => <SelectItem key={String(category.id)}>{category.name}</SelectItem>)
-                    ]}
-                  </Select>
+                  {form.direction !== 'chain' && (
+                    <Select labelPlacement="outside-top" size="sm" variant="bordered"
+                      label="节点组" selectionMode="multiple"
+                      listboxProps={{ escapeKeyBehavior: "none", emptyContent: <EmptyState compact /> }}
+                      placeholder={nodeGroups ? "请选择节点组" : "无法加载节点组"}
+                      isDisabled={!nodeGroups}
+                      selectedKeys={selectedNodeGroups.map(String)}
+                      onSelectionChange={keys => {
+                        const nodeGroupIds = keys === "all" ? (nodeGroups ?? []).map(group => group.id) : Array.from(keys, Number);
+                        setForm(prev => ({ ...prev, nodeGroupIds }));
+                      }}>
+                      {(nodeGroups ?? []).map(group => (
+                        <SelectItem key={String(group.id)}>{group.name || `#${group.id}`}</SelectItem>
+                      ))}
+                    </Select>
+                  )}
 
                   <div>
                     <Select listboxProps={{ emptyContent: <EmptyState compact /> }} labelPlacement="outside-top"
@@ -1199,6 +1225,18 @@ export default function DeviceGroupPage() {
                       </div>
                     </Collapse>
                   </div>
+
+                  <Select labelPlacement="outside-top" label="所属分组" size="sm" variant="bordered"
+                    selectedKeys={[String(form.categoryId)]}
+                    onSelectionChange={keys => {
+                      const key = Array.from(keys)[0];
+                      if (key !== undefined) setForm(prev => ({ ...prev, categoryId: Number(key) }));
+                    }}>
+                    {[
+                      <SelectItem key="0">未分组</SelectItem>,
+                      ...categories.map(category => <SelectItem key={String(category.id)}>{category.name}</SelectItem>)
+                    ]}
+                  </Select>
 
                   <div>
                     <Textarea labelPlacement="outside-top"

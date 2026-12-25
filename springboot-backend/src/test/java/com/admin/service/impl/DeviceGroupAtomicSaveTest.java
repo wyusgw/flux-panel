@@ -5,6 +5,11 @@ import com.admin.common.dto.DeviceGroupUpdateDto;
 import com.admin.common.dto.NodeDto;
 import com.admin.common.lang.R;
 import com.admin.entity.Node;
+import com.admin.entity.NodeGroup;
+import com.admin.entity.NodeGroupRelation;
+import com.admin.mapper.NodeGroupMapper;
+import com.admin.mapper.NodeGroupRelationMapper;
+import org.mockito.ArgumentCaptor;
 import com.admin.entity.DeviceGroup;
 import com.admin.entity.DeviceGroupChainHop;
 import com.admin.entity.DeviceGroupUserGroupRelation;
@@ -43,9 +48,50 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 class DeviceGroupAtomicSaveTest {
+
+    @ParameterizedTest
+    @ValueSource(strings = {"omit", "clear", "assign"})
+    void jointSaveOnlyChangesMembershipsWhenRequested(String mode) {
+        var service = spy(new DeviceGroupServiceImpl());
+        var nodes = mock(NodeService.class);
+        var groups = mock(NodeGroupMapper.class);
+        var relations = mock(NodeGroupRelationMapper.class);
+        ReflectionTestUtils.setField(service, "nodeService", nodes);
+        ReflectionTestUtils.setField(service, "nodeGroupMapper", groups);
+        ReflectionTestUtils.setField(service, "nodeGroupRelationMapper", relations);
+        ReflectionTestUtils.setField(service, "userGroupRelationMapper", mock(DeviceGroupUserGroupRelationMapper.class));
+        var node = new Node();
+        node.setId(21L);
+        when(nodes.createNode(any())).thenReturn(R.ok(node));
+        when(nodes.getById(21L)).thenReturn(node);
+        when(groups.selectList(any())).thenReturn(List.of(new NodeGroup(), new NodeGroup()));
+        doReturn(true).when(service).save(any(DeviceGroup.class));
+
+        var dto = new DeviceGroupDto();
+        dto.setDirection("monitor");
+        dto.setNode(new NodeDto());
+        dto.setHideInProbe(0);
+        if ("clear".equals(mode)) dto.setNodeGroupIds(List.of());
+        if ("assign".equals(mode)) dto.setNodeGroupIds(List.of(3L, 4L, 3L));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            assertEquals(0, service.createDeviceGroup(dto).getCode());
+            verify(relations, times("omit".equals(mode) ? 0 : 1)).delete(any());
+            var rows = ArgumentCaptor.forClass(NodeGroupRelation.class);
+            verify(relations, times("assign".equals(mode) ? 2 : 0)).insert(rows.capture());
+            if ("assign".equals(mode)) {
+                assertEquals(List.of(3L, 4L), rows.getAllValues().stream().map(NodeGroupRelation::getNodeGroupId).toList());
+                rows.getAllValues().forEach(row -> assertEquals(21L, row.getNodeId()));
+            }
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})

@@ -3,6 +3,7 @@ package com.admin.common.dto;
 import lombok.Data;
 
 import javax.validation.Valid;
+import javax.validation.constraints.Positive;
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.NotEmpty;
 import javax.validation.constraints.NotNull;
@@ -24,6 +25,9 @@ public class DeviceGroupDto {
      * 其余类型必须指定，由服务层校验。
      */
     private Long nodeId;
+
+    /** 联合保存时，省略保留原归属，空列表清除该节点的全部分组。 */
+    private List<@NotNull @Positive Long> nodeGroupIds;
 
     @Valid
     private NodeDto node;

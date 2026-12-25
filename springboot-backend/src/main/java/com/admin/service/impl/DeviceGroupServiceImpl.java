@@ -18,6 +18,10 @@ import com.admin.entity.DeviceGroupChainHop;
 import com.admin.entity.DeviceGroupUserGroupRelation;
 import com.admin.entity.Forward;
 import com.admin.entity.Node;
+import com.admin.entity.NodeGroup;
+import com.admin.entity.NodeGroupRelation;
+import com.admin.mapper.NodeGroupMapper;
+import com.admin.mapper.NodeGroupRelationMapper;
 import com.admin.entity.User;
 import com.admin.mapper.DeviceGroupChainHopMapper;
 import com.admin.mapper.DeviceGroupMapper;
@@ -72,6 +76,12 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
     private NodeService nodeService;
 
     @Autowired
+    private NodeGroupMapper nodeGroupMapper;
+
+    @Autowired
+    private NodeGroupRelationMapper nodeGroupRelationMapper;
+
+    @Autowired
     private FlowBillingHistory flowBillingHistory;
 
     @Autowired
@@ -112,7 +122,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         if (dto.getNode() == null) {
             return createDeviceGroupRecord(dto);
         }
-        R nodeResult = saveGroupNode(dto.getDirection(), dto.getNodeId(), dto.getNode());
+        R nodeResult = saveGroupNode(dto.getDirection(), dto.getNodeId(), dto.getNode(), dto.getNodeGroupIds());
         if (nodeResult.getCode() != 0) {
             TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             return nodeResult;
@@ -420,14 +430,14 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             if (groupResult.getCode() != 0) {
                 return groupResult;
             }
-            R nodeResult = saveGroupNode(dto.getDirection(), dto.getNodeId(), dto.getNode());
+            R nodeResult = saveGroupNode(dto.getDirection(), dto.getNodeId(), dto.getNode(), dto.getNodeGroupIds());
             if (nodeResult.getCode() != 0) {
                 TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
                 return nodeResult;
             }
             return groupResult;
         }
-        R nodeResult = saveGroupNode(dto.getDirection(), dto.getNodeId(), dto.getNode());
+        R nodeResult = saveGroupNode(dto.getDirection(), dto.getNodeId(), dto.getNode(), dto.getNodeGroupIds());
         if (nodeResult.getCode() != 0) {
             TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             return nodeResult;
@@ -629,22 +639,44 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         return affected;
     }
 
-    private R saveGroupNode(String direction, Long nodeId, NodeDto settings) {
+    private R saveGroupNode(String direction, Long nodeId, NodeDto settings, List<Long> nodeGroupIds) {
         if ("chain".equals(normalizeDirection(direction))) {
             return R.err("链式出口不能绑定节点");
         }
         if (NodeServiceImpl.isAddressMissing(direction, settings.getServerIp())) {
             return R.err(NodeServiceImpl.ERROR_ADDRESS_REQUIRED);
         }
+        Set<Long> memberships = nodeGroupIds == null ? null : new LinkedHashSet<>(nodeGroupIds);
+        if (memberships != null && !memberships.isEmpty() &&
+                nodeGroupMapper.selectList(new QueryWrapper<NodeGroup>().select("id").in("id", memberships)
+                        .orderByAsc("id").last("FOR UPDATE")).size() != memberships.size()) {
+            return R.err("节点组不存在，请刷新后重试");
+        }
         if (nodeId == null) {
             R result = nodeService.createNode(settings);
-            return result.getCode() == 0 ? R.ok(((Node) result.getData()).getId()) : result;
+            if (result.getCode() != 0) return result;
+            nodeId = ((Node) result.getData()).getId();
+        } else {
+            NodeUpdateDto update = new NodeUpdateDto();
+            BeanUtils.copyProperties(settings, update);
+            update.setId(nodeId);
+            R result = nodeService.updateNode(update);
+            if (result.getCode() != 0) return result;
         }
-        NodeUpdateDto update = new NodeUpdateDto();
-        BeanUtils.copyProperties(settings, update);
-        update.setId(nodeId);
-        R result = nodeService.updateNode(update);
-        return result.getCode() == 0 ? R.ok(nodeId) : result;
+        if (memberships != null) syncNodeGroups(nodeId, memberships);
+        return R.ok(nodeId);
+    }
+
+    private void syncNodeGroups(Long nodeId, Set<Long> memberships) {
+        nodeGroupRelationMapper.delete(new QueryWrapper<NodeGroupRelation>().eq("node_id", nodeId));
+        for (Long groupId : memberships) {
+            NodeGroupRelation relation = new NodeGroupRelation();
+            relation.setNodeId(nodeId);
+            relation.setNodeGroupId(groupId);
+            relation.setCreatedTime(System.currentTimeMillis());
+            nodeGroupRelationMapper.insert(relation);
+        }
+        WebSocketServer.broadcastAfterCommit("{\"type\":\"nodeGroupsChanged\"}");
     }
 
     @Override

@@ -19,7 +19,8 @@ get_architecture() {
     esac
 }
 
-# 安装或自更新时写入发布标签。分支安装使用 latest。
+# 发布包首次安装使用指定标签；分支切换后从新分支选择版本。
+NODE_BRANCH=${NODE_BRANCH-main}
 RELEASE_TAG=""
 PINNED_TAG=""
 AMD64_SHA=""
@@ -47,20 +48,75 @@ register_menu_aliases() {
   done
 }
 
+# 仅从项目 API 读取分支和发布信息。分页失败时不使用不完整的列表。
+node_github_rows() {
+  local kind="$1" asset="$2" page=1 data rows count
+  command -v python3 >/dev/null || { echo "查询 GitHub 版本和分支需要 python3。" >&2; return 1; }
+  while true; do
+    data=$(curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 10 --max-time 30 \
+      "https://api.github.com/repos/wyusgw/flux-panel/$kind?per_page=100&page=$page") || return 1
+    rows=$(python3 -X utf8 -c '
+import json, re, sys
+kind, branch, asset = sys.argv[1:]
+items = json.load(sys.stdin)
+if not isinstance(items, list):
+    sys.exit(1)
+print(len(items))
+for item in items:
+    if kind == "branches":
+        name, sha = item["name"], item["commit"]["sha"]
+        if not name or re.search(r"[\x00-\x1f\x7f]", name) or not re.fullmatch("[0-9a-f]{40}", sha):
+            sys.exit(1)
+        print(name, sha, sep="\t")
+        continue
+    if item.get("draft") is not False or (branch == "main" and item.get("prerelease") is not False):
+        continue
+    if item.get("target_commitish") not in (branch, "refs/heads/" + branch):
+        continue
+    tag, date = item.get("tag_name"), item.get("published_at")
+    if not date or not re.fullmatch(r"[0-9T:Z-]+", date) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", tag or ""):
+        continue
+    for f in item.get("assets", []):
+        digest = f.get("digest") or ""
+        if f.get("name") == asset and re.fullmatch("sha256:[0-9a-f]{64}", digest):
+            print(date, tag, digest[7:], sep="\t")
+            break
+' "$kind" "$NODE_BRANCH" "$asset" <<< "$data") || return 1
+    count=${rows%%$'\n'*}
+    if [[ "$rows" != "$count" ]]; then printf '%s\n' "${rows#*$'\n'}"; fi
+    (( count == 100 )) || break
+    page=$((page + 1))
+  done
+}
+
 # 依次尝试镜像/原始地址下载，某个地址下载成功即停止
 download_with_fallback() {
   local output="$1" arch="$2" tag="$RELEASE_TAG" expected="" digest prefix url metadata pair
   local asset="fluxnode_$arch" releases="https://github.com/wyusgw/flux-panel/releases"
-  local release_path="latest"
+  local rows newest="" published candidate checksum
   local candidates=() curl_opts=(--proto '=https' --proto-redir '=https' --connect-timeout 10)
   if [[ -n "$tag" ]]; then
-    release_path="tags/$tag"
+    [[ "$tag" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
     if [[ "$tag" == "$PINNED_TAG" ]]; then
       case "$arch" in amd64) expected="$AMD64_SHA" ;; arm64) expected="$ARM64_SHA" ;; esac
     fi
+  else
+    rows=$(node_github_rows releases "$asset") || return 1
+    while IFS=$'\t' read -r published candidate checksum; do
+      if [[ "$published" > "$newest" ]]; then
+        newest=$published
+        tag=$candidate
+        expected=$checksum
+      fi
+    done <<< "$rows"
+    if [[ -z "$tag" ]]; then
+      echo "分支 $NODE_BRANCH 没有包含 $asset 及校验值的可用发布版本，已停止操作。" >&2
+      return 1
+    fi
+    echo "分支 $NODE_BRANCH 对应节点版本：$tag"
   fi
   if [[ -z "$expected" ]]; then
-    metadata=$(curl "${curl_opts[@]}" -fsSL --max-time 20 "https://api.github.com/repos/wyusgw/flux-panel/releases/$release_path") || return 1
+    metadata=$(curl "${curl_opts[@]}" -fsSL --max-time 20 "https://api.github.com/repos/wyusgw/flux-panel/releases/tags/$tag") || return 1
     pair=$(python3 -c '
 import json, sys
 release = json.load(sys.stdin)
@@ -197,7 +253,7 @@ show_menu() {
     if [[ "$version" == [0-9]* ]]; then version="v$version"; fi
     version=" [fluxnode: $version]"
   fi
-  printf '\n  %sFluxNode 节点管理脚本%s%s\n' "$green" "$version" "$reset"
+  printf '\n  %sFluxNode 节点管理脚本%s [分支 · %s]%s\n' "$green" "$version" "${NODE_BRANCH:-未指定}" "$reset"
   echo "--- https://github.com/wyusgw/flux-panel ---"
   menu_item 1 "安装节点"
   if [[ "$1" == true ]]; then
@@ -216,9 +272,11 @@ show_menu() {
     menu_item 12 "取消开机自启"
     echo "$divider"
     menu_item 13 "查看节点版本"
+    menu_item 14 "切换节点分支"
   else
     menu_item 2 "更新管理脚本"
     menu_item 3 "卸载"
+    menu_item 4 "切换节点分支"
     echo "$divider"
   fi
   menu_item 0 "退出脚本"
@@ -233,39 +291,94 @@ wait_for_menu() {
   read -r _
 }
 
-# 只从项目正式发布地址更新菜单，保留发布脚本内固定的节点程序版本和校验值。
-update_menu_command() (
-  local latest tag url
-  latest=$(curl --proto '=https' --proto-redir '=https' -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/wyusgw/flux-panel/releases/latest) || return 1
-  tag=${latest##*/}
-  [[ "$latest" == "https://github.com/wyusgw/flux-panel/releases/tag/$tag" && "$tag" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
-  url="https://raw.githubusercontent.com/wyusgw/flux-panel/refs/tags/$tag/scripts/fluxnode.sh"
-  local staged
-  staged=$(mktemp "${MENU_COMMAND}.XXXXXX") || return 1
-  trap 'rm -f -- "$staged"' EXIT
-  if ! curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 10 --max-time 120 -o "$staged" "$url"; then
-    echo "下载管理脚本失败，已保留当前版本。" >&2
+# 固定到列表中对应的提交，替换前验证脚本，避免切换到无法切回的旧版。
+replace_node_manager() (
+  local branch="$1" sha="$2" stage url
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+  url="https://raw.githubusercontent.com/wyusgw/flux-panel/$sha/scripts/fluxnode.sh"
+  stage=$(mktemp -d "${MENU_COMMAND%/*}/.fluxnode.XXXXXX") || return 1
+  trap 'rm -rf -- "$stage"' EXIT
+  if ! curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 10 --max-time 120 -o "$stage/source" "$url" ||
+     ! grep -Fqx '# Flux Panel node manager' "$stage/source" ||
+     ! grep -Fqx 'switch_node_branch() {' "$stage/source" || ! bash -n "$stage/source"; then
+    echo "目标管理脚本不可用或不支持分支切换，已保留原脚本。" >&2
     return 1
   fi
-  if ! bash -n "$staged" || ! grep -Fqx '# Flux Panel node manager' "$staged"; then
-    echo "发布文件不是兼容的节点管理脚本，已保留当前版本。" >&2
+  {
+    head -n 1 "$stage/source" &&
+    printf 'NODE_BRANCH=%q\n' "$branch" &&
+    tail -n +2 "$stage/source"
+  } > "$stage/fluxnode" || return 1
+  bash -n "$stage/fluxnode" && chmod 755 "$stage/fluxnode" || return 1
+  if ! cmp -s "$stage/fluxnode" "$MENU_COMMAND"; then
+    mv -f -- "$stage/fluxnode" "$MENU_COMMAND" || return 1
+  fi
+  register_menu_aliases
+)
+
+update_menu_command() {
+  local rows name sha
+  if [[ -z "$NODE_BRANCH" ]]; then
+    echo "发布标签未记录分支，请先选择节点分支。" >&2
     return 1
   fi
-  sed -i "s/^RELEASE_TAG=\"\"$/RELEASE_TAG=\"$tag\"/" "$staged" || return 1
-  if [[ "$tag" == "$PINNED_TAG" && "$AMD64_SHA" =~ ^[0-9a-f]{64}$ && "$ARM64_SHA" =~ ^[0-9a-f]{64}$ ]]; then
-    sed -i -e "s/^PINNED_TAG=.*/PINNED_TAG=\"$tag\"/" \
-      -e "s/^AMD64_SHA=.*/AMD64_SHA=\"$AMD64_SHA\"/" \
-      -e "s/^ARM64_SHA=.*/ARM64_SHA=\"$ARM64_SHA\"/" "$staged" || return 1
-  fi
-  if cmp -s "$staged" "$MENU_COMMAND"; then
-    register_menu_aliases
-    echo "管理脚本已是最新发布版本。"
+  rows=$(node_github_rows branches "") || return 1
+  while IFS=$'\t' read -r name sha; do
+    if [[ "$name" == "$NODE_BRANCH" ]]; then
+      replace_node_manager "$name" "$sha" || return 1
+      echo "管理脚本已更新，输入 fluxnode 即可打开新版菜单。"
+      return 0
+    fi
+  done <<< "$rows"
+  echo "找不到当前分支，请重新选择节点分支。" >&2
+  return 1
+}
+
+switch_node_branch() {
+  local choice rows name sha label index confirm count=0
+  local -a branches=() commits=()
+  if [[ ! "${BASH_SOURCE[0]}" -ef "$MENU_COMMAND" ]]; then
+    echo "请先使用 install.sh 安装管理命令，再运行 fluxnode 切换分支。" >&2
     return 0
   fi
-  chmod 755 "$staged" && mv -f -- "$staged" "$MENU_COMMAND" || return 1
-  register_menu_aliases
-  echo "管理脚本已更新，输入 fluxnode 即可打开新版菜单。"
-)
+  printf '\n当前节点分支：%s\n' "${NODE_BRANCH:-未指定}"
+  echo "仅切换管理脚本及下载来源，安装或更新节点程序时才会应用该分支的发布版本。"
+  echo "正在从 GitHub 获取分支列表..."
+  if ! rows=$(node_github_rows branches "") || [[ -z "$rows" ]]; then
+    echo "获取分支列表失败，已保留当前分支。" >&2
+    return 0
+  fi
+  echo "————————————————————"
+  while IFS=$'\t' read -r name sha; do
+    branches+=("$name")
+    commits+=("$sha")
+    count=$((count + 1))
+    label="$name"
+    if [[ "$name" == "$NODE_BRANCH" ]]; then label+="（当前分支）"; fi
+    menu_item "$count" "$label"
+  done <<< "$rows"
+  echo "————————————————————"
+  menu_item 0 "返回主菜单（回车返回）"
+  while true; do
+    read_menu_choice "$count" || return 0
+    [[ -n "$choice" && "$choice" != 0 ]] || return 0
+    if [[ "$choice" =~ ^[1-9][0-9]*$ && ${#choice} -le ${#count} ]] && (( choice <= count )); then
+      index=$((choice - 1))
+      name=${branches[index]}
+      break
+    fi
+    echo "无效选项，请输入 0-$count"
+  done
+  if [[ "$name" == "$NODE_BRANCH" ]]; then
+    echo "当前已是 $name 分支。"
+    return 0
+  fi
+  read -r -p "确认切换节点分支到 $name？(y/N): " confirm || return 0
+  [[ "$confirm" == [yY] ]] || return 0
+  replace_node_manager "$name" "${commits[index]}" || return 0
+  echo "已切换到 $name 分支，正在重新打开管理菜单。"
+  exec "$MENU_COMMAND"
+}
 
 # 检查并安装 tcpkill
 check_and_install_tcpkill() {
@@ -756,6 +869,8 @@ update_node() {
     echo "FluxNode 未安装，请先选择安装。" >&2
     return 1
   fi
+  local RELEASE_TAG="${1:-$RELEASE_TAG}"
+  if [[ -n "$NODE_BRANCH" && -z "${1:-}" ]]; then RELEASE_TAG=""; fi
   deploy_node update || return 1
   echo "更新完成，FluxNode 服务已重新启动。"
 }
@@ -856,14 +971,14 @@ main() {
   while true; do
     if node_installed; then
       installed=true
-      choices="0-13"
+      choices="0-14"
     else
       installed=false
-      choices="0-3"
+      choices="0-4"
     fi
     show_menu "$installed"
     read_menu_choice "$choices" || return 0
-    if [[ "$installed" == false && "$choice" != [0-3] && -n "$choice" ]]; then
+    if [[ "$installed" == false && "$choice" != [0-4] && -n "$choice" ]]; then
       echo "无效选项，请输入 $choices"
       continue
     fi
@@ -883,6 +998,7 @@ main() {
         return $?
         ;;
       4)
+        if [[ "$installed" == false ]]; then switch_node_branch; continue; fi
         update_menu_command
         return $?
         ;;
@@ -898,6 +1014,7 @@ main() {
       11) systemctl enable fluxnode.service && echo "已启用开机自启。" ;;
       12) systemctl disable fluxnode.service && echo "已取消开机自启。" ;;
       13) show_node_version details ;;
+      14) switch_node_branch; continue ;;
       "") return 0 ;;
       0) echo "退出脚本"; return 0 ;;
       *) echo "无效选项，请输入 $choices"; continue ;;
@@ -935,8 +1052,7 @@ else
         echo "用法：fluxnode update [发布标签]" >&2
         exit 2
       fi
-      if (( $# == 2 )); then RELEASE_TAG=$2; fi
-      update_node
+      update_node "${2:-}"
       ;;
     *)
       (( $# == 1 )) || { show_usage >&2; exit 2; }

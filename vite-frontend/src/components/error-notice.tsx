@@ -1,3 +1,4 @@
+import { ToastErrorIcon } from './toast-icons';
 import { useId, useLayoutEffect, useRef } from 'react';
 
 interface ErrorNoticeProps {
@@ -21,7 +22,7 @@ export function ErrorNotice({ message, detail, actionLabel, onAction, dismissibl
 
   return (
     <dialog ref={ref} aria-labelledby={titleId} aria-describedby={messageId}
-      className="error-notice mx-auto mt-[10dvh] w-[calc(100%-2rem)] max-w-none rounded-lg bg-[#020202] px-4 py-7 text-center text-[#e5e1e6] sm:w-1/2"
+      className="error-notice m-auto w-[calc(100%-2rem)] max-w-[413px] rounded-lg border-0 bg-[#212121] p-5 text-left text-[#e5e5e5] shadow-xl [overflow-wrap:anywhere]"
       onCancel={event => { event.preventDefault(); if (dismissible) onAction(); }}
       onClick={event => {
         if (!dismissible || event.target !== event.currentTarget) return;
@@ -29,13 +30,18 @@ export function ErrorNotice({ message, detail, actionLabel, onAction, dismissibl
         if (event.clientX < bounds.left || event.clientX > bounds.right ||
             event.clientY < bounds.top || event.clientY > bounds.bottom) onAction();
       }}>
-      <h2 id={titleId} className="text-[28px] font-semibold leading-9">错误</h2>
-      <div id={messageId} className="mt-1 space-y-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-sm font-semibold leading-5">
-        <p>{message}</p>
-        <p>Error: {detail?.trim().replace(/^error\s*[:：]\s*/i, '') || '未提供详细错误信息。'}</p>
+      <div className="flex items-start gap-[11px]">
+        <ToastErrorIcon />
+        <h2 id={titleId} className="min-w-0 text-lg font-semibold leading-6">{message}</h2>
       </div>
-      <button type="button" className="error-notice-action mt-3 text-sm font-semibold focus:outline-none focus-visible:underline"
-        onClick={onAction}>{actionLabel}</button>
+      <p id={messageId} className="mt-2.5 pl-[35px] text-sm leading-5 whitespace-pre-wrap">
+        {detail?.trim().replace(/^error\s*[:：]\s*/i, '') || '未提供详细错误信息。'}
+      </p>
+      <div className="mt-3 flex justify-end pr-1">
+        <button type="button"
+          className="error-notice-action h-8 rounded-md bg-[#1668dc] px-4 text-sm font-medium text-white hover:bg-[#2879e8] active:bg-[#1258b8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          onClick={onAction}>{actionLabel}</button>
+      </div>
     </dialog>
   );
 }

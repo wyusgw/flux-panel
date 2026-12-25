@@ -134,7 +134,7 @@ class ForwardPauseUnsyncedTest {
     @Test
     void offlineRetryKeepsRunningRuleUnsyncedNotError() {
         org.mockito.Mockito.doNothing().when(service).restoreActiveStatus(org.mockito.ArgumentMatchers.anyLong());
-        forward.setStatus(-1); // updateGostServices 推送失败时已标成异常
+        forward.setStatus(-1); // updateFluxNodeServices 推送失败时已标成异常
 
         R offline = R.err("节点 10 不在线");
         assertEquals(offline, service.keepActiveIfNodeOffline(forward, offline));

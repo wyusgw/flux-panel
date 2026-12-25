@@ -12,7 +12,7 @@ import javax.annotation.Resource;
 
 /**
  * <p>
- * 任务队列的「节点流量统计补记」处理器：gost 节点上报流量时，写入该节点当日累计原始流量
+ * 任务队列的「节点流量统计补记」处理器：FluxNode 节点上报流量时，写入该节点当日累计原始流量
  * （node_daily_raw_flow，仅用于仪表盘节点流量排行展示）失败时登记的任务，由此处理器负责重试补记。
  * payload 约定：{"nodeId": 1, "day": "2026-09-28", "rawBytes": 12345}
  * </p>

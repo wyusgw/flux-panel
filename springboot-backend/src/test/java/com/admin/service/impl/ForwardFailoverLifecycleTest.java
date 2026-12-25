@@ -1,6 +1,6 @@
 package com.admin.service.impl;
 
-import com.admin.common.dto.GostDto;
+import com.admin.common.dto.FluxNodeDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.TunnelResolver;
 import com.admin.entity.DeviceGroup;
@@ -56,8 +56,8 @@ class ForwardFailoverLifecycleTest {
         tunnel.setOutIp("203.0.113.1");
     }
 
-    private GostDto gost(String msg) {
-        GostDto dto = new GostDto();
+    private FluxNodeDto fluxNode(String msg) {
+        FluxNodeDto dto = new FluxNodeDto();
         dto.setMsg(msg);
         return dto;
     }
@@ -69,8 +69,8 @@ class ForwardFailoverLifecycleTest {
     @Test
     void pausedRuleIsPausedAgainOnPrimaryAndEveryBackupExit() {
         tunnel.setBackupOutNodeIds(Arrays.asList(21L, 22L));
-        doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
-        doReturn(gost("OK")).when(service).pauseRemoteOnNode(anyLong(), anyString());
+        doReturn(fluxNode("OK")).when(service).pauseOnNode(anyLong(), anyString());
+        doReturn(fluxNode("OK")).when(service).pauseRemoteOnNode(anyLong(), anyString());
 
         R result = service.pauseOnNodes(tunnel, NAME);
 
@@ -85,17 +85,17 @@ class ForwardFailoverLifecycleTest {
     @Test
     void aBackupThatCannotBePausedFailsTheRepausePushSoTheQueueRetries() {
         tunnel.setBackupOutNodeIds(Collections.singletonList(21L));
-        doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
-        doReturn(gost("OK")).when(service).pauseRemoteOnNode(20L, NAME);
-        doReturn(gost("节点不在线")).when(service).pauseRemoteOnNode(21L, NAME);
+        doReturn(fluxNode("OK")).when(service).pauseOnNode(anyLong(), anyString());
+        doReturn(fluxNode("OK")).when(service).pauseRemoteOnNode(20L, NAME);
+        doReturn(fluxNode("节点不在线")).when(service).pauseRemoteOnNode(21L, NAME);
 
         assertEquals(-1, service.pauseOnNodes(tunnel, NAME).getCode());
     }
 
     @Test
     void ruleWithoutBackupsBehavesAsBefore() {
-        doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
-        doReturn(gost("OK")).when(service).pauseRemoteOnNode(anyLong(), anyString());
+        doReturn(fluxNode("OK")).when(service).pauseOnNode(anyLong(), anyString());
+        doReturn(fluxNode("OK")).when(service).pauseRemoteOnNode(anyLong(), anyString());
 
         assertEquals(0, service.pauseOnNodes(tunnel, NAME).getCode());
 

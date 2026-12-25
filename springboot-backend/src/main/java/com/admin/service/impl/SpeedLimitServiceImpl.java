@@ -1,10 +1,10 @@
 package com.admin.service.impl;
 
-import com.admin.common.dto.GostDto;
+import com.admin.common.dto.FluxNodeDto;
 import com.admin.common.dto.SpeedLimitDto;
 import com.admin.common.dto.SpeedLimitUpdateDto;
 import com.admin.common.lang.R;
-import com.admin.common.utils.GostUtil;
+import com.admin.common.utils.FluxNodeUtil;
 import com.admin.entity.Node;
 import com.admin.entity.SpeedLimit;
 import com.admin.entity.Tunnel;
@@ -29,7 +29,7 @@ import java.util.UUID;
 /**
  * <p>
  * 限速规则服务实现类
- * 提供限速规则的增删改查功能，包括与Gost服务的集成
+ * 提供限速规则的增删改查功能，包括与FluxNode服务的集成
  * 支持限速器的创建、更新、删除和查询操作
  * </p>
  *
@@ -41,11 +41,11 @@ public class SpeedLimitServiceImpl extends ServiceImpl<SpeedLimitMapper, SpeedLi
 
     // ========== 常量定义 ==========
     
-    /** Gost操作成功响应消息 */
-    private static final String GOST_SUCCESS_MSG = "OK";
+    /** FluxNode操作成功响应消息 */
+    private static final String FLUXNODE_SUCCESS_MSG = "OK";
     
-    /** Gost未找到资源响应消息 */
-    private static final String GOST_NOT_FOUND_MSG = "not found";
+    /** FluxNode未找到资源响应消息 */
+    private static final String FLUXNODE_NOT_FOUND_MSG = "not found";
     
     /** 限速规则状态 */
     private static final int SPEED_LIMIT_ACTIVE_STATUS = 1;
@@ -103,12 +103,12 @@ public class SpeedLimitServiceImpl extends ServiceImpl<SpeedLimitMapper, SpeedLi
             return R.err(ERROR_CREATE_MSG);
         }
 
-        // 3. 调用Gost API添加限速器
-        R gostResult = addGostLimiter(speedLimit, tunnelValidation.getTunnel());
-        if (gostResult.getCode() != 0) {
-            handleGostOperationFailure(speedLimit);
+        // 3. 调用FluxNode API添加限速器
+        R fluxNodeResult = addFluxNodeLimiter(speedLimit, tunnelValidation.getTunnel());
+        if (fluxNodeResult.getCode() != 0) {
+            handleFluxNodeOperationFailure(speedLimit);
             this.removeById(speedLimit.getId());
-            return gostResult;
+            return fluxNodeResult;
         }
         
         return R.ok();
@@ -148,10 +148,10 @@ public class SpeedLimitServiceImpl extends ServiceImpl<SpeedLimitMapper, SpeedLi
         // 3. 更新限速规则数据
         updateSpeedLimitEntity(speedLimitUpdateDto, speedLimit);
 
-        // 4. 调用Gost API更新限速器
-        R gostResult = updateGostLimiter(speedLimit, tunnelValidation.getTunnel());
-        if (gostResult.getCode() != 0) {
-            return gostResult;
+        // 4. 调用FluxNode API更新限速器
+        R fluxNodeResult = updateFluxNodeLimiter(speedLimit, tunnelValidation.getTunnel());
+        if (fluxNodeResult.getCode() != 0) {
+            return fluxNodeResult;
         }
 
         // 5. 保存更新
@@ -187,8 +187,8 @@ public class SpeedLimitServiceImpl extends ServiceImpl<SpeedLimitMapper, SpeedLi
             return R.ok();
         }
 
-        // 4. 调用Gost API删除限速器
-        deleteGostLimiter(id, tunnel);
+        // 4. 调用FluxNode API删除限速器
+        deleteFluxNodeLimiter(id, tunnel);
 
         // 5. 删除限速规则
         boolean result = this.removeById(id);
@@ -274,77 +274,77 @@ public class SpeedLimitServiceImpl extends ServiceImpl<SpeedLimitMapper, SpeedLi
     }
 
     /**
-     * 添加Gost限速器
+     * 添加FluxNode限速器
      * 
      * @param speedLimit 限速规则对象
      * @param tunnel 隧道对象
      * @return 操作结果响应
      */
-    private R addGostLimiter(SpeedLimit speedLimit, Tunnel tunnel) {
+    private R addFluxNodeLimiter(SpeedLimit speedLimit, Tunnel tunnel) {
         Node node = nodeService.getNodeById(tunnel.getInNodeId());
         
-        GostDto gostResult = GostUtil.AddLimiters(
+        FluxNodeDto fluxNodeResult = FluxNodeUtil.AddLimiters(
            node.getId(),
             speedLimit.getId(), 
             speedLimit.getSpeed()
         );
         
-        return isGostOperationSuccess(gostResult) ? R.ok() : R.err(gostResult.getMsg());
+        return isFluxNodeOperationSuccess(fluxNodeResult) ? R.ok() : R.err(fluxNodeResult.getMsg());
     }
 
     /**
-     * 更新Gost限速器
+     * 更新FluxNode限速器
      * 
      * @param speedLimit 限速规则对象
      * @param tunnel 隧道对象
      * @return 操作结果响应
      */
-    private R updateGostLimiter(SpeedLimit speedLimit, Tunnel tunnel) {
+    private R updateFluxNodeLimiter(SpeedLimit speedLimit, Tunnel tunnel) {
         Node node = nodeService.getNodeById(tunnel.getInNodeId());
 
         // 尝试更新限速器
-        GostDto gostResult = GostUtil.UpdateLimiters(node.getId(), speedLimit.getId(), speedLimit.getSpeed());
+        FluxNodeDto fluxNodeResult = FluxNodeUtil.UpdateLimiters(node.getId(), speedLimit.getId(), speedLimit.getSpeed());
         
         // 如果限速器不存在，则创建新的
-        if (gostResult.getMsg().contains(GOST_NOT_FOUND_MSG)) {
-            gostResult = GostUtil.AddLimiters(node.getId(), speedLimit.getId(), speedLimit.getSpeed());
+        if (fluxNodeResult.getMsg().contains(FLUXNODE_NOT_FOUND_MSG)) {
+            fluxNodeResult = FluxNodeUtil.AddLimiters(node.getId(), speedLimit.getId(), speedLimit.getSpeed());
         }
         
-        return isGostOperationSuccess(gostResult) ? R.ok() : R.err(gostResult.getMsg());
+        return isFluxNodeOperationSuccess(fluxNodeResult) ? R.ok() : R.err(fluxNodeResult.getMsg());
     }
 
     /**
-     * 删除Gost限速器
+     * 删除FluxNode限速器
      * 
      * @param speedLimitId 限速规则ID
      * @param tunnel 隧道对象
      * @return 操作结果响应
      */
-    private R deleteGostLimiter(Long speedLimitId, Tunnel tunnel) {
+    private R deleteFluxNodeLimiter(Long speedLimitId, Tunnel tunnel) {
         Node node = nodeService.getNodeById(tunnel.getInNodeId());
-        GostDto gostResult = GostUtil.DeleteLimiters(node.getId(), speedLimitId);
+        FluxNodeDto fluxNodeResult = FluxNodeUtil.DeleteLimiters(node.getId(), speedLimitId);
         
-        return isGostOperationSuccess(gostResult) ? R.ok() : R.err(gostResult.getMsg());
+        return isFluxNodeOperationSuccess(fluxNodeResult) ? R.ok() : R.err(fluxNodeResult.getMsg());
     }
 
     /**
-     * 处理Gost操作失败的情况
+     * 处理FluxNode操作失败的情况
      * 
      * @param speedLimit 限速规则对象
      */
-    private void handleGostOperationFailure(SpeedLimit speedLimit) {
+    private void handleFluxNodeOperationFailure(SpeedLimit speedLimit) {
         speedLimit.setStatus(SPEED_LIMIT_INACTIVE_STATUS);
         speedLimitService.updateById(speedLimit);
     }
 
     /**
-     * 检查Gost操作是否成功
+     * 检查FluxNode操作是否成功
      * 
-     * @param gostResult Gost操作结果
+     * @param fluxNodeResult FluxNode操作结果
      * @return 是否成功
      */
-    private boolean isGostOperationSuccess(GostDto gostResult) {
-        return Objects.equals(gostResult.getMsg(), GOST_SUCCESS_MSG);
+    private boolean isFluxNodeOperationSuccess(FluxNodeDto fluxNodeResult) {
+        return Objects.equals(fluxNodeResult.getMsg(), FLUXNODE_SUCCESS_MSG);
     }
 
     // ========== 内部数据类 ==========

@@ -53,7 +53,7 @@ class ExitFailoverTest {
 
     @Test
     void singleExitChainIsUnchangedFromBefore() {
-        JSONObject chain = GostUtil.buildChain("7_1_-1", Collections.singletonList("1.1.1.1:2000"), "tls", null);
+        JSONObject chain = FluxNodeUtil.buildChain("7_1_-1", Collections.singletonList("1.1.1.1:2000"), "tls", null);
         assertEquals("7_1_-1_chains", chain.getString("name"));
         JSONObject hop = chain.getJSONArray("hops").getJSONObject(0);
         assertFalse(hop.containsKey("selector"));
@@ -67,7 +67,7 @@ class ExitFailoverTest {
 
     @Test
     void backupExitsAreFifoWithNumericFailTimeout() {
-        JSONObject chain = GostUtil.buildChain("7_1_-1", Arrays.asList("1.1.1.1:2000", "2.2.2.2:2000", "[::1]:2000"), "tls", "eth0");
+        JSONObject chain = FluxNodeUtil.buildChain("7_1_-1", Arrays.asList("1.1.1.1:2000", "2.2.2.2:2000", "[::1]:2000"), "tls", "eth0");
         JSONObject hop = chain.getJSONArray("hops").getJSONObject(0);
         JSONArray nodes = hop.getJSONArray("nodes");
         assertEquals(3, nodes.size());
@@ -89,15 +89,15 @@ class ExitFailoverTest {
 
     @Test
     void tunnelHandlerRetriesOncePerBackupExit() {
-        JSONObject none = GostUtil.createHandler("tcp", "7_1_-1", 2, null, 0);
+        JSONObject none = FluxNodeUtil.createHandler("tcp", "7_1_-1", 2, null, 0);
         assertEquals("7_1_-1_chains", none.getString("chain"));
         assertFalse(none.containsKey("retries"));
 
-        JSONObject two = GostUtil.createHandler("tcp", "7_1_-1", 2, null, 2);
+        JSONObject two = FluxNodeUtil.createHandler("tcp", "7_1_-1", 2, null, 2);
         assertEquals(2, two.getIntValue("retries"));
 
         // 端口转发（不经过出口）不加 retries
-        JSONObject direct = GostUtil.createHandler("tcp", "7_1_-1", 1, null, 2);
+        JSONObject direct = FluxNodeUtil.createHandler("tcp", "7_1_-1", 1, null, 2);
         assertFalse(direct.containsKey("chain"));
         assertFalse(direct.containsKey("retries"));
     }
@@ -105,12 +105,12 @@ class ExitFailoverTest {
     @Test
     void tcpOnlyProxyModesDoNotSendHeadersOnUdp() {
         for (int version : List.of(1, 2)) {
-            JSONObject tcp = GostUtil.createHandler("tcp", "rule", 1, version, 0);
+            JSONObject tcp = FluxNodeUtil.createHandler("tcp", "rule", 1, version, 0);
             assertEquals(version, tcp.getJSONObject("metadata").getIntValue("proxyProtocol"));
-            assertFalse(GostUtil.createHandler("udp", "rule", 1, version, 0).containsKey("metadata"));
+            assertFalse(FluxNodeUtil.createHandler("udp", "rule", 1, version, 0).containsKey("metadata"));
         }
         for (String protocol : List.of("tcp", "udp")) {
-            JSONObject handler = GostUtil.createHandler(protocol, "rule", 1, 3, 0);
+            JSONObject handler = FluxNodeUtil.createHandler(protocol, "rule", 1, 3, 0);
             assertEquals(2, handler.getJSONObject("metadata").getIntValue("proxyProtocol"));
         }
     }

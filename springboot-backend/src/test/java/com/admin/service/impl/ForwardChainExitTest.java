@@ -1,7 +1,7 @@
 package com.admin.service.impl;
 
 import com.admin.common.dto.ChainExitHop;
-import com.admin.common.dto.GostDto;
+import com.admin.common.dto.FluxNodeDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.ChainExit;
 import com.admin.entity.Forward;
@@ -66,8 +66,8 @@ class ForwardChainExitTest {
         tunnel.setProtocol("tls");
     }
 
-    private GostDto gost(String msg) {
-        GostDto dto = new GostDto();
+    private FluxNodeDto fluxNode(String msg) {
+        FluxNodeDto dto = new FluxNodeDto();
         dto.setMsg(msg);
         return dto;
     }
@@ -82,8 +82,8 @@ class ForwardChainExitTest {
 
     @Test
     void hopsArePushedFromTheLastToTheFirstWithEachChainBeforeItsService() {
-        doReturn(gost("OK")).when(service).pushHopChain(anyLong(), any(), anyBoolean());
-        doReturn(gost("OK")).when(service).pushHopService(anyLong(), any(), anyBoolean());
+        doReturn(fluxNode("OK")).when(service).pushHopChain(anyLong(), any(), anyBoolean());
+        doReturn(fluxNode("OK")).when(service).pushHopService(anyLong(), any(), anyBoolean());
 
         assertEquals(0, service.pushChainHops(NAME, forward, tunnel, false).getCode());
 
@@ -112,8 +112,8 @@ class ForwardChainExitTest {
 
     @Test
     void aHopThatFailsStopsThePushAndKeepsTheNodeMessageForTheOfflineCheck() {
-        doReturn(gost("OK")).when(service).pushHopService(eq(23L), any(), anyBoolean());
-        doReturn(gost("节点不在线")).when(service).pushHopChain(eq(22L), any(), anyBoolean());
+        doReturn(fluxNode("OK")).when(service).pushHopService(eq(23L), any(), anyBoolean());
+        doReturn(fluxNode("节点不在线")).when(service).pushHopChain(eq(22L), any(), anyBoolean());
 
         R result = service.pushChainHops(NAME, forward, tunnel, true);
 
@@ -127,8 +127,8 @@ class ForwardChainExitTest {
     @Test
     void aDeletedHopNodeIsReportedInsteadOfPushingAnEmptyAddress() {
         tunnel.getChainHops().get(1).setIp(null);
-        doReturn(gost("OK")).when(service).pushHopService(anyLong(), any(), anyBoolean());
-        doReturn(gost("OK")).when(service).pushHopChain(anyLong(), any(), anyBoolean());
+        doReturn(fluxNode("OK")).when(service).pushHopService(anyLong(), any(), anyBoolean());
+        doReturn(fluxNode("OK")).when(service).pushHopChain(anyLong(), any(), anyBoolean());
 
         R result = service.pushChainHops(NAME, forward, tunnel, false);
 
@@ -138,8 +138,8 @@ class ForwardChainExitTest {
 
     @Test
     void pausedChainRuleIsPausedAgainOnEveryHop() {
-        doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
-        doReturn(gost("OK")).when(service).pauseRemoteOnNode(anyLong(), anyString());
+        doReturn(fluxNode("OK")).when(service).pauseOnNode(anyLong(), anyString());
+        doReturn(fluxNode("OK")).when(service).pauseRemoteOnNode(anyLong(), anyString());
 
         assertEquals(0, service.pauseOnNodes(tunnel, NAME).getCode());
 

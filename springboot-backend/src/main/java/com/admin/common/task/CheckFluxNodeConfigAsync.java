@@ -3,7 +3,7 @@ package com.admin.common.task;
 import com.admin.common.dto.*;
 import com.admin.common.lang.R;
 import com.admin.common.utils.ChainExit;
-import com.admin.common.utils.GostUtil;
+import com.admin.common.utils.FluxNodeUtil;
 import com.admin.entity.*;
 import com.admin.service.*;
 import com.alibaba.fastjson.JSONObject;
@@ -20,7 +20,7 @@ import java.util.Objects;
 
 @Slf4j
 @Service
-public class CheckGostConfigAsync {
+public class CheckFluxNodeConfigAsync {
 
     @Resource
     private NodeService nodeService;
@@ -40,28 +40,28 @@ public class CheckGostConfigAsync {
 
 
     /**
-     * 清理孤立的Gost配置项
+     * 清理孤立的FluxNode配置项
      */
     @Async
-    public void cleanNodeConfigs(String node_id, GostConfigDto gostConfig) {
-        System.out.println(JSONObject.toJSONString(gostConfig));
+    public void cleanNodeConfigs(String node_id, FluxNodeConfigDto fluxNodeConfig) {
+        System.out.println(JSONObject.toJSONString(fluxNodeConfig));
         Node node = nodeService.getById(node_id);
         if (node != null) {
-            cleanOrphanedServices(gostConfig, node);
-            cleanOrphanedChains(gostConfig, node);
-            cleanOrphanedLimiters(gostConfig, node);
+            cleanOrphanedServices(fluxNodeConfig, node);
+            cleanOrphanedChains(fluxNodeConfig, node);
+            cleanOrphanedLimiters(fluxNodeConfig, node);
         }
     }
 
     /**
      * 清理孤立的服务
      */
-    private void cleanOrphanedServices(GostConfigDto gostConfig, Node node) {
-        if (gostConfig.getServices() == null) {
+    private void cleanOrphanedServices(FluxNodeConfigDto fluxNodeConfig, Node node) {
+        if (fluxNodeConfig.getServices() == null) {
             return;
         }
 
-        for (ConfigItem service : gostConfig.getServices()) {
+        for (ConfigItem service : fluxNodeConfig.getServices()) {
             safeExecute(() -> {
 
                 if (!Objects.equals(service.getName(), "web_api")){
@@ -76,8 +76,8 @@ public class CheckGostConfigAsync {
                             Forward forward = forwardService.getById(forwardId);
                             if (forward == null) {
                                 log.info("删除孤立的服务: {} (节点: {})", service.getName(), node.getId());
-                                GostDto gostDto = GostUtil.DeleteNamedService(node.getId(), service.getName());
-                                System.out.println(gostDto);
+                                FluxNodeDto fluxNodeDto = FluxNodeUtil.DeleteNamedService(node.getId(), service.getName());
+                                System.out.println(fluxNodeDto);
                             }
                         }
 
@@ -96,7 +96,7 @@ public class CheckGostConfigAsync {
                         String base = serviceIds[0] + "_" + serviceIds[1] + "_" + serviceIds[2] + "_" + serviceIds[3];
                         if (hopIndex != null && !isDeployedChainHop(serviceIds[0], hopIndex, node.getId(), false)) {
                             log.info("删除孤立的链式出口中继服务: {} (节点: {})", service.getName(), node.getId());
-                            GostUtil.DeleteRemoteService(node.getId(), base);
+                            FluxNodeUtil.DeleteRemoteService(node.getId(), base);
                         }
                     }
                 }
@@ -110,13 +110,13 @@ public class CheckGostConfigAsync {
     /**
      * 清理孤立的链
      */
-    private void cleanOrphanedChains(GostConfigDto gostConfig, Node node) {
-        if (gostConfig.getChains() == null) {
+    private void cleanOrphanedChains(FluxNodeConfigDto fluxNodeConfig, Node node) {
+        if (fluxNodeConfig.getChains() == null) {
             return;
         }
         
 
-        for (ConfigItem chain : gostConfig.getChains()) {
+        for (ConfigItem chain : fluxNodeConfig.getChains()) {
             safeExecute(() -> {
                 String[] serviceIds = parseServiceName(chain.getName());
                 if (serviceIds.length == 4) {
@@ -129,7 +129,7 @@ public class CheckGostConfigAsync {
                         Forward forward = forwardService.getById(forwardId);
                         if (forward == null) {
                             log.info("删除孤立的链: {} (节点: {})", chain.getName(), node.getId());
-                            GostUtil.DeleteChains(node.getId(), forwardId+"_"+userId+"_"+userTunnelId);
+                            FluxNodeUtil.DeleteChains(node.getId(), forwardId+"_"+userId+"_"+userTunnelId);
                         }
                     }
                 } else if (serviceIds.length == 5 && Objects.equals(serviceIds[4], "chains")) {
@@ -138,7 +138,7 @@ public class CheckGostConfigAsync {
                     String base = serviceIds[0] + "_" + serviceIds[1] + "_" + serviceIds[2] + "_" + serviceIds[3];
                     if (hopIndex != null && !isDeployedChainHop(serviceIds[0], hopIndex, node.getId(), true)) {
                         log.info("删除孤立的链式出口链: {} (节点: {})", chain.getName(), node.getId());
-                        GostUtil.DeleteChains(node.getId(), base);
+                        FluxNodeUtil.DeleteChains(node.getId(), base);
                     }
                 }
             }, "清理链 " + chain.getName());
@@ -148,13 +148,13 @@ public class CheckGostConfigAsync {
     /**
      * 清理孤立的限流器
      */
-    private void cleanOrphanedLimiters(GostConfigDto gostConfig, Node node) {
-        if (gostConfig.getLimiters() == null) {
+    private void cleanOrphanedLimiters(FluxNodeConfigDto fluxNodeConfig, Node node) {
+        if (fluxNodeConfig.getLimiters() == null) {
             return;
         }
         
 
-        for (ConfigItem limiter : gostConfig.getLimiters()) {
+        for (ConfigItem limiter : fluxNodeConfig.getLimiters()) {
             safeExecute(() -> {
                 String name = limiter.getName();
                 if (name == null) {
@@ -170,7 +170,7 @@ public class CheckGostConfigAsync {
                 }
                 if (orphaned) {
                     log.info("删除孤立的限流器: {} (节点: {})", name, node.getId());
-                    GostUtil.DeleteLimiters(node.getId(), name);
+                    FluxNodeUtil.DeleteLimiters(node.getId(), name);
                 }
             }, "清理限流器 " + limiter.getName());
         }
@@ -179,7 +179,7 @@ public class CheckGostConfigAsync {
     /**
      * 同步限流器
      */
-    private void syncLimiters(GostConfigDto gostConfig, Node node) {
+    private void syncLimiters(FluxNodeConfigDto fluxNodeConfig, Node node) {
         List<Tunnel> tunnelList = tunnelService.list(new QueryWrapper<Tunnel>().eq("in_node_id", node.getId()));
         if (tunnelList == null || tunnelList.isEmpty()) return;
         safeExecute(() -> {
@@ -190,7 +190,7 @@ public class CheckGostConfigAsync {
             String ids = tunnelIds.deleteCharAt(tunnelIds.length() - 1).toString();
             List<SpeedLimit> speedLimits = speedLimitService.list(new QueryWrapper<SpeedLimit>().in("tunnel_id", ids));
             if (speedLimits != null && !speedLimits.isEmpty()) {
-                List<ConfigItem> limiters = gostConfig.getLimiters();
+                List<ConfigItem> limiters = fluxNodeConfig.getLimiters();
                 List<Long> limiters_ids = new ArrayList<>();
                 List<Long>  speedLimits_ids = new ArrayList<>();
                 if (limiters != null){

@@ -87,7 +87,7 @@ public final class ChainExit {
         return "";
     }
 
-    /** 一跳上的中继服务：参数与 {@link GostUtil#AddRemoteService} 一一对应 */
+    /** 一跳上的中继服务：参数与 {@link FluxNodeUtil#AddRemoteService} 一一对应 */
     public static final class HopService {
         public final String base;
         public final Integer port;
@@ -111,7 +111,7 @@ public final class ChainExit {
         }
     }
 
-    /** 一跳上通往下一跳的链：参数与 {@link GostUtil#AddChains} 一一对应 */
+    /** 一跳上通往下一跳的链：参数与 {@link FluxNodeUtil#AddChains} 一一对应 */
     public static final class HopChain {
         public final String base;
         public final String nextAddress;
@@ -151,12 +151,12 @@ public final class ChainExit {
 
     /** 下发给节点的中继服务配置（与 AddRemoteService 发出的一致） */
     static JSONObject buildHopService(HopService spec) {
-        return GostUtil.buildRemoteService(spec.base, spec.port, spec.remoteAddr, spec.protocol, spec.strategy, spec.weights, spec.interfaceName, spec.chain);
+        return FluxNodeUtil.buildRemoteService(spec.base, spec.port, spec.remoteAddr, spec.protocol, spec.strategy, spec.weights, spec.interfaceName, spec.chain);
     }
 
     /** 下发给节点的链配置（与 AddChains 发出的一致） */
     static JSONObject buildHopChain(HopChain spec) {
-        return GostUtil.buildChain(spec.base, Collections.singletonList(spec.nextAddress), spec.protocol, null);
+        return FluxNodeUtil.buildChain(spec.base, Collections.singletonList(spec.nextAddress), spec.protocol, null);
     }
 
     /** 记录实际部署的路径（节点、设备组、端口、协议），没有跳时返回 null */

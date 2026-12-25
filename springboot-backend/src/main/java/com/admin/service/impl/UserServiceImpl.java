@@ -50,7 +50,7 @@ import java.util.function.BooleanSupplier;
  * <p>
  * 用户服务实现类
  * 提供用户的增删改查功能，包括用户登录、创建、更新、删除和套餐信息查询
- * 支持用户关联数据的级联删除，包括转发和Gost服务的清理
+ * 支持用户关联数据的级联删除，包括转发和FluxNode服务的清理
  * </p>
  *
  * @author QAQ

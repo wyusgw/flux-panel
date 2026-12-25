@@ -40,7 +40,7 @@ class DemoDataMaskerTest {
         assertEquals("用户5", mask("{\"userId\":5,\"userName\":\"bob\"}").get("userName").asText());
         assertEquals("***", mask("{\"code\":\"INVITE1\"}").get("code").asText());
         assertEquals("***", mask("{\"tradeNo\":\"T1\",\"redeemCode\":\"R\"}").get("tradeNo").asText());
-        assertEquals("***", mask("{\"payload\":\"{gost config}\"}").get("payload").asText());
+        assertEquals("***", mask("{\"payload\":\"{FluxNode config}\"}").get("payload").asText());
     }
 
     @Test

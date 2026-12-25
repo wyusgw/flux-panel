@@ -95,7 +95,7 @@ public interface ForwardService extends IService<Forward> {
 
     /**
      * 强制删除端口转发
-     * 跳过GOST节点验证，直接删除数据库记录
+     * 跳过FLUXNODE节点验证，直接删除数据库记录
      * @param id 转发ID
      * @return 结果
      */
@@ -163,12 +163,12 @@ public interface ForwardService extends IService<Forward> {
     void refreshLimitsAfterCommit(java.util.Collection<Integer> userIds);
 
     /**
-     * 重新推送一条转发规则的 gost 配置（用于节点离线补推队列的重试）。
+     * 重新推送一条转发规则的 FluxNode 配置（用于节点离线补推队列的重试）。
      * 与 {@link #updateForwardA} 不同的是这里会返回推送结果，供队列判断是否重试成功。
      * @param forwardId 转发ID
      * @return 结果（code=0 表示推送成功）
      */
-    com.admin.common.dto.GostDto pauseStrayReportedService(Long nodeId, String serviceName);
+    com.admin.common.dto.FluxNodeDto pauseStrayReportedService(Long nodeId, String serviceName);
 
     boolean hasPendingDeploymentEntry(Long forwardId, Long entryNodeId);
 

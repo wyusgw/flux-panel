@@ -1,6 +1,6 @@
 package com.admin.common.utils;
 
-import com.admin.common.dto.GostDto;
+import com.admin.common.dto.FluxNodeDto;
 import com.admin.common.dto.TcpPingDiagnosisResult;
 import com.admin.entity.Node;
 import com.admin.entity.ViteConfig;
@@ -196,7 +196,7 @@ public class TcpPingDiagnosisUtil {
             // 发送TCP ping命令到节点；等待超时要盖过节点侧最坏情况耗时，否则目标真的不可达时，
             // 会在节点侧还没跑完全部尝试时就被这里提前判定为"请求超时"，掩盖掉本该拿到的
             // "全部尝试都失败"这个真实诊断结果
-            GostDto gostResult = WebSocketServer.send_msg(node.getId(), tcpPingData, "TcpPing", waitTimeoutSeconds(pingCount));
+            FluxNodeDto fluxNodeResult = WebSocketServer.send_msg(node.getId(), tcpPingData, "TcpPing", waitTimeoutSeconds(pingCount));
 
             TcpPingDiagnosisResult result = new TcpPingDiagnosisResult();
             result.setNodeId(node.getId());
@@ -209,14 +209,14 @@ public class TcpPingDiagnosisUtil {
             result.setTimestamp(System.currentTimeMillis());
             result.setAverageTime(-1.0);
             result.setPacketLoss(100.0);
-            String reply = gostResult == null ? null : gostResult.getMsg();
+            String reply = fluxNodeResult == null ? null : fluxNodeResult.getMsg();
             if (!"OK".equals(reply)) {
                 result.setDispatchFailed(isDispatchFailure(reply));
                 result.setMessage(Objects.toString(reply, "节点无响应"));
                 return result;
             }
 
-            if (!(gostResult.getData() instanceof JSONObject data) || !(data.get("success") instanceof Boolean success)) {
+            if (!(fluxNodeResult.getData() instanceof JSONObject data) || !(data.get("success") instanceof Boolean success)) {
                 result.setMessage("节点未返回有效的 TCP 诊断结果");
                 return result;
             }

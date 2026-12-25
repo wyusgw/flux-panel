@@ -1,6 +1,6 @@
 package com.admin.service.impl;
 
-import com.admin.common.dto.GostDto;
+import com.admin.common.dto.FluxNodeDto;
 import com.admin.common.dto.LookingGlassRequestDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.ForwardTargetPolicy;
@@ -98,14 +98,14 @@ public class LookingGlassServiceImpl implements LookingGlassService {
             }
         }
 
-        GostDto gostResult;
+        FluxNodeDto fluxNodeResult;
         if ("ping".equals(type)) {
             JSONObject data = new JSONObject();
             data.put("ip", target.host());
             data.put("port", target.port());
             data.put("count", 10);
             data.put("timeout", 2000);
-            gostResult = WebSocketServer.send_msg(node.getId(), data, "TcpPing", TCP_PING_WAIT_SECONDS);
+            fluxNodeResult = WebSocketServer.send_msg(node.getId(), data, "TcpPing", TCP_PING_WAIT_SECONDS);
         } else {
             JSONObject data = new JSONObject();
             data.put("host", target.host());
@@ -113,28 +113,28 @@ public class LookingGlassServiceImpl implements LookingGlassService {
             switch (type) {
                 case "traceroute":
                     data.put("maxHops", 20);
-                    gostResult = WebSocketServer.send_msg(node.getId(), data, "Traceroute", LONG_DIAGNOSIS_WAIT_SECONDS);
+                    fluxNodeResult = WebSocketServer.send_msg(node.getId(), data, "Traceroute", LONG_DIAGNOSIS_WAIT_SECONDS);
                     break;
                 case "mtr":
                     data.put("maxHops", 20);
-                    gostResult = WebSocketServer.send_msg(node.getId(), data, "Mtr", LONG_DIAGNOSIS_WAIT_SECONDS);
+                    fluxNodeResult = WebSocketServer.send_msg(node.getId(), data, "Mtr", LONG_DIAGNOSIS_WAIT_SECONDS);
                     break;
                 case "dns":
-                    gostResult = WebSocketServer.send_msg(node.getId(), data, "DnsQuery", DNS_QUERY_WAIT_SECONDS);
+                    fluxNodeResult = WebSocketServer.send_msg(node.getId(), data, "DnsQuery", DNS_QUERY_WAIT_SECONDS);
                     break;
                 default:
-                    gostResult = WebSocketServer.send_msg(node.getId(), data, "IcmpPing", ICMP_PING_WAIT_SECONDS);
+                    fluxNodeResult = WebSocketServer.send_msg(node.getId(), data, "IcmpPing", ICMP_PING_WAIT_SECONDS);
                     break;
             }
         }
 
         boolean hideIp = !isAdmin && isHideIpEnabled();
-        if (gostResult == null || !"OK".equals(gostResult.getMsg())) {
-            String msg = gostResult != null ? gostResult.getMsg() : "节点无响应";
+        if (fluxNodeResult == null || !"OK".equals(fluxNodeResult.getMsg())) {
+            String msg = fluxNodeResult != null ? fluxNodeResult.getMsg() : "节点无响应";
             return R.err(hideIp && msg != null ? maskIpAddresses(msg) : msg);
         }
 
-        Object resultData = gostResult.getData();
+        Object resultData = fluxNodeResult.getData();
         if (hideIp && resultData instanceof JSONObject) {
             maskIpAddressesInPlace((JSONObject) resultData, type);
         }

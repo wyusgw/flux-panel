@@ -1,6 +1,6 @@
 package com.admin.service.impl;
 
-import com.admin.common.dto.GostDto;
+import com.admin.common.dto.FluxNodeDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.TunnelResolver;
 import com.admin.entity.Forward;
@@ -79,8 +79,8 @@ class ForwardEditKeepsStateTest {
         return forward;
     }
 
-    private GostDto gost(String msg) {
-        GostDto dto = new GostDto();
+    private FluxNodeDto fluxNode(String msg) {
+        FluxNodeDto dto = new FluxNodeDto();
         dto.setMsg(msg);
         return dto;
     }
@@ -108,7 +108,7 @@ class ForwardEditKeepsStateTest {
 
     @Test
     void pausedRuleIsSavedPausedAndPausedAgainOnTheNode() {
-        doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
+        doReturn(fluxNode("OK")).when(service).pauseOnNode(anyLong(), anyString());
 
         R result = service.saveUpdatedForward(updated, exist(0), tunnel, false, NAME, R.ok());
 
@@ -121,7 +121,7 @@ class ForwardEditKeepsStateTest {
 
     @Test
     void pauseFailureSavesTheEditAndQueuesARetry() {
-        doReturn(gost("节点不在线")).when(service).pauseOnNode(anyLong(), anyString());
+        doReturn(fluxNode("节点不在线")).when(service).pauseOnNode(anyLong(), anyString());
         assertEquals(0, service.registerPausedEditRecovery(exist(0), Set.of(10L)).getCode());
 
         R result = service.saveUpdatedForward(updated, exist(0), tunnel, false, NAME, R.ok());
@@ -209,7 +209,7 @@ class ForwardEditKeepsStateTest {
         ReflectionTestUtils.setField(service, "tunnelResolver", resolver);
         doReturn(true).when(service).isDeploymentNodeOnline(anyLong());
         doReturn(R.ok()).when(service).replaceForwardDeployment(previous, tunnel, updated, tunnel, null, null, null);
-        doReturn(gost("节点不在线")).when(service).pauseOnNode(anyLong(), anyString());
+        doReturn(fluxNode("节点不在线")).when(service).pauseOnNode(anyLong(), anyString());
 
         R result = ReflectionTestUtils.invokeMethod(service, "switchForwardDeployment",
                 previous, updated, tunnel, null, null, null, NAME);

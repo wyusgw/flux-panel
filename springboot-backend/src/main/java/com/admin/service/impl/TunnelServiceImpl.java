@@ -4,7 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import com.admin.common.dto.*;
 
 import com.admin.common.lang.R;
-import com.admin.common.utils.GostUtil;
+import com.admin.common.utils.FluxNodeUtil;
 import com.admin.common.utils.JwtUtil;
 import com.admin.common.utils.TcpPingDiagnosisUtil;
 import com.admin.common.utils.WebSocketServer;
@@ -133,8 +133,8 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
         // 4. 构建隧道实体
         Tunnel tunnel = buildTunnelEntity(tunnelDto, inNode);
         try {
-            tunnel.setTcpListenAddr(GostUtil.normalizeListenHost(StringUtils.defaultIfBlank(tunnelDto.getTcpListenAddr(), "0.0.0.0")));
-            tunnel.setUdpListenAddr(GostUtil.normalizeListenHost(StringUtils.defaultIfBlank(tunnelDto.getUdpListenAddr(), "0.0.0.0")));
+            tunnel.setTcpListenAddr(FluxNodeUtil.normalizeListenHost(StringUtils.defaultIfBlank(tunnelDto.getTcpListenAddr(), "0.0.0.0")));
+            tunnel.setUdpListenAddr(FluxNodeUtil.normalizeListenHost(StringUtils.defaultIfBlank(tunnelDto.getUdpListenAddr(), "0.0.0.0")));
         } catch (IllegalArgumentException e) {
             return R.err(e.getMessage());
         }
@@ -209,8 +209,8 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
         String tcpListenAddr;
         String udpListenAddr;
         try {
-            tcpListenAddr = GostUtil.normalizeListenHost(tunnelUpdateDto.getTcpListenAddr());
-            udpListenAddr = GostUtil.normalizeListenHost(tunnelUpdateDto.getUdpListenAddr());
+            tcpListenAddr = FluxNodeUtil.normalizeListenHost(tunnelUpdateDto.getTcpListenAddr());
+            udpListenAddr = FluxNodeUtil.normalizeListenHost(tunnelUpdateDto.getUdpListenAddr());
         } catch (IllegalArgumentException e) {
             return R.err(e.getMessage());
         }

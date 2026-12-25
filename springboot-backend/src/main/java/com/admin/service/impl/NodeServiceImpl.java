@@ -2,7 +2,7 @@ package com.admin.service.impl;
 
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.StrUtil;
-import com.admin.common.dto.GostDto;
+import com.admin.common.dto.FluxNodeDto;
 import com.admin.common.dto.NodeDto;
 import com.admin.common.dto.NodeUpdateDto;
 import com.admin.common.lang.R;
@@ -386,7 +386,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
             }
             String command = proxyChanged && protocolChanged ? "SetNodeSettings"
                     : proxyChanged ? "SetProxy" : "SetProtocol";
-            GostDto result = WebSocketServer.send_msg(nodeId, request, command, proxyChanged ? 15 : 10);
+            FluxNodeDto result = WebSocketServer.send_msg(nodeId, request, command, proxyChanged ? 15 : 10);
             if (!"OK".equals(result.getMsg())) {
                 TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
                 return R.err(result.getMsg());

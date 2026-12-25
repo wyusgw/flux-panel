@@ -112,7 +112,7 @@ class ForwardTargetPolicyTest {
 
     @Test
     void optionLikeHostsAreRejected() {
-        assertNotNull(check("-Fgost.json", true));
+        assertNotNull(check("-Ffluxnode.json", true));
         assertNotNull(check("--report:80", true));
     }
 

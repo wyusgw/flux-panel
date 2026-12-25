@@ -2,7 +2,7 @@ package com.admin.service.impl;
 
 import com.admin.common.dto.TunnelDto;
 import com.admin.common.dto.TunnelUpdateDto;
-import com.admin.common.utils.GostUtil;
+import com.admin.common.utils.FluxNodeUtil;
 import com.admin.common.lang.R;
 import com.admin.entity.Forward;
 import java.util.function.Supplier;
@@ -169,12 +169,12 @@ class OfflineTunnelCreationTest {
 
     @Test
     void existingUnbracketedIpv6IsNormalizedWhenPushedToEitherListener() {
-        assertEquals("0.0.0.0", GostUtil.normalizeListenHost("[0.0.0.0]"));
+        assertEquals("0.0.0.0", FluxNodeUtil.normalizeListenHost("[0.0.0.0]"));
         Tunnel tunnel = new Tunnel();
         tunnel.setTcpListenAddr("::");
         tunnel.setUdpListenAddr("fe80::1%eth0");
         for (String protocol : List.of("tcp", "udp")) {
-            JSONObject service = ReflectionTestUtils.invokeMethod(GostUtil.class, "createServiceConfig",
+            JSONObject service = ReflectionTestUtils.invokeMethod(FluxNodeUtil.class, "createServiceConfig",
                     "test", 8000, null, "192.0.2.3:9000", protocol, 1, tunnel, null, null, null, null, null, null);
             assertEquals("tcp".equals(protocol) ? "[::]:8000" : "[fe80::1%eth0]:8000", service.getString("addr"));
         }

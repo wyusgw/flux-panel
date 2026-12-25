@@ -1,6 +1,6 @@
 package com.admin.service.impl.task;
 
-import com.admin.common.dto.GostDto;
+import com.admin.common.dto.FluxNodeDto;
 import com.admin.common.dto.NodeSettingsSnapshot;
 import com.admin.common.lang.R;
 import com.admin.common.utils.WebSocketServer;
@@ -105,7 +105,7 @@ public class NodeSettingsSyncTaskHandler implements TaskHandler {
         JSONObject protocol = desired.commandPayload();
         protocol.remove("revision");
         protocol.remove("proxy");
-        GostDto reply = WebSocketServer.send_msg(nodeId, protocol, "SetProtocol", 10);
+        FluxNodeDto reply = WebSocketServer.send_msg(nodeId, protocol, "SetProtocol", 10);
         if ("OK".equals(reply.getMsg()) && payload.getBooleanValue("restoreLegacyProxy")) {
             JSONObject proxy = new JSONObject();
             proxy.put("proxy", desired.proxy());

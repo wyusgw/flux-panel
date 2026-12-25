@@ -1,7 +1,7 @@
 package com.admin.common.utils;
 
 
-import com.admin.common.dto.GostDto;
+import com.admin.common.dto.FluxNodeDto;
 import com.admin.common.dto.NodeSettingsSnapshot;
 import com.admin.common.lang.R;
 import com.admin.entity.DeviceGroup;
@@ -129,7 +129,7 @@ public class WebSocketServer extends TextWebSocketHandler {
     private static final ConcurrentHashMap<String, Object> sessionLocks = new ConcurrentHashMap<>();
     
     // 存储等待响应的请求，key为requestId，value为CompletableFuture
-    private static final ConcurrentHashMap<String, CompletableFuture<GostDto>> pendingRequests = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, CompletableFuture<FluxNodeDto>> pendingRequests = new ConcurrentHashMap<>();
     
     // 缓存加密器实例，避免重复创建
     private static final ConcurrentHashMap<String, AESCrypto> cryptoCache = new ConcurrentHashMap<>();
@@ -221,11 +221,11 @@ public class WebSocketServer extends TextWebSocketHandler {
     }
 
     private void completeNodeCommand(String requestId, JSONObject response) {
-        CompletableFuture<GostDto> future = pendingRequests.remove(requestId);
+        CompletableFuture<FluxNodeDto> future = pendingRequests.remove(requestId);
         if (future == null) {
             return;
         }
-        GostDto result = new GostDto();
+        FluxNodeDto result = new FluxNodeDto();
         String message = response.getString("message");
         Object data = response.get("data");
         if (data instanceof JSONObject) {
@@ -473,7 +473,7 @@ public class WebSocketServer extends TextWebSocketHandler {
         if (session != null && session.isOpen() && settings.equals(session.getAttributes().get("nodeSettings"))) {
             return R.ok();
         }
-        GostDto result = send_msg(nodeId, settings.commandPayload(), "SetNodeSettings", 15);
+        FluxNodeDto result = send_msg(nodeId, settings.commandPayload(), "SetNodeSettings", 15);
         return "OK".equals(result.getMsg()) ? R.ok() : R.err(Objects.toString(result.getMsg(), "节点未返回设置同步结果"));
     }
 
@@ -1000,26 +1000,26 @@ public class WebSocketServer extends TextWebSocketHandler {
         }
     }
 
-    public static GostDto send_msg(Long node_id, Object msg, String type) {
+    public static FluxNodeDto send_msg(Long node_id, Object msg, String type) {
         return send_msg(node_id, msg, type, 10);
     }
 
     /**
      * @param timeoutSeconds 等待节点响应的最长时间；耗时较长的诊断命令（如 Traceroute）需要比默认 10 秒更长的窗口
      */
-    public static GostDto send_msg(Long node_id, Object msg, String type, int timeoutSeconds) {
+    public static FluxNodeDto send_msg(Long node_id, Object msg, String type, int timeoutSeconds) {
         WebSocketSession nodeSession = nodeSessions.get(node_id);
 
         if (nodeSession == null) {
             log.info("发送消息失败：节点 {} 不在线或会话不存在", node_id);
-            GostDto result = new GostDto();
+            FluxNodeDto result = new FluxNodeDto();
             result.setMsg("节点不在线");
             return result;
         }
 
         if (!nodeSession.isOpen()) {
             log.info("发送消息失败：节点 {} 连接已断开", node_id);
-            GostDto result = new GostDto();
+            FluxNodeDto result = new FluxNodeDto();
             result.setMsg("节点连接已断开");
             return result;
         }
@@ -1028,7 +1028,7 @@ public class WebSocketServer extends TextWebSocketHandler {
         String requestId = UUID.randomUUID().toString();
         
         // 创建CompletableFuture用于等待响应
-        CompletableFuture<GostDto> future = new CompletableFuture<>();
+        CompletableFuture<FluxNodeDto> future = new CompletableFuture<>();
         pendingRequests.put(requestId, future);
         
         // 获取节点密钥用于加密
@@ -1040,7 +1040,7 @@ public class WebSocketServer extends TextWebSocketHandler {
             data.put("data", msg);
             data.put("requestId", requestId);
             sendToUser(nodeSession, data.toJSONString(), nodeSecret);
-            GostDto result = future.get(timeoutSeconds, TimeUnit.SECONDS);
+            FluxNodeDto result = future.get(timeoutSeconds, TimeUnit.SECONDS);
             
             log.info("成功发送消息到节点 {} 并收到响应: {}", node_id, result.getMsg());
             return result;
@@ -1049,7 +1049,7 @@ public class WebSocketServer extends TextWebSocketHandler {
             // 清理请求和映射关系
             pendingRequests.remove(requestId);
 
-            GostDto result = new GostDto();
+            FluxNodeDto result = new FluxNodeDto();
             if (e instanceof java.util.concurrent.TimeoutException) {
                 result.setMsg("等待响应超时");
                 log.info("节点 {} 响应超时，可能存在连接问题", node_id);

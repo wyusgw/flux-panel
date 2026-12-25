@@ -3,7 +3,7 @@ package com.admin.common.dto;
 import lombok.Data;
 
 @Data
-public class GostDto {
+public class FluxNodeDto {
     private Integer code;
 
     private String msg;

@@ -1,6 +1,6 @@
 package com.admin.service.impl;
 
-import com.admin.common.dto.GostDto;
+import com.admin.common.dto.FluxNodeDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.TunnelResolver;
 import com.admin.entity.Forward;
@@ -57,16 +57,16 @@ class ForwardRetryPausedTest {
         tunnel.setOutIp("203.0.113.1");
     }
 
-    private GostDto gost(String msg) {
-        GostDto dto = new GostDto();
+    private FluxNodeDto fluxNode(String msg) {
+        FluxNodeDto dto = new FluxNodeDto();
         dto.setMsg(msg);
         return dto;
     }
 
     @Test
     void pausedRuleIsPausedAgainOnBothNodesAfterPush() {
-        doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
-        doReturn(gost("OK")).when(service).pauseRemoteOnNode(anyLong(), anyString());
+        doReturn(fluxNode("OK")).when(service).pauseOnNode(anyLong(), anyString());
+        doReturn(fluxNode("OK")).when(service).pauseRemoteOnNode(anyLong(), anyString());
 
         R result = service.pauseOnNodes(tunnel, NAME);
 
@@ -79,7 +79,7 @@ class ForwardRetryPausedTest {
     @Test
     void portForwardOnlyPausesEntryNode() {
         tunnel.setType(1);
-        doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
+        doReturn(fluxNode("OK")).when(service).pauseOnNode(anyLong(), anyString());
 
         assertEquals(0, service.pauseOnNodes(tunnel, NAME).getCode());
 
@@ -88,11 +88,11 @@ class ForwardRetryPausedTest {
 
     @Test
     void pauseFailureIsReportedSoTheQueueRetries() {
-        doReturn(gost("节点不在线")).when(service).pauseOnNode(anyLong(), anyString());
+        doReturn(fluxNode("节点不在线")).when(service).pauseOnNode(anyLong(), anyString());
         assertNotEquals(0, service.pauseOnNodes(tunnel, NAME).getCode());
 
-        doReturn(gost("OK")).when(service).pauseOnNode(anyLong(), anyString());
-        doReturn(gost("节点不在线")).when(service).pauseRemoteOnNode(anyLong(), anyString());
+        doReturn(fluxNode("OK")).when(service).pauseOnNode(anyLong(), anyString());
+        doReturn(fluxNode("节点不在线")).when(service).pauseRemoteOnNode(anyLong(), anyString());
         assertNotEquals(0, service.pauseOnNodes(tunnel, NAME).getCode());
     }
 
@@ -168,7 +168,7 @@ class ForwardRetryPausedTest {
         ReflectionTestUtils.setField(service, "packagePlanService", plans);
         doReturn(forward).when(service).getById(7L);
         doReturn(true).when(service).update(isNull(), any());
-        doReturn(gost("OK")).when(service).pauseOnNode(10L, "7_5_77");
+        doReturn(fluxNode("OK")).when(service).pauseOnNode(10L, "7_5_77");
 
         assertEquals(0, service.retrySyncForward(7L).getCode());
 

@@ -1,7 +1,7 @@
 package com.admin.common.utils;
 
-import com.admin.common.dto.GostConfigDto;
-import com.admin.common.dto.GostDto;
+import com.admin.common.dto.FluxNodeConfigDto;
+import com.admin.common.dto.FluxNodeDto;
 import com.admin.config.RestTemplateConfig;
 import com.alibaba.fastjson.JSONObject;
 import lombok.SneakyThrows;

@@ -4,12 +4,12 @@ import com.admin.common.dto.ChainExitHop;
 import com.admin.common.dto.ForwardDto;
 import com.admin.common.dto.ForwardUpdateDto;
 import com.admin.common.dto.ForwardWithTunnelDto;
-import com.admin.common.dto.GostDto;
+import com.admin.common.dto.FluxNodeDto;
 import com.admin.common.dto.TcpPingDiagnosisResult;
 import com.admin.common.lang.R;
 import com.admin.common.utils.ChainExit;
 import com.admin.common.utils.ExitFailover;
-import com.admin.common.utils.GostUtil;
+import com.admin.common.utils.FluxNodeUtil;
 import com.admin.common.utils.JwtUtil;
 import com.admin.common.utils.TcpPingDiagnosisUtil;
 import com.admin.common.utils.TunnelResolver;
@@ -66,8 +66,8 @@ import java.util.stream.Collectors;
 public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> implements ForwardService {
 
     // 常量定义
-    private static final String GOST_SUCCESS_MSG = "OK";
-    private static final String GOST_NOT_FOUND_MSG = "not found";
+    private static final String FLUXNODE_SUCCESS_MSG = "OK";
+    private static final String FLUXNODE_NOT_FOUND_MSG = "not found";
     private static final int ADMIN_ROLE_ID = 0;
     private static final int TUNNEL_TYPE_PORT_FORWARD = 1;
     private static final int TUNNEL_TYPE_TUNNEL_FORWARD = 2;
@@ -139,7 +139,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     /**
      * 端口分配 -> 落库 这段临界区的互斥锁：避免并发创建/更新转发规则时，
      * 两个请求都在对方尚未提交端口占用记录前查到"端口空闲"，进而对同一物理端口
-     * 各自向节点下发监听，导致 gost 侧出现 "address already in use"。
+     * 各自向节点下发监听，导致 FluxNode 侧出现 "address already in use"。
      */
     private final Object portAllocationLock = new Object();
     private final Map<Long, Long> initialDeploymentEntries = new ConcurrentHashMap<>();
@@ -270,7 +270,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                 }
             });
             initialDeploymentEntries.put(forwardId, entryNodeId);
-            R pushed = createGostServices(forward, tunnel, permissionResult.getLimiter(), nodeInfo, permissionResult.getUserTunnel());
+            R pushed = createFluxNodeServices(forward, tunnel, permissionResult.getLimiter(), nodeInfo, permissionResult.getUserTunnel());
             if (pushed.getCode() == 0 || !isNodeOfflineFailure(pushed)) {
                 return pushed;
             }
@@ -306,11 +306,11 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     /**
-     * 判断 Gost 操作失败是否是因为目标节点当前离线/连接已断开（而非配置本身有问题）。
+     * 判断 FluxNode 操作失败是否是因为目标节点当前离线/连接已断开（而非配置本身有问题）。
      */
-    private boolean isNodeOfflineFailure(R gostResult) {
-        if (gostResult == null || gostResult.getMsg() == null) return false;
-        String msg = gostResult.getMsg();
+    private boolean isNodeOfflineFailure(R fluxNodeResult) {
+        if (fluxNodeResult == null || fluxNodeResult.getMsg() == null) return false;
+        String msg = fluxNodeResult.getMsg();
         return msg.contains("不在线") || msg.contains("连接已断开");
     }
 
@@ -344,7 +344,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     /**
-     * 登记一条「转发同步」任务队列项：节点离线导致的 gost 配置推送失败时调用，
+     * 登记一条「转发同步」任务队列项：节点离线导致的 FluxNode 配置推送失败时调用，
      * dedupKey 用转发ID，节点重新上线或定时兜底扫描时会自动重试推送
      */
     private Long enqueueForwardSyncTask(Forward forward, Tunnel tunnel, String error) {
@@ -1096,8 +1096,8 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return R.err(nodeInfo.getErrorMessage());
         }
 
-        // 8. 调用Gost服务更新转发
-        R gostResult;
+        // 8. 调用FluxNode服务更新转发
+        R fluxNodeResult;
         boolean topologyChanged = tunnelChanged || backupsChanged || isExitProtocolChanged(existForward, tunnel);
         if (wasPaused && !topologyChanged) {
             R recovery = registerPausedEditRecovery(existForward, forwardingNodeIds(tunnel));
@@ -1110,9 +1110,9 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return switchForwardDeployment(existForward, updatedForward, tunnel,
                     permissionResult != null ? permissionResult.getLimiter() : null, nodeInfo, userTunnel, serviceName);
         }
-        gostResult = updateGostServices(updatedForward, tunnel, permissionResult != null ? permissionResult.getLimiter() : null,
+        fluxNodeResult = updateFluxNodeServices(updatedForward, tunnel, permissionResult != null ? permissionResult.getLimiter() : null,
                 nodeInfo, userTunnel, false);
-        return saveUpdatedForward(updatedForward, existForward, tunnel, false, serviceName, gostResult);
+        return saveUpdatedForward(updatedForward, existForward, tunnel, false, serviceName, fluxNodeResult);
     }
 
     // 节点更新可能重新启动监听，先保存暂停补偿任务，才能安全地下发已暂停规则的编辑。
@@ -1131,15 +1131,15 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 配置推送后保存规则。编辑不改变运行状态：已暂停的规则保存后仍然暂停，否则修改规则或隧道会让
      * 流量用完、账号到期和用户自己暂停的规则恢复运行；其余规则保存后为运行中。
      */
-    R saveUpdatedForward(Forward updatedForward, Forward existForward, Tunnel tunnel, boolean topologyChanged, String serviceName, R gostResult) {
+    R saveUpdatedForward(Forward updatedForward, Forward existForward, Tunnel tunnel, boolean topologyChanged, String serviceName, R fluxNodeResult) {
         boolean wasPaused = Objects.equals(existForward.getStatus(), FORWARD_STATUS_PAUSED);
         int statusAfterSave = wasPaused ? FORWARD_STATUS_PAUSED : FORWARD_STATUS_ACTIVE;
 
-        if (gostResult.getCode() != 0) {
+        if (fluxNodeResult.getCode() != 0) {
             if (topologyChanged) {
-                return gostResult;
+                return fluxNodeResult;
             }
-            if (isNodeOfflineFailure(gostResult)) {
+            if (isNodeOfflineFailure(fluxNodeResult)) {
                 updatedForward.setStatus(statusAfterSave);
                 if (wasPaused) {
                     return persistForwardEdit(updatedForward, existForward, tunnel)
@@ -1150,7 +1150,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                     if (!persistForwardEdit(updatedForward, existForward, tunnel)) {
                         return R.err("端口转发更新失败");
                     }
-                    return enqueueForwardSyncTask(updatedForward, tunnel, gostResult.getMsg()) != null
+                    return enqueueForwardSyncTask(updatedForward, tunnel, fluxNodeResult.getMsg()) != null
                             ? okWithMsg("端口转发已更新，但目标节点当前离线，已加入同步重试队列，节点上线后会自动补推配置")
                             : R.err("补送任务保存失败，转发规则未更新");
                 });
@@ -1159,7 +1159,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             if (!wasPaused) {
                 updateForwardStatus(updatedForward.getId(), FORWARD_STATUS_ERROR);
             }
-            return gostResult;
+            return fluxNodeResult;
         }
 
         updatedForward.setStatus(statusAfterSave);
@@ -1249,10 +1249,10 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return R.err(nodeInfo.getErrorMessage());
         }
 
-        // 6. 调用Gost服务删除转发
-        R gostResult = deleteGostServices(forward, tunnel, nodeInfo, userTunnel);
-        if (gostResult.getCode() != 0) {
-            return gostResult;
+        // 6. 调用FluxNode服务删除转发
+        R fluxNodeResult = deleteFluxNodeServices(forward, tunnel, nodeInfo, userTunnel);
+        if (fluxNodeResult.getCode() != 0) {
+            return fluxNodeResult;
         }
 
         // 7. 删除转发记录
@@ -1329,7 +1329,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return R.err("端口转发不存在");
         }
 
-        // 3. 直接删除转发记录，跳过GOST服务删除
+        // 3. 直接删除转发记录，跳过FLUXNODE服务删除
         boolean result = archiveAndDeleteForward(forward, tunnelResolver.resolveTunnel(forward));
         if (result) {
             taskQueueService.removeByTypeAndKey("FORWARD_SYNC", String.valueOf(id));
@@ -1451,7 +1451,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
         R result = nodeInfo.isHasError()
                 ? R.err(nodeInfo.getErrorMessage())
-                : updateGostServices(forward, tunnel, null, nodeInfo, userTunnel, false);
+                : updateFluxNodeServices(forward, tunnel, null, nodeInfo, userTunnel, false);
         if (result.getCode() != 0) {
             return saveStatusPendingSync(forward, tunnel, FORWARD_STATUS_ACTIVE, result.getMsg());
         }
@@ -2497,16 +2497,16 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     /**
-     * 创建Gost服务
+     * 创建FluxNode服务
      */
-    private R createGostServices(Forward forward, Tunnel tunnel, Integer limiter, NodeInfo nodeInfo, UserTunnel userTunnel) {
+    private R createFluxNodeServices(Forward forward, Tunnel tunnel, Integer limiter, NodeInfo nodeInfo, UserTunnel userTunnel) {
         String serviceName = buildServiceName(forward.getId(), forward.getUserId(), userTunnel);
 
         // 隧道转发需要创建链和远程服务
         if (tunnel.getType() == TUNNEL_TYPE_TUNNEL_FORWARD) {
             R chainResult = createChainService(nodeInfo.getInNode(), serviceName, ExitFailover.allOutIps(tunnel), forward.getOutPort(), tunnel.getProtocol(), tunnel.getInterfaceName());
             if (chainResult.getCode() != 0) {
-                GostUtil.DeleteChains(nodeInfo.getInNode().getId(), serviceName);
+                FluxNodeUtil.DeleteChains(nodeInfo.getInNode().getId(), serviceName);
                 return chainResult;
             }
 
@@ -2514,7 +2514,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                 // 链式出口：每一跳部署中继服务（中间跳带通往下一跳的链），任何一跳失败都整体回滚
                 R hopResult = pushChainHops(serviceName, forward, tunnel, false);
                 if (hopResult.getCode() != 0) {
-                    GostUtil.DeleteChains(nodeInfo.getInNode().getId(), serviceName);
+                    FluxNodeUtil.DeleteChains(nodeInfo.getInNode().getId(), serviceName);
                     deleteRemoteOnAllOutNodes(tunnel, serviceName);
                     return hopResult;
                 }
@@ -2526,7 +2526,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                             ? R.err("备用出口节点不存在")
                             : createRemoteService(outNode, serviceName, forward, tunnel.getProtocol(), forward.getInterfaceName());
                     if (remoteResult.getCode() != 0) {
-                        GostUtil.DeleteChains(nodeInfo.getInNode().getId(), serviceName);
+                        FluxNodeUtil.DeleteChains(nodeInfo.getInNode().getId(), serviceName);
                         deleteRemoteOnAllOutNodes(tunnel, serviceName);
                         return remoteResult;
                     }
@@ -2543,7 +2543,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
         R serviceResult = createMainService(nodeInfo.getInNode(), serviceName, forward, limiter, tunnel.getType(), tunnel, forward.getStrategy(), interfaceName);
         if (serviceResult.getCode() != 0) {
-            GostUtil.DeleteChains(nodeInfo.getInNode().getId(), serviceName);
+            FluxNodeUtil.DeleteChains(nodeInfo.getInNode().getId(), serviceName);
             if (nodeInfo.getOutNode() != null) {
                 deleteRemoteOnAllOutNodes(tunnel, serviceName);
             }
@@ -2555,7 +2555,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     /** 删除主出口和全部备用出口上的远端服务（尽力而为，不存在或节点离线都忽略，由节点上线后的孤立配置清理兜底） */
     private void deleteRemoteOnAllOutNodes(Tunnel tunnel, String serviceName) {
         for (Long outNodeId : ExitFailover.allOutNodeIds(tunnel)) {
-            GostUtil.DeleteRemoteService(outNodeId, serviceName);
+            FluxNodeUtil.DeleteRemoteService(outNodeId, serviceName);
         }
         deleteChainHopsAfterFirst(tunnel, serviceName);
     }
@@ -2589,14 +2589,14 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         for (int i = 0; i < hops.size(); i++) {
             ChainExitHop hop = hops.get(i);
             if (i > 0) {
-                String message = gostDeleteError(GostUtil.DeleteRemoteService(hop.getNodeId(), ChainExit.hopServiceBase(serviceName, i)));
+                String message = fluxNodeDeleteError(FluxNodeUtil.DeleteRemoteService(hop.getNodeId(), ChainExit.hopServiceBase(serviceName, i)));
                 if (message != null) {
                     log.info("删除链式出口第 {} 跳（节点 {}）的中继服务失败: {}", i + 1, hop.getNodeId(), message);
                     if (error == null) error = message;
                 }
             }
             if (i < hops.size() - 1) {
-                String message = gostDeleteError(GostUtil.DeleteChains(hop.getNodeId(), ChainExit.hopChainBase(serviceName, i)));
+                String message = fluxNodeDeleteError(FluxNodeUtil.DeleteChains(hop.getNodeId(), ChainExit.hopChainBase(serviceName, i)));
                 if (message != null) {
                     log.info("删除链式出口第 {} 跳（节点 {}）通往下一跳的链失败: {}", i + 1, hop.getNodeId(), message);
                     if (error == null) error = message;
@@ -2620,14 +2620,14 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                 if (chain.nextAddress == null) {
                     return R.err("链式出口第 " + (i + 2) + " 跳的节点不存在");
                 }
-                GostDto chainResult = pushHopChain(hop.getNodeId(), chain, update);
-                if (!isGostOperationSuccess(chainResult)) {
+                FluxNodeDto chainResult = pushHopChain(hop.getNodeId(), chain, update);
+                if (!isFluxNodeOperationSuccess(chainResult)) {
                     return R.err(hopLabel + chainResult.getMsg());
                 }
             }
             ChainExit.HopService spec = ChainExit.hopService(serviceName, i, hops, forward.getRemoteAddr(), forward.getStrategy(), forward.getWeights(), forward.getInterfaceName());
-            GostDto serviceResult = pushHopService(hop.getNodeId(), spec, update);
-            if (!isGostOperationSuccess(serviceResult)) {
+            FluxNodeDto serviceResult = pushHopService(hop.getNodeId(), spec, update);
+            if (!isFluxNodeOperationSuccess(serviceResult)) {
                 return R.err(hopLabel + serviceResult.getMsg());
             }
         }
@@ -2635,36 +2635,36 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     /** 在一跳的节点上新建 / 更新通往下一跳的链；更新时节点上没有就新建 */
-    GostDto pushHopChain(Long nodeId, ChainExit.HopChain chain, boolean update) {
+    FluxNodeDto pushHopChain(Long nodeId, ChainExit.HopChain chain, boolean update) {
         List<String> addrs = Collections.singletonList(chain.nextAddress);
-        GostDto result = update
-                ? GostUtil.UpdateChains(nodeId, chain.base, addrs, chain.protocol, null)
-                : GostUtil.AddChains(nodeId, chain.base, addrs, chain.protocol, null);
-        if (update && result.getMsg() != null && result.getMsg().contains(GOST_NOT_FOUND_MSG)) {
-            result = GostUtil.AddChains(nodeId, chain.base, addrs, chain.protocol, null);
+        FluxNodeDto result = update
+                ? FluxNodeUtil.UpdateChains(nodeId, chain.base, addrs, chain.protocol, null)
+                : FluxNodeUtil.AddChains(nodeId, chain.base, addrs, chain.protocol, null);
+        if (update && result.getMsg() != null && result.getMsg().contains(FLUXNODE_NOT_FOUND_MSG)) {
+            result = FluxNodeUtil.AddChains(nodeId, chain.base, addrs, chain.protocol, null);
         }
         return result;
     }
 
     /** 在一跳的节点上新建 / 更新中继服务；更新时节点上没有就新建 */
-    GostDto pushHopService(Long nodeId, ChainExit.HopService spec, boolean update) {
-        GostDto result = update
-                ? GostUtil.UpdateRemoteService(nodeId, spec.base, spec.port, spec.remoteAddr, spec.protocol, spec.strategy, spec.weights, spec.interfaceName, spec.chain)
-                : GostUtil.AddRemoteService(nodeId, spec.base, spec.port, spec.remoteAddr, spec.protocol, spec.strategy, spec.weights, spec.interfaceName, spec.chain);
-        if (update && result.getMsg() != null && result.getMsg().contains(GOST_NOT_FOUND_MSG)) {
-            result = GostUtil.AddRemoteService(nodeId, spec.base, spec.port, spec.remoteAddr, spec.protocol, spec.strategy, spec.weights, spec.interfaceName, spec.chain);
+    FluxNodeDto pushHopService(Long nodeId, ChainExit.HopService spec, boolean update) {
+        FluxNodeDto result = update
+                ? FluxNodeUtil.UpdateRemoteService(nodeId, spec.base, spec.port, spec.remoteAddr, spec.protocol, spec.strategy, spec.weights, spec.interfaceName, spec.chain)
+                : FluxNodeUtil.AddRemoteService(nodeId, spec.base, spec.port, spec.remoteAddr, spec.protocol, spec.strategy, spec.weights, spec.interfaceName, spec.chain);
+        if (update && result.getMsg() != null && result.getMsg().contains(FLUXNODE_NOT_FOUND_MSG)) {
+            result = FluxNodeUtil.AddRemoteService(nodeId, spec.base, spec.port, spec.remoteAddr, spec.protocol, spec.strategy, spec.weights, spec.interfaceName, spec.chain);
         }
         return result;
     }
 
     /**
-     * 更新Gost服务
+     * 更新FluxNode服务
      */
-    private R updateGostServices(Forward forward, Tunnel tunnel, Integer limiter, NodeInfo nodeInfo, UserTunnel userTunnel) {
-        return updateGostServices(forward, tunnel, limiter, nodeInfo, userTunnel, true);
+    private R updateFluxNodeServices(Forward forward, Tunnel tunnel, Integer limiter, NodeInfo nodeInfo, UserTunnel userTunnel) {
+        return updateFluxNodeServices(forward, tunnel, limiter, nodeInfo, userTunnel, true);
     }
 
-    private R updateGostServices(Forward forward, Tunnel tunnel, Integer limiter, NodeInfo nodeInfo, UserTunnel userTunnel, boolean recordFailure) {
+    private R updateFluxNodeServices(Forward forward, Tunnel tunnel, Integer limiter, NodeInfo nodeInfo, UserTunnel userTunnel, boolean recordFailure) {
         String serviceName = buildServiceName(forward.getId(), forward.getUserId(), userTunnel);
 
         // 隧道转发需要更新链和远程服务
@@ -2710,7 +2710,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     /**
-     * 隧道变化时更新Gost服务：先删除原配置，再创建新配置
+     * 隧道变化时更新FluxNode服务：先删除原配置，再创建新配置
      */
     private R switchForwardDeployment(Forward previous, Forward attempted, Tunnel newTunnel, Integer limiter,
                                       NodeInfo nodeInfo, UserTunnel newGrant, String serviceName) {
@@ -2800,7 +2800,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return stopped;
         }
         if (!keepStopped) {
-            R deployed = createGostServices(attempted, direct, null, nodes, grant);
+            R deployed = createFluxNodeServices(attempted, direct, null, nodes, grant);
             if (deployed.getCode() != 0) {
                 return deployed;
             }
@@ -2919,10 +2919,10 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             Long previousEntry = oldTunnel.getInNodeId();
             if (cleanEntry && previousEntry != null && (currentTunnel == null
                     || !Objects.equals(previousEntry, currentTunnel.getInNodeId()) || !Objects.equals(serviceName, currentName))) {
-                error = gostDeleteError(GostUtil.DeleteService(previousEntry, serviceName));
+                error = fluxNodeDeleteError(FluxNodeUtil.DeleteService(previousEntry, serviceName));
                 if (error == null && (currentTunnel == null || !Objects.equals(previousEntry, currentTunnel.getInNodeId()))) {
-                    GostUtil.DeleteCLimiters(previousEntry, forwardId);
-                    GostUtil.DeleteLimiters(previousEntry, "fwd_" + forwardId);
+                    FluxNodeUtil.DeleteCLimiters(previousEntry, forwardId);
+                    FluxNodeUtil.DeleteLimiters(previousEntry, "fwd_" + forwardId);
                 }
             }
             for (RouteConfig config : cleanup) {
@@ -2930,9 +2930,9 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                     error = "等待节点 " + config.nodeId() + " 上线清理旧出口";
                     continue;
                 }
-                String failure = gostDeleteError(config.chain()
-                        ? GostUtil.DeleteChains(config.nodeId(), config.name())
-                        : GostUtil.DeleteRemoteService(config.nodeId(), config.name()));
+                String failure = fluxNodeDeleteError(config.chain()
+                        ? FluxNodeUtil.DeleteChains(config.nodeId(), config.name())
+                        : FluxNodeUtil.DeleteRemoteService(config.nodeId(), config.name()));
                 if (failure != null) {
                     error = failure;
                 }
@@ -2956,7 +2956,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                     return R.ok();
                 }
             }
-            String error = gostDeleteError(GostUtil.DeleteRemoteService(nodeId, serviceName));
+            String error = fluxNodeDeleteError(FluxNodeUtil.DeleteRemoteService(nodeId, serviceName));
             return error == null ? R.ok() : R.err(error);
         }
     }
@@ -2974,7 +2974,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
         // The old listener has drained, and the new listener has yet to accept traffic.
         attempted.setUpdatedTime(System.currentTimeMillis());
-        return createGostServices(attempted, newTunnel, limiter, nodeInfo, newGrant);
+        return createFluxNodeServices(attempted, newTunnel, limiter, nodeInfo, newGrant);
     }
 
     private static String deploymentRecoveryKey(Long forwardId) {
@@ -2987,17 +2987,17 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     @Override
-    public GostDto pauseStrayReportedService(Long nodeId, String serviceName) {
+    public FluxNodeDto pauseStrayReportedService(Long nodeId, String serviceName) {
         synchronized (portAllocationLock) {
             String[] ids = serviceName.split("_", 3);
             Forward current = this.getById(ids[0]);
             Tunnel tunnel = current == null ? null : tunnelResolver.resolveTunnel(current);
             if (tunnel != null && ids.length == 3 && Objects.equals(ids[1], String.valueOf(current.getUserId()))
                     && !Objects.equals(nodeId, tunnel.getInNodeId()) && !hasPendingDeploymentEntry(current.getId(), nodeId)) {
-                return GostUtil.PauseService(nodeId, serviceName);
+                return FluxNodeUtil.PauseService(nodeId, serviceName);
             }
-            GostDto ignored = new GostDto();
-            ignored.setMsg(GOST_SUCCESS_MSG);
+            FluxNodeDto ignored = new FluxNodeDto();
+            ignored.setMsg(FLUXNODE_SUCCESS_MSG);
             return ignored;
         }
     }
@@ -3048,7 +3048,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         String name = buildServiceName(current.getId(), current.getUserId(), grant);
         if (!Objects.equals(current.getStatus(), FORWARD_STATUS_ACTIVE) || isForwardBlocked(current, grant)
                 || !Integer.valueOf(TUNNEL_STATUS_ACTIVE).equals(tunnel.getStatus())) {
-            String error = gostDeleteError(pauseOnNode(tunnel.getInNodeId(), name));
+            String error = fluxNodeDeleteError(pauseOnNode(tunnel.getInNodeId(), name));
             return error == null ? R.ok() : R.err(error);
         }
         // The attempted switch leaves the old chain and exits in place until it commits.
@@ -3076,10 +3076,10 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
 
         if (oldTunnel.getType() == TUNNEL_TYPE_TUNNEL_FORWARD) {
-            String error = gostDeleteError(GostUtil.DeleteChains(inNodeId, serviceName));
+            String error = fluxNodeDeleteError(FluxNodeUtil.DeleteChains(inNodeId, serviceName));
             if (error != null) return R.err(error);
             for (Long outNodeId : ExitFailover.allOutNodeIds(oldTunnel)) {
-                error = gostDeleteError(GostUtil.DeleteRemoteService(outNodeId, serviceName));
+                error = fluxNodeDeleteError(FluxNodeUtil.DeleteRemoteService(outNodeId, serviceName));
                 if (error != null) return R.err(error);
             }
             error = deleteChainHopsAfterFirst(oldTunnel, serviceName);
@@ -3092,64 +3092,64 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         if (nodeId == null) {
             return R.err("原入口节点不存在");
         }
-        String error = gostDeleteError(GostUtil.DeleteService(nodeId, serviceName));
+        String error = fluxNodeDeleteError(FluxNodeUtil.DeleteService(nodeId, serviceName));
         if (error != null) {
             return R.err(error);
         }
         if (resolveCLimiterId(forward) != null) {
-            GostUtil.DeleteCLimiters(nodeId, forward.getId());
+            FluxNodeUtil.DeleteCLimiters(nodeId, forward.getId());
         }
-        GostUtil.DeleteLimiters(nodeId, "fwd_" + forward.getId());
+        FluxNodeUtil.DeleteLimiters(nodeId, "fwd_" + forward.getId());
         return R.ok();
     }
 
-    private String gostDeleteError(GostDto result) {
+    private String fluxNodeDeleteError(FluxNodeDto result) {
         String message = result == null ? null : result.getMsg();
-        if (Objects.equals(message, GOST_SUCCESS_MSG)
-                || (message != null && message.contains(GOST_NOT_FOUND_MSG))) {
+        if (Objects.equals(message, FLUXNODE_SUCCESS_MSG)
+                || (message != null && message.contains(FLUXNODE_NOT_FOUND_MSG))) {
             return null;
         }
         return message == null ? "节点未返回删除结果" : message;
     }
 
     /**
-     * 删除Gost服务
+     * 删除FluxNode服务
      */
-    private R deleteGostServices(Forward forward, Tunnel tunnel, NodeInfo nodeInfo, UserTunnel userTunnel) {
+    private R deleteFluxNodeServices(Forward forward, Tunnel tunnel, NodeInfo nodeInfo, UserTunnel userTunnel) {
         String serviceName = buildServiceName(forward.getId(), forward.getUserId(), userTunnel);
 
         // 删除主服务
-        GostDto serviceResult = GostUtil.DeleteService(nodeInfo.getInNode().getId(), serviceName);
-        if (!isGostOperationSuccess(serviceResult)) {
+        FluxNodeDto serviceResult = FluxNodeUtil.DeleteService(nodeInfo.getInNode().getId(), serviceName);
+        if (!isFluxNodeOperationSuccess(serviceResult)) {
             return R.err(serviceResult.getMsg());
         }
 
         // 清理连接数/IP限制器（如果存在，忽略不存在的错误）
         if (resolveCLimiterId(forward) != null) {
-            GostUtil.DeleteCLimiters(nodeInfo.getInNode().getId(), forward.getId());
+            FluxNodeUtil.DeleteCLimiters(nodeInfo.getInNode().getId(), forward.getId());
         }
 
         // 清理规则限速派生出的限速器（如果存在，忽略不存在的错误）
-        GostUtil.DeleteLimiters(nodeInfo.getInNode().getId(), "fwd_" + forward.getId());
+        FluxNodeUtil.DeleteLimiters(nodeInfo.getInNode().getId(), "fwd_" + forward.getId());
 
         // 隧道转发需要删除链和远程服务
         if (tunnel.getType() == TUNNEL_TYPE_TUNNEL_FORWARD) {
-            GostDto chainResult = GostUtil.DeleteChains(nodeInfo.getInNode().getId(), serviceName);
-            if (!isGostOperationSuccess(chainResult)) {
+            FluxNodeDto chainResult = FluxNodeUtil.DeleteChains(nodeInfo.getInNode().getId(), serviceName);
+            if (!isFluxNodeOperationSuccess(chainResult)) {
                 return R.err(chainResult.getMsg());
             }
 
             if (nodeInfo.getOutNode() != null) {
-                GostDto remoteResult = GostUtil.DeleteRemoteService(nodeInfo.getOutNode().getId(), serviceName);
-                if (!isGostOperationSuccess(remoteResult)) {
+                FluxNodeDto remoteResult = FluxNodeUtil.DeleteRemoteService(nodeInfo.getOutNode().getId(), serviceName);
+                if (!isFluxNodeOperationSuccess(remoteResult)) {
                     return R.err(remoteResult.getMsg());
                 }
             }
             // 备用出口上的远端服务尽力清理：备用节点离线或服务已不存在不影响删除规则，
             // 节点重新上线后孤立配置清理会把残留的服务删掉
             for (Long backupId : tunnel.getBackupOutNodeIds() == null ? Collections.<Long>emptyList() : tunnel.getBackupOutNodeIds()) {
-                GostDto backupResult = GostUtil.DeleteRemoteService(backupId, serviceName);
-                if (!isGostOperationSuccess(backupResult)) {
+                FluxNodeDto backupResult = FluxNodeUtil.DeleteRemoteService(backupId, serviceName);
+                if (!isFluxNodeOperationSuccess(backupResult)) {
                     log.info("删除备用出口 {} 上的远程服务失败: {}", backupId, backupResult.getMsg());
                 }
             }
@@ -3164,8 +3164,8 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 创建链服务
      */
     private R createChainService(Node inNode, String serviceName, List<String> outIps, Integer outPort, String protocol, String interfaceName) {
-        GostDto result = GostUtil.AddChains(inNode.getId(), serviceName, buildOutAddrs(outIps, outPort), protocol, interfaceName);
-        return isGostOperationSuccess(result) ? R.ok() : R.err(result.getMsg());
+        FluxNodeDto result = FluxNodeUtil.AddChains(inNode.getId(), serviceName, buildOutAddrs(outIps, outPort), protocol, interfaceName);
+        return isFluxNodeOperationSuccess(result) ? R.ok() : R.err(result.getMsg());
     }
 
     /** 出口地址加上出口端口；IPv6 地址要加方括号。主出口在前，备用出口按优先级在后 */
@@ -3181,8 +3181,8 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 创建远程服务
      */
     private R createRemoteService(Node outNode, String serviceName, Forward forward, String protocol, String interfaceName) {
-        GostDto result = GostUtil.AddRemoteService(outNode.getId(), serviceName, forward.getOutPort(), forward.getRemoteAddr(), protocol, forward.getStrategy(), forward.getWeights(), interfaceName);
-        return isGostOperationSuccess(result) ? R.ok() : R.err(result.getMsg());
+        FluxNodeDto result = FluxNodeUtil.AddRemoteService(outNode.getId(), serviceName, forward.getOutPort(), forward.getRemoteAddr(), protocol, forward.getStrategy(), forward.getWeights(), interfaceName);
+        return isFluxNodeOperationSuccess(result) ? R.ok() : R.err(result.getMsg());
     }
 
     /**
@@ -3191,8 +3191,8 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     private R createMainService(Node inNode, String serviceName, Forward forward, Integer limiter, Integer tunnelType, Tunnel tunnel, String strategy, String interfaceName) {
         Long climiter = resolveCLimiterId(forward);
         if (climiter != null) {
-            GostDto climiterResult = GostUtil.AddCLimiters(inNode.getId(), climiter, forward.getConnLimit(), forward.getIpLimit());
-            if (!isGostOperationSuccess(climiterResult)) {
+            FluxNodeDto climiterResult = FluxNodeUtil.AddCLimiters(inNode.getId(), climiter, forward.getConnLimit(), forward.getIpLimit());
+            if (!isFluxNodeOperationSuccess(climiterResult)) {
                 return R.err(climiterResult.getMsg());
             }
         }
@@ -3201,8 +3201,8 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return limiterResult;
         }
         String effectiveLimiter = (String) limiterResult.getData();
-        GostDto result = GostUtil.AddService(inNode.getId(), serviceName, forward.getInPort(), effectiveLimiter, forward.getRemoteAddr(), tunnelType, tunnel, strategy, forward.getWeights(), interfaceName, climiter, forward.getAcceptProxyProtocol(), forward.getSendProxyProtocol());
-        return isGostOperationSuccess(result) ? R.ok() : R.err(result.getMsg());
+        FluxNodeDto result = FluxNodeUtil.AddService(inNode.getId(), serviceName, forward.getInPort(), effectiveLimiter, forward.getRemoteAddr(), tunnelType, tunnel, strategy, forward.getWeights(), interfaceName, climiter, forward.getAcceptProxyProtocol(), forward.getSendProxyProtocol());
+        return isFluxNodeOperationSuccess(result) ? R.ok() : R.err(result.getMsg());
     }
 
     /**
@@ -3249,17 +3249,17 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
         if (candidates.isEmpty()) {
             // 无限速来源：清理可能存在的旧派生限速器（忽略不存在的错误）
-            GostUtil.DeleteLimiters(inNode.getId(), limiterName);
+            FluxNodeUtil.DeleteLimiters(inNode.getId(), limiterName);
             return R.ok();
         }
 
         int effectiveMbps = Collections.min(candidates);
 
-        GostDto result = GostUtil.UpdateLimiters(inNode.getId(), limiterName, effectiveMbps);
-        if (result.getMsg() != null && result.getMsg().contains(GOST_NOT_FOUND_MSG)) {
-            result = GostUtil.AddLimiters(inNode.getId(), limiterName, effectiveMbps);
+        FluxNodeDto result = FluxNodeUtil.UpdateLimiters(inNode.getId(), limiterName, effectiveMbps);
+        if (result.getMsg() != null && result.getMsg().contains(FLUXNODE_NOT_FOUND_MSG)) {
+            result = FluxNodeUtil.AddLimiters(inNode.getId(), limiterName, effectiveMbps);
         }
-        return isGostOperationSuccess(result) ? R.ok(limiterName) : R.err("更新限速器失败：" + result.getMsg());
+        return isFluxNodeOperationSuccess(result) ? R.ok(limiterName) : R.err("更新限速器失败：" + result.getMsg());
     }
 
     /**
@@ -3268,11 +3268,11 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     private R updateChainService(Node inNode, String serviceName, List<String> outIps, Integer outPort, String protocol, String interfaceName) {
         // 创建新链
         List<String> remoteAddrs = buildOutAddrs(outIps, outPort);
-        GostDto createResult = GostUtil.UpdateChains(inNode.getId(), serviceName, remoteAddrs, protocol, interfaceName);
-        if (createResult.getMsg().contains(GOST_NOT_FOUND_MSG)) {
-            createResult = GostUtil.AddChains(inNode.getId(), serviceName, remoteAddrs, protocol, interfaceName);
+        FluxNodeDto createResult = FluxNodeUtil.UpdateChains(inNode.getId(), serviceName, remoteAddrs, protocol, interfaceName);
+        if (createResult.getMsg().contains(FLUXNODE_NOT_FOUND_MSG)) {
+            createResult = FluxNodeUtil.AddChains(inNode.getId(), serviceName, remoteAddrs, protocol, interfaceName);
         }
-        return isGostOperationSuccess(createResult) ? R.ok() : R.err(createResult.getMsg());
+        return isFluxNodeOperationSuccess(createResult) ? R.ok() : R.err(createResult.getMsg());
     }
 
     /**
@@ -3280,11 +3280,11 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      */
     private R updateRemoteService(Node outNode, String serviceName, Forward forward, String protocol, String interfaceName) {
         // 创建新远程服务
-        GostDto createResult = GostUtil.UpdateRemoteService(outNode.getId(), serviceName, forward.getOutPort(), forward.getRemoteAddr(), protocol, forward.getStrategy(), forward.getWeights(), interfaceName);
-        if (createResult.getMsg().contains(GOST_NOT_FOUND_MSG)) {
-            createResult = GostUtil.AddRemoteService(outNode.getId(), serviceName, forward.getOutPort(), forward.getRemoteAddr(), protocol, forward.getStrategy(), forward.getWeights(), interfaceName);
+        FluxNodeDto createResult = FluxNodeUtil.UpdateRemoteService(outNode.getId(), serviceName, forward.getOutPort(), forward.getRemoteAddr(), protocol, forward.getStrategy(), forward.getWeights(), interfaceName);
+        if (createResult.getMsg().contains(FLUXNODE_NOT_FOUND_MSG)) {
+            createResult = FluxNodeUtil.AddRemoteService(outNode.getId(), serviceName, forward.getOutPort(), forward.getRemoteAddr(), protocol, forward.getStrategy(), forward.getWeights(), interfaceName);
         }
-        return isGostOperationSuccess(createResult) ? R.ok() : R.err(createResult.getMsg());
+        return isFluxNodeOperationSuccess(createResult) ? R.ok() : R.err(createResult.getMsg());
     }
 
     /**
@@ -3297,16 +3297,16 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
         Long climiter = resolveCLimiterId(forward);
         if (climiter != null) {
-            GostDto climiterResult = GostUtil.UpdateCLimiters(inNode.getId(), climiter, forward.getConnLimit(), forward.getIpLimit());
-            if (climiterResult.getMsg() != null && climiterResult.getMsg().contains(GOST_NOT_FOUND_MSG)) {
-                climiterResult = GostUtil.AddCLimiters(inNode.getId(), climiter, forward.getConnLimit(), forward.getIpLimit());
+            FluxNodeDto climiterResult = FluxNodeUtil.UpdateCLimiters(inNode.getId(), climiter, forward.getConnLimit(), forward.getIpLimit());
+            if (climiterResult.getMsg() != null && climiterResult.getMsg().contains(FLUXNODE_NOT_FOUND_MSG)) {
+                climiterResult = FluxNodeUtil.AddCLimiters(inNode.getId(), climiter, forward.getConnLimit(), forward.getIpLimit());
             }
-            if (!isGostOperationSuccess(climiterResult)) {
+            if (!isFluxNodeOperationSuccess(climiterResult)) {
                 return R.err(climiterResult.getMsg());
             }
         } else {
             // 限制已关闭，尝试清理可能存在的旧限制器（忽略不存在的错误）
-            GostUtil.DeleteCLimiters(inNode.getId(), forward.getId());
+            FluxNodeUtil.DeleteCLimiters(inNode.getId(), forward.getId());
         }
 
         R limiterResult = updateEffectiveLimiter(inNode, forward, limiter);
@@ -3314,13 +3314,13 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return limiterResult;
         }
         String effectiveLimiter = (String) limiterResult.getData();
-        GostDto result = GostUtil.UpdateService(inNode.getId(), serviceName, forward.getInPort(), effectiveLimiter, forward.getRemoteAddr(), tunnelType, tunnel, strategy, forward.getWeights(), interfaceName, climiter, forward.getAcceptProxyProtocol(), forward.getSendProxyProtocol());
+        FluxNodeDto result = FluxNodeUtil.UpdateService(inNode.getId(), serviceName, forward.getInPort(), effectiveLimiter, forward.getRemoteAddr(), tunnelType, tunnel, strategy, forward.getWeights(), interfaceName, climiter, forward.getAcceptProxyProtocol(), forward.getSendProxyProtocol());
 
-        if (result.getMsg().contains(GOST_NOT_FOUND_MSG)) {
-            result = GostUtil.AddService(inNode.getId(), serviceName, forward.getInPort(), effectiveLimiter, forward.getRemoteAddr(), tunnelType, tunnel, strategy, forward.getWeights(), interfaceName, climiter, forward.getAcceptProxyProtocol(), forward.getSendProxyProtocol());
+        if (result.getMsg().contains(FLUXNODE_NOT_FOUND_MSG)) {
+            result = FluxNodeUtil.AddService(inNode.getId(), serviceName, forward.getInPort(), effectiveLimiter, forward.getRemoteAddr(), tunnelType, tunnel, strategy, forward.getWeights(), interfaceName, climiter, forward.getAcceptProxyProtocol(), forward.getSendProxyProtocol());
         }
 
-        return isGostOperationSuccess(result) ? R.ok() : R.err(result.getMsg());
+        return isFluxNodeOperationSuccess(result) ? R.ok() : R.err(result.getMsg());
     }
 
     /**
@@ -3347,10 +3347,10 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     /**
-     * 检查Gost操作是否成功
+     * 检查FluxNode操作是否成功
      */
-    private boolean isGostOperationSuccess(GostDto gostResult) {
-        return Objects.equals(gostResult.getMsg(), GOST_SUCCESS_MSG);
+    private boolean isFluxNodeOperationSuccess(FluxNodeDto fluxNodeResult) {
+        return Objects.equals(fluxNodeResult.getMsg(), FLUXNODE_SUCCESS_MSG);
     }
 
 
@@ -3615,7 +3615,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             return;
         }
         // 隧道级别的管理员指派限速已移除，限速统一由规则限速 + 套餐用户限速两者取更严格值决定
-        updateGostServices(forward, tunnel, null, nodeInfo, userTunnel);
+        updateFluxNodeServices(forward, tunnel, null, nodeInfo, userTunnel);
     }
 
     /** 限速刷新要逐条规则往节点发消息（节点离线时每条最多等 10 秒），放在单独的单线程里按顺序跑，不占公共线程池 */
@@ -3741,7 +3741,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                 }
             }
         }
-        R pushResult = updateGostServices(forward, tunnel, null, nodeInfo, userTunnel, recordPushFailure);
+        R pushResult = updateFluxNodeServices(forward, tunnel, null, nodeInfo, userTunnel, recordPushFailure);
         if (pushResult.getCode() == 0 && !Objects.equals(forward.getStatus(), FORWARD_STATUS_ACTIVE)
                 && !updateForwardStatus(forward.getId(), FORWARD_STATUS_ACTIVE)) {
             return R.err("更新状态失败");
@@ -3770,8 +3770,8 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         return errors.isEmpty() ? R.ok() : R.err(String.join("，", errors));
     }
 
-    private void collectPauseError(List<String> errors, Long nodeId, GostDto result) {
-        if (!isGostOperationSuccess(result)) {
+    private void collectPauseError(List<String> errors, Long nodeId, FluxNodeDto result) {
+        if (!isFluxNodeOperationSuccess(result)) {
             errors.add("节点 " + nodeId + " 暂停失败：" + result.getMsg());
         }
     }
@@ -3846,7 +3846,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     /**
-     * 运行中的规则重试推送失败时 updateGostServices 会把它标成异常；如果只是节点还离线，配置本身没问题，
+     * 运行中的规则重试推送失败时 updateFluxNodeServices 会把它标成异常；如果只是节点还离线，配置本身没问题，
      * 改回运行中（页面显示「未同步」），队列继续重试，节点上线后推送成功即恢复正常；节点在线却推送失败的仍保持异常
      */
     R keepActiveIfNodeOffline(Forward forward, R pushResult) {
@@ -3862,12 +3862,12 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
 
-    GostDto pauseOnNode(Long nodeId, String serviceName) {
-        return GostUtil.PauseService(nodeId, serviceName);
+    FluxNodeDto pauseOnNode(Long nodeId, String serviceName) {
+        return FluxNodeUtil.PauseService(nodeId, serviceName);
     }
 
-    GostDto pauseRemoteOnNode(Long nodeId, String serviceName) {
-        return GostUtil.PauseRemoteService(nodeId, serviceName);
+    FluxNodeDto pauseRemoteOnNode(Long nodeId, String serviceName) {
+        return FluxNodeUtil.PauseRemoteService(nodeId, serviceName);
     }
 
 

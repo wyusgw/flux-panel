@@ -105,7 +105,7 @@ class ChainExitTest {
 
     @Test
     void normalExitServiceHasNoChain() {
-        JSONObject service = GostUtil.buildRemoteService(NAME, 2000, "1.1.1.1:80", "tls", null, null, null, null);
+        JSONObject service = FluxNodeUtil.buildRemoteService(NAME, 2000, "1.1.1.1:80", "tls", null, null, null, null);
         assertFalse(service.getJSONObject("handler").containsKey("chain"));
         assertEquals(NAME + "_tls", service.getString("name"));
     }

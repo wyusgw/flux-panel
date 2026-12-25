@@ -108,7 +108,7 @@ class NodeProxyTest {
         for (String key : List.of("commandAuto", "commandOverseas", "offlineCommand")) {
             String command = commands.getString(key);
             assertFalse(command.contains(" -c "));
-            assertFalse(command.contains("GOST_INSTALL_SETTINGS"));
+            assertFalse(command.contains("FLUX_NODE_INSTALL_SETTINGS"));
             assertTrue(command.contains("https://new-panel.invalid:8443"));
             assertTrue(command.contains(" -r " + String.join(",", previous)));
             assertFalse(command.contains("previous-secret"));
@@ -125,7 +125,7 @@ class NodeProxyTest {
         ReflectionTestUtils.setField(service, "nodeReleasePins", pins);
         JSONObject releaseCommands = (JSONObject) service.getInstallCommand(8L).getData();
         for (String key : List.of("commandAuto", "commandOverseas")) {
-            assertFalse(releaseCommands.getString(key).contains("GOST_INSTALL_SETTINGS"));
+            assertFalse(releaseCommands.getString(key).contains("FLUX_NODE_INSTALL_SETTINGS"));
             assertTrue(releaseCommands.getString(key).contains("FLUX_NODE_RELEASE=0.2.6 FLUX_NODE_RELEASE_PINS=" + pins + " "));
         }
         String bundleDigest = "e".repeat(64);

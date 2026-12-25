@@ -30,7 +30,7 @@ import java.util.Set;
  * 转发规则有两种入口方式：选择既有的 Tunnel（旧版），或直接选择入口/出口设备组。
  * 设备组模式不会创建任何 Tunnel/UserTunnel 记录——本类为这种模式在内存中拼出
  * 与真实 Tunnel/UserTunnel 形状一致、但不落库的等效对象，使既有的转发管线
- * （端口分配、限额检查、gost 配置生成等）可以在两种模式下复用同一套逻辑。
+ * （端口分配、限额检查、FluxNode 配置生成等）可以在两种模式下复用同一套逻辑。
  * </p>
  */
 @Component
@@ -38,7 +38,7 @@ public class TunnelResolver {
 
     /**
      * 设备组模式下拼出的合成 UserTunnel 固定使用该 id（UserTunnel 为正整数自增列，
-     * -1 保证不会与任何真实记录冲突）。也是 gost 服务名中第三段的取值来源，
+     * -1 保证不会与任何真实记录冲突）。也是 FluxNode 服务名中第三段的取值来源，
      * 与代表"管理员转发，完全跳过限额检查"的 "0" 语义不同——它表示
      * "没有隧道级授权可查，但仍需检查账号自身额度"。
      */
@@ -132,7 +132,7 @@ public class TunnelResolver {
         tunnel.setType(outGroup != null ? 2 : 1); // 2-隧道转发，1-端口转发
         // 协议由出口设备组自身配置决定（未配置或未选择时默认 tls）；仅端口转发（无出口组）时该值不会被实际用到
         tunnel.setProtocol(effectiveExitProtocol(outGroup == null ? null : outGroup.getProtocol()));
-        // An empty host generates :port so GOST can listen on both address families.
+        // An empty host generates :port so FLUXNODE can listen on both address families.
         tunnel.setTcpListenAddr("");
         tunnel.setUdpListenAddr("");
         tunnel.setUdpSourceInOut(inGroup.getUdpSourceInOut() != null && inGroup.getUdpSourceInOut() == 1);
@@ -356,7 +356,7 @@ public class TunnelResolver {
     }
 
     /**
-     * 拼接 gost 服务名："forwardId_userId_userTunnelId"，userTunnelId 为 null 时使用 "0"
+     * 拼接 FluxNode 服务名："forwardId_userId_userTunnelId"，userTunnelId 为 null 时使用 "0"
      * （管理员转发的既有约定），设备组模式普通用户转发使用 {@link #DEVICE_GROUP_USER_TUNNEL_ID}。
      */
     public String buildServiceName(Long forwardId, Integer userId, Integer userTunnelId) {

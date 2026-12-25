@@ -178,7 +178,7 @@ public class InvalidCleanupService {
         for (Forward forward : findInvalidForwards()) {
             try {
                 // 先按正常流程删，能连上节点就把服务一起删掉。入口或隧道已不存在时正常流程走不通，只删记录，
-                // 节点上残留的服务由节点上报配置时的清理任务（CheckGostConfigAsync）删除
+                // 节点上残留的服务由节点上报配置时的清理任务（CheckFluxNodeConfigAsync）删除
                 R result = forwardService.deleteForward(forward.getId());
                 if (result.getCode() != 0) {
                     result = forwardService.forceDeleteForward(forward.getId());

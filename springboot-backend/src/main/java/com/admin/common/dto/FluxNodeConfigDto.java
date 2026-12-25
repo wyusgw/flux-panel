@@ -6,7 +6,7 @@ import lombok.Data;
 import java.util.List;
 
 @Data
-public class GostConfigDto {
+public class FluxNodeConfigDto {
 
     private List<ConfigItem> limiters;
 

@@ -2,11 +2,11 @@ package com.admin.controller;
 
 import com.admin.common.aop.LogAnnotation;
 import com.admin.common.dto.FlowDto;
-import com.admin.common.dto.GostConfigDto;
-import com.admin.common.dto.GostDto;
+import com.admin.common.dto.FluxNodeConfigDto;
+import com.admin.common.dto.FluxNodeDto;
 import com.admin.common.lang.R;
 import com.admin.common.task.ResetFlowAsync;
-import com.admin.common.task.CheckGostConfigAsync;
+import com.admin.common.task.CheckFluxNodeConfigAsync;
 import com.admin.common.utils.AESCrypto;
 import com.admin.common.utils.TunnelResolver;
 import com.admin.entity.*;
@@ -85,7 +85,7 @@ public class FlowController extends BaseController {
     private static final ConcurrentHashMap<String, AESCrypto> CRYPTO_CACHE = new ConcurrentHashMap<>();
 
     @Resource
-    CheckGostConfigAsync checkGostConfigAsync;
+    CheckFluxNodeConfigAsync checkFluxNodeConfigAsync;
 
     @Resource
     TunnelResolver tunnelResolver;
@@ -175,9 +175,9 @@ public class FlowController extends BaseController {
             // 尝试解密数据
             String decryptedData = decryptIfNeeded(rawData, secret);
 
-            // 解析为GostConfigDto
-            GostConfigDto gostConfigDto = JSON.parseObject(decryptedData, GostConfigDto.class);
-            checkGostConfigAsync.cleanNodeConfigs(node.getId().toString(), gostConfigDto);
+            // 解析为FluxNodeConfigDto
+            FluxNodeConfigDto fluxNodeConfigDto = JSON.parseObject(decryptedData, FluxNodeConfigDto.class);
+            checkFluxNodeConfigAsync.cleanNodeConfigs(node.getId().toString(), fluxNodeConfigDto);
 
             log.info("节点 {} 配置数据接收成功{}", node.getId(), isEncryptedMessage(rawData) ? "（已解密）" : "");
 
@@ -449,7 +449,7 @@ public class FlowController extends BaseController {
     }
 
     void pauseStrayService(Long nodeId, String serviceName) {
-        GostDto result = forwardService.pauseStrayReportedService(nodeId, serviceName);
+        FluxNodeDto result = forwardService.pauseStrayReportedService(nodeId, serviceName);
         if (!Objects.equals(result.getMsg(), "OK")) {
             log.warn("暂停节点 {} 上残留的服务 {} 失败: {}", nodeId, serviceName, result.getMsg());
         }

@@ -19,8 +19,9 @@ get_architecture() {
     esac
 }
 
-# 安装或自更新时写入已选的发布标签。源码版使用 latest。
+# 安装或自更新时写入发布标签或分支名。分支安装使用 latest。
 RELEASE_TAG=""
+SCRIPT_BRANCH=""
 PINNED_TAG=""
 AMD64_SHA=""
 ARM64_SHA=""
@@ -99,7 +100,7 @@ node_installed() {
 show_node_status() {
   local properties key value load="" active="" enabled=""
   local runtime_label="无法查询" startup_label="无法查询"
-  local color="" reset=""
+  local color="" startup_color="" reset=$'\033[0m'
   if ! node_installed; then
     runtime_label="未安装"
     startup_label="不适用"
@@ -128,8 +129,8 @@ show_node_status() {
         ?*) runtime_label="$active" ;;
       esac
       case "$enabled" in
-        enabled) startup_label="已启用" ;;
-        disabled) startup_label="未启用" ;;
+        enabled) startup_label="已启用"; startup_color=$'\033[32m' ;;
+        disabled) startup_label="未启用"; startup_color=$'\033[31m' ;;
         enabled-runtime) startup_label="仅本次启动有效" ;;
         masked) startup_label="已屏蔽" ;;
         masked-runtime) startup_label="本次启动已屏蔽" ;;
@@ -138,14 +139,13 @@ show_node_status() {
       esac
     fi
   fi
-  if [[ -t 1 && -n "$color" ]]; then
-    reset=$'\033[0m'
-  else
+  if [[ ! -t 1 ]]; then
     color=""
+    startup_color=""
   fi
-  printf 'FluxNode 运行状态：%s%s%s\n' "$color" "$runtime_label" "$reset"
+  printf 'FluxNode 运行状态：%s%s%s\n' "$color" "$runtime_label" "${color:+$reset}"
   if [[ ${1:-true} == true ]]; then
-    printf '开机自启：%s\n' "$startup_label"
+    printf '开机自启：%s%s%s\n' "$startup_color" "$startup_label" "${startup_color:+$reset}"
   fi
 }
 
@@ -158,29 +158,55 @@ read_menu_choice() {
   fi
 }
 
-# 显示菜单
-show_menu() {
-  echo "==============================================="
-  echo "           FluxNode 管理菜单"
-  echo "==============================================="
-  show_node_status "$1"
-  echo "请选择操作："
-  echo "1. 安装"
-  if [[ "$1" == true ]]; then
-    echo "2. 更新节点程序"
-    echo "3. 卸载"
-    echo "4. 更新管理脚本"
-    echo "5. 编辑节点配置"
-    echo "6. 查看节点日志"
-    echo "7. 启动节点"
-    echo "8. 停止节点"
-    echo "9. 重启节点"
-  else
-    echo "2. 更新管理脚本"
-    echo "3. 卸载"
+menu_item() {
+  local green="" reset=""
+  if [[ -t 1 ]]; then
+    green=$'\033[32m'
+    reset=$'\033[0m'
   fi
-  echo "0. 退出"
-  echo "==============================================="
+  printf '  %s%-3s%s %s\n' "$green" "$1." "$reset" "$2"
+}
+
+show_menu() {
+  local divider="————————————————————" green="" reset=""
+  if [[ -t 1 ]]; then
+    green=$'\033[32m'
+    reset=$'\033[0m'
+  fi
+  printf '\n  %sFluxNode 节点管理脚本 [%s]%s\n' "$green" "${RELEASE_TAG:-分支${SCRIPT_BRANCH:+ · $SCRIPT_BRANCH}}" "$reset"
+  echo "--- https://github.com/wyusgw/flux-panel ---"
+  menu_item 1 "安装节点"
+  if [[ "$1" == true ]]; then
+    menu_item 2 "更新节点程序"
+    menu_item 3 "卸载"
+    menu_item 4 "更新管理脚本"
+    echo "$divider"
+    menu_item 5 "编辑节点配置"
+    menu_item 6 "查看节点日志"
+    menu_item 7 "启动节点"
+    menu_item 8 "停止节点"
+    menu_item 9 "重启节点"
+    menu_item 10 "查看节点状态"
+    echo "$divider"
+    menu_item 11 "设置开机自启"
+    menu_item 12 "取消开机自启"
+    echo "$divider"
+    menu_item 13 "查看节点版本"
+  else
+    menu_item 2 "更新管理脚本"
+    menu_item 3 "卸载"
+    echo "$divider"
+  fi
+  menu_item 0 "退出脚本"
+  echo
+  show_node_status "$1"
+  echo
+}
+
+wait_for_menu() {
+  [[ -t 0 ]] || return 0
+  printf '\n\033[33m按回车返回主菜单：\033[0m' >&2
+  read -r _
 }
 
 # 只从项目正式发布地址更新菜单，保留发布脚本内固定的节点程序版本和校验值。
@@ -711,15 +737,18 @@ update_node() {
 }
 
 # 卸载功能
-uninstall_node() (
-  local confirm="" state fragment unit_status=0
-  local lock_dir="$INSTALL_DIR/.deploy-lock"
-  read -r -p "卸载 FluxNode 并删除节点配置、待补送流量及 fluxnode 命令？(y/N): " confirm || return 0
+confirm_uninstall() {
+  local confirm=""
+  read -r -p "完全卸载 FluxNode 并删除节点配置、待补送流量及管理脚本？(y/N): " confirm || return 1
   if [[ "$confirm" != [yY] ]]; then
     echo "取消卸载"
-    return 0
+    return 1
   fi
+}
 
+uninstall_node() (
+  local state fragment unit_status=0
+  local lock_dir="$INSTALL_DIR/.deploy-lock"
   mkdir -p -- "$INSTALL_DIR" || return 1
   mkdir -- "$lock_dir" || { echo "无法取得部署锁，请等待当前操作结束。" >&2; return 1; }
   trap 'rmdir -- "$lock_dir"' EXIT
@@ -769,7 +798,10 @@ view_node_logs() {
   local choice lines
   local -a options=()
   while true; do
-    printf '%s\n' '1. 最近 24 小时' '2. 完整日志' '3. 最后 N 行' '0. 返回主菜单（回车返回）'
+    menu_item 1 "最近 24 小时"
+    menu_item 2 "完整日志"
+    menu_item 3 "最后 N 行"
+    menu_item 0 "返回主菜单（回车返回）"
     read_menu_choice 0-3 || return 0
     case "$choice" in
       1) options=(--since "24 hours ago"); break ;;
@@ -790,7 +822,8 @@ view_node_logs() {
       *) echo "无效选项，请输入 0-3" ;;
     esac
   done
-  journalctl -u "fluxnode.service" --no-pager "${options[@]}"
+  journalctl -u "fluxnode.service" --no-pager "${options[@]}" || return 1
+  if [[ ${1:-} == menu ]]; then wait_for_menu || return 0; fi
 }
 
 # 主逻辑
@@ -799,7 +832,7 @@ main() {
   while true; do
     if node_installed; then
       installed=true
-      choices="0-9"
+      choices="0-13"
     else
       installed=false
       choices="0-3"
@@ -812,19 +845,16 @@ main() {
     fi
 
     case $choice in
-      1)
-        install_node || exit $?
-        exit 0
-        ;;
+      1) install_node ;;
       2)
-        if [[ "$installed" == true ]]; then
-          update_node || exit $?
-        else
-          update_menu_command || exit $?
+        if [[ "$installed" == false ]]; then
+          update_menu_command
+          return $?
         fi
-        exit 0
+        update_node
         ;;
       3)
+        confirm_uninstall || continue
         uninstall_node
         return $?
         ;;
@@ -832,26 +862,23 @@ main() {
         update_menu_command
         return $?
         ;;
-      5)
-        edit_node_config
-        return $?
-        ;;
+      5) edit_node_config ;;
       6)
-        view_node_logs || echo "读取 FluxNode 服务日志失败。" >&2
+        view_node_logs menu && continue
+        echo "读取 FluxNode 服务日志失败。" >&2
         ;;
       7) control_node_service start || echo "启动失败，可通过选项 6 查看节点日志。" >&2 ;;
       8) control_node_service stop || echo "停止失败，请检查节点状态。" >&2 ;;
       9) control_node_service restart || echo "重启失败，可通过选项 6 查看节点日志。" >&2 ;;
-      "") exit 0 ;;
-      0|10)
-        echo "退出脚本"
-        exit 0
-        ;;
-      *)
-        echo "无效选项，请输入 0-9"
-        echo ""
-        ;;
+      10) systemctl --no-pager status fluxnode.service ;;
+      11) systemctl enable fluxnode.service && echo "已启用开机自启。" ;;
+      12) systemctl disable fluxnode.service && echo "已取消开机自启。" ;;
+      13) "$INSTALL_DIR/fluxnode" -V ;;
+      "") return 0 ;;
+      0) echo "退出脚本"; return 0 ;;
+      *) echo "无效选项，请输入 $choices"; continue ;;
     esac
+    wait_for_menu || return 0
   done
 }
 
@@ -895,7 +922,7 @@ else
         enable|disable) systemctl "$1" "fluxnode.service" ;;
         log) view_node_logs ;;
         generate) python3 -m json.tool "$INSTALL_DIR/fluxnode.json" ;;
-        uninstall) uninstall_node ;;
+        uninstall) confirm_uninstall || exit 0; uninstall_node ;;
         version) "$INSTALL_DIR/fluxnode" -V ;;
         help|-h|--help) show_usage ;;
         *) show_usage >&2; exit 2 ;;

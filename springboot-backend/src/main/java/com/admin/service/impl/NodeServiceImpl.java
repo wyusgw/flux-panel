@@ -791,9 +791,8 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
 
     private static String buildOfflineCommand(String arguments) {
         String directory = "/run/flux-panel-offline";
-        return "unzip -d " + directory + " -o offline.zip gost && "
-                + "(if [ -f ./offline.sh ]; then install -m 700 ./offline.sh " + directory + "/offline.sh; "
-                + "else unzip -d " + directory + " -o offline.zip offline.sh; fi) && "
+        return "unzip -d " + directory + " -o offline.zip fluxnode && "
+                + "install -m 700 ./offline.sh " + directory + "/offline.sh && "
                 + "bash " + directory + "/offline.sh" + arguments;
     }
 

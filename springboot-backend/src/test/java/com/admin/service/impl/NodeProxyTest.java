@@ -114,9 +114,8 @@ class NodeProxyTest {
             assertFalse(command.contains("previous-secret"));
         }
         String offline = commands.getString("offlineCommand");
-        assertEquals("unzip -d /run/flux-panel-offline -o offline.zip gost"
-                + " && (if [ -f ./offline.sh ]; then install -m 700 ./offline.sh /run/flux-panel-offline/offline.sh; "
-                + "else unzip -d /run/flux-panel-offline -o offline.zip offline.sh; fi)"
+        assertEquals("unzip -d /run/flux-panel-offline -o offline.zip fluxnode"
+                + " && install -m 700 ./offline.sh /run/flux-panel-offline/offline.sh"
                 + " && bash /run/flux-panel-offline/offline.sh"
                 + " -a \"https://new-panel.invalid:8443\" -s \"current-secret\" -r " + String.join(",", previous), offline);
 

@@ -6,39 +6,73 @@ set -e
 export LANG=en_US.UTF-8
 export LC_ALL=C
 
+# 每页输出记录数及本分支最新的发布日期和标签。GitHub 的 published_at 为 UTC。
+panel_release_page() {
+  if command -v jq >/dev/null; then
+    jq -er --arg branch "$1" '
+      if type != "array" then error("invalid release list") else . end |
+      length as $count |
+      map(select(.draft == false and (.prerelease == false or $branch != "main") and
+        (.target_commitish == $branch or .target_commitish == ("refs/heads/" + $branch)) and
+        (.published_at | type == "string") and (.tag_name | type == "string"))) |
+      max_by(.published_at) | [$count, .published_at, .tag_name] | @tsv'
+  elif command -v python3 >/dev/null; then
+    python3 -X utf8 -c '
+import json, sys
+branch = sys.argv[1]
+items = json.load(sys.stdin)
+if not isinstance(items, list):
+    sys.exit(1)
+matches = (r for r in items if r.get("draft") is False
+           and (branch != "main" or r.get("prerelease") is False)
+           and r.get("target_commitish") in (branch, "refs/heads/" + branch)
+           and isinstance(r.get("published_at"), str) and isinstance(r.get("tag_name"), str))
+latest = max(matches, key=lambda r: r["published_at"], default={})
+print(len(items), latest.get("published_at", ""), latest.get("tag_name", ""), sep="\t")' "$1"
+  else
+    echo "查询分支发布版本需要 jq 或 python3，也可通过 FLUX_PANEL_RELEASE 指定标签。" >&2
+    return 1
+  fi
+}
 
+resolve_panel_release() {
+  local branch="$1" page=1 data row count published tag newest="" selected=""
+  while true; do
+    data=$(curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 10 --max-time 30 \
+      "https://api.github.com/repos/wyusgw/flux-panel/releases?per_page=100&page=$page") || return 1
+    row=$(panel_release_page "$branch" <<< "$data") || return 1
+    IFS=$'\t' read -r count published tag <<< "$row"
+    [[ "$count" =~ ^[0-9]+$ ]] || return 1
+    if [[ "$published" > "$newest" ]]; then
+      newest=$published
+      selected=$tag
+    fi
+    (( count == 100 )) || break
+    page=$((page + 1))
+  done
+  [[ -n "$selected" ]] || return 1
+  printf '%s\n' "$selected"
+}
 
 configure_downloads() {
-  local releases="https://github.com/wyusgw/flux-panel/releases" mirror="https://ghfast.top/"
-  local base resolved tag=${FLUX_PANEL_RELEASE:-} prefix
-  local tag_pattern='^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
-  COUNTRY=$(curl -fsS --max-time 5 https://ipinfo.io/country || true)
-  local sources=("" "$mirror")
-  if [[ "$COUNTRY" == CN ]]; then sources=("$mirror" ""); fi
-  if [[ -n "$tag" && ! "$tag" =~ $tag_pattern ]]; then
-    echo "FLUX_PANEL_RELEASE 不是有效的发布标签。" >&2
-    return 1
-  fi
-  for prefix in "${sources[@]}"; do
-    if [[ -z "$tag" ]]; then
-      if [[ -n "$prefix" ]]; then
-        tag=$(curl --proto '=https' --proto-redir '=https' -fsSL --max-time 30 "${prefix}$releases/latest/download/panel-release-tag.txt") || tag=""
-      else
-        resolved=$(curl --proto '=https' --proto-redir '=https' -fsSLI --max-time 30 -o /dev/null -w '%{url_effective}' "$releases/latest") || resolved=""
-        tag=${resolved##*/}
-        [[ "$resolved" == "$releases/tag/$tag" ]] || tag=""
-      fi
-    fi
-    if [[ "$tag" =~ $tag_pattern ]]; then
-      base="${prefix}$releases/download/$tag"
-      break
-    fi
-    tag=""
-  done
+  local branch=${panel_script_branch:-${FLUX_PANEL_BRANCH:-main}}
+  local base tag=${FLUX_PANEL_RELEASE:-} prefix=""
   if [[ -z "$tag" ]]; then
-    echo "无法确定面板发布版本，可通过 FLUX_PANEL_RELEASE 指定已有发布标签。" >&2
+    if ! tag=$(resolve_panel_release "$branch"); then
+      echo "无法获取 $branch 分支的发布版本，请检查 GitHub API 或该分支是否已发布。已停止操作。" >&2
+      return 1
+    fi
+    echo "分支 $branch 对应发布版本：$tag"
+  else
+    echo "使用 FLUX_PANEL_RELEASE 手动指定的版本：$tag"
+  fi
+  if [[ ! "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ || "$tag" == latest ]]; then
+    echo "无效的面板发布标签。" >&2
     return 1
   fi
+  COUNTRY=$(curl -fsS --max-time 5 https://ipinfo.io/country || true)
+  if [[ "$COUNTRY" == CN ]]; then prefix="https://ghfast.top/"; fi
+  base="${prefix}https://github.com/wyusgw/flux-panel/releases/download/$tag"
   PANEL_RELEASE_TAG=$tag
   DOCKER_COMPOSEV4_URL="$base/docker-compose-v4.yml"
   DOCKER_COMPOSEV6_URL="$base/docker-compose-v6.yml"
@@ -74,6 +108,14 @@ download_panel_compose() {
     echo "无法识别旧版后端端口映射，请检查 Compose 配置。" >&2
     return 1
   fi
+  local image image_tag
+  for image in vite-frontend springboot-backend; do
+    image_tag=$(awk -v image="/$image:" '$1 == "image:" && index($2, image) { print substr($2, index($2, image) + length(image)) }' "$target") || return 1
+    if [[ "$image_tag" != "$PANEL_RELEASE_TAG" ]]; then
+      echo "Compose 镜像 $image 与发布版本 $PANEL_RELEASE_TAG 不匹配。" >&2
+      return 1
+    fi
+  done
   rm -f -- "$target.download"
 }
 
@@ -328,6 +370,127 @@ show_panel_status() {
   printf '面板容器状态：%s%s%s\n' "$color" "$label" "$reset"
 }
 
+# 每行输出分支名及它在选择时对应的提交，下载时使用固定提交。
+parse_panel_branches() {
+  if command -v jq >/dev/null; then
+    jq -r '
+      if type != "array" then error("invalid branch list") else .[] end |
+      if (.name | type == "string" and length > 0 and (test("[[:cntrl:]]") | not))
+         and (.commit.sha | type == "string" and test("^[0-9a-f]{40}$"))
+      then [.name, .commit.sha] | join("\t") else error("invalid branch") end'
+  elif command -v python3 >/dev/null; then
+    python3 -X utf8 -c '
+import json, re, sys
+branches = json.load(sys.stdin)
+if not isinstance(branches, list):
+    sys.exit(1)
+for item in branches:
+    name, sha = item["name"], item["commit"]["sha"]
+    if not name or re.search(r"[\x00-\x1f\x7f]", name) or not re.fullmatch("[0-9a-f]{40}", sha):
+        sys.exit(1)
+    print(name, sha, sep="\t")'
+  else
+    echo "读取 GitHub 分支需要 jq 或 python3。" >&2
+    return 1
+  fi
+}
+
+list_panel_branches() {
+  local page=1 data rows count
+  while true; do
+    data=$(curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 10 --max-time 30 \
+      "https://api.github.com/repos/wyusgw/flux-panel/branches?per_page=100&page=$page") || return 1
+    [[ -n "$data" ]] || return 1
+    rows=$(parse_panel_branches <<< "$data") || return 1
+    [[ -n "$rows" ]] || break
+    printf '%s\n' "$rows"
+    count=$(wc -l <<< "$rows")
+    (( count == 100 )) || break
+    page=$((page + 1))
+  done
+}
+
+replace_panel_manager() (
+  local branch="$1" sha="$2" command="$installed_panel_command" stage url
+  stage=$(mktemp -d "${command%/*}/.flux-panel.XXXXXX") || return 1
+  trap 'rm -rf -- "$stage"' EXIT
+  url="https://raw.githubusercontent.com/wyusgw/flux-panel/$sha/scripts/flux-panel.sh"
+  if ! curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 10 --max-time 120 \
+      -o "$stage/manager" "$url" ||
+     ! grep -Fxq '# Flux Panel manager' "$stage/manager" ||
+     ! grep -Fxq 'show_menu() {' "$stage/manager" ||
+     ! bash -n "$stage/manager"; then
+    echo "无法下载或验证 $branch 分支的管理脚本。" >&2
+    return 1
+  fi
+
+  if ! grep -Fxq 'resolve_panel_release() {' "$stage/manager"; then
+    echo "目标分支的管理脚本尚不支持按分支选择发布版本。" >&2
+    return 1
+  fi
+
+  # 与 panel_install.sh 一致，保留命令位置和部署目录。
+  {
+    head -n 1 "$stage/manager" &&
+    printf 'panel_script_branch=%q\n' "$branch" &&
+    printf 'installed_panel_command=%q\n' "$command" &&
+    printf 'cd -- %q || exit 1\n' "$PWD" &&
+    tail -n +2 "$stage/manager"
+  } > "$stage/FluxPanel" || return 1
+  bash -n "$stage/FluxPanel" && chmod 755 "$stage/FluxPanel" &&
+    mv -f -- "$stage/FluxPanel" "$command"
+)
+
+switch_panel_branch() {
+  local choice branch confirm rows sha label index count=0
+  local -a names=() commits=()
+  if [[ -z "${installed_panel_command:-}" || ! "${BASH_SOURCE[0]}" -ef "$installed_panel_command" ]]; then
+    echo "请先通过 panel_install.sh 注册管理命令，再运行 FluxPanel 切换分支。" >&2
+    return 0
+  fi
+  printf '\n当前管理脚本分支：%s\n' "${panel_script_branch:-未知}"
+  echo "切换管理脚本及面板更新来源。执行「更新面板」时才会部署该分支的发布版本。"
+  echo "正在从 GitHub 获取分支列表..."
+  if ! rows=$(list_panel_branches) || [[ -z "$rows" ]]; then
+    echo "未能获取有效分支列表，已保留当前分支，请稍后重试。" >&2
+    return 0
+  fi
+  echo "————————————————————"
+  while IFS=$'\t' read -r branch sha; do
+    names+=("$branch")
+    commits+=("$sha")
+    count=$((count + 1))
+    label="$branch"
+    if [[ "$branch" == "${panel_script_branch:-}" ]]; then label+="（当前分支）"; fi
+    menu_item "$count" "$label"
+  done <<< "$rows"
+  echo "————————————————————"
+  menu_item 0 "返回主菜单（回车返回）"
+  while true; do
+    read_menu_choice "$count" || return 0
+    [[ -n "$choice" && "$choice" != 0 ]] || return 0
+    if [[ "$choice" =~ ^[1-9][0-9]*$ && ${#choice} -le ${#count} ]] && (( choice <= count )); then
+      index=$((choice - 1))
+      branch=${names[index]}
+      break
+    fi
+    echo "无效选项，请输入 0-$count"
+  done
+  if [[ "$branch" == "${panel_script_branch:-}" ]]; then
+    echo "当前已是 $branch 分支。"
+    return 0
+  fi
+  echo "该分支没有匹配的发布版本时，更新将停止，不会回退到其他分支。"
+  read -r -p "确认切换管理脚本及更新来源到 $branch 分支？(y/N): " confirm || return 0
+  [[ "$confirm" == [yY] ]] || return 0
+  if ! replace_panel_manager "$branch" "${commits[index]}"; then
+    echo "切换失败，已保留原管理脚本。" >&2
+    return 0
+  fi
+  echo "已切换到 $branch 分支，正在重新打开管理菜单。"
+  exec "$installed_panel_command"
+}
+
 show_menu() {
   local divider="————————————————————" source_label="分支" version=""
   if [[ -n "${panel_script_branch:-}" ]]; then
@@ -348,6 +511,7 @@ show_menu() {
   menu_item 9 "停止面板"
   menu_item 10 "重启面板"
   echo "$divider"
+  menu_item 11 "切换面板分支"
   menu_item 0 "退出脚本"
   echo
   if [[ -f docker-compose.yml && -r docker-compose.yml ]]; then
@@ -1062,9 +1226,10 @@ fi
 
 while true; do
   show_menu
-  read_menu_choice 10 || exit 0
+  read_menu_choice 11 || exit 0
   case "$choice" in
-    0|11|"") exit 0 ;;
+    0|"") exit 0 ;;
+    11) switch_panel_branch ;;
     1|2|3|4|5|6|7|8|9|10)
       if [[ ! -f docker-compose.yml || ! -f .env ]] && [[ "$choice" != 4 || ! -e .flux-panel-uninstall-pending ]]; then
         echo "部署目录缺少 docker-compose.yml 或 .env：$PWD" >&2
@@ -1102,6 +1267,6 @@ while true; do
       esac
       exit
       ;;
-    *) echo "无效选项，请输入 0-10" ;;
+    *) echo "无效选项，请输入 0-11" ;;
   esac
 done

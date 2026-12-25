@@ -496,7 +496,11 @@ show_menu() {
   if [[ -n "${panel_script_branch:-}" ]]; then
     source_label+=" · $panel_script_branch"
   fi
-  printf '\n  %sFluxPanel 面板管理脚本 [%s]%s\n' "$menu_green" "$source_label" "$menu_reset"
+  if [[ -f docker-compose.yml && -r docker-compose.yml ]]; then
+    version=$(sed -nE 's|^[[:space:]]*image:[[:space:]]*[^[:space:]]*/springboot-backend:([[:alnum:]_.-]+)[[:space:]]*$|\1|p' docker-compose.yml) || version=""
+  fi
+  if [[ "$version" == [0-9]* ]]; then version="v$version"; fi
+  printf '\n  %sFluxPanel 面板管理脚本 [fluxpanel: %s] [%s]%s\n' "$menu_green" "${version:-版本未知}" "$source_label" "$menu_reset"
   echo "--- https://github.com/wyusgw/flux-panel ---"
   menu_item 1 "更新面板"
   menu_item 2 "编辑面板端口"
@@ -514,11 +518,7 @@ show_menu() {
   menu_item 11 "切换面板分支"
   menu_item 0 "退出脚本"
   echo
-  if [[ -f docker-compose.yml && -r docker-compose.yml ]]; then
-    version=$(sed -nE 's|^[[:space:]]*image:[[:space:]]*[^[:space:]]*/springboot-backend:([[:alnum:]_.-]+)[[:space:]]*$|\1|p' docker-compose.yml) || version=""
-  fi
   show_panel_status
-  printf '面板部署版本：%s\n' "${version:-未知}"
   printf '部署目录：%s\n\n' "$PWD"
 }
 

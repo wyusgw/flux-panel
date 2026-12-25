@@ -519,7 +519,7 @@ export default function SingleTunnelPage() {
                 <TableColumn>已用流量</TableColumn>
                 <TableColumn>操作</TableColumn>
               </TableHeader>
-              <TableBody items={loading ? [] : visibleDevices} emptyContent={<EmptyState loading={loading} text="还没有添加自己的设备" />}>
+              <TableBody items={loading ? [] : visibleDevices} emptyContent={<EmptyState loading={loading} />}>
                 {(group: MyDeviceGroup) => (
                   <TableRow key={String(group.id)}>
                     <TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell>

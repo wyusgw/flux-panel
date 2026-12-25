@@ -1,5 +1,6 @@
 import { startTransition, createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { matchRoutes, useLocation } from 'react-router-dom';
+import { getCachedConfigs } from '@/config/site';
 import { getMyMenuPermissions } from '@/api';
 import { getToken, isAdmin } from './auth';
 
@@ -53,11 +54,20 @@ interface PermissionState {
   interrupted: boolean;
   errorDetail?: string;
   permissions: string[] | null;
+  visiblePages: string[];
 }
 
-const pending: PermissionState = { loaded: false, interrupted: false, permissions: [] };
+const pending: PermissionState = { loaded: false, interrupted: false, permissions: [], visiblePages: [] };
 export const MenuPermissionContext = createContext<PermissionState>(pending);
 export const useMenuPermissions = () => useContext(MenuPermissionContext);
+
+// 兼容升级期间尚未返回 visiblePages 的后端。
+async function legacyVisiblePages(permissions: string[] | null) {
+  const config = await getCachedConfigs();
+  return (permissions ?? Object.values(PATH_PERMISSIONS).flat()).filter(code =>
+    (code !== 'singleTunnel' || config.user_device_group_enabled === 'true') &&
+    (code !== 'lookingGlass' || config.allow_looking_glass === 'true'));
+}
 
 function subscribeToTokenChanges(notify: () => void) {
   const onStorage = (event: StorageEvent) => {
@@ -81,6 +91,7 @@ export function useServerMenuPermissions() {
     let previouslyAllowed = false;
     let active = true;
     let inFlight = false;
+    let refreshAfterSave = false;
     let timer: number;
     const refresh = async () => {
       if (!active || inFlight) return;
@@ -93,7 +104,10 @@ export function useServerMenuPermissions() {
         const permissions: unknown = res.data?.permissions;
         if (res.code === 0 && (permissions === null ||
             (Array.isArray(permissions) && permissions.every(code => typeof code === 'string')))) {
-          state = { loaded: true, interrupted: false, permissions };
+          const pages: unknown = res.data.visiblePages;
+          const visiblePages = Array.isArray(pages) && pages.every(code => typeof code === 'string')
+            ? pages : await legacyVisiblePages(permissions);
+          state = { loaded: true, interrupted: false, permissions, visiblePages };
         } else {
           errorDetail = res.code === 0 ? '服务端返回的权限列表格式无效。'
             : res.msg || `获取菜单权限失败（错误码 ${res.code}）`;
@@ -103,7 +117,12 @@ export function useServerMenuPermissions() {
       } finally {
         inFlight = false;
         if (active && getToken() === token) {
-          if (state.loaded) previouslyAllowed = canAccessPath(location.pathname, state.permissions);
+          if (refreshAfterSave) {
+            refreshAfterSave = false;
+            void refresh();
+            return;
+          }
+          if (state.loaded) previouslyAllowed = canAccessPath(location.pathname, state.visiblePages);
           else if (previouslyAllowed) state = { ...pending, interrupted: true, errorDetail };
           if (state.loaded && previouslyAllowed) {
             startTransition(() => setSnapshot({ visit, state }));
@@ -114,18 +133,24 @@ export function useServerMenuPermissions() {
         }
       }
     };
+    const onConfigUpdated = () => {
+      if (inFlight) refreshAfterSave = true;
+      else void refresh();
+    };
     void refresh();
+    window.addEventListener('configUpdated', onConfigUpdated);
     window.addEventListener('focus', refresh);
     return () => {
       active = false;
       window.clearTimeout(timer);
+      window.removeEventListener('configUpdated', onConfigUpdated);
       window.removeEventListener('focus', refresh);
     };
   }, [visit]);
 
   // 切换后台页面时，权限结果和它对应的路由一起更新，避免先把菜单和内容清空。
   if (snapshot && snapshot.visit !== visit && snapshot.visit.token === token &&
-      snapshot.state.loaded && canAccessPath(snapshot.visit.location.pathname, snapshot.state.permissions) &&
+      snapshot.state.loaded && canAccessPath(snapshot.visit.location.pathname, snapshot.state.visiblePages) &&
       matchRoutes(permissionRoutes, location)) {
     return { location: snapshot.visit.location, permissions: snapshot.state };
   }

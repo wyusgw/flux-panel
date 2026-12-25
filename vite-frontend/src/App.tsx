@@ -77,10 +77,10 @@ const useH5Mode = () => {
 const ProtectedRoute = ({ children, skipLayout = false }: { children: React.ReactNode, skipLayout?: boolean }) => {
   const authenticated = isLoggedIn();
   const { pathname } = useLocation();
-  const { loaded, interrupted, permissions, errorDetail } = useMenuPermissions();
+  const { loaded, interrupted, visiblePages, errorDetail } = useMenuPermissions();
   const permissionsLoaded = loaded || canAccessPath(pathname, []);
   const preserveDraft = interrupted && !permissionsLoaded;
-  const pageAllowed = canAccessPath(pathname, permissions);
+  const pageAllowed = canAccessPath(pathname, visiblePages);
   const isH5 = useH5Mode();
   const navigate = useNavigate();
   

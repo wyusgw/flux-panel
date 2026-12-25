@@ -9,7 +9,7 @@ import { UserMenu } from '@/components/user-menu';
 import { ToastWarningIcon } from '@/components/toast-icons';
 import { safeLogout } from '@/utils/logout';
 import { consumePasswordChangePrompt } from '@/utils/auth';
-import { useSiteName, getCachedConfigSync, getCachedConfigs } from '@/config/site';
+import { useSiteName } from '@/config/site';
 import { PanelNavigation } from '@/components/panel-navigation';
 export default function AdminLayout({
   children,
@@ -26,8 +26,6 @@ export default function AdminLayout({
     const stored = localStorage.getItem('admin');
     return stored === null ? parseInt(localStorage.getItem('role_id') || '1', 10) === 0 : stored === 'true';
   });
-  const [singleTunnelEnabled, setSingleTunnelEnabled] = useState(() => getCachedConfigSync('user_device_group_enabled') === 'true');
-  const [lookingGlassEnabled, setLookingGlassEnabled] = useState(() => getCachedConfigSync('allow_looking_glass') === 'true');
 
   // 检查移动端
   const checkMobile = () => {
@@ -60,10 +58,6 @@ export default function AdminLayout({
       navigate('/accountCenter');
     }
 
-    getCachedConfigs().then((configs) => {
-      if (configs.user_device_group_enabled !== undefined) setSingleTunnelEnabled(configs.user_device_group_enabled === 'true');
-      if (configs.allow_looking_glass !== undefined) setLookingGlassEnabled(configs.allow_looking_glass === 'true');
-    }).catch(() => {});
 
     // 响应式检查
     checkMobile();
@@ -141,8 +135,7 @@ export default function AdminLayout({
       <aside className={`z-50 flex flex-col shrink-0 bg-white dark:bg-[#141414] ${isMobile
         ? `fixed top-0 left-0 h-dvh w-[200px] max-w-full transition-transform duration-300 ${mobileMenuVisible ? 'translate-x-0' : '-translate-x-full'}`
         : 'sticky top-3 w-[200px] max-h-[calc(100dvh-4.75rem)] mt-3 ml-3'}`}>
-        <PanelNavigation isAdmin={isAdmin} singleTunnelEnabled={singleTunnelEnabled}
-          lookingGlassEnabled={lookingGlassEnabled} onNavigate={handleMenuClick} />
+        <PanelNavigation isAdmin={isAdmin} onNavigate={handleMenuClick} />
       </aside>
 
       {/* 主内容区域 */}

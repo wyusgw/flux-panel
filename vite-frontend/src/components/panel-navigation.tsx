@@ -6,21 +6,17 @@ import { canAccessPath, useMenuPermissions } from "@/utils/menu-permissions";
 
 interface PanelNavigationProps {
   isAdmin: boolean;
-  singleTunnelEnabled: boolean;
-  lookingGlassEnabled: boolean;
   onNavigate: (path: string) => void;
 }
 
-export function PanelNavigation({ isAdmin, singleTunnelEnabled, lookingGlassEnabled, onNavigate }: PanelNavigationProps) {
+export function PanelNavigation({ isAdmin, onNavigate }: PanelNavigationProps) {
   const { pathname } = useLocation();
-  const { permissions } = useMenuPermissions();
+  const { visiblePages } = useMenuPermissions();
   const [expanded, setExpanded] = useState(true);
   const navRef = useRef<HTMLElement>(null);
   const visible = (item: NavItem) =>
     (!item.adminOnly || isAdmin) &&
-    (item.path !== "/single-tunnel" || singleTunnelEnabled) &&
-    (item.path !== "/looking-glass" || lookingGlassEnabled) &&
-    canAccessPath(item.path, permissions);
+    canAccessPath(item.path, visiblePages);
   const primary = primaryNavItems.filter(visible);
   const management = managementNavItems.filter(visible);
 

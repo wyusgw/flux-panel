@@ -359,6 +359,8 @@ const CONFIG_ITEMS: ConfigItem[] = [
   },
   {
     key: 'looking_glass_hide_ip',
+    dependsOn: 'allow_looking_glass',
+    dependsValues: ['true'],
     section: 'basic',
     label: '诊断结果隐藏 IP',
     description: '在 Looking Glass 结果中隐藏服务器与目标 IP 地址',

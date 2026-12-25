@@ -5,7 +5,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
 
 import { ThemeSwitch } from '@/components/theme-switch';
-import { useSiteName, getCachedConfigSync, getCachedConfigs } from '@/config/site';
+import { useSiteName } from '@/config/site';
 import { PanelNavigation } from '@/components/panel-navigation';
 import { safeLogout } from '@/utils/logout';
 import { consumePasswordChangePrompt } from '@/utils/auth';
@@ -24,8 +24,6 @@ export default function H5Layout({
     const stored = localStorage.getItem('admin');
     return stored === null ? parseInt(localStorage.getItem('role_id') || '1', 10) === 0 : stored === 'true';
   });
-  const [singleTunnelEnabled, setSingleTunnelEnabled] = useState(() => getCachedConfigSync('user_device_group_enabled') === 'true');
-  const [lookingGlassEnabled, setLookingGlassEnabled] = useState(() => getCachedConfigSync('allow_looking_glass') === 'true');
   const [menuOpen, setMenuOpen] = useState(false);
   const [username] = useState(() => localStorage.getItem('name') || 'Admin');
 
@@ -50,10 +48,6 @@ export default function H5Layout({
       navigate('/accountCenter');
     }
 
-    getCachedConfigs().then((configs) => {
-      if (configs.user_device_group_enabled !== undefined) setSingleTunnelEnabled(configs.user_device_group_enabled === 'true');
-      if (configs.allow_looking_glass !== undefined) setLookingGlassEnabled(configs.allow_looking_glass === 'true');
-    }).catch(() => {});
   }, []);
 
   const handleMenuNavigate = (path: string) => {
@@ -117,8 +111,7 @@ export default function H5Layout({
         <div
           className={`absolute top-0 left-0 bottom-0 w-[200px] max-w-full bg-white dark:bg-[#141414] shadow-xl safe-top flex flex-col transition-transform duration-200 ${menuOpen ? 'translate-x-0' : '-translate-x-full'}`}
         >
-          <PanelNavigation isAdmin={isAdmin} singleTunnelEnabled={singleTunnelEnabled}
-            lookingGlassEnabled={lookingGlassEnabled} onNavigate={handleMenuNavigate} />
+          <PanelNavigation isAdmin={isAdmin} onNavigate={handleMenuNavigate} />
         </div>
       </div>
 

@@ -1,3 +1,4 @@
+import { useDialogDrag } from './draggable-modal';
 import { ToastErrorIcon } from './toast-icons';
 import { useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -12,12 +13,14 @@ interface ErrorNoticeProps {
 
 export function ErrorNotice({ message, detail, actionLabel, onAction, dismissible = false }: ErrorNoticeProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const dragProps = useDialogDrag();
   const titleId = useId();
   const messageId = useId();
 
   useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
+    dialog.querySelector('button')?.focus({ preventScroll: true });
     return () => dialog.close();
   }, []);
 
@@ -32,10 +35,10 @@ export function ErrorNotice({ message, detail, actionLabel, onAction, dismissibl
         if (event.clientX < bounds.left || event.clientX > bounds.right ||
             event.clientY < bounds.top || event.clientY > bounds.bottom) onAction();
       }}>
-      <div className="flex items-start gap-[11px]">
+      <header {...dragProps} className="-mx-5 -mt-5 flex touch-none cursor-move select-none items-start gap-[11px] px-5 pt-5 focus-visible:underline">
         <ToastErrorIcon />
         <h2 id={titleId} className="min-w-0 text-lg font-semibold leading-6">{message}</h2>
-      </div>
+      </header>
       <p id={messageId} className="mt-2.5 pl-[35px] text-sm leading-5 whitespace-pre-wrap">
         {detail?.trim().replace(/^error\s*[:：]\s*/i, '') || '未提供详细错误信息。'}
       </p>

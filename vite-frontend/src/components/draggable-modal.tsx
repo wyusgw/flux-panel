@@ -10,14 +10,13 @@ const steps: Record<string, Point> = {
   ArrowUp: { x: 0, y: -24 }, ArrowDown: { x: 0, y: 24 },
 };
 
-export function ModalHeader({ children, className = "" }: { children: ReactNode; className?: string }) {
+export function useDialogDrag() {
   const header = useRef<HTMLElement>(null);
   const position = useRef<Point>(origin);
   const drag = useRef<{ pointerId: number; start: Point; position: Point } | null>(null);
-  const { hideCloseButton } = useModalContext();
 
   function move(next: Point) {
-    const dialog = header.current?.closest<HTMLElement>('[role="dialog"]');
+    const dialog = header.current?.closest<HTMLElement>('dialog, [role="dialog"]');
     if (!dialog) return;
     const rect = dialog.getBoundingClientRect();
     const viewport = window.visualViewport;
@@ -36,7 +35,7 @@ export function ModalHeader({ children, className = "" }: { children: ReactNode;
   }
 
   useEffect(() => {
-    const dialog = header.current?.closest<HTMLElement>('[role="dialog"]');
+    const dialog = header.current?.closest<HTMLElement>('dialog, [role="dialog"]');
     if (!dialog) return;
     const keepVisible = () => {
       if (position.current.x || position.current.y) move(position.current);
@@ -76,12 +75,22 @@ export function ModalHeader({ children, className = "" }: { children: ReactNode;
     move(step ? { x: position.current.x + step.x, y: position.current.y + step.y } : origin);
   }
 
+  return {
+    ref: header,
+    tabIndex: 0,
+    onKeyDown: moveWithKeyboard,
+    onPointerDown: startDrag,
+    onPointerMove: moveDrag,
+    onLostPointerCapture: () => { drag.current = null; },
+  };
+}
+
+export function ModalHeader({ children, className = "" }: { children: ReactNode; className?: string }) {
+  const { hideCloseButton } = useModalContext();
+  const dragProps = useDialogDrag();
   return (
-    <HeroHeader ref={header} className={`dialog-drag-header relative touch-none cursor-move select-none focus-visible:underline ${className}`}
-      style={hideCloseButton ? undefined : { paddingRight: 48 }}
-      tabIndex={0}
-      onKeyDown={moveWithKeyboard}
-      onPointerDown={startDrag} onPointerMove={moveDrag} onLostPointerCapture={() => { drag.current = null; }}>
+    <HeroHeader {...dragProps} className={`dialog-drag-header relative touch-none cursor-move select-none focus-visible:underline ${className}`}
+      style={hideCloseButton ? undefined : { paddingRight: 48 }}>
       {children}
     </HeroHeader>
   );

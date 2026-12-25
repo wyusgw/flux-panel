@@ -48,6 +48,20 @@ class MenuPermissionTest {
     private static final Function<String, String> ALL_ON = name -> "true";
 
     @Test
+    void visiblePagesRequireBothAssignmentAndAnEnabledFeature() {
+        List<String> disabled = MenuPermission.visiblePages(null, true, key -> null);
+        assertFalse(disabled.contains("singleTunnel"));
+        assertFalse(disabled.contains("lookingGlass"));
+        assertTrue(disabled.contains("config"));
+        String stored = "singleTunnel,lookingGlass,config";
+        assertEquals(List.of("singleTunnel"), MenuPermission.visiblePages(stored, false,
+                key -> "user_device_group_enabled".equals(key) ? "true" : "false"));
+        assertEquals(List.of("lookingGlass"), MenuPermission.visiblePages(stored, false,
+                key -> "allow_looking_glass".equals(key) ? "true" : "false"));
+        assertEquals(List.of("forward"), MenuPermission.visiblePages("forward", false, key -> "true"));
+    }
+
+    @Test
     void everyPageWorksWhenOnlyThatPageIsGranted() {
         PAGE_ENDPOINTS.forEach((key, endpoints) -> {
             String granted = key.substring(0, key.indexOf('|'));

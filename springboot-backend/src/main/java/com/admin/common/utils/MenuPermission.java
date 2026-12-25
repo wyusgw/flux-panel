@@ -171,6 +171,16 @@ public final class MenuPermission {
         return Arrays.stream(menuPermissions.split(",")).map(String::trim).filter(code -> !code.isEmpty()).collect(Collectors.toSet());
     }
 
+    /** 站点开关只影响当前可见页面，不修改账号保存的权限。 */
+    public static List<String> visiblePages(String stored, boolean admin, Function<String, String> config) {
+        Set<String> assigned = parse(stored);
+        return pagesForRole(admin).stream()
+                .filter(page -> stored == null || assigned.contains(page.code))
+                .filter(page -> page.isFeatureEnabled(config))
+                .map(Page::getCode)
+                .toList();
+    }
+
     /** 这个角色能分配的页面：普通用户看不到后台页面 */
     public static List<Page> pagesForRole(boolean admin) {
         List<Page> pages = new ArrayList<>();

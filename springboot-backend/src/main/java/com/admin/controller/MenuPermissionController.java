@@ -45,6 +45,7 @@ public class MenuPermissionController {
         if (me == null) return R.err(401, "无效的token或token已过期");
         Map<String, Object> result = new HashMap<>();
         result.put("permissions", me.getMenuPermissions() == null ? null : MenuPermission.parse(me.getMenuPermissions()));
+        result.put("visiblePages", MenuPermission.visiblePages(me.getMenuPermissions(), isAdmin(me), this::configValue));
         return R.ok(result);
     }
 

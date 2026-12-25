@@ -279,25 +279,83 @@ read_menu_choice() {
   fi
 }
 
-# 显示菜单
+# 管理脚本来自源码分支，部署版本取自当前 Compose 文件。
+menu_green=""
+menu_reset=""
+if [[ -t 1 ]]; then
+  menu_green=$'\033[32m'
+  menu_reset=$'\033[0m'
+fi
+
+menu_item() {
+  printf '  %s%-3s%s %s\n' "$menu_green" "$1." "$menu_reset" "$2"
+}
+
+show_container_choices() {
+  local first=1
+  if [[ "$1" == all ]]; then
+    menu_item 1 "全部服务"
+    first=2
+  fi
+  menu_item "$first" "前端 (frontend)"
+  menu_item "$((first + 1))" "后端 (backend)"
+  menu_item "$((first + 2))" "数据库 (mysql)"
+  menu_item 0 "返回主菜单（回车返回）"
+}
+
+wait_for_menu() {
+  [[ -t 0 ]] || return 0
+  printf '\n\033[33m按回车返回主菜单：\033[0m' >&2
+  read -r _ || exit 0
+}
+
+show_panel_status() {
+  local names name count=0 label="无法查询" color="" reset=""
+  if [[ -f docker-compose.yml ]] && names=$(docker ps \
+      --filter "label=com.docker.compose.project.working_dir=$PWD" --format '{{.Names}}' 2>/dev/null); then
+    while IFS= read -r name; do
+      case "$name" in
+        vite-frontend|springboot-backend|gost-mysql) count=$((count + 1)) ;;
+      esac
+    done <<< "$names"
+    case "$count" in
+      3) label="已运行"; color=$'\033[32m' ;;
+      0) label="未运行"; color=$'\033[31m' ;;
+      *) label="部分运行 ($count/3)"; color=$'\033[33m' ;;
+    esac
+  fi
+  if [[ -t 1 && -n "$color" ]]; then reset=$'\033[0m'; else color=""; fi
+  printf '面板容器状态：%s%s%s\n' "$color" "$label" "$reset"
+}
+
 show_menu() {
-  echo "==============================================="
-  echo "          面板管理脚本"
-  echo "==============================================="
-  echo "请选择操作："
-  echo "部署目录：$PWD"
-  echo "1. 更新面板"
-  echo "2. 编辑面板端口"
-  echo "3. 导出备份"
-  echo "4. 卸载面板"
-  echo "5. 查看容器状态"
-  echo "6. 进入容器"
-  echo "7. 查看容器日志"
-  echo "8. 启动面板"
-  echo "9. 停止面板"
-  echo "10. 重启面板"
-  echo "0. 退出"
-  echo "==============================================="
+  local divider="————————————————————" source_label="分支" version=""
+  if [[ -n "${panel_script_branch:-}" ]]; then
+    source_label+=" · $panel_script_branch"
+  fi
+  printf '\n  %sFluxPanel 面板管理脚本 [%s]%s\n' "$menu_green" "$source_label" "$menu_reset"
+  echo "--- https://github.com/wyusgw/flux-panel ---"
+  menu_item 1 "更新面板"
+  menu_item 2 "编辑面板端口"
+  menu_item 3 "导出备份"
+  menu_item 4 "卸载面板"
+  echo "$divider"
+  menu_item 5 "查看容器状态"
+  menu_item 6 "进入容器"
+  menu_item 7 "查看容器日志"
+  echo "$divider"
+  menu_item 8 "启动面板"
+  menu_item 9 "停止面板"
+  menu_item 10 "重启面板"
+  echo "$divider"
+  menu_item 0 "退出脚本"
+  echo
+  if [[ -f docker-compose.yml && -r docker-compose.yml ]]; then
+    version=$(sed -nE 's|^[[:space:]]*image:[[:space:]]*[^[:space:]]*/springboot-backend:([[:alnum:]_.-]+)[[:space:]]*$|\1|p' docker-compose.yml) || version=""
+  fi
+  show_panel_status
+  printf '面板部署版本：%s\n' "${version:-未知}"
+  printf '部署目录：%s\n\n' "$PWD"
 }
 
 generate_random() {
@@ -851,7 +909,7 @@ control_panel_containers() {
   esac
   echo "请选择要${label}的容器："
   while true; do
-    printf '%s\n' '1. 全部服务' '2. 前端 (frontend)' '3. 后端 (backend)' '4. 数据库 (mysql)' '0. 返回主菜单（回车返回）'
+    show_container_choices all
     read_menu_choice 4 || return 0
     case "$choice" in
       1) target="全部服务"; break ;;
@@ -871,6 +929,7 @@ control_panel_containers() {
   fi
   if $DOCKER_CMD "${action[@]}"; then
     echo "${target}：${label}命令执行完成。"
+    wait_for_menu
   else
     echo "${target}：${label}失败，可通过选项 5 查看状态或选项 7 查看日志。" >&2
     return 1
@@ -880,7 +939,7 @@ control_panel_containers() {
 enter_panel_container() {
   local choice service
   while true; do
-    printf '%s\n' '1. 前端 (frontend)' '2. 后端 (backend)' '3. 数据库 (mysql)' '0. 返回主菜单（回车返回）'
+    show_container_choices single
     read_menu_choice 3 || return 0
     case "$choice" in
       1) service=frontend ;;
@@ -899,7 +958,7 @@ view_panel_logs() {
   local choice lines ids id
   local -a services=() options=(--timestamps)
   while true; do
-    printf '%s\n' '1. 全部服务' '2. 前端 (frontend)' '3. 后端 (backend)' '4. 数据库 (mysql)' '0. 返回主菜单（回车返回）'
+    show_container_choices all
     read_menu_choice 4 || return 0
     case "$choice" in
       1) break ;;
@@ -911,7 +970,10 @@ view_panel_logs() {
     esac
   done
   while true; do
-    printf '%s\n' '1. 最近 24 小时' '2. 完整日志' '3. 最后 N 行（每个容器）' '0. 返回主菜单（回车返回）'
+    menu_item 1 "最近 24 小时"
+    menu_item 2 "完整日志"
+    menu_item 3 "最后 N 行（每个容器）"
+    menu_item 0 "返回主菜单（回车返回）"
     read_menu_choice 3 || return 0
     case "$choice" in
       1)
@@ -919,12 +981,14 @@ view_panel_logs() {
         ids=$($DOCKER_CMD ps -a -q "${services[@]}") || return 1
         if [[ -z "$ids" ]]; then
           echo "当前选择没有容器。"
+          wait_for_menu
           return 0
         fi
         while IFS= read -r id; do
           docker inspect --format '{{.Name}}' "$id" || return 1
           docker logs --timestamps --since 24h "$id" || return 1
         done <<< "$ids"
+        wait_for_menu
         return 0
         ;;
       2) break ;;
@@ -944,7 +1008,8 @@ view_panel_logs() {
       *) echo "无效选项，请输入 0-3" ;;
     esac
   done
-  $DOCKER_CMD logs "${options[@]}" "${services[@]}"
+  $DOCKER_CMD logs "${options[@]}" "${services[@]}" || return 1
+  wait_for_menu
 }
 
 edit_panel_port() (
@@ -1008,6 +1073,7 @@ while true; do
         5)
           if check_docker existing; then
             $DOCKER_CMD ps -a || echo "读取容器状态失败。" >&2
+            wait_for_menu
           fi
           continue
           ;;
@@ -1024,7 +1090,7 @@ while true; do
           continue
           ;;
         8|9|10)
-          control_panel_containers "$choice" || continue
+          control_panel_containers "$choice" || wait_for_menu
           continue
           ;;
       esac

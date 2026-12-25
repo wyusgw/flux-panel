@@ -44,6 +44,7 @@ download_manager
 # 固定 Compose 工作目录，避免从其他目录调用时创建不同的项目。
 {
   head -n 1 "$stage/manager"
+  printf 'panel_script_branch=%q\n' "$branch"
   printf 'installed_panel_command=%q\n' "$command_path"
   printf 'cd -- %q || exit 1\n' "$deployment"
   tail -n +2 "$stage/manager"

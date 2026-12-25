@@ -45,7 +45,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version-file: go-gost/go.mod
+          go-version-file: fluxnode/go.mod
 
       - name: Cache Go modules
         uses: actions/cache@v6
@@ -65,20 +65,20 @@ jobs:
           rm -rf upx-4.2.1-amd64_linux*
 
       - name: Build FluxNode binary
-        working-directory: ./go-gost
+        working-directory: ./fluxnode
         run: |
           build_timestamp=$(date -u +%Y%m%dT%H%M%SZ)
           CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.arch }} go build -ldflags="-s -w -X main.buildTimestamp=$build_timestamp" -o fluxnode_${{ matrix.arch }}
 
       - name: Compress with UPX
-        working-directory: ./go-gost
+        working-directory: ./fluxnode
         run: |
           upx --best --lzma fluxnode_${{ matrix.arch }}
 
       - name: Package offline deployment bundle
         run: |
           mkdir -p ./offline-${{ matrix.arch }}
-          cp ./go-gost/fluxnode_${{ matrix.arch }} ./offline-${{ matrix.arch }}/fluxnode
+          cp ./fluxnode/fluxnode_${{ matrix.arch }} ./offline-${{ matrix.arch }}/fluxnode
           chmod +x ./offline-${{ matrix.arch }}/fluxnode
           (cd ./offline-${{ matrix.arch }} && zip -j ../flux-panel-offline-${{ matrix.arch }}.zip fluxnode)
 
@@ -86,7 +86,7 @@ jobs:
         uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # v2.11.5
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: ./go-gost/fluxnode_${{ matrix.arch }}
+          file: ./fluxnode/fluxnode_${{ matrix.arch }}
           tag: ${{ env.TAG }}
           overwrite: true
 

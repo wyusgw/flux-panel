@@ -81,13 +81,13 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go-gost/go.mod
+          go-version-file: fluxnode/go.mod
           cache-dependency-path: |
-            go-gost/go.sum
-            go-gost/x/go.sum
+            fluxnode/go.sum
+            fluxnode/x/go.sum
 
       - name: Build node packages
-        working-directory: ./go-gost/x
+        working-directory: ./fluxnode/x
         run: go test ./...
 
       - name: Set up QEMU
@@ -103,7 +103,7 @@ jobs:
           echo "$PWD/upx-4.2.1-amd64_linux" >> "$GITHUB_PATH"
 
       - name: Build, compress, and verify both node bundles
-        working-directory: ./go-gost
+        working-directory: ./fluxnode
         run: |
           build_timestamp=$(date -u +%Y%m%dT%H%M%SZ)
           for arch in amd64 arm64; do

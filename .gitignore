@@ -52,7 +52,7 @@ $RECYCLE.BIN/
 *.iml
 *.ipr
 out/
-go-gost/ss/
+fluxnode/ss/
 # VS Code
 .vscode/
 *.code-workspace
@@ -214,12 +214,14 @@ secrets.json
 *.p12
 *.pfx
 
-# Go-gost 特定配置文件
-go-gost/config.json
-go-gost/gost.json
-go-gost/fluxnode.json
-go-gost/fluxnode.yaml
-go-gost/fluxnode.yml
+# FluxNode 编译产物及配置文件
+fluxnode/fluxnode
+fluxnode/fluxnode_amd64
+fluxnode/fluxnode_arm64
+fluxnode/config.json
+fluxnode/fluxnode.json
+fluxnode/fluxnode.yaml
+fluxnode/fluxnode.yml
 .traffic-outbox/
 
 # ==========================================

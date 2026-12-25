@@ -11,7 +11,7 @@ func saveConfig() error {
 }
 
 func writeConfig(c *config.Config) error {
-	f, err := os.CreateTemp(".", ".gost-*.json")
+	f, err := os.CreateTemp(".", ".fluxnode-*.json")
 	if err != nil {
 		return err
 	}
@@ -28,5 +28,5 @@ func writeConfig(c *config.Config) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(f.Name(), "gost.json")
+	return os.Rename(f.Name(), "fluxnode.json")
 }

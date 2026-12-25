@@ -134,7 +134,7 @@ func TestCreateServicesRollsBackWhenConfigWriteFails(t *testing.T) {
 	config.Set(&config.Config{})
 	services := registry.ServiceRegistry()
 	t.Cleanup(func() { services.Unregister(entry.Name) })
-	if err := os.Mkdir("gost.json", 0o700); err != nil {
+	if err := os.Mkdir("fluxnode.json", 0o700); err != nil {
 		t.Fatal(err)
 	}
 	reporter := &WebSocketReporter{}
@@ -145,7 +145,7 @@ func TestCreateServicesRollsBackWhenConfigWriteFails(t *testing.T) {
 	if active[entry.Addr] || services.IsRegistered(entry.Name) || len(config.Global().Services) != 0 {
 		t.Fatal("failed creation left a service active or configured")
 	}
-	if err := os.Remove("gost.json"); err != nil {
+	if err := os.Remove("fluxnode.json"); err != nil {
 		t.Fatal(err)
 	}
 	if err := reporter.handleAddService(request); err != nil {
@@ -154,7 +154,7 @@ func TestCreateServicesRollsBackWhenConfigWriteFails(t *testing.T) {
 	if !active[entry.Addr] || !services.IsRegistered(entry.Name) || len(config.Global().Services) != 1 {
 		t.Fatal("retry did not register the new service")
 	}
-	if _, err := os.Stat("gost.json"); err != nil {
+	if _, err := os.Stat("fluxnode.json"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -295,12 +295,12 @@ func TestPauseServicesKeepsTheBatchRunningUntilTrafficIsSaved(t *testing.T) {
 		first.Metadata["paused"] == true || second.Metadata["paused"] == true {
 		t.Fatal("failed checkpoint partially paused the batch")
 	}
-	if _, err := os.Stat("gost.json"); !os.IsNotExist(err) {
+	if _, err := os.Stat("fluxnode.json"); !os.IsNotExist(err) {
 		t.Fatalf("failed checkpoint changed the saved config: %v", err)
 	}
 
 	failing.err = nil
-	if err := os.Mkdir("gost.json", 0o700); err != nil {
+	if err := os.Mkdir("fluxnode.json", 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := pauseServices(req); err == nil {
@@ -309,7 +309,7 @@ func TestPauseServicesKeepsTheBatchRunningUntilTrafficIsSaved(t *testing.T) {
 	if listener.closed || listener.prepared || failing.closed || failing.prepared {
 		t.Fatal("failed configuration write stopped a service")
 	}
-	if err := os.Remove("gost.json"); err != nil {
+	if err := os.Remove("fluxnode.json"); err != nil {
 		t.Fatal(err)
 	}
 	if err := pauseServices(req); err != nil {
@@ -319,7 +319,7 @@ func TestPauseServicesKeepsTheBatchRunningUntilTrafficIsSaved(t *testing.T) {
 		t.Fatal("retry must close both listeners and keep their registrations for resume")
 	}
 	persisted := &config.Config{}
-	contents, err := os.ReadFile("gost.json")
+	contents, err := os.ReadFile("fluxnode.json")
 	if err != nil {
 		t.Fatal(err)
 	}

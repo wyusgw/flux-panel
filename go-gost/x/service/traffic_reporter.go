@@ -139,7 +139,7 @@ func sendTrafficReport(ctx context.Context, reportItems TrafficReportItem) (bool
 	}
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "GOST-Traffic-Reporter/1.0")
+	req.Header.Set("User-Agent", "FluxNode-Traffic-Reporter/1.0")
 
 	client := &http.Client{
 		Timeout:   5 * time.Second,

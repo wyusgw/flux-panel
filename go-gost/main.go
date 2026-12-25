@@ -99,7 +99,7 @@ func main() {
 	flag.Parse()
 
 	if printVersion {
-		fmt.Fprintf(os.Stdout, "gost %s (%s %s/%s)\n",
+		fmt.Fprintf(os.Stdout, "fluxnode %s (%s %s/%s)\n",
 			versionWithBuildTimestamp(version), runtime.Version(), runtime.GOOS, runtime.GOARCH)
 		os.Exit(0)
 	}
@@ -142,5 +142,5 @@ func main() {
 	}
 }
 
-// GOOS=linux GOARCH=amd64 go build -ldflags="-s -w -X main.buildTimestamp=$(date -u +%Y%m%dT%H%M%SZ)" -o gost
-// upx --best --lzma gost
+// GOOS=linux GOARCH=amd64 go build -ldflags="-s -w -X main.buildTimestamp=$(date -u +%Y%m%dT%H%M%SZ)" -o fluxnode
+// upx --best --lzma fluxnode

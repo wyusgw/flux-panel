@@ -15,9 +15,9 @@ var (
 )
 
 func init() {
-	v.SetConfigName("gost")
-	v.AddConfigPath("/etc/gost/")
-	v.AddConfigPath("$HOME/.gost/")
+	v.SetConfigName("fluxnode")
+	v.AddConfigPath("/etc/fluxnode/")
+	v.AddConfigPath("$HOME/.fluxnode/")
 	v.AddConfigPath(".")
 }
 

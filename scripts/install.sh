@@ -70,8 +70,6 @@ done
 bash -n "$staged" && grep -Fqx '# Flux Panel node manager' "$staged" || exit 1
 if [[ -n "$tag" ]]; then
   sed -i "s/^RELEASE_TAG=\"\"$/RELEASE_TAG=\"$tag\"/" "$staged" || exit 1
-else
-  sed -i "s/^SCRIPT_BRANCH=\"\"$/SCRIPT_BRANCH=\"$branch\"/" "$staged" || exit 1
 fi
 if [[ -n "$pins" ]]; then
   sed -i -e "s/^PINNED_TAG=.*/PINNED_TAG=\"$tag\"/" \

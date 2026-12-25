@@ -19,9 +19,8 @@ get_architecture() {
     esac
 }
 
-# 安装或自更新时写入发布标签或分支名。分支安装使用 latest。
+# 安装或自更新时写入发布标签。分支安装使用 latest。
 RELEASE_TAG=""
-SCRIPT_BRANCH=""
 PINNED_TAG=""
 AMD64_SHA=""
 ARM64_SHA=""
@@ -97,6 +96,25 @@ node_installed() {
   [[ -f "$INSTALL_DIR/fluxnode" && -x "$INSTALL_DIR/fluxnode" && -f "$SERVICE_FILE" ]]
 }
 
+node_version() {
+  local reported
+  if reported=$("$INSTALL_DIR/fluxnode" -node-version 2>/dev/null) &&
+      [[ "$reported" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.][0-9]{8}T[0-9]{6}Z)?$ ]]; then
+    printf '%s\n' "$reported"
+  else
+    echo "版本未知"
+  fi
+}
+
+show_node_version() {
+  local details
+  printf '节点程序版本：%s\n' "$(node_version)"
+  if [[ ${1:-} == details ]]; then
+    details=$("$INSTALL_DIR/fluxnode" -V) || return 1
+    printf '核心版本：%s\n' "${details#fluxnode }"
+  fi
+}
+
 show_node_status() {
   local properties key value load="" active="" enabled=""
   local runtime_label="无法查询" startup_label="无法查询"
@@ -145,6 +163,7 @@ show_node_status() {
   fi
   printf 'FluxNode 运行状态：%s%s%s\n' "$color" "$runtime_label" "${color:+$reset}"
   if [[ ${1:-true} == true ]]; then
+    if [[ $# == 0 ]] && node_installed; then show_node_version; fi
     printf '开机自启：%s%s%s\n' "$startup_color" "$startup_label" "${startup_color:+$reset}"
   fi
 }
@@ -168,12 +187,17 @@ menu_item() {
 }
 
 show_menu() {
-  local divider="————————————————————" green="" reset=""
+  local divider="————————————————————" green="" reset="" version=""
   if [[ -t 1 ]]; then
     green=$'\033[32m'
     reset=$'\033[0m'
   fi
-  printf '\n  %sFluxNode 节点管理脚本 [%s]%s\n' "$green" "${RELEASE_TAG:-分支${SCRIPT_BRANCH:+ · $SCRIPT_BRANCH}}" "$reset"
+  if [[ "$1" == true ]]; then
+    version=$(node_version)
+    if [[ "$version" == [0-9]* ]]; then version="v$version"; fi
+    version=" [fluxnode: $version]"
+  fi
+  printf '\n  %sFluxNode 节点管理脚本%s%s\n' "$green" "$version" "$reset"
   echo "--- https://github.com/wyusgw/flux-panel ---"
   menu_item 1 "安装节点"
   if [[ "$1" == true ]]; then
@@ -873,7 +897,7 @@ main() {
       10) systemctl --no-pager status fluxnode.service ;;
       11) systemctl enable fluxnode.service && echo "已启用开机自启。" ;;
       12) systemctl disable fluxnode.service && echo "已取消开机自启。" ;;
-      13) "$INSTALL_DIR/fluxnode" -V ;;
+      13) show_node_version details ;;
       "") return 0 ;;
       0) echo "退出脚本"; return 0 ;;
       *) echo "无效选项，请输入 $choices"; continue ;;
@@ -923,7 +947,7 @@ else
         log) view_node_logs ;;
         generate) python3 -m json.tool "$INSTALL_DIR/fluxnode.json" ;;
         uninstall) confirm_uninstall || exit 0; uninstall_node ;;
-        version) "$INSTALL_DIR/fluxnode" -V ;;
+        version) show_node_version details ;;
         help|-h|--help) show_usage ;;
         *) show_usage >&2; exit 2 ;;
       esac

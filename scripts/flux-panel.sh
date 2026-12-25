@@ -772,7 +772,7 @@ panel_compose_project() {
 uninstall_panel() {
   local confirm="" marker=".flux-panel-uninstall-pending" project backup
   local found_backup=false
-  read -r -p "卸载面板并删除容器、数据卷、配置及 flux-panel 命令？卸载不会自动备份数据库。(y/N): " confirm || return 0
+  read -r -p "卸载面板并删除容器、数据卷、配置及 FluxPanel 命令和别名？卸载不会自动备份数据库。(y/N): " confirm || return 0
   if [[ "$confirm" != [yY] ]]; then
     echo "取消卸载"
     return 0
@@ -820,6 +820,12 @@ uninstall_panel() {
   fi
   # 安装入口固定命令位置；直接从源码运行时保留源码。
   if [[ -n "${installed_panel_command:-}" && "${BASH_SOURCE[0]}" -ef "$installed_panel_command" ]]; then
+    local alias_path
+    for alias_path in "${installed_panel_command%/*}"/{fluxpanel,FLUXPANEL}; do
+      if [[ -L "$alias_path" && "$(readlink "$alias_path")" == FluxPanel ]]; then
+        rm -- "$alias_path" || return 1
+      fi
+    done
     rm -- "$installed_panel_command" || return 1
   fi
   rm -- "$marker" || return 1

@@ -33,6 +33,20 @@ INSTALL_DIR="/etc/fluxnode"
 SERVICE_FILE="/etc/systemd/system/fluxnode.service"
 MENU_COMMAND="/usr/local/bin/fluxnode"
 
+register_menu_aliases() {
+  local name path
+  [[ "${BASH_SOURCE[0]}" -ef "$MENU_COMMAND" ]] || return 0
+  for name in FluxNode FLUXNODE; do
+    path="${MENU_COMMAND%/*}/$name"
+    [[ "$path" -ef "$MENU_COMMAND" ]] && continue
+    if [[ -e "$path" || -L "$path" ]]; then
+      echo "命令路径已被占用，未覆盖：$path" >&2
+    else
+      ln -s fluxnode "$path" || echo "无法注册 $name，仍可使用 fluxnode。" >&2
+    fi
+  done
+}
+
 # 依次尝试镜像/原始地址下载，某个地址下载成功即停止
 download_with_fallback() {
   local output="$1" arch="$2" tag="$RELEASE_TAG" expected="" digest prefix url metadata pair
@@ -194,10 +208,12 @@ update_menu_command() (
       -e "s/^ARM64_SHA=.*/ARM64_SHA=\"$ARM64_SHA\"/" "$staged" || return 1
   fi
   if cmp -s "$staged" "$MENU_COMMAND"; then
+    register_menu_aliases
     echo "管理脚本已是最新发布版本。"
     return 0
   fi
   chmod 755 "$staged" && mv -f -- "$staged" "$MENU_COMMAND" || return 1
+  register_menu_aliases
   echo "管理脚本已更新，输入 fluxnode 即可打开新版菜单。"
 )
 
@@ -674,6 +690,7 @@ USAGE
 
 # 安装功能
 install_node() {
+  register_menu_aliases
   echo "开始安装 FluxNode..."
   get_config_params
   deploy_node install || return 1
@@ -738,6 +755,12 @@ uninstall_node() (
   rmdir -- "$lock_dir" || return 1
   trap - EXIT
   rmdir -- "$INSTALL_DIR" || return 1
+  local alias_path
+  for alias_path in "${MENU_COMMAND%/*}"/{FluxNode,FLUXNODE}; do
+    if [[ -L "$alias_path" && "$(readlink "$alias_path")" == fluxnode ]]; then
+      rm -- "$alias_path" || return 1
+    fi
+  done
   rm -f -- "$MENU_COMMAND" || return 1
   echo "节点服务、配置和管理命令已卸载。"
 )

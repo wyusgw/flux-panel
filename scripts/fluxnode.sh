@@ -29,14 +29,14 @@ ARM64_SHA=""
 MIRROR_PREFIXES=("https://ghfast.top/" "https://gh-proxy.com/" "https://ghproxy.net/")
 
 # 下载地址
-INSTALL_DIR="/etc/gost"
-SERVICE_FILE="/etc/systemd/system/gost.service"
-MENU_COMMAND="/usr/local/bin/flux-node"
+INSTALL_DIR="/etc/fluxnode"
+SERVICE_FILE="/etc/systemd/system/fluxnode.service"
+MENU_COMMAND="/usr/local/bin/fluxnode"
 
 # 依次尝试镜像/原始地址下载，某个地址下载成功即停止
 download_with_fallback() {
   local output="$1" arch="$2" tag="$RELEASE_TAG" expected="" digest prefix url metadata pair
-  local asset="gost-$arch" releases="https://github.com/wyusgw/flux-panel/releases"
+  local asset="fluxnode_$arch" releases="https://github.com/wyusgw/flux-panel/releases"
   local release_path="latest"
   local candidates=() curl_opts=(--proto '=https' --proto-redir '=https' --connect-timeout 10)
   if [[ -n "$tag" ]]; then
@@ -79,10 +79,10 @@ print(release["tag_name"], digest[7:])
 
 
 node_installed() {
-  [[ -f "$INSTALL_DIR/gost" && -x "$INSTALL_DIR/gost" && -f "$SERVICE_FILE" ]]
+  [[ -f "$INSTALL_DIR/fluxnode" && -x "$INSTALL_DIR/fluxnode" && -f "$SERVICE_FILE" ]]
 }
 
-show_gost_status() {
+show_node_status() {
   local properties key value load="" active="" enabled=""
   local runtime_label="无法查询" startup_label="无法查询"
   local color="" reset=""
@@ -90,7 +90,7 @@ show_gost_status() {
     runtime_label="未安装"
     startup_label="不适用"
     color=$'\033[31m'
-  elif properties=$(systemctl show gost.service -p LoadState -p ActiveState -p UnitFileState 2>/dev/null); then
+  elif properties=$(systemctl show "fluxnode.service" -p LoadState -p ActiveState -p UnitFileState 2>/dev/null); then
     while IFS='=' read -r key value; do
       case "$key" in
         LoadState) load="$value" ;;
@@ -129,7 +129,10 @@ show_gost_status() {
   else
     color=""
   fi
-  printf 'GOST 运行状态：%s%s%s\n开机自启：%s\n' "$color" "$runtime_label" "$reset" "$startup_label"
+  printf 'FluxNode 运行状态：%s%s%s\n' "$color" "$runtime_label" "$reset"
+  if [[ ${1:-true} == true ]]; then
+    printf '开机自启：%s\n' "$startup_label"
+  fi
 }
 
 read_menu_choice() {
@@ -144,9 +147,9 @@ read_menu_choice() {
 # 显示菜单
 show_menu() {
   echo "==============================================="
-  echo "           Flux 节点管理菜单"
+  echo "           FluxNode 管理菜单"
   echo "==============================================="
-  show_gost_status
+  show_node_status "$1"
   echo "请选择操作："
   echo "1. 安装"
   if [[ "$1" == true ]]; then
@@ -172,7 +175,7 @@ update_menu_command() (
   latest=$(curl --proto '=https' --proto-redir '=https' -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/wyusgw/flux-panel/releases/latest) || return 1
   tag=${latest##*/}
   [[ "$latest" == "https://github.com/wyusgw/flux-panel/releases/tag/$tag" && "$tag" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
-  url="https://raw.githubusercontent.com/wyusgw/flux-panel/refs/tags/$tag/scripts/flux-node.sh"
+  url="https://raw.githubusercontent.com/wyusgw/flux-panel/refs/tags/$tag/scripts/fluxnode.sh"
   local staged
   staged=$(mktemp "${MENU_COMMAND}.XXXXXX") || return 1
   trap 'rm -f -- "$staged"' EXIT
@@ -195,7 +198,7 @@ update_menu_command() (
     return 0
   fi
   chmod 755 "$staged" && mv -f -- "$staged" "$MENU_COMMAND" || return 1
-  echo "管理脚本已更新，输入 flux-node 即可打开新版菜单。"
+  echo "管理脚本已更新，输入 fluxnode 即可打开新版菜单。"
 )
 
 # 检查并安装 tcpkill
@@ -371,28 +374,30 @@ prepare_install_files() {
 }
 EOF
 
-  if [[ ! -f "$INSTALL_DIR/gost.json" ]]; then
-    printf '{}\n' > "$stage/gost.json" || return 1
+  if [[ ! -f "$INSTALL_DIR/fluxnode.json" ]]; then
+    printf '{}\n' > "$stage/fluxnode.json" || return 1
   fi
+}
 
-  cat > "$stage/gost.service" <<EOF || return 1
+prepare_node_service() {
+  cat > "$stage/fluxnode.service" <<EOF || return 1
 [Unit]
-Description=Gost Proxy Service
+Description=FluxNode Service
 After=network.target
 
 [Service]
 WorkingDirectory=$INSTALL_DIR
-ExecStart=$INSTALL_DIR/gost
+ExecStart=$INSTALL_DIR/fluxnode
 Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target
 EOF
-  chmod 644 "$stage/gost.service"
+  chmod 644 "$stage/fluxnode.service"
 }
 
-prepare_gost_binary() {
-  echo "下载 gost 中..."
+prepare_node_binary() {
+  echo "正在下载 FluxNode..."
   if ! download_with_fallback "$1" "$2"; then
     echo "下载失败，请检查网络或下载链接。" >&2
     return 1
@@ -408,42 +413,42 @@ backup_deployment_file() {
   restore_paths+=("$path")
 }
 
-start_gost_and_wait() {
+start_node_and_wait() {
   local pid
-  systemctl "${1:-start}" gost || return 1
-  pid=$(systemctl show --property=MainPID gost) || return 1
+  systemctl "${1:-start}" "fluxnode" || return 1
+  pid=$(systemctl show --property=MainPID "fluxnode") || return 1
   [[ "$pid" =~ ^MainPID=[1-9][0-9]*$ ]] || return 1
 
   # Type=simple 可能在进程退出前报告启动成功，确认短暂等待后仍是同一个进程。
   sleep 1 || return 1
-  systemctl is-active --quiet gost &&
-    [[ "$(systemctl show --property=MainPID gost)" == "$pid" ]]
+  systemctl is-active --quiet "fluxnode" &&
+    [[ "$(systemctl show --property=MainPID "fluxnode")" == "$pid" ]]
 }
 
 control_node_service() (
   local action="$1" lock_dir="$INSTALL_DIR/.deploy-lock"
-  [[ -f "$SERVICE_FILE" ]] || { echo "未找到节点服务，请先安装 GOST。" >&2; return 1; }
+  [[ -f "$SERVICE_FILE" ]] || { echo "未找到节点服务，请先安装 FluxNode。" >&2; return 1; }
   mkdir -- "$lock_dir" || { echo "无法取得部署锁，请稍后重试。" >&2; return 1; }
   trap 'rmdir -- "$lock_dir"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   if [[ "$action" == stop ]]; then
-    systemctl stop gost || return 1
-    [[ "$(systemctl show -p ActiveState gost)" == ActiveState=inactive ]] || return 1
+    systemctl stop "fluxnode" || return 1
+    [[ "$(systemctl show -p ActiveState "fluxnode")" == ActiveState=inactive ]] || return 1
     echo "节点已停止。"
   else
-    start_gost_and_wait "$action" || return 1
+    start_node_and_wait "$action" || return 1
     echo "节点已启动并正在运行。"
   fi
 )
 
 rollback_deployment() {
   local failed=0 enable_failed=0 path saved
-  if (( start_attempted )) && ! systemctl stop gost; then
+  if (( start_attempted )) && ! systemctl stop "fluxnode"; then
     return 1
   fi
   if (( enable_attempted )) && [[ "$previous_enabled" != enabled ]]; then
-    systemctl disable gost || enable_failed=1
+    systemctl disable "fluxnode" || enable_failed=1
   fi
   if (( restore_files )); then
     for path in "${restore_paths[@]}"; do
@@ -458,12 +463,12 @@ rollback_deployment() {
     fi
   fi
   if (( enable_attempted )) && [[ "$previous_enabled" == enabled-runtime ]]; then
-    systemctl --runtime enable gost || enable_failed=1
+    systemctl --runtime enable "fluxnode" || enable_failed=1
   fi
   if (( previous_active && stop_attempted && !failed )); then
-    if ! systemctl is-active --quiet gost; then
-      systemctl reset-failed gost >/dev/null 2>&1 || :
-      start_gost_and_wait || failed=1
+    if ! systemctl is-active --quiet "fluxnode"; then
+      systemctl reset-failed "fluxnode" >/dev/null 2>&1 || :
+      start_node_and_wait || failed=1
     fi
   fi
   (( !failed && !enable_failed ))
@@ -482,11 +487,11 @@ finish_deployment() {
   if [[ -n "$stage" ]] && (( !keep_backup )); then
     rm -rf -- "$stage" || echo "无法清理临时部署目录：$stage" >&2
   fi
-  rmdir -- "$lock_dir" || echo "无法清理 GOST 部署锁：$lock_dir" >&2
+  rmdir -- "$lock_dir" || echo "无法清理 FluxNode 部署锁：$lock_dir" >&2
   exit "$result"
 }
 
-deploy_gost() (
+deploy_node() (
   local mode="$1" stage="" backup="" version path previous_enabled=""
   local lock_dir="$INSTALL_DIR/.deploy-lock"
   local previous_active=0 stop_attempted=0 restore_files=0 start_attempted=0 enable_attempted=0
@@ -495,10 +500,11 @@ deploy_gost() (
   local arch
   arch=$(get_architecture) || exit 1
   check_and_install_tcpkill
+  [[ ! -L "$INSTALL_DIR" && ! -L "$SERVICE_FILE" ]] || { echo "节点安装路径不能是符号链接。" >&2; exit 1; }
   mkdir -p -- "$INSTALL_DIR" || exit 1
   umask 077
   if ! mkdir -- "$lock_dir"; then
-    echo "无法取得 GOST 部署锁，请检查是否已有部署正在运行：$lock_dir" >&2
+    echo "无法取得 FluxNode 部署锁，请检查是否已有部署正在运行：$lock_dir" >&2
     exit 1
   fi
   trap 'finish_deployment "$?"' EXIT
@@ -508,24 +514,24 @@ deploy_gost() (
   backup="$stage/previous"
   mkdir -- "$backup" || exit 1
 
-  prepare_gost_binary "$stage/gost" "$arch" || exit 1
-  if ! chmod 755 "$stage/gost" || ! version=$("$stage/gost" -V) || [[ "$version" != gost\ * ]]; then
-    echo "新 GOST 程序无法运行，请检查机器架构和安装包。" >&2
+  prepare_node_binary "$stage/fluxnode" "$arch" || exit 1
+  if ! chmod 755 "$stage/fluxnode" || ! version=$("$stage/fluxnode" -V) || [[ "$version" != fluxnode\ * ]]; then
+    echo "新 FluxNode 程序无法运行，请检查机器架构和安装包。" >&2
     exit 1
   fi
-  echo "gost 版本：$version"
+  echo "节点版本：$version"
 
-  previous_enabled=$(systemctl is-enabled gost 2>/dev/null) || :
-  if systemctl is-active --quiet gost; then
+  previous_enabled=$(systemctl is-enabled fluxnode 2>/dev/null) || :
+  if systemctl is-active --quiet fluxnode; then
     previous_active=1
   fi
   if (( previous_active )) || [[ -e "$SERVICE_FILE" || -L "$SERVICE_FILE" ]] ||
-    systemctl cat gost >/dev/null 2>&1; then
+    systemctl cat fluxnode >/dev/null 2>&1; then
     stop_attempted=1
-    systemctl stop gost || exit 1
+    systemctl stop fluxnode || exit 1
   fi
 
-  for path in "$INSTALL_DIR/gost" "$INSTALL_DIR/config.json" "$INSTALL_DIR/gost.json"; do
+  for path in "$INSTALL_DIR/fluxnode" "$INSTALL_DIR/config.json" "$INSTALL_DIR/fluxnode.json"; do
     backup_deployment_file "$path" || exit 1
   done
   if [[ "$mode" == install ]]; then
@@ -536,24 +542,25 @@ deploy_gost() (
   if [[ "$mode" == install ]]; then
     prepare_install_files || exit 1
     mv -f -- "$stage/config.json" "$INSTALL_DIR/config.json" || exit 1
-    if [[ -f "$stage/gost.json" ]]; then
-      mv -f -- "$stage/gost.json" "$INSTALL_DIR/gost.json" || exit 1
+    if [[ -f "$stage/fluxnode.json" ]]; then
+      mv -f -- "$stage/fluxnode.json" "$INSTALL_DIR/fluxnode.json" || exit 1
     else
-      chmod 600 "$INSTALL_DIR/gost.json" || exit 1
+      chmod 600 "$INSTALL_DIR/fluxnode.json" || exit 1
     fi
-    mv -f -- "$stage/gost.service" "$SERVICE_FILE" || exit 1
+    prepare_node_service || exit 1
+    mv -f -- "$stage/fluxnode.service" "$SERVICE_FILE" || exit 1
     systemctl daemon-reload || exit 1
   fi
-  mv -f -- "$stage/gost" "$INSTALL_DIR/gost" || exit 1
+  mv -f -- "$stage/fluxnode" "$INSTALL_DIR/fluxnode" || exit 1
 
   start_attempted=1
-  if ! start_gost_and_wait; then
-    echo "gost 服务启动失败，请用 journalctl -u gost 查看日志。" >&2
+  if ! start_node_and_wait; then
+    echo "FluxNode 服务启动失败，请用 journalctl -u fluxnode 查看日志。" >&2
     exit 1
   fi
   if [[ "$mode" == install ]]; then
     enable_attempted=1
-    systemctl enable gost || exit 1
+    systemctl enable fluxnode || exit 1
   fi
 )
 
@@ -564,10 +571,10 @@ edit_node_config() (
   local previous_active=0 stop_attempted=0 restore_files=0 start_attempted=0 enable_attempted=0
   local -a restore_paths=()
 
-  [[ -f "$config" ]] || { echo "找不到节点配置，请先安装 GOST。" >&2; return 1; }
+  [[ -f "$config" ]] || { echo "找不到节点配置，请先安装 FluxNode。" >&2; return 1; }
   command -v python3 >/dev/null || { echo "编辑配置需要 python3 校验 JSON。" >&2; return 1; }
   umask 077
-  mkdir -- "$lock_dir" || { echo "无法取得 GOST 部署锁。" >&2; return 1; }
+  mkdir -- "$lock_dir" || { echo "无法取得 FluxNode 部署锁。" >&2; return 1; }
   trap 'finish_deployment "$?"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
@@ -617,12 +624,12 @@ except (ValueError, OSError) as error:
 PYCONFIG
   chmod 600 "$stage/config.json" || return 1
   local state
-  state=$(systemctl show -p ActiveState gost) || return 1
+  state=$(systemctl show -p ActiveState "fluxnode") || return 1
   case "$state" in
     ActiveState=active)
       previous_active=1
       stop_attempted=1
-      systemctl stop gost || return 1
+      systemctl stop "fluxnode" || return 1
       ;;
     ActiveState=inactive|ActiveState=failed) ;;
     *) echo "服务状态正在变化或无法查询，请稍后重试。" >&2; return 1 ;;
@@ -635,10 +642,10 @@ PYCONFIG
   restore_files=1
   if (( previous_active )); then
     start_attempted=1
-    start_gost_and_wait || return 1
-    echo "配置已保存，GOST 已重新启动。"
+    start_node_and_wait || return 1
+    echo "配置已保存，FluxNode 已重新启动。"
   else
-    echo "配置已保存，下次启动 GOST 时生效。"
+    echo "配置已保存，下次启动 FluxNode 时生效。"
   fi
 )
 
@@ -647,50 +654,50 @@ show_usage() {
 ------------------------------------------
 管理脚本使用方法:
 ------------------------------------------
-flux-node                       - 显示管理菜单 (功能更多)
-flux-node start                 - 启动节点
-flux-node stop                  - 停止节点
-flux-node restart               - 重启节点
-flux-node status                - 查看节点状态
-flux-node enable                - 设置节点开机自启
-flux-node disable               - 取消节点开机自启
-flux-node log                   - 查看节点日志
-flux-node generate > rules.json - 从当前转发配置生成 JSON 文件
-flux-node update                - 更新节点
-flux-node update x.x.x          - 更新到指定发布标签
-flux-node install               - 安装节点
-flux-node uninstall             - 卸载节点
-flux-node version               - 查看节点版本
+fluxnode                       - 显示管理菜单 (功能更多)
+fluxnode start                 - 启动节点
+fluxnode stop                  - 停止节点
+fluxnode restart               - 重启节点
+fluxnode status                - 查看节点状态
+fluxnode enable                - 设置节点开机自启
+fluxnode disable               - 取消节点开机自启
+fluxnode log                   - 查看节点日志
+fluxnode generate > rules.json - 从当前转发配置生成 JSON 文件
+fluxnode update                - 更新节点
+fluxnode update x.x.x          - 更新到指定发布标签
+fluxnode install               - 安装节点
+fluxnode uninstall             - 卸载节点
+fluxnode version               - 查看节点版本
 ------------------------------------------
 USAGE
 }
 
 # 安装功能
-install_gost() {
-  echo "开始安装 GOST..."
+install_node() {
+  echo "开始安装 FluxNode..."
   get_config_params
-  deploy_gost install || return 1
-  echo "安装完成，gost 服务已启动并设置为开机启动。"
+  deploy_node install || return 1
+  echo "安装完成，FluxNode 服务已启动并设置为开机启动。"
   echo "配置目录: $INSTALL_DIR"
   show_usage
 }
 
 # 更新功能
-update_gost() {
-  echo "开始更新 GOST..."
-  if [[ ! -d "$INSTALL_DIR" ]]; then
-    echo "GOST 未安装，请先选择安装。" >&2
+update_node() {
+  echo "开始更新 FluxNode..."
+  if ! node_installed; then
+    echo "FluxNode 未安装，请先选择安装。" >&2
     return 1
   fi
-  deploy_gost update || return 1
-  echo "更新完成，gost 服务已重新启动。"
+  deploy_node update || return 1
+  echo "更新完成，FluxNode 服务已重新启动。"
 }
 
 # 卸载功能
-uninstall_gost() (
+uninstall_node() (
   local confirm="" state fragment unit_status=0
   local lock_dir="$INSTALL_DIR/.deploy-lock"
-  read -r -p "卸载 GOST 并删除节点配置、待补送流量及 flux-node 命令？(y/N): " confirm || return 0
+  read -r -p "卸载 FluxNode 并删除节点配置、待补送流量及 fluxnode 命令？(y/N): " confirm || return 0
   if [[ "$confirm" != [yY] ]]; then
     echo "取消卸载"
     return 0
@@ -701,28 +708,28 @@ uninstall_gost() (
   trap 'rmdir -- "$lock_dir"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  state=$(systemctl show -p LoadState -p ActiveState -p FragmentPath gost.service) || unit_status=$?
+  state=$(systemctl show -p LoadState -p ActiveState -p FragmentPath "fluxnode.service") || unit_status=$?
   if (( unit_status != 0 && unit_status != 4 )); then
-    echo "无法查询 GOST 服务状态，卸载中止。" >&2
+    echo "无法查询 FluxNode 服务状态，卸载中止。" >&2
     return 1
   fi
   if ! grep -Fxq 'LoadState=not-found' <<< "$state" ||
      ! grep -Fxq 'ActiveState=inactive' <<< "$state"; then
     fragment=$(sed -n 's/^FragmentPath=//p' <<< "$state")
     if [[ -n "$fragment" && "$fragment" != "$SERVICE_FILE" && ! "$fragment" -ef "$SERVICE_FILE" ]]; then
-      echo "gost.service 来自其他部署，卸载中止：$fragment" >&2
+      echo "fluxnode.service 来自其他部署，卸载中止：$fragment" >&2
       return 1
     fi
-    systemctl stop gost.service || return 1
-    state=$(systemctl show -p ActiveState gost.service) || return 1
-    [[ "$state" == ActiveState=inactive ]] || { echo "GOST 尚未停止。" >&2; return 1; }
+    systemctl stop "fluxnode.service" || return 1
+    state=$(systemctl show -p ActiveState "fluxnode.service") || return 1
+    [[ "$state" == ActiveState=inactive ]] || { echo "FluxNode 尚未停止。" >&2; return 1; }
   fi
   if [[ -e "$SERVICE_FILE" || -L "$SERVICE_FILE" ]]; then
-    systemctl disable gost.service || return 1
+    systemctl disable "fluxnode.service" || return 1
     rm -f -- "$SERVICE_FILE" || return 1
   fi
-  # 安装脚本的 WantedBy=multi-user.target；兼容旧卸载遗留的悬空链接。
-  local wants="${SERVICE_FILE%/*}/multi-user.target.wants/gost.service"
+  # 安装脚本的 WantedBy=multi-user.target；清理悬空链接。
+  local wants="${SERVICE_FILE%/*}/multi-user.target.wants/fluxnode.service"
   if [[ -L "$wants" && ! -e "$wants" ]]; then
     rm -- "$wants" || return 1
   fi
@@ -760,7 +767,7 @@ view_node_logs() {
       *) echo "无效选项，请输入 0-3" ;;
     esac
   done
-  journalctl -u gost.service --no-pager "${options[@]}"
+  journalctl -u "fluxnode.service" --no-pager "${options[@]}"
 }
 
 # 主逻辑
@@ -783,19 +790,19 @@ main() {
 
     case $choice in
       1)
-        install_gost || exit $?
+        install_node || exit $?
         exit 0
         ;;
       2)
         if [[ "$installed" == true ]]; then
-          update_gost || exit $?
+          update_node || exit $?
         else
           update_menu_command || exit $?
         fi
         exit 0
         ;;
       3)
-        uninstall_gost
+        uninstall_node
         return $?
         ;;
       4)
@@ -807,7 +814,7 @@ main() {
         return $?
         ;;
       6)
-        view_node_logs || echo "读取 GOST 服务日志失败。" >&2
+        view_node_logs || echo "读取 FluxNode 服务日志失败。" >&2
         ;;
       7) control_node_service start || echo "启动失败，可通过选项 6 查看节点日志。" >&2 ;;
       8) control_node_service stop || echo "停止失败，请检查节点状态。" >&2 ;;
@@ -838,35 +845,35 @@ if [[ ${1:-} == install ]]; then
   done
 
   INSTALL_REVISION=""
-  if [[ -n "${GOST_INSTALL_SETTINGS:-}" ]]; then
-    if [[ ! "$GOST_INSTALL_SETTINGS" =~ ^(0|[1-9][0-9]{0,18}),[01],[01],[01],[01]$ ]]; then
+  if [[ -n "${FLUX_NODE_INSTALL_SETTINGS:-}" ]]; then
+    if [[ ! "$FLUX_NODE_INSTALL_SETTINGS" =~ ^(0|[1-9][0-9]{0,18}),[01],[01],[01],[01]$ ]]; then
       echo "面板安装设置格式不正确" >&2
       exit 1
     fi
-    IFS=, read -r INSTALL_REVISION INSTALL_HTTP INSTALL_TLS INSTALL_SOCKS INSTALL_SS <<< "$GOST_INSTALL_SETTINGS"
+    IFS=, read -r INSTALL_REVISION INSTALL_HTTP INSTALL_TLS INSTALL_SOCKS INSTALL_SS <<< "$FLUX_NODE_INSTALL_SETTINGS"
   fi
-  install_gost
+  install_node
 else
   case "${1:-}" in
     "") main ;;
     update)
       if (( $# > 2 )) || [[ $# == 2 && ! $2 =~ ^[A-Za-z0-9._-]+$ ]]; then
-        echo "用法：flux-node update [发布标签]" >&2
+        echo "用法：fluxnode update [发布标签]" >&2
         exit 2
       fi
       if (( $# == 2 )); then RELEASE_TAG=$2; fi
-      update_gost
+      update_node
       ;;
     *)
       (( $# == 1 )) || { show_usage >&2; exit 2; }
       case "$1" in
         start|stop|restart) control_node_service "$1" ;;
-        status) show_gost_status ;;
-        enable|disable) systemctl "$1" gost.service ;;
+        status) show_node_status ;;
+        enable|disable) systemctl "$1" "fluxnode.service" ;;
         log) view_node_logs ;;
-        generate) python3 -m json.tool "$INSTALL_DIR/gost.json" ;;
-        uninstall) uninstall_gost ;;
-        version) "$INSTALL_DIR/gost" -V ;;
+        generate) python3 -m json.tool "$INSTALL_DIR/fluxnode.json" ;;
+        uninstall) uninstall_node ;;
+        version) "$INSTALL_DIR/fluxnode" -V ;;
         help|-h|--help) show_usage ;;
         *) show_usage >&2; exit 2 ;;
       esac

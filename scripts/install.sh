@@ -1,6 +1,6 @@
 #!/bin/bash
 
-command_path="/usr/local/bin/flux-node"
+command_path="/usr/local/bin/fluxnode"
 
 # 在下载和写入系统目录前检查安装参数，原样转交给节点安装流程。
 usage() {
@@ -36,7 +36,7 @@ else
   case "$branch" in main|beta) ;; *) echo "不支持的节点脚本分支" >&2; exit 1 ;; esac
   ref="refs/heads/$branch"
 fi
-url="https://raw.githubusercontent.com/wyusgw/flux-panel/$ref/scripts/flux-node.sh"
+url="https://raw.githubusercontent.com/wyusgw/flux-panel/$ref/scripts/fluxnode.sh"
 
 mkdir -p -- "${command_path%/*}" || exit 1
 [[ ! -d "$command_path" ]] || { echo "管理命令路径已被目录占用。" >&2; exit 1; }
@@ -77,5 +77,5 @@ if [[ -n "$pins" ]]; then
     -e "s/^ARM64_SHA=.*/ARM64_SHA=\"$arm64_sha\"/" "$staged" || exit 1
 fi
 chmod 755 "$staged" && mv -f -- "$staged" "$command_path" || exit 1
-echo "节点管理命令已安装，以后输入 flux-node 即可打开菜单。"
+echo "节点管理命令已安装，以后输入 fluxnode 即可打开菜单。"
 exec "$command_path" install "${args[@]}"

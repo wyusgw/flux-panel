@@ -106,7 +106,7 @@ public final class MenuPermission {
         gate(new String[]{"config", "pushNotification"}, "config/update");
         gate(new String[]{"nodeProbe"}, "userGroup/names");
         gate(new String[]{"deviceGroup", "package", "user", "userGroup"}, "userGroup/list");
-        gate(new String[]{"nodeGroup", "package"}, "nodeGroup/list");
+        gate(new String[]{"deviceGroup", "nodeGroup", "package"}, "nodeGroup/list");
         gate(new String[]{"nodeGroup"}, "nodeGroup/nodes", "nodeGroup/create", "nodeGroup/update", "nodeGroup/delete", "nodeGroup/batchDelete", "nodeGroup/reorder");
         gate(new String[]{"userGroup"}, "userGroup/create", "userGroup/update", "userGroup/delete", "userGroup/batchDelete", "userGroup/reorder");
         gate(new String[]{"singleTunnel"}, "singleTunnelGroup/create", "singleTunnelGroup/delete", "singleTunnelGroup/list", "singleTunnelGroup/update",

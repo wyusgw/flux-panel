@@ -610,7 +610,7 @@ export default function UserPage() {
     }
   };
 
-  // 跳转到独立的"管理转发规则"页（/user-forward，与普通用户自己使用的 /forward 是两个页面），
+  // 跳转到独立的"管理转发规则"页（/userforward，与普通用户自己使用的 /forward 是两个页面），
   // 代该用户查看/新增/编辑/删除转发规则；在新窗口打开，管理员可同时保留用户管理列表
   const openRuleSearch = async () => {
     setSearchModalOpen(true);
@@ -648,7 +648,7 @@ export default function UserPage() {
   };
 
   const handleManageForwards = (user: User) => {
-    window.open(`/user-forward?userId=${user.id}&userName=${encodeURIComponent(user.user)}`, '_blank');
+    window.open(`/userforward?userId=${user.id}&userName=${encodeURIComponent(user.user)}`, '_blank');
   };
 
   // 隧道权限管理操作

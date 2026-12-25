@@ -23,12 +23,12 @@ class MenuPermissionTest {
         PAGE_ENDPOINTS.put("forward|forward", Arrays.asList("deviceGroup/list", "forward/checkCreateAccess", "forward/clearFlow", "forward/updateOrder", "forward/create", "forward/dailyFlow", "forward/delete", "forward/diagnose", "forward/diagnoseDetail", "forward/forceDelete", "forward/list", "forward/pause", "forward/resume", "forward/update", "forwardGroup/create", "forwardGroup/delete", "forwardGroup/list", "forwardGroup/update", "tunnel/user/tunnel", "user/package"));
         PAGE_ENDPOINTS.put("shop|shop", Arrays.asList("order/purchase", "order/redeem", "package/list", "recharge/create", "user/package"));
         PAGE_ENDPOINTS.put("orders|orders", Arrays.asList("order/list"));
-        PAGE_ENDPOINTS.put("singleTunnel|single-tunnel", Arrays.asList("singleTunnelGroup/create", "singleTunnelGroup/delete", "singleTunnelGroup/list", "singleTunnelGroup/update", "userDeviceGroup/create", "userDeviceGroup/delete", "userDeviceGroup/install", "userDeviceGroup/list", "userDeviceGroup/resetSecret", "userDeviceGroup/update"));
-        PAGE_ENDPOINTS.put("lookingGlass|looking-glass", Arrays.asList("lookingGlass/run", "node/list"));
-        PAGE_ENDPOINTS.put("nodeProbe|node-probe", Arrays.asList("deviceGroup/list", "node/list", "node/regions", "nodeGroup/probe", "userGroup/names"));
-        PAGE_ENDPOINTS.put("adminDashboard|admin-dashboard", Arrays.asList("dashboard/flowStats", "order/admin/list", "taskQueue/health", "user/list"));
+        PAGE_ENDPOINTS.put("singleTunnel|singletunnel", Arrays.asList("singleTunnelGroup/create", "singleTunnelGroup/delete", "singleTunnelGroup/list", "singleTunnelGroup/update", "userDeviceGroup/create", "userDeviceGroup/delete", "userDeviceGroup/install", "userDeviceGroup/list", "userDeviceGroup/resetSecret", "userDeviceGroup/update"));
+        PAGE_ENDPOINTS.put("lookingGlass|lookingglass", Arrays.asList("lookingGlass/run", "node/list"));
+        PAGE_ENDPOINTS.put("nodeProbe|nodeprobe", Arrays.asList("deviceGroup/list", "node/list", "node/regions", "nodeGroup/probe", "userGroup/names"));
+        PAGE_ENDPOINTS.put("adminDashboard|admindashboard", Arrays.asList("dashboard/flowStats", "order/admin/list", "taskQueue/health", "user/list"));
         PAGE_ENDPOINTS.put("config|config", Arrays.asList("config/list", "config/update"));
-        PAGE_ENDPOINTS.put("pushNotification|push-notification", Arrays.asList("config/list", "config/update", "deviceGroup/list", "deviceGroup/offlineConfig", "telegramLog/list", "user/telegram/test"));
+        PAGE_ENDPOINTS.put("pushNotification|pushnotification", Arrays.asList("config/list", "config/update", "deviceGroup/list", "deviceGroup/offlineConfig", "telegramLog/list", "user/telegram/test"));
         PAGE_ENDPOINTS.put("tunnel|tunnel", Arrays.asList("node/list", "tunnel/create", "tunnel/delete", "tunnel/diagnose", "tunnel/diagnoseDetail", "tunnel/list", "tunnel/update"));
         PAGE_ENDPOINTS.put("deviceGroup|devicegroup", Arrays.asList("nodeGroup/list", "node/config", "deviceGroup/batchDelete", "deviceGroup/create", "deviceGroup/delete", "deviceGroup/list", "deviceGroup/reorder", "deviceGroup/update", "node/create", "node/delete", "node/install", "node/list", "node/resetSecret", "node/update", "userGroup/list"));
         PAGE_ENDPOINTS.put("user|user", Arrays.asList("demo/commit", "demo/permission", "demo/restore", "demo/updatePermission", "package/list", "tunnel/list", "tunnel/user/assign", "tunnel/user/list", "tunnel/user/remove", "tunnel/user/tunnel", "tunnel/user/update", "user/assignPackage", "user/create", "user/delete", "user/list", "user/refreshLimits", "user/reset", "user/update", "userGroup/list"));
@@ -38,9 +38,9 @@ class MenuPermissionTest {
         PAGE_ENDPOINTS.put("redeemCode|redeemcode", Arrays.asList("package/list", "redeemCode/batchCreate", "redeemCode/delete", "redeemCode/list"));
         PAGE_ENDPOINTS.put("inviteCode|invitecode", Arrays.asList("inviteCode/batchCreate", "inviteCode/delete", "inviteCode/list",
                 "order/invite/list", "order/invite/preview", "order/invite/manualCreate", "order/invite/batchDelete"));
-        PAGE_ENDPOINTS.put("orderManagement|order-management", Arrays.asList("order/admin/list", "order/batchDelete", "order/manualPreview", "order/manualCreate", "order/updateStatus", "user/list"));
-        PAGE_ENDPOINTS.put("taskQueue|task-queue", Arrays.asList("taskQueue/delete", "taskQueue/errorLogs", "taskQueue/health", "taskQueue/list", "taskQueue/overview", "taskQueue/retry"));
-        PAGE_ENDPOINTS.put("|account-center", Arrays.asList("deviceGroup/list", "order/purchase", "package/list", "user/autoRenew", "user/notifySettings", "user/package", "user/resetPassword", "user/telegram/bindCode", "user/telegram/unbind"));
+        PAGE_ENDPOINTS.put("orderManagement|ordermanagement", Arrays.asList("order/admin/list", "order/batchDelete", "order/manualPreview", "order/manualCreate", "order/updateStatus", "user/list"));
+        PAGE_ENDPOINTS.put("taskQueue|taskqueue", Arrays.asList("taskQueue/delete", "taskQueue/errorLogs", "taskQueue/health", "taskQueue/list", "taskQueue/overview", "taskQueue/retry"));
+        PAGE_ENDPOINTS.put("|accountcenter", Arrays.asList("deviceGroup/list", "order/purchase", "package/list", "user/autoRenew", "user/notifySettings", "user/package", "user/resetPassword", "user/telegram/bindCode", "user/telegram/unbind"));
         PAGE_ENDPOINTS.put("|home", Arrays.asList("config/backendInfo", "config/get"));
         PAGE_ENDPOINTS.put("|dashboard", Arrays.asList("config/get", "user/package"));
     }
@@ -73,7 +73,7 @@ class MenuPermissionTest {
 
     @Test
     void pagesThatEveryAccountHasNeverNeedGrants() {
-        for (String page : new String[]{"|account-center", "|home", "|dashboard"}) {
+        for (String page : new String[]{"|accountcenter", "|home", "|dashboard"}) {
             for (String endpoint : PAGE_ENDPOINTS.get(page)) {
                 assertTrue(MenuPermission.allowsEndpoint("", "/api/v1/" + endpoint), page + " 用到的接口被拦: " + endpoint);
             }

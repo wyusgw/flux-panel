@@ -26,9 +26,9 @@ export const primaryNavItems: NavItem[] = [
     icon: navIcons['/forward']
   },
   {
-    path: '/single-tunnel',
+    path: '/singletunnel',
     label: '单端隧道',
-    icon: navIcons['/single-tunnel']
+    icon: navIcons['/singletunnel']
   },
   {
     path: '/shop',
@@ -41,9 +41,9 @@ export const primaryNavItems: NavItem[] = [
     icon: navIcons['/orders']
   },
   {
-    path: '/looking-glass',
+    path: '/lookingglass',
     label: 'LookingGlass',
-    icon: navIcons['/looking-glass']
+    icon: navIcons['/lookingglass']
   },
   {
     path: '/node',
@@ -66,10 +66,10 @@ export const managementNavItems: NavItem[] = [
     icon: navIcons['/config']
   },
   {
-    path: '/push-notification',
+    path: '/pushnotification',
     label: '推送通知',
     adminOnly: true,
-    icon: navIcons['/push-notification']
+    icon: navIcons['/pushnotification']
   },
   {
     path: '/user',
@@ -84,10 +84,10 @@ export const managementNavItems: NavItem[] = [
     icon: navIcons['/usergroup']
   },
   {
-    path: '/order-management',
+    path: '/ordermanagement',
     label: '订单管理',
     adminOnly: true,
-    icon: navIcons['/order-management']
+    icon: navIcons['/ordermanagement']
   },
   {
     path: '/package',
@@ -126,9 +126,9 @@ export const managementNavItems: NavItem[] = [
     icon: navIcons['/nodegroup']
   },
   {
-    path: '/task-queue',
+    path: '/taskqueue',
     label: '队列监控',
     adminOnly: true,
-    icon: navIcons['/task-queue']
+    icon: navIcons['/taskqueue']
   }
 ];

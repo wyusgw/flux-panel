@@ -1,5 +1,5 @@
 import { ErrorNotice } from '@/components/error-notice';
-import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { canAccessPath, MenuPermissionContext, useMenuPermissions, useServerMenuPermissions } from "@/utils/menu-permissions";
 import { lazy, Suspense, useEffect, useState } from "react";
@@ -8,28 +8,28 @@ import { getToken, isLoggedIn } from "@/utils/auth";
 
 const IndexPage = lazy(() => import("@/pages/index"));
 const RegisterPage = lazy(() => import("@/pages/register"));
-const AdminDashboardPage = lazy(() => import("@/pages/admin-dashboard"));
+const AdminDashboardPage = lazy(() => import("@/pages/admindashboard"));
 const HomePage = lazy(() => import("@/pages/home"));
 const ForwardPage = lazy(() => import("@/pages/forward"));
 const TunnelPage = lazy(() => import("@/pages/tunnel"));
-const NodeProbePage = lazy(() => import("@/pages/node-probe"));
-const NodeConfigPage = lazy(() => import("@/pages/node-config"));
+const NodeProbePage = lazy(() => import("@/pages/nodeprobe"));
+const NodeConfigPage = lazy(() => import("@/pages/nodeconfig"));
 const UserPage = lazy(() => import("@/pages/user"));
 const ShopPage = lazy(() => import("@/pages/shop"));
 const OrdersPage = lazy(() => import("@/pages/orders"));
-const OrderManagementPage = lazy(() => import("@/pages/order-management"));
-const AccountCenterPage = lazy(() => import("@/pages/account-center"));
-const SingleTunnelPage = lazy(() => import("@/pages/single-tunnel"));
-const LookingGlassPage = lazy(() => import("@/pages/looking-glass"));
+const OrderManagementPage = lazy(() => import("@/pages/ordermanagement"));
+const AccountCenterPage = lazy(() => import("@/pages/accountcenter"));
+const SingleTunnelPage = lazy(() => import("@/pages/singletunnel"));
+const LookingGlassPage = lazy(() => import("@/pages/lookingglass"));
 const RedeemCodePage = lazy(() => import("@/pages/redeemcode"));
-const InviteRecordsPage = lazy(() => import("@/pages/invite-records"));
-const TaskQueuePage = lazy(() => import("@/pages/task-queue"));
+const InviteRecordsPage = lazy(() => import("@/pages/inviterecords"));
+const TaskQueuePage = lazy(() => import("@/pages/taskqueue"));
 const DeviceGroupPage = lazy(() => import("@/pages/devicegroup"));
 const NodeGroupPage = lazy(() => import("@/pages/nodegroup"));
 const UserGroupPage = lazy(() => import("@/pages/usergroup"));
 const PackagePlanPage = lazy(() => import("@/pages/package"));
 const ConfigPage = lazy(() => import("@/pages/config"));
-const PushNotificationPage = lazy(() => import("@/pages/push-notification"));
+const PushNotificationPage = lazy(() => import("@/pages/pushnotification"));
 
 const AdminLayout = lazy(() => import("@/layouts/admin"));
 const StandaloneLayout = lazy(() => import("@/layouts/standalone"));
@@ -136,7 +136,6 @@ const LoginRoute = () => {
 };
 
 function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
-  const { search, hash } = location;
   return (
     <Routes location={location}>
       <Route path="/" element={<LoginRoute />} />
@@ -166,7 +165,7 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
         }
       />
       <Route
-        path="/user-forward"
+        path="/userforward"
         element={
           // 管理员在新窗口打开的「用户转发规则」：不带左侧导航，整个窗口只显示这一个页面
           <ProtectedRoute skipLayout>
@@ -211,16 +210,12 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
         }
       />
       <Route
-        path="/order-management"
+        path="/ordermanagement"
         element={
           <ProtectedRoute>
             <OrderManagementPage />
           </ProtectedRoute>
         }
-      />
-      <Route
-        path="/account-center"
-        element={<Navigate to={{ pathname: "/accountCenter", search, hash }} replace />}
       />
       <Route
         path="/accountCenter"
@@ -231,7 +226,7 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
         }
       />
       <Route
-        path="/single-tunnel"
+        path="/singletunnel"
         element={
           <ProtectedRoute>
             <SingleTunnelPage />
@@ -239,7 +234,7 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
         }
       />
       <Route
-        path="/looking-glass"
+        path="/lookingglass"
         element={
           <ProtectedRoute>
             <LookingGlassPage />
@@ -271,7 +266,7 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
         }
       />
       <Route
-        path="/task-queue"
+        path="/taskqueue"
         element={
           <ProtectedRoute>
             <TaskQueuePage />
@@ -311,7 +306,7 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
         }
       />
       <Route
-        path="/push-notification"
+        path="/pushnotification"
         element={
           <ProtectedRoute>
             <PushNotificationPage />

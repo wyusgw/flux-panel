@@ -11,17 +11,17 @@ const USER_PAGE_PERMISSIONS: Record<string, string[]> = {
   '/forward': ['forward'],
   '/shop': ['shop'],
   '/orders': ['orders'],
-  '/single-tunnel': ['singleTunnel'],
-  '/looking-glass': ['lookingGlass'],
+  '/singletunnel': ['singleTunnel'],
+  '/lookingglass': ['lookingGlass'],
   '/node': ['nodeProbe'],
 };
 
 const PATH_PERMISSIONS: Record<string, string[]> = {
   ...USER_PAGE_PERMISSIONS,
-  '/user-forward': ['forward', 'user'],
+  '/userforward': ['forward', 'user'],
   '/admin/dashboard': ['adminDashboard'],
   '/config': ['config'],
-  '/push-notification': ['pushNotification'],
+  '/pushnotification': ['pushNotification'],
   '/tunnel': ['tunnel'],
   '/devicegroup': ['deviceGroup'],
   '/nodeConfig': ['deviceGroup'],
@@ -31,8 +31,8 @@ const PATH_PERMISSIONS: Record<string, string[]> = {
   '/package': ['package'],
   '/redeemcode': ['redeemCode'],
   '/invitecode': ['inviteCode'],
-  '/order-management': ['orderManagement'],
-  '/task-queue': ['taskQueue'],
+  '/ordermanagement': ['orderManagement'],
+  '/taskqueue': ['taskQueue'],
 };
 
 const permissionRoutes = Object.keys(PATH_PERMISSIONS).map(path => ({ path }));

@@ -153,7 +153,7 @@ const buildStatusContent = (node: Node, groupMeta: DeviceGroup | undefined, effe
       )}
       {effectiveAdmin && <PopRow>可见用户组：{groupNames}</PopRow>}
       {!monitorOnly && <PopRow>流量倍率：{groupMeta?.ratio ?? '—'}</PopRow>}
-      {effectiveAdmin && <PopRow>备注：{groupMeta?.remark || '—'}</PopRow>}
+      {effectiveAdmin && <PopRow>备注：{groupMeta?.remark}</PopRow>}
       {(!effectiveAdmin || monitorOnly) && <PopRow>状态：{isOnline ? '在线' : '离线'}</PopRow>}
       {!isOnline && node.retainedUntil && <PopRow>最后状态保留至：{formatRetainedUntil(node.retainedUntil)}</PopRow>}
     </>

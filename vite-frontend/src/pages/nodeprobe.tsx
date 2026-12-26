@@ -784,8 +784,8 @@ export default function NodeProbePage() {
       </div>
 
       {loadError && (
-        <div className="fixed inset-0 z-50 overflow-auto bg-transparent pt-[10dvh] text-[#e5e1e6] backdrop-blur-lg">
-          <section role="alert" className="mx-auto w-[calc(100%-2rem)] rounded-lg bg-[#020202] px-4 py-7 text-center sm:w-1/2">
+        <div className="error-blur fixed inset-0 z-50 overflow-auto pt-[10dvh]">
+          <section role="alert" className="error-blur mx-auto w-[calc(100%-2rem)] rounded-lg px-4 py-7 text-center sm:w-1/2">
             <h1 className="text-[28px] font-semibold leading-9">错误</h1>
             <p className="mt-1 text-sm font-semibold leading-5">{loadError.message}</p>
             <p className="mt-1 break-words text-sm font-semibold leading-5">{loadError.detail}</p>

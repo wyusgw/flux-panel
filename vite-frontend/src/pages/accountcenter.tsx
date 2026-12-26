@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
-import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, useDisclosure } from "@/components/draggable-modal";
+import { Modal, ModalContent, ModalHeader, NoticeHeader, ModalBody, ModalFooter, useDisclosure } from "@/components/draggable-modal";
 import { Input } from "@heroui/input";
 import { Popconfirm } from "@/components/popconfirm";
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -760,7 +760,7 @@ export default function AccountCenterPage() {
           <ModalContent>
             {onClose => (
               <>
-                <ModalHeader>立即续费</ModalHeader>
+                <NoticeHeader kind="confirm">立即续费</NoticeHeader>
                 <ModalBody className="gap-3.5">
                   <p>当前套餐：{currentPlan.name}</p>
                   <p>当前失效时间：{formatExpiryTime(userInfo.expTime)}</p>
@@ -827,7 +827,7 @@ export default function AccountCenterPage() {
       {/* Telegram 绑定码弹窗 */}
       <Modal isOpen={isBindOpen} onClose={handleCloseBind} classNames={{ base: "notice-dialog", body: "notice-body" }} scrollBehavior="inside" placement="center" backdrop="opaque">
         <ModalContent>
-          <ModalHeader>关联 Telegram</ModalHeader>
+          <NoticeHeader kind="info">关联 Telegram</NoticeHeader>
           <ModalBody className="space-y-3 text-sm">
             <p className="text-default-600">
               请在 Telegram 中打开机器人{botUsername ? <b> @{botUsername}</b> : ''}，发送以下指令完成绑定：
@@ -937,7 +937,7 @@ export default function AccountCenterPage() {
       {/* 随机生成密码展示 */}
       <Modal isOpen={isGeneratedOpen} onOpenChange={() => {}} isDismissable={false} hideCloseButton classNames={{ base: "notice-dialog", body: "notice-body" }} scrollBehavior="inside" placement="center" backdrop="opaque">
         <ModalContent>
-          <ModalHeader>密码重置成功</ModalHeader>
+          <NoticeHeader kind="success">密码重置成功</NoticeHeader>
           <ModalBody className="space-y-3 text-sm">
             <p className="text-default-600">您的新密码为:</p>
             <button

@@ -1,6 +1,5 @@
 import { Button } from "@heroui/button";
-import { Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from "@/components/draggable-modal";
-import { InfoCircleFilled } from "@/components/ant-icons";
+import { Modal, ModalBody, ModalContent, ModalFooter, NoticeHeader } from "@/components/draggable-modal";
 import { CopyableCommand } from "@/components/copyable-command";
 import { OfflineDeploymentDownloads, type OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
 
@@ -27,11 +26,8 @@ export function OfflineDeploymentDialog({ isOpen, onOpenChange, title, info, onC
       <ModalContent>
         {(onClose) => (
           <>
-            <ModalHeader className="items-center gap-2.5">
-              <InfoCircleFilled aria-hidden="true" className="size-6 shrink-0 text-primary" />
-              <h2 className="text-base font-semibold">离线部署</h2>
-            </ModalHeader>
-            <ModalBody className="min-h-0 gap-3 min-[448px]:ml-[34px]">
+            <NoticeHeader>离线部署</NoticeHeader>
+            <ModalBody className="min-h-0 gap-3">
               <div className="border-y border-default-200 py-2">
                 <OfflineDeploymentDownloads urls={info?.downloadUrls} onCopy={onCopy} />
               </div>

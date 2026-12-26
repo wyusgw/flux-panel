@@ -11,7 +11,7 @@ import { Input } from "@heroui/input";
 import { Textarea } from "@heroui/input";
 import { Tooltip } from "@heroui/tooltip";
 import { Select, SelectItem } from "@/components/select";
-import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
+import { Modal, ModalContent, ModalHeader, NoticeHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from "@heroui/table";
 import type { SortDescriptor } from "@heroui/table";
 import { TablePagination } from "@/components/table-pagination";
@@ -2890,19 +2890,12 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           <ModalContent>
             {(onClose) => (
               <>
-                <ModalHeader className="items-start gap-2.5">
-                    <svg className="w-6 h-6 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                      <circle cx="12" cy="12" r="11" fill="#6f9bff" />
-                      <circle cx="12" cy="7.4" r="1.5" fill="#15161a" />
-                      <rect x="10.7" y="10.2" width="2.6" height="7.6" rx="1.3" fill="#15161a" />
-                    </svg>
-                    <p className="font-semibold text-foreground">统计数据，流量不计倍率。</p>
-                </ModalHeader>
+                <NoticeHeader>统计数据，流量不计倍率。</NoticeHeader>
                 <ModalBody>
                   {dailyFlowLoading ? (
                     <EmptyState loading className="py-6" />
                   ) : (
-                    <div className="pl-[34px] space-y-2 text-foreground">
+                    <div className="space-y-2">
                       <p>今日流量：{formatFlow(dailyFlow?.today || 0)}</p>
                       <p>昨日流量：{formatFlow(dailyFlow?.yesterday || 0)}</p>
                     </div>

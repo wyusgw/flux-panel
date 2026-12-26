@@ -1,4 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { InfoCircleFilled, ExclamationCircleFilled } from "./ant-icons";
+import { ToastSuccessIcon } from "./toast-icons";
 import { ModalHeader as HeroHeader, useModalContext } from "@heroui/modal";
 
 export { Modal, ModalContent, ModalBody, ModalFooter, useDisclosure } from "@heroui/modal";
@@ -93,5 +95,21 @@ export function ModalHeader({ children, className = "" }: { children: ReactNode;
       style={hideCloseButton ? undefined : { paddingRight: 48 }}>
       {children}
     </HeroHeader>
+  );
+}
+
+export function NoticeHeader({ children, kind = "info" }: {
+  children: ReactNode;
+  kind?: "info" | "confirm" | "success";
+}) {
+  return (
+    <ModalHeader className="flex items-start gap-2.5">
+      <span className="grid size-6 shrink-0 place-items-center">
+        {kind === "success" ? <ToastSuccessIcon /> : kind === "confirm"
+          ? <ExclamationCircleFilled className="size-[22px] text-[#d89614]" />
+          : <InfoCircleFilled className="size-[22px] text-[#6f9bff] dark:text-[#1768dc]" />}
+      </span>
+      <h2 className="min-w-0 font-semibold">{children}</h2>
+    </ModalHeader>
   );
 }

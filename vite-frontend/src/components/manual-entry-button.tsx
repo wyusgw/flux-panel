@@ -3,7 +3,7 @@ import { Button } from "@heroui/button";
 import { Textarea } from "@heroui/input";
 import toast from "react-hot-toast";
 import { createInviteRecord, createManualOrder, previewInviteRecord, previewManualOrder, type EntryPreview } from "@/api";
-import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
+import { Modal, ModalContent, ModalHeader, NoticeHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { StepNumberInput } from "@/components/step-number-input";
 import { ToolbarAddIcon } from "@/components/toolbar-icons";
 import { fitsMoneyColumn } from "@/utils/money";
@@ -79,7 +79,7 @@ export function ManualEntryButton({ account, loading, onSaved }: ManualEntryProp
         <ModalContent>
           {onClose => preview ? (
             <>
-              <ModalHeader className="break-all">为用户 {preview.userName} (#{form.userId}) 记账 {Number(form.amount)} 元</ModalHeader>
+              <NoticeHeader kind="confirm">为用户 {preview.userName} (#{form.userId}) 记账 {Number(form.amount)} 元</NoticeHeader>
               <ModalBody className="gap-3.5 py-0 text-sm leading-[22px]">
                 <p>当前操作的是用户的「{balanceLabel}」，以下是预览结果，以点击确定后为准。</p>
                 <p>操作前余额: {preview.before} 元</p>

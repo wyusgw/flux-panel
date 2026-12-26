@@ -1,5 +1,5 @@
 import { ReactNode } from "react";
-import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
+import { Modal, ModalContent, NoticeHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Button } from "@heroui/button";
 
 interface ConfirmDialogProps {
@@ -28,9 +28,9 @@ export const ConfirmDialog = ({
     <ModalContent>
       {(onClose) => (
         <>
-          <ModalHeader className="[overflow-wrap:anywhere]">{title}</ModalHeader>
+          <NoticeHeader kind="confirm">{title}</NoticeHeader>
           <ModalBody>
-            <div className="space-y-3 break-words text-sm leading-[22px] text-foreground">{message}</div>
+            <div className="space-y-3 break-words">{message}</div>
           </ModalBody>
           <ModalFooter>
             <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>

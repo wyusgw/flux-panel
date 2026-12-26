@@ -6,7 +6,7 @@ import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Popconfirm } from "@/components/popconfirm";
-import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
+import { Modal, ModalContent, ModalHeader, NoticeHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import toast from 'react-hot-toast';
 
 import { getPackagePlanList, purchasePackage, getUserPackageInfo, redeemPackageCode, createRechargeOrder, cancelUnrecoverable, getRechargeOrderStatus } from "@/api";
@@ -510,10 +510,11 @@ export default function ShopPage() {
         <ModalContent>
           {(onClose) => (
             <>
-              <ModalHeader>{qrPaid ? '充值成功' : qrPay?.wechat ? '微信扫码支付' : '支付宝扫码支付'}</ModalHeader>
+              {qrPaid ? <NoticeHeader kind="success">充值成功</NoticeHeader>
+                : <ModalHeader>{qrPay?.wechat ? '微信扫码支付' : '支付宝扫码支付'}</ModalHeader>}
               <ModalBody className={qrPaid ? undefined : "items-center gap-3"}>
                 {qrPaid ? (
-                  <p className="text-default-600">已到账，当前余额 {Number(walletBalance)} 元</p>
+                  <p>已到账，当前余额 {Number(walletBalance)} 元</p>
                 ) : qrPay && (
                   <>
                     <p className="text-base font-semibold text-foreground">应付 {qrPay.payAmount.toFixed(2)} 元</p>
@@ -548,9 +549,9 @@ export default function ShopPage() {
         <ModalContent>
           {(onClose) => (
             <>
-              <ModalHeader>购买成功</ModalHeader>
+              <NoticeHeader kind="success">购买成功</NoticeHeader>
               <ModalBody>
-                <p className="break-words text-sm leading-[22px] text-foreground">已购买「{purchasedPlanName}」。</p>
+                <p className="break-words">已购买「{purchasedPlanName}」。</p>
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" color="primary" className="dialog-btn" onPress={onClose}>知道了</Button>

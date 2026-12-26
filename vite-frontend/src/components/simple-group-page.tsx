@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
-import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
+import { Modal, ModalContent, ModalHeader, NoticeHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
 import toast from 'react-hot-toast';
 
@@ -12,7 +12,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { TipButton } from "@/components/tip-button";
 import { EditIcon, DeleteIcon } from "@/components/icons";
-import { InfoCircleFilled, QuestionCircleOutlined } from "@/components/ant-icons";
+import { QuestionCircleOutlined } from "@/components/ant-icons";
 import { ToolbarAddIcon, ToolbarDeleteIcon } from "@/components/toolbar-icons";
 import type { Selection } from "@react-types/shared";
 
@@ -324,12 +324,9 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
         <ModalContent>
           {(onClose) => (
             <>
-              <ModalHeader className="flex items-center gap-2.5">
-                <InfoCircleFilled className="size-6 shrink-0 text-primary" />
-                {label}说明
-              </ModalHeader>
+              <NoticeHeader>{label}说明</NoticeHeader>
               <ModalBody className="py-0">
-                <ol className="text-foreground space-y-3 pl-[34px]">
+                <ol className="space-y-3">
                   {help.map((text, index) => <li key={index}>{index + 1}. {text}</li>)}
                 </ol>
               </ModalBody>

@@ -1,8 +1,7 @@
 import { useSyncExternalStore } from 'react';
-import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from '@/components/draggable-modal';
+import { Modal, ModalContent, NoticeHeader, ModalBody, ModalFooter } from '@/components/draggable-modal';
 import { Button } from '@heroui/button';
 import { ErrorNotice } from '@/components/error-notice';
-import { ToastInfoIcon } from '@/components/toast-icons';
 
 /**
  * 操作失败提示框显示操作标题、服务端原因与确认按钮。
@@ -66,13 +65,9 @@ export function ErrorDialogHost() {
       <ModalContent>
         {() => (
           <>
-            <ModalHeader className="flex items-center gap-2.5">
-              {/* 全局样式 .toast-icon 把图标固定为 16px（且不在样式层内），这里用 ! 强制设为 24px（对照参考截图：图标约比标题文字略大） */}
-              <span className="inline-flex w-6 h-6 flex-shrink-0 [&_svg]:!w-6 [&_svg]:!h-6"><ToastInfoIcon /></span>
-              <h2 className="font-semibold break-words min-w-0">{current?.title}</h2>
-            </ModalHeader>
+            <NoticeHeader>{current?.title}</NoticeHeader>
             <ModalBody>
-              {current?.message && <p className="text-default-600 break-words whitespace-pre-wrap pl-[34px]">{current.message}</p>}
+              {current?.message && <p className="break-words whitespace-pre-wrap">{current.message}</p>}
             </ModalBody>
             <ModalFooter>
               <Button size="sm" color="primary" onPress={close}>知道了</Button>

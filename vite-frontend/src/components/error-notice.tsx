@@ -40,7 +40,7 @@ export function ErrorNotice({ message, detail, actionLabel, onAction, dismissibl
         <ToastErrorIcon />
         <h2 id={titleId} className="min-w-0 font-semibold">{message}</h2>
       </header>
-      <p id={messageId} className="notice-body ml-[34px] whitespace-pre-wrap">
+      <p id={messageId} className="notice-body whitespace-pre-wrap">
         {detail?.trim().replace(/^error\s*[:：]\s*/i, '') || '未提供详细错误信息。'}
       </p>
       <footer>

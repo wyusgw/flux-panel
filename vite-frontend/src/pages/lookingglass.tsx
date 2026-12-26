@@ -231,7 +231,7 @@ export default function LookingGlassPage() {
     if (!item.result) return <div key={item.target}>{line}</div>;
     const result = item.result;
     return (
-      <details key={item.target} open>
+      <details key={item.target}>
         <summary className="cursor-pointer hover:underline" title="查看诊断明细">{line}</summary>
         {result.type === 'ping' ? renderPingResult(result.data, result.target) : renderRawOutputResult(result.data, result.type)}
       </details>

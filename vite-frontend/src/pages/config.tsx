@@ -425,8 +425,8 @@ const CONFIG_ITEMS: ConfigItem[] = [
     key: 'diagnosis_ping_count',
     section: 'advanced',
     label: '诊断连接次数',
-    placeholder: '4',
-    description: '转发、隧道诊断时每段做几次 TCP 连接（结果卡片里显示的就是这一次的结果），范围 1-30，次数越多耗时越长，留空则按 4 次处理',
+    placeholder: '5',
+    description: '转发、隧道诊断时每段做几次 TCP 连接（结果卡片里显示的就是这一次的结果），范围 1-30，次数越多耗时越长，留空则按 5 次处理',
     type: 'positiveInteger',
     max: 30
   },

@@ -5,7 +5,7 @@ import type { OfflineDownloadUrls } from "@/components/offline-deployment-downlo
 import { formatFlow } from "@/utils/format-flow";
 import { showApiFailure } from "@/components/error-dialog";
 import { TipButton } from "@/components/tip-button";
-import { CopyOutlined, InboxOutlined, FireOutlined, DisconnectOutlined, SettingOutlined } from "@/components/ant-icons";
+import { SyncOutlined, CopyOutlined, InboxOutlined, FireOutlined, DisconnectOutlined, SettingOutlined } from "@/components/ant-icons";
 import { GroupManageDrawer } from "@/components/group-manage-drawer";
 import { useState, useEffect } from "react";
 import type { Selection } from "@react-types/shared";
@@ -467,48 +467,53 @@ export default function SingleTunnelPage() {
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
       <Card className="management-table-card w-full">
         <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
-          <h1 className="text-base font-semibold text-foreground"><HelpTooltip content="添加自己的设备作为转发规则的入口或出口，添加完成后在此获取对接命令，在你的设备上安装即可连接到面板。">单端隧道</HelpTooltip></h1>
+          <h1 className="text-base font-semibold text-foreground"><HelpTooltip content="添加自己的设备作为转发规则的入口或出口，添加完成后在此获取对接命令，在你的设备上安装即可连接到面板。">设备组管理 (我的单端隧道)</HelpTooltip></h1>
         </CardHeader>
         <CardBody className="p-6 gap-3.5">
           <div className="flex flex-wrap items-center gap-3.5">
-            <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加设备</Button>
-            <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} isDisabled={!selectedDevices.length} onPress={() => setDeleteTargets(selectedDevices)}>
-              批量删除{selectedDevices.length > 0 ? `（${selectedDevices.length}）` : ''}
-            </Button>
-            <Button size="sm" variant="bordered" startContent={<FireOutlined />} isDisabled={selectedDevices.length === 0} onPress={() => setClearFlowOpen(true)}>重置流量</Button>
-            <Button size="sm" variant="bordered" className="border-dashed" startContent={<SettingOutlined />} onPress={() => setGroupManageModalOpen(true)}>管理分组</Button>
-            <Chip
-              size="sm"
-              variant={activeGroupFilter === null ? 'solid' : 'light'}
-              color={activeGroupFilter === null ? 'primary' : 'default'}
-              className="cursor-pointer"
-              onClick={() => changeFilter(null)}
-            >
-              全部
-            </Chip>
-            {ungroupedDevices.length > 0 && (
-              <Chip
-                size="sm"
-                variant={activeGroupFilter === -1 ? 'solid' : 'light'}
-                color={activeGroupFilter === -1 ? 'primary' : 'default'}
-                className="cursor-pointer"
-                onClick={() => changeFilter(-1)}
-              >
-                未分组 ({ungroupedDevices.length})
-              </Chip>
+            <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加设备组</Button>
+            {selectedDevices.length > 0 && (
+              <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setDeleteTargets(selectedDevices)}>批量删除（{selectedDevices.length}）</Button>
             )}
-            {singleTunnelGroups.map(group => (
-              <Chip
-                key={group.id}
-                size="sm"
-                variant={activeGroupFilter === group.id ? 'solid' : 'light'}
-                color={activeGroupFilter === group.id ? 'primary' : 'default'}
-                className="cursor-pointer"
-                onClick={() => changeFilter(group.id)}
-              >
-                {group.name} ({group.deviceCount})
-              </Chip>
-            ))}
+            <Button size="sm" variant="bordered" startContent={<FireOutlined />} isDisabled={selectedDevices.length === 0} onPress={() => setClearFlowOpen(true)}>清空流量</Button>
+            <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={loading} onPress={() => loadData()}>刷新</Button>
+            <Button size="sm" variant="bordered" className="border-dashed" startContent={<SettingOutlined />} onPress={() => setGroupManageModalOpen(true)}>管理分组</Button>
+            {(groups.length > 0 || singleTunnelGroups.length > 0 || activeGroupFilter !== null) && (
+              <>
+                <Chip
+                  size="sm"
+                  variant={activeGroupFilter === null ? 'solid' : 'light'}
+                  color={activeGroupFilter === null ? 'primary' : 'default'}
+                  className="cursor-pointer rounded h-[22px]"
+                  onClick={() => changeFilter(null)}
+                >
+                  全部
+                </Chip>
+                {ungroupedDevices.length > 0 && (
+                  <Chip
+                    size="sm"
+                    variant={activeGroupFilter === -1 ? 'solid' : 'light'}
+                    color={activeGroupFilter === -1 ? 'primary' : 'default'}
+                    className="cursor-pointer rounded h-[22px]"
+                    onClick={() => changeFilter(-1)}
+                  >
+                    未分组 ({ungroupedDevices.length})
+                  </Chip>
+                )}
+                {singleTunnelGroups.map(group => (
+                  <Chip
+                    key={group.id}
+                    size="sm"
+                    variant={activeGroupFilter === group.id ? 'solid' : 'light'}
+                    color={activeGroupFilter === group.id ? 'primary' : 'default'}
+                    className="cursor-pointer rounded h-[22px]"
+                    onClick={() => changeFilter(group.id)}
+                  >
+                    {group.name} ({group.deviceCount})
+                  </Chip>
+                ))}
+              </>
+            )}
           </div>
           <RowReorder items={visibleDevices} onMove={moveDevice}>
             <Table

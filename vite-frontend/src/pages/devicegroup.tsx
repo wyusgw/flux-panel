@@ -8,7 +8,7 @@ import { OfflineDeploymentDialog } from "@/components/offline-deployment-dialog"
 import type { OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
 import { TipButton } from "@/components/tip-button";
 import { Collapse } from "@/components/collapse";
-import { CopyOutlined, DisconnectOutlined, EditFilled, InboxOutlined, InfoCircleOutlined, PlusOutlined, SettingOutlined } from "@/components/ant-icons";
+import { FolderAddOutlined, SyncOutlined, CopyOutlined, DisconnectOutlined, EditFilled, InboxOutlined, InfoCircleOutlined, PlusOutlined, SettingOutlined } from "@/components/ant-icons";
 import { JsonEditor } from "@/components/json-editor";
 import { useState, useEffect, useId, useRef } from "react";
 import { ToolbarAddIcon, ToolbarDeleteIcon } from "@/components/toolbar-icons";
@@ -952,15 +952,18 @@ export default function DeviceGroupPage() {
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
       <Card className="management-table-card w-full">
         <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
-          <h1 className="text-base font-semibold text-foreground">设备组管理</h1>
+          <h1 className="text-base font-semibold text-foreground">设备组管理 (站点管理员)</h1>
         </CardHeader>
         <CardBody className="p-6 gap-3.5">
           <div className="flex flex-wrap items-center gap-3.5">
-            <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加设备</Button>
-            <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} isDisabled={selectedGroupIds.length === 0} onPress={() => setBatchDeleteModalOpen(true)}>批量删除{selectedGroupIds.length > 0 ? `（${selectedGroupIds.length}）` : ''}</Button>
+            <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加设备组</Button>
+            {selectedGroupIds.length > 0 && (
+              <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setBatchDeleteModalOpen(true)}>批量删除（{selectedGroupIds.length}）</Button>
+            )}
+            <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={loading} onPress={() => loadData()}>刷新</Button>
             <Button size="sm" variant="bordered" className="border-dashed" startContent={<SettingOutlined />} onPress={() => setDrawerOpen(true)}>管理分组</Button>
             {[{ id: null, name: '全部' }, { id: 0, name: '未分组' }, ...categories].map(({ id, name }) => (
-              <Chip as="button" key={id ?? 'all'} size="sm" className="cursor-pointer"
+              <Chip as="button" key={id ?? 'all'} size="sm" className="cursor-pointer rounded h-[22px]"
                 aria-pressed={categoryFilter === id}
                 variant={categoryFilter === id ? 'solid' : 'light'}
                 color={categoryFilter === id ? 'primary' : 'default'}
@@ -983,6 +986,9 @@ export default function DeviceGroupPage() {
         </Table>
           </RowReorder></div></CardBody>
       </Card>
+      <button type="button" className="group-shortcut hidden lg:flex" aria-label="管理分组" onClick={() => setDrawerOpen(true)}>
+        <FolderAddOutlined />分组
+      </button>
 
       <GroupManageDrawer
         isOpen={drawerOpen}

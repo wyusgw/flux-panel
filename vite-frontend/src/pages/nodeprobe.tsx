@@ -9,6 +9,7 @@ import { ThemeSwitch } from '@/components/theme-switch';
 import { OsLogo } from '@/components/os-logo';
 import { EmptyState } from "@/components/empty-state";
 import { isAdmin } from '@/utils/auth';
+import { canAccessPath, useMenuPermissions } from '@/utils/menu-permissions';
 import 'flag-icons/css/flag-icons.min.css';
 
 const UploadIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
@@ -346,6 +347,27 @@ const ProbeTable = memo(function ProbeTable({ members, nodes, title, regionCodes
 export default function NodeProbePage() {
   const navigate = useNavigate();
   const admin = isAdmin();
+  const { visiblePages } = useMenuPermissions();
+  const handleReturnHome = () => {
+    const home = canAccessPath('/admin/dashboard', visiblePages) ? '/admin/dashboard' : '/dashboard';
+    const goHome = () => navigate(home, { replace: true });
+    const source = window.opener;
+    try {
+      if (source && !source.closed && source.location.origin === window.location.origin) {
+        source.focus();
+        window.close();
+        // 浏览器可能静默拒绝关闭标签页，仍在运行时回到当前账号的主页。
+        window.setTimeout(() => {
+          if (!window.closed) goHome();
+        }, 200);
+        return;
+      }
+    } catch {
+      // 原窗口可能已切换到其他站点，浏览器会阻止读取其地址。
+    }
+    goHome();
+  };
+
   // 浏览器标题：用户名 身份@当前访问的地址或域名
   useFixedTitle(`${localStorage.getItem('name') || ''} ${admin ? '管理员' : '普通用户'}@${window.location.host}`);
   // 管理员专用：临时切换成普通用户视角预览节点状态页，不影响实际权限
@@ -721,7 +743,7 @@ export default function NodeProbePage() {
     <main className="probe-page min-h-screen">
       <header className="probe-topbar" {...(loadError ? { inert: '' } : {})}>
         <div className="probe-brand">
-          <Button className="probe-nav-action" size="sm" variant="flat" color="default" onPress={() => navigate(admin ? '/admin/dashboard' : '/dashboard')} startContent={<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h4a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1h4a1 1 0 001-1V10" /></svg>}>
+          <Button className="probe-nav-action" size="sm" variant="flat" color="default" onPress={handleReturnHome} startContent={<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h4a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1h4a1 1 0 001-1V10" /></svg>}>
             返回主页
           </Button>
         </div>

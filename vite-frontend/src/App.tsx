@@ -77,7 +77,7 @@ const useH5Mode = () => {
 function PermissionInterruptionNotice({ detail }: { detail?: string }) {
   const [acknowledged, setAcknowledged] = useState(false);
   if (acknowledged) return null;
-  return <ErrorNotice message="暂时无法确认访问权限。" detail={detail}
+  return <ErrorNotice blurBackground message="暂时无法确认访问权限。" detail={detail}
     actionLabel="知道了" onAction={() => setAcknowledged(true)} />;
 }
 

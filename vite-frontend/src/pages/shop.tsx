@@ -389,7 +389,7 @@ export default function ShopPage() {
               ) : (
                 <div className="flex flex-col items-center justify-center gap-2 pt-4">
                   <NoPaymentIcon />
-                  <p className="text-center text-sm text-foreground">站点未配置任何支付方式!</p>
+                  <p className="text-center text-sm leading-[22px] text-foreground">站点未配置任何支付方式!</p>
                 </div>
               )}
             </div>

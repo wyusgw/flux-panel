@@ -75,8 +75,8 @@ interface DeviceGroupOption {
 const GB = 1024 * 1024 * 1024;
 
 // 这个页面的按钮和输入框用细边框，和用户信息的文字同样大小
-const OUTLINE_BUTTON = 'h-8 rounded-md px-3.5 border-1 border-default-300 text-sm font-normal';
-const DANGER_OUTLINE_BUTTON = 'h-8 rounded-md px-3.5 border-1 !border-red-500 !text-red-500 text-sm font-normal';
+const OUTLINE_BUTTON = 'h-8 rounded-md px-[15px] border-1 border-default-300 dark:border-[#424242] text-sm font-normal';
+const DANGER_OUTLINE_BUTTON = 'h-8 rounded-md px-[15px] border-1 !border-red-500 !text-red-500 text-sm font-normal';
 const THIN_INPUT = { inputWrapper: 'border-1' };
 
 const LockIcon = () => (
@@ -801,7 +801,7 @@ export default function AccountCenterPage() {
               }}
               trigger={<Button isIconOnly role="switch" aria-label="自动续费" aria-checked={userInfo.autoRenew === 1}
                 isDisabled={autoRenewLoading} size="sm" radius="full"
-                className={`h-[22px] w-11 min-w-11 justify-start px-0.5 ${userInfo.autoRenew === 1 ? 'bg-primary' : 'bg-default-200'}`}>
+                className={`h-[22px] w-11 min-w-11 justify-start px-0.5 ${userInfo.autoRenew === 1 ? 'bg-primary dark:bg-[#1668dc]' : 'bg-default-200 dark:bg-[#595959]'}`}>
                 <span className={`size-[18px] rounded-full bg-white shadow-small motion-safe:transition-transform ${userInfo.autoRenew === 1 ? 'translate-x-[22px]' : ''}`} />
               </Button>}>
               {userInfo.autoRenew === 1 ? '关闭后，套餐需要手动续费。' : '套餐临近到期或流量用完时，将从钱包余额扣款续费。'}

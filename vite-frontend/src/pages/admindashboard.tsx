@@ -23,8 +23,8 @@ type FlowStats = {
 };
 const EMPTY_FLOW_STATS: FlowStats = { todayTotal: 0, yesterdayTotal: 0, todayUserRanking: [], yesterdayUserRanking: [], todayNodeRanking: [], yesterdayNodeRanking: [] };
 
-const currency = (amount: number) => `${amount.toFixed(2)} 元`;
-const formatFlow = (value: number) => value < 1024 ** 2 ? `${(value / 1024).toFixed(2)} KiB` : value < 1024 ** 3 ? `${(value / 1024 ** 2).toFixed(2)} MiB` : `${(value / 1024 ** 3).toFixed(2)} GiB`;
+const currency = (amount: number) => `${amount.toFixed(2)} CNY`;
+const formatFlow = (value: number) => value === 0 ? '0.00 GiB' : value < 1024 ** 2 ? `${(value / 1024).toFixed(2)} KiB` : value < 1024 ** 3 ? `${(value / 1024 ** 2).toFixed(2)} MiB` : `${(value / 1024 ** 3).toFixed(2)} GiB`;
 
 const TableIcon = () => <TableOutlined />;
 const ChartIcon = () => <BarChartOutlined />;
@@ -86,7 +86,7 @@ function RankTable({ title, rows: allRows, kind }: { title: string; rows: { name
           <TipButton isIconOnly size="sm" variant={view === 'chart' ? 'flat' : 'light'} color="default" onPress={() => setView('chart')} title="图表视图"><ChartIcon /></TipButton>
         </div>}
       </CardHeader>
-      <CardBody className="min-h-7 p-0">
+      <CardBody className="min-h-[27px] p-0">
         {allRows.length === 0 ? null : view === 'table' ? (
           <Table removeWrapper aria-label={title} sortDescriptor={sortDescriptor} onSortChange={(next) => setSortDescriptor(nextSort(sortDescriptor, next))} classNames={{ th: "management-table-heading", td: "management-table-cell", sortIcon: "hidden" }}>
             <TableHeader>

@@ -102,7 +102,7 @@ export function DiagnosisGroup({ name, groupId, rows, emptyText }: {
             <tbody>
               {rows.map(row => (
                 <tr key={row.key} className="border-t border-default-200">
-                  <th scope="row" className="border-r border-default-200 p-2 font-normal">{row.name || '—'}</th>
+                  <th scope="row" className="border-r border-default-200 p-2 font-normal">{row.name}</th>
                   <td className="p-2 font-mono">{row.details}</td>
                 </tr>
               ))}

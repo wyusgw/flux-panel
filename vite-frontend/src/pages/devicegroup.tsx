@@ -950,12 +950,14 @@ export default function DeviceGroupPage() {
 
   return (
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
-      <Card className="management-table-card max-w-[1600px] mx-auto">
+      <Card className="management-table-card w-full">
         <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
           <h1 className="text-base font-semibold text-foreground">设备组管理</h1>
         </CardHeader>
-        <CardBody className="p-4 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
+        <CardBody className="p-6 gap-3.5">
+          <div className="flex flex-wrap items-center gap-3.5">
+            <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加设备</Button>
+            <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} isDisabled={selectedGroupIds.length === 0} onPress={() => setBatchDeleteModalOpen(true)}>批量删除{selectedGroupIds.length > 0 ? `（${selectedGroupIds.length}）` : ''}</Button>
             <Button size="sm" variant="bordered" className="border-dashed" startContent={<SettingOutlined />} onPress={() => setDrawerOpen(true)}>管理分组</Button>
             {[{ id: null, name: '全部' }, { id: 0, name: '未分组' }, ...categories].map(({ id, name }) => (
               <Chip as="button" key={id ?? 'all'} size="sm" className="cursor-pointer"
@@ -966,10 +968,6 @@ export default function DeviceGroupPage() {
                 {id === null ? name : `${name} (${counts.get(id) || 0})`}
               </Chip>
             ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-3.5">
-            <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加设备</Button>
-            <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} isDisabled={selectedGroupIds.length === 0} onPress={() => setBatchDeleteModalOpen(true)}>批量删除{selectedGroupIds.length > 0 ? `（${selectedGroupIds.length}）` : ''}</Button>
           </div>
           <div><RowReorder items={visibleGroups} onMove={handleGroupRowDrop}>
             <Table removeWrapper aria-label="设备列表" selectionMode="multiple" selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} disabledKeys={visibleOrphans.map(node => `node-${node.id}`)} classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>

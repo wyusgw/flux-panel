@@ -345,7 +345,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   // 平时收起为一个小圆点，点击（非拖动）展开为完整工具条，再点击一次收起
   const railRef = useRef<HTMLDivElement | null>(null);
   const railDragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
-  const [railExpanded, setRailExpanded] = useState(false);
+  const [railExpanded, setRailExpanded] = useState(true);
   const railPanelId = useId();
   const [railPos, setRailPos] = useState<{ x: number; y: number } | null>(() => {
     try {
@@ -1939,9 +1939,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   return (
 
       <div className={`management-page pl-4 lg:pl-6 py-5 lg:py-6 forward-page ${isMobile ? "pr-4" : "pr-16"}`}>
-        <Card className="management-table-card max-w-[1600px] mx-auto">
+        <Card className="management-table-card w-full">
         <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
-          <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-4 flex-wrap">
             <h1 className="text-base font-semibold text-foreground">
               {isImpersonating ? `用户转发规则${impersonateUserName ? ` ${impersonateUserName}` : ''} (UID=${impersonateUserId})` : '我的转发规则'}
             </h1>
@@ -1957,28 +1957,28 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             )}
           </div>
         </CardHeader>
-        <CardBody className="p-4 space-y-3">
+        <CardBody className="p-6 gap-3.5">
 
         {/* 信息 / 分组筛选条：流量、到期时间、规则数都是当前页面所属用户（scopeUserId）的数据，
             管理员代管其他用户时显示的是目标用户本人的套餐信息，不是管理员自己的；
             管理分组、按分组筛选、未分组数量在代管模式下同样可用 */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-small border border-default-200 px-2 py-0.5 text-xs text-foreground">
+        <div className="flex flex-wrap items-center gap-3.5">
+          <span className="rounded border border-default-200 dark:border-[#424242] dark:bg-[#1d1d1d] px-[7px] py-0.5 text-xs text-foreground">
             流量: <span className={(packageInfo?.flow ?? 0) <= 0 || usedGiB >= (packageInfo?.flow ?? 0) ? 'text-orange-500' : ''}>{usedGiB.toFixed(2)} GiB / {(packageInfo?.flow ?? 0).toFixed(2)} GiB</span>
           </span>
           {/* 没有到期时间表示永久，与用户管理、仪表盘的显示一致 */}
           {/* 套餐已过期或流量用完时，到期时间用橙色提醒（与个人中心的套餐失效一致）；
               没配置到期时间（为空或留空）时显示 1970/1/1 上午8:00:00，同样用橙色 */}
-          <span className="rounded-small border border-default-200 px-2 py-0.5 text-xs text-foreground">
+          <span className="rounded border border-default-200 dark:border-[#424242] dark:bg-[#1d1d1d] px-[7px] py-0.5 text-xs text-foreground">
             到期: <span className={!isTimeConfigured(packageInfo?.expTime) || packageInfo.expTime < Date.now() || (packageInfo?.flow ?? 0) <= 0 || usedGiB >= (packageInfo?.flow ?? 0) ? 'text-orange-500' : ''}>{formatExpiryTime(packageInfo?.expTime)}</span>
           </span>
-          <span className="rounded-small border border-default-200 px-2 py-0.5 text-xs text-foreground">规则数: {myForwardsAll.length} / {packageInfo?.num ?? '-'}</span>
+          <span className="rounded border border-default-200 dark:border-[#424242] dark:bg-[#1d1d1d] px-[7px] py-0.5 text-xs text-foreground">规则数: {myForwardsAll.length} / {packageInfo?.num ?? '-'}</span>
           <Button size="sm" variant="bordered" className="border-dashed" startContent={<SettingOutlined />} onPress={() => setGroupManageModalOpen(true)}>管理分组</Button>
           <Chip
             size="sm"
             variant={activeGroupFilter === null ? 'solid' : 'light'}
             color={activeGroupFilter === null ? 'primary' : 'default'}
-            className="cursor-pointer"
+            className="cursor-pointer rounded h-[22px]"
             onClick={() => setActiveGroupFilter(null)}
           >
             全部
@@ -1988,7 +1988,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
               size="sm"
               variant={activeGroupFilter === -1 ? 'solid' : 'light'}
               color={activeGroupFilter === -1 ? 'primary' : 'default'}
-              className="cursor-pointer"
+              className="cursor-pointer rounded h-[22px]"
               onClick={() => setActiveGroupFilter(-1)}
             >
               未分组 ({myForwardsAll.filter(f => !f.groupId).length})
@@ -2000,7 +2000,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
               size="sm"
               variant={activeGroupFilter === group.id ? 'solid' : 'light'}
               color={activeGroupFilter === group.id ? 'primary' : 'default'}
-              className="cursor-pointer"
+              className="cursor-pointer rounded h-[22px]"
               onClick={() => setActiveGroupFilter(group.id)}
             >
               {group.name} ({group.ruleCount})
@@ -2009,7 +2009,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         </div>
 
         {/* 工具列 */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3.5">
           <Button size="sm" variant="bordered" startContent={<IconAddSingle />} onPress={handleAdd}>添加规则</Button>
           <Button size="sm" variant="bordered" startContent={<IconImport />} onPress={handleImport}>批量导入</Button>
           <Button size="sm" variant="bordered" startContent={<IconExport />} isDisabled={selectedIds.length === 0} onPress={handleExport}>批量导出</Button>
@@ -2188,12 +2188,12 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         </CardBody>
         </Card>
 
-        {/* 右侧浮动工具列（桌面端）：平时收起为一个圆点，点击展开为可拖动的工具条 */}
+        {/* 右侧浮动工具列（桌面端）：可拖动位置，点击手柄收起或展开 */}
         {!isMobile && (
           <div
             ref={railRef}
             className={`forward-rail ${railExpanded ? '' : 'forward-rail-collapsed'}`}
-            style={railPos ? { left: railPos.x, top: railPos.y, right: 'auto', transform: 'none' } : undefined}
+            style={railPos ? { left: railPos.x, top: railPos.y, right: 'auto', bottom: 'auto' } : undefined}
           >
             <button
               type="button"

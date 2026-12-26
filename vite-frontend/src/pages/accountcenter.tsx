@@ -102,7 +102,7 @@ const ModePicker = ({
   options: { value: number; label: string }[];
   onChange: (value: number) => void;
 }) => (
-  <div role="radiogroup" className="flex w-full sm:inline-flex sm:w-auto rounded-small border-1 border-default-300 overflow-hidden">
+  <div role="radiogroup" className="flex w-full sm:w-fit overflow-hidden rounded-md border border-default-300 dark:border-[#424242]">
     {options.map((opt, index) => (
       <button
         key={opt.value}
@@ -110,7 +110,7 @@ const ModePicker = ({
         role="radio"
         aria-checked={value === opt.value}
         onClick={() => onChange(opt.value)}
-        className={`h-8 min-w-0 flex-1 sm:flex-none px-1 sm:px-3.5 whitespace-nowrap text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${index > 0 ? 'border-l-1 border-default-300' : ''} ${value === opt.value ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-default-100'}`}
+        className={`push-mode h-[30px] min-w-0 flex-1 sm:flex-none px-0 sm:px-[15px] whitespace-nowrap text-sm transition-colors outline-none focus-visible:underline ${index > 0 ? 'border-l border-default-300 dark:border-[#424242]' : ''} ${value === opt.value ? 'bg-primary dark:bg-[#1668dc] text-white' : 'text-foreground hover:text-primary dark:hover:text-[#1677ff]'}`}
       >
         {opt.label}
       </button>
@@ -122,16 +122,16 @@ const RECEIVE_OPTIONS = [{ value: 0, label: '不接收' }, { value: 1, label: '�
 
 /** 推送设置里的一种通知：标题 + 模式等配置行 */
 const NotifyCard = ({ title, children }: { title: ReactNode; children: ReactNode }) => (
-  <div className="rounded-medium border-1 border-default-200">
-    <div className="px-3 py-2.5 border-b-1 border-default-200 text-sm font-semibold text-foreground">{title}</div>
-    <div className="px-3 py-3 space-y-2.5">{children}</div>
+  <div className="rounded-lg border border-default-200 dark:border-[#303030]">
+    <div className="flex min-h-[38px] items-center px-3 border-b border-default-200 dark:border-[#303030] text-sm font-semibold text-foreground">{title}</div>
+    <div className="px-3 pt-[11px] pb-3 space-y-2.5">{children}</div>
   </div>
 );
 
 const NotifyRow = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="flex items-center gap-2 sm:gap-3">
+  <div className="flex items-center gap-2 sm:gap-4 max-[360px]:flex-col max-[360px]:items-stretch">
     <span className="w-8 sm:w-14 flex-shrink-0 text-sm text-foreground">{label}</span>
-    <div className="flex-1 min-w-0">{children}</div>
+    <div className="flex-1 min-w-0 max-[360px]:flex-auto">{children}</div>
   </div>
 );
 
@@ -854,23 +854,24 @@ export default function AccountCenterPage() {
       </Modal>
 
       {/* 推送设置弹窗 */}
-      <Modal isOpen={isPushOpen} onOpenChange={onPushOpenChange} placement="center" backdrop="opaque" classNames={{ base: 'max-w-[600px] overflow-visible' }}>
+      <Modal isOpen={isPushOpen} onOpenChange={onPushOpenChange} placement="center" backdrop="opaque" hideCloseButton
+        classNames={{ base: 'w-[calc(100%_-_2rem)] max-w-[600px] overflow-visible', backdrop: 'bg-black/50' }}>
         <ModalContent>
-          <ModalHeader className="!px-4 sm:!px-6 pb-3">推送设置</ModalHeader>
+          <ModalHeader className="!px-4 sm:!px-6 !pb-2 leading-6">推送设置</ModalHeader>
           <ModalBody className="px-4 sm:px-6 py-0">
-            <div className="rounded-medium border-1 border-default-200">
+            <div className="rounded-lg border border-default-200 dark:border-[#424242]">
               <button
                 type="button"
                 aria-expanded={pushChannelOpen}
                 onClick={() => setPushChannelOpen((open) => !open)}
                 // 分隔线放在展开内容里跟着一起过渡；下圆角展开时立即去掉，收起时等高度收完再恢复
-                className={`flex w-full items-center gap-2.5 rounded-t-medium bg-default-100 px-4 py-3 text-left text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary transition-[border-radius] duration-0 ${pushChannelOpen ? 'rounded-b-none' : 'rounded-b-medium delay-300'}`}
+                className={`settings-disclosure-trigger flex w-full items-center min-h-[46px] gap-2.5 rounded-t-[7px] bg-default-100 dark:bg-[#2b2b2b] px-4 py-3 text-left text-sm text-foreground outline-none focus-visible:underline transition-[border-radius] duration-0 ${pushChannelOpen ? 'rounded-b-none' : 'rounded-b-[7px] delay-300'}`}
               >
-                <RightOutlined className="w-4 h-4 flex-shrink-0" />
+                <RightOutlined className={`size-3.5 shrink-0 transition-transform duration-300 motion-reduce:transition-none ${pushChannelOpen ? 'rotate-90' : ''}`} />
                 <span>通道: Telegram</span>
               </button>
               <Collapse isOpen={pushChannelOpen}>
-                <div className="p-3 sm:p-4 space-y-3.5 border-t-1 border-default-200">
+                <div className="rounded-b-[7px] bg-background dark:bg-[#141414] p-3 sm:p-4 space-y-3.5 border-t border-default-200 dark:border-[#424242]">
                   {isAdminUser ? (
                     <>
                       <NotifyCard title="收款信息">
@@ -927,8 +928,8 @@ export default function AccountCenterPage() {
             </div>
           </ModalBody>
           <ModalFooter className="!px-4 sm:!px-6 pt-3">
-            <Button size="sm" variant="bordered" className={OUTLINE_BUTTON} onPress={() => onPushOpenChange()}>取 消</Button>
-            <Button size="sm" color="primary" className="text-sm font-normal" isLoading={pushSaving} onPress={handleSavePushSettings}>确 定</Button>
+            <Button size="sm" variant="bordered" className="dialog-btn rounded-md dark:bg-[#141414] dark:!border-[#424242] shadow-sm" onPress={() => onPushOpenChange()}>取消</Button>
+            <Button size="sm" color="primary" className="dialog-btn rounded-md dark:bg-[#1668dc]" isLoading={pushSaving} onPress={handleSavePushSettings}>确定</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>

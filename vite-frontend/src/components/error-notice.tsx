@@ -27,7 +27,7 @@ export function ErrorNotice({ message, detail, actionLabel, onAction, dismissibl
   // 避开底层表单的 aria-hidden 区域，让 React Aria 忽略提示框内的外部点击判定。
   return createPortal(
     <dialog ref={ref} data-react-aria-top-layer="" aria-labelledby={titleId} aria-describedby={messageId}
-      className="error-notice m-auto w-[calc(100%-2rem)] max-w-[413px] rounded-lg border-0 bg-[#212121] p-5 text-left text-[#e5e5e5] shadow-xl [overflow-wrap:anywhere]"
+      className="error-notice m-auto w-[calc(100%-2rem)] max-w-[413px] rounded-lg border-0 p-5 text-left text-foreground [overflow-wrap:anywhere]"
       onCancel={event => { event.preventDefault(); if (dismissible) onAction(); }}
       onClick={event => {
         if (!dismissible || event.target !== event.currentTarget) return;

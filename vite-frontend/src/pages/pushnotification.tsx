@@ -465,7 +465,7 @@ export default function PushNotificationPage() {
                   <label htmlFor={meta.key} className="text-sm font-medium text-foreground">{meta.title}</label>
                   <button
                     type="button"
-                    className="text-xs font-medium text-default-500 hover:text-foreground"
+                    className="push-template-reset text-xs font-medium text-default-500 hover:text-foreground"
                     onClick={() => resetTemplate(meta.key, meta.defaultValue)}
                   >
                     恢复默认

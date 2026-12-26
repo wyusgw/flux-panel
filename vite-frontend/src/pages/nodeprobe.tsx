@@ -743,9 +743,9 @@ export default function NodeProbePage() {
     <main className="probe-page min-h-screen">
       <header className="probe-topbar" {...(loadError ? { inert: '' } : {})}>
         <div className="probe-brand">
-          <Button className="probe-nav-action" size="sm" variant="flat" color="default" onPress={handleReturnHome} startContent={<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h4a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1h4a1 1 0 001-1V10" /></svg>}>
+          {!loadError && <Button className="probe-nav-action" size="sm" variant="flat" color="default" onPress={handleReturnHome} startContent={<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h4a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1h4a1 1 0 001-1V10" /></svg>}>
             返回主页
-          </Button>
+          </Button>}
         </div>
         <div className="flex gap-2 items-center">
           {admin && (
@@ -789,6 +789,7 @@ export default function NodeProbePage() {
             <h1 className="text-[28px] font-semibold leading-9">错误</h1>
             <p className="mt-1 text-sm font-semibold leading-5">{loadError.message}</p>
             <p className="mt-1 break-words text-sm font-semibold leading-5">{loadError.detail}</p>
+            <Button className="mt-4" color="primary" size="sm" onPress={handleReturnHome}>返回主页</Button>
           </section>
         </div>
       )}

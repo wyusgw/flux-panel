@@ -15,7 +15,7 @@ export default function NodeGroupPage() {
       countLabel="节点数量"
       countKey="nodeCount"
       help={[
-        '请在「设备管理」中添加或编辑设备时选择节点组，同一节点可加入多个组。',
+        '请在「设备组管理」中添加或编辑设备时选择节点组，同一节点可加入多个组。',
         '删除节点组只会解除分组关系，设备与转发规则仍会保留。',
       ]}
       api={{ list: getNodeGroupList, create: createNodeGroup, update: updateNodeGroup, remove: deleteNodeGroup, batchRemove: batchDeleteNodeGroups, reorder: reorderNodeGroups }}

@@ -103,7 +103,7 @@ export const managementNavItems: NavItem[] = [
   },
   {
     path: '/devicegroup',
-    label: '设备管理',
+    label: '设备组管理',
     adminOnly: true,
     icon: navIcons['/devicegroup']
   },

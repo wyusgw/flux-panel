@@ -30,7 +30,7 @@ public final class MenuPermission {
         CONFIG("config", "站点设置", true, null),
         PUSH_NOTIFICATION("pushNotification", "推送通知", true, null),
         TUNNEL("tunnel", "隧道管理", true, null),
-        DEVICE_GROUP("deviceGroup", "设备管理", true, null),
+        DEVICE_GROUP("deviceGroup", "设备组管理", true, null),
         USER("user", "用户管理", true, null),
         NODE_GROUP("nodeGroup", "节点组管理", true, null),
         USER_GROUP("userGroup", "用户组管理", true, null),

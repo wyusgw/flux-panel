@@ -946,7 +946,7 @@ export default function DeviceGroupPage() {
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
       <Card className="management-table-card max-w-[1600px] mx-auto">
         <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
-          <h1 className="text-base font-semibold text-foreground">设备管理</h1>
+          <h1 className="text-base font-semibold text-foreground">设备组管理</h1>
         </CardHeader>
         <CardBody className="p-4 space-y-3">
           <div className="flex flex-wrap items-center gap-2">

@@ -21,6 +21,11 @@ const SWITCH_CLASSES = {
   thumb: 'settings-switch-thumb',
 };
 
+// HeroUI 把 id 传给外层 label，外部标签需要关联内部的复选框。
+const switchInputRef = (id?: string) => (input: HTMLInputElement | null) => {
+  if (input && id) input.id = id;
+};
+
 const ACTION_BUTTON = 'h-8 rounded-md px-4 text-sm';
 
 function OfflineDuration({ id, label, enabled, seconds, min, onToggle, onSecondsChange }: {
@@ -34,13 +39,13 @@ function OfflineDuration({ id, label, enabled, seconds, min, onToggle, onSeconds
 }) {
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <Switch id={id} aria-label={label} classNames={SWITCH_CLASSES} size="sm" isSelected={enabled} onValueChange={onToggle} />
+      <Switch ref={switchInputRef(id)} aria-labelledby={id ? id + "Label" : undefined} aria-label={label} classNames={SWITCH_CLASSES} size="sm" isSelected={enabled} onValueChange={onToggle} />
       <Input
         aria-label={`${label}秒数`} autoComplete="off" type="number" min={min}
         isDisabled={!enabled} value={seconds} onValueChange={onSecondsChange}
         variant="bordered" size="sm"
         classNames={{
-          base: 'min-w-0 max-w-[220px] data-[disabled=true]:opacity-100 data-[disabled=true]:pointer-events-auto data-[disabled=true]:cursor-not-allowed',
+          base: 'min-w-0 max-w-[215px] data-[disabled=true]:opacity-100 data-[disabled=true]:pointer-events-auto data-[disabled=true]:cursor-not-allowed',
           mainWrapper: enabled ? undefined : 'pointer-events-none',
           inputWrapper: `overflow-hidden py-0 pr-0 ${enabled ? '' : '!bg-default-100 dark:!bg-[#2a2a2a]'}`,
           input: 'text-sm disabled:!text-default-400',
@@ -319,7 +324,7 @@ export default function PushNotificationPage() {
   if (loading) return null;
 
   return (
-    <div className="settings-page p-4 lg:p-6 space-y-3.5">
+    <div className="settings-page push-settings p-4 lg:p-6 space-y-3.5">
       {/* Telegram Bot 推送通道 */}
       <Card className="settings-panel">
         <CardHeader className="flex flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
@@ -331,12 +336,12 @@ export default function PushNotificationPage() {
         </CardHeader>
         <CardBody className="p-4 lg:p-6 space-y-3.5">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-x-0 items-center">
-            <label htmlFor="telegramEnabled" className="text-sm font-medium text-foreground">启用 Telegram Bot</label>
-            <div className="w-full lg:pl-7"><Switch classNames={SWITCH_CLASSES} id="telegramEnabled" size="sm" isSelected={telegramEnabled} onValueChange={setTelegramEnabled} /></div>
+            <label id="telegramEnabledLabel" htmlFor="telegramEnabled" className="text-sm font-medium text-foreground">启用 Telegram Bot</label>
+            <div className="flex items-center w-full lg:pl-7"><Switch classNames={SWITCH_CLASSES} ref={switchInputRef("telegramEnabled")} aria-labelledby="telegramEnabledLabel" size="sm" isSelected={telegramEnabled} onValueChange={setTelegramEnabled} /></div>
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-x-0 items-start">
             <label htmlFor="telegramToken" className="text-sm font-medium text-foreground pt-2">Bot Token</label>
-            <Input id="telegramToken" size="sm" autoComplete="off" placeholder="请输入 Bot 的 Token" value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} variant="bordered" className="w-full" />
+            <Input id="telegramToken" isDisabled={!telegramEnabled} size="sm" autoComplete="off" placeholder="请输入 Bot 的 Token" value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} variant="bordered" className="w-full data-[disabled=true]:opacity-100" />
           </div>
           {(telegramEnabled || telegramUsername) && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-x-0 items-start">
@@ -351,20 +356,20 @@ export default function PushNotificationPage() {
               <label htmlFor="telegramWebhookUrl" className="text-sm font-medium text-foreground pt-2 inline-flex items-center gap-1 leading-none">
                 <HelpTooltip content="可选。不填则使用长轮询（Poller）模式拉取消息；填写后 Telegram 会改为主动推送到此地址，保存时自动向 Telegram 注册/取消注册">Webhook URL</HelpTooltip>
               </label>
-              <Input id="telegramWebhookUrl"
+              <Input id="telegramWebhookUrl" isDisabled={!telegramEnabled}
                 classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
                 size="sm"
                 autoComplete="off"
-                placeholder="留空则使用 Poller 模式"
+                placeholder={telegramEnabled ? "留空则使用 Poller 模式" : ""}
                 value={telegramWebhookUrl}
                 onChange={(e) => setTelegramWebhookUrl(e.target.value)}
                 variant="bordered"
-                className="w-full"
+                className="w-full data-[disabled=true]:opacity-100"
                 endContent={
                   <button
                     type="button"
                     className="h-8 w-[100px] shrink-0 border-l border-default-300 text-sm font-medium text-default-600 hover:text-foreground disabled:text-default-300 disabled:cursor-not-allowed"
-                    disabled={!telegramToken}
+                    disabled={!telegramEnabled || !telegramToken}
                     onClick={() => setTelegramWebhookUrl(`${window.location.origin}/api/v1/telegram/webhook/${telegramToken}`)}
                   >
                     自动填充
@@ -385,8 +390,8 @@ export default function PushNotificationPage() {
             </Collapse>
           </div>
           <div className="flex justify-end">
-            <Button size="sm" className={ACTION_BUTTON} color={telegramChanged ? 'primary' : 'default'} isDisabled={!telegramChanged && !(telegramEnabled && telegramToken)} onPress={saveTelegramChannel} isLoading={telegramSaving}>
-              {telegramChanged ? '保存通道配置' : '重新同步通道配置'}
+            <Button size="sm" className={ACTION_BUTTON} color="primary" isDisabled={!telegramChanged && !(telegramEnabled && telegramToken)} onPress={saveTelegramChannel} isLoading={telegramSaving}>
+              {telegramChanged || !telegramEnabled || !telegramToken ? '保存通道配置' : '重新同步通道配置'}
             </Button>
           </div>
         </CardBody>
@@ -414,12 +419,12 @@ export default function PushNotificationPage() {
           <section className="rounded-lg border border-default-200">
             <h2 className="border-b border-default-200 px-3 py-2 text-sm font-semibold text-foreground">全局默认设置</h2>
             <div className="grid grid-cols-1 items-center gap-x-14 gap-y-3 p-3 md:grid-cols-2">
-              <label htmlFor="graceEnabled" className="text-sm font-semibold text-foreground">
+              <label id="graceEnabledLabel" htmlFor="graceEnabled" className="text-sm font-semibold text-foreground">
                 <HelpTooltip content="设备最后一次心跳超过该时间后才标记为离线">设备离线宽限期</HelpTooltip>
               </label>
               <OfflineDuration id="graceEnabled" label="设备离线宽限期" enabled={graceEnabled} seconds={graceSeconds}
                 min={3} onToggle={setGraceEnabled} onSecondsChange={setGraceSeconds} />
-              <label htmlFor="retainEnabled" className="text-sm font-semibold text-foreground">
+              <label id="retainEnabledLabel" htmlFor="retainEnabled" className="text-sm font-semibold text-foreground">
                 <HelpTooltip content="设备离线后，最后一次状态信息继续保留展示的时长">设备离线保留期</HelpTooltip>
               </label>
               <OfflineDuration id="retainEnabled" label="设备离线保留期" enabled={retainEnabled} seconds={retainSeconds}
@@ -429,41 +434,43 @@ export default function PushNotificationPage() {
 
           <section className="min-w-0 rounded-lg border border-default-200">
             <h2 className="border-b border-default-200 px-3 py-2 text-sm font-semibold text-foreground">设备组覆盖设置</h2>
-            <div className="settings-table-scroll p-3">
-              <Table removeWrapper aria-label="设备组离线通知覆盖设置" classNames={{ ...HEADER_TABLE_CLASS_NAMES, table: "min-w-[640px]" }}>
-                <TableHeader>
-                  <TableColumn className={HEADER_COLUMN_CLASS}>设备组</TableColumn>
-                  <TableColumn className={HEADER_COLUMN_CLASS}>自定义设备离线宽限期</TableColumn>
-                  <TableColumn className={HEADER_COLUMN_CLASS}>自定义设备离线保留期</TableColumn>
-                </TableHeader>
-                <TableBody emptyContent={<EmptyState text="暂无设备组" />}>
-                  {groups.map(group => {
-                    const o = groupOverrides[group.id] || { graceEnabled: false, graceSeconds: '', retainEnabled: false, retainSeconds: '' };
-                    return (
-                      <TableRow key={group.id}>
-                        <TableCell className="font-medium">{group.name} (#{group.id})</TableCell>
-                        <TableCell>
-                          <OfflineDuration label={`${group.name} 自定义设备离线宽限期`} min={3}
-                            enabled={o.graceEnabled} seconds={o.graceSeconds}
-                            onToggle={v => updateGroupOverride(group.id, { graceEnabled: v })}
-                            onSecondsChange={v => updateGroupOverride(group.id, { graceSeconds: v })} />
-                        </TableCell>
-                        <TableCell>
-                          <OfflineDuration label={`${group.name} 自定义设备离线保留期`}
-                            enabled={o.retainEnabled} seconds={o.retainSeconds}
-                            onToggle={v => updateGroupOverride(group.id, { retainEnabled: v })}
-                            onSecondsChange={v => updateGroupOverride(group.id, { retainSeconds: v })} />
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
+            <div className="management-page p-3">
+              <div className="settings-table-scroll">
+                <Table removeWrapper aria-label="设备组离线通知覆盖设置" classNames={{ ...HEADER_TABLE_CLASS_NAMES, table: "min-w-[640px] w-full table-fixed" }}>
+                  <TableHeader>
+                    <TableColumn className={`${HEADER_COLUMN_CLASS} w-[16.4%]`}>设备组</TableColumn>
+                    <TableColumn className={HEADER_COLUMN_CLASS}>自定义设备离线宽限期</TableColumn>
+                    <TableColumn className={HEADER_COLUMN_CLASS}>自定义设备离线保留期</TableColumn>
+                  </TableHeader>
+                  <TableBody emptyContent={<EmptyState />}>
+                    {groups.map(group => {
+                      const o = groupOverrides[group.id] || { graceEnabled: false, graceSeconds: '', retainEnabled: false, retainSeconds: '' };
+                      return (
+                        <TableRow key={group.id}>
+                          <TableCell className="font-medium">{group.name} (#{group.id})</TableCell>
+                          <TableCell>
+                            <OfflineDuration label={`${group.name} 自定义设备离线宽限期`} min={3}
+                              enabled={o.graceEnabled} seconds={o.graceSeconds}
+                              onToggle={v => updateGroupOverride(group.id, { graceEnabled: v })}
+                              onSecondsChange={v => updateGroupOverride(group.id, { graceSeconds: v })} />
+                          </TableCell>
+                          <TableCell>
+                            <OfflineDuration label={`${group.name} 自定义设备离线保留期`}
+                              enabled={o.retainEnabled} seconds={o.retainSeconds}
+                              onToggle={v => updateGroupOverride(group.id, { retainEnabled: v })}
+                              onSecondsChange={v => updateGroupOverride(group.id, { retainSeconds: v })} />
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
             </div>
           </section>
 
-          <div className="flex justify-end pt-2">
-            <Button size="sm" className={ACTION_BUTTON} color={offlineChanged ? 'primary' : 'default'} isDisabled={!offlineChanged} onPress={saveOfflineConfig} isLoading={offlineSaving}>保存离线通知配置</Button>
+          <div className="flex justify-end">
+            <Button size="sm" className={ACTION_BUTTON} color="primary" isDisabled={!offlineChanged} onPress={saveOfflineConfig} isLoading={offlineSaving}>保存离线通知配置</Button>
           </div>
         </CardBody>
       </Card>

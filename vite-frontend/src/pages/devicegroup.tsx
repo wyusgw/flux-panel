@@ -1196,11 +1196,21 @@ export default function DeviceGroupPage() {
                         value={form.directForwardMode}
                         onChange={directForwardMode => setForm(prev => ({ ...prev, directForwardMode }))}
                       />
-                      <div className="flex items-center gap-3">
-                        <span className="whitespace-nowrap text-sm font-semibold text-foreground">
+                      <div className="flex items-center justify-between gap-3 py-0.5">
+                        <span className="min-w-0 text-sm font-semibold text-foreground">
                           <HelpTooltip content="通过监听每个网卡的 IP 地址实现 UDP 源进源出，优先级高于 BIND_INBOUND。双 IP 的机器且对 UDP 有需求的，建议打开。">UDP 智能绑定 (源进源出)</HelpTooltip>
                         </span>
-                        <Switch size="sm" aria-label="UDP 智能绑定 (源进源出)" isSelected={form.udpSourceInOut} onValueChange={(v) => setForm(prev => ({ ...prev, udpSourceInOut: v }))} />
+                        <Switch
+                          size="sm"
+                          aria-label="UDP 智能绑定 (源进源出)"
+                          classNames={{
+                            base: 'm-0 shrink-0 p-0',
+                            wrapper: 'settings-switch-track m-0',
+                            thumb: 'settings-switch-thumb',
+                          }}
+                          isSelected={form.udpSourceInOut}
+                          onValueChange={(v) => setForm(prev => ({ ...prev, udpSourceInOut: v }))}
+                        />
                       </div>
                     </Collapse>
 

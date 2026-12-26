@@ -77,6 +77,8 @@ export default function HomePage() {
     localStorage.setItem('e', '/dashboard');
   }, []);
 
+  const emptyAnnouncement = announcementStatus === 'ready' && !announcement.trim();
+
   return (
     <div className="dashboard-home px-4 lg:px-6 py-5 lg:py-6">
       <section className="dashboard-panel bg-content1 flex flex-col gap-4 px-4 lg:px-6 pt-8 pb-6">
@@ -84,18 +86,18 @@ export default function HomePage() {
         <p className="mb-2 text-xl font-semibold text-foreground">面板版本: {PANEL_VERSION}</p>
 
         <Card className="home-inner-card" shadow="none">
-          <CardHeader className="px-6 py-4 border-b border-default-100">
+          <CardHeader className={`px-6 py-4 border-b border-default-100 ${emptyAnnouncement ? "[.h5-main_&]:min-h-14 [.h5-main_&]:py-2" : ""}`}>
             <h2 className="text-base font-semibold text-foreground">站点公告</h2>
           </CardHeader>
-          <CardBody className="min-h-24 px-6 py-4">
+          <CardBody className={`min-h-24 px-6 py-4 ${emptyAnnouncement ? "[.h5-main_&]:min-h-7 [.h5-main_&]:p-0" : ""}`}>
             {announcementStatus === 'loading' ? (
               <EmptyState loading className="py-3" />
             ) : announcementStatus === 'error' ? (
               <p role="alert">站点公告加载失败。<button className="text-primary" onClick={loadAnnouncement}>重试</button></p>
-            ) : announcement ? (
+            ) : !emptyAnnouncement ? (
               <AnnouncementContent value={announcement} className="text-base leading-7 text-foreground" />
             ) : (
-              <EmptyState text="暂无站点公告" />
+              <EmptyState text="暂无站点公告" className="py-12 [.h5-main_&]:hidden" />
             )}
           </CardBody>
         </Card>

@@ -116,7 +116,7 @@ export default function H5Layout({
       </div>
 
       {/* 主内容区域 */}
-      <main className="flex-1 bg-gray-100 dark:bg-black">
+      <main className="h5-main flex-1 bg-gray-100 dark:bg-black">
         {children}
       </main>
     </div>

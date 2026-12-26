@@ -876,6 +876,13 @@ section[role="dialog"] > footer { padding: 12px 24px 20px; gap: 8px; }
 }
 .payment-json-editor:focus-within { border-top-color: hsl(var(--heroui-default-400)); }
 
+/* 垂直滑块独立显示在缩图右侧，保留输入框的水平滚动。 */
+.json-editor-input::-webkit-scrollbar { width: 0; height: 10px; }
+.json-editor-input::-webkit-scrollbar-thumb { background: hsl(var(--heroui-default-500) / 0.45); }
+@supports not selector(::-webkit-scrollbar) {
+  .json-editor-input { scrollbar-width: none; }
+}
+
 /* 输入时保留原有底色，悬停与焦点反馈由外框承担。 */
 :is(input, textarea, [data-slot="input-wrapper"], button[aria-haspopup="listbox"]) {
   -webkit-tap-highlight-color: transparent;

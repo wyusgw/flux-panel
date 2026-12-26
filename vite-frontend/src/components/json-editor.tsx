@@ -1,6 +1,7 @@
 import { KeyboardEvent, useId, useMemo, useRef, useState } from "react";
 import { tokenizeJson } from "@/utils/json-highlight";
 import { checkJson } from "@/utils/json-diagnostics";
+import { JsonMinimap } from "./json-minimap";
 
 interface JsonEditorProps {
   value: string;
@@ -99,6 +100,7 @@ export const JsonEditor = ({ value, onChange, ariaLabel, error, className = "h-[
             className={`json-editor-input absolute inset-0 h-full w-full resize-none overflow-auto border-0 bg-transparent text-transparent caret-foreground outline-none selection:bg-primary/30 ${textClass}`}
           />
         </div>
+        <JsonMinimap input={input} issues={issues}>{highlighted}</JsonMinimap>
       </div>
       {(current || error) && (
         <span id={errorId} className="sr-only">

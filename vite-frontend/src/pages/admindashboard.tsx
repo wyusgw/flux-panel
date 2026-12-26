@@ -59,7 +59,7 @@ const RechargeTrend = ({ data }: { data: TrendPoint[] }) => (
   </div>
 );
 
-// 排行卡片的表头筛选与排序（样式与转发规则表格一致）：「排名」「单向流量」列可点击排序，
+// 排行卡片的表头筛选与排序（样式与转发规则表格一致）：「排名」「总流量」列可点击排序，
 // 「用户 / 节点」列表头有漏斗图标，点开按名称关键字筛选；筛选和排序后保留原始名次，表格与图表视图共用同一份结果
 const IconFilter = () => <FilterFilled />;
 function RankTable({ title, rows: allRows, kind }: { title: string; rows: { name: string; value: number }[]; kind: 'flow' | 'node' }) {
@@ -117,7 +117,7 @@ function RankTable({ title, rows: allRows, kind }: { title: string; rows: { name
                   </Popover>
                 </div>
               </TableColumn>
-              <TableColumn key="value" allowsSorting><SortableHeader label="单向流量" columnKey="value" sort={sortDescriptor} /></TableColumn>
+              <TableColumn key="value" allowsSorting><SortableHeader label="总流量" columnKey="value" sort={sortDescriptor} /></TableColumn>
             </TableHeader>
             <TableBody emptyContent={<EmptyState text="没有符合条件的数据" />}>
               {rows.map((row) => <TableRow key={`${row.name}-${row.rank}`}><TableCell>{row.rank}</TableCell><TableCell>{row.name}</TableCell><TableCell>{formatFlow(row.value)}</TableCell></TableRow>)}
@@ -182,8 +182,8 @@ export default function AdminDashboardPage() {
         <StatCell label="昨日充值" value={rechargeStats ? currency(rechargeStats.yesterday) : '—'} />
         <StatCell label="本月充值" value={rechargeStats ? currency(rechargeStats.thisMonth) : '—'} chart={rechargeStats && <RechargeTrend data={rechargeStats.monthlyTrend} />} />
         <StatCell label="上月充值" value={rechargeStats ? currency(rechargeStats.lastMonth) : '—'} />
-        <StatCell label="今日单向流量" value={formatFlow(flowStats.todayTotal)} />
-        <StatCell label="昨日单向流量" value={formatFlow(flowStats.yesterdayTotal)} />
+        <StatCell label="今日总流量" value={formatFlow(flowStats.todayTotal)} />
+        <StatCell label="昨日总流量" value={formatFlow(flowStats.yesterdayTotal)} />
         <StatCell label="总用户" value={String(users.length)} />
         <StatCell
           label="队列情况"

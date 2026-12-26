@@ -40,7 +40,8 @@ function OfflineDuration({ id, label, enabled, seconds, min, onToggle, onSeconds
         isDisabled={!enabled} value={seconds} onValueChange={onSecondsChange}
         variant="bordered" size="sm"
         classNames={{
-          base: 'min-w-0 max-w-[220px] data-[disabled=true]:opacity-100',
+          base: 'min-w-0 max-w-[220px] data-[disabled=true]:opacity-100 data-[disabled=true]:pointer-events-auto data-[disabled=true]:cursor-not-allowed',
+          mainWrapper: enabled ? undefined : 'pointer-events-none',
           inputWrapper: `overflow-hidden py-0 pr-0 ${enabled ? '' : '!bg-default-100 dark:!bg-[#2a2a2a]'}`,
           input: 'text-sm disabled:!text-default-400',
           innerWrapper: 'gap-0',

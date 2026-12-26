@@ -3,7 +3,7 @@ import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Textarea } from "@heroui/input";
 import { Select, SelectItem } from "@/components/select";
-import { Chip } from "@heroui/chip";
+import { DiagnosisResultDialog } from "@/components/diagnosis-result-dialog";
 import toast from 'react-hot-toast';
 
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from "@heroui/table";
@@ -13,7 +13,7 @@ import { getDeviceGroupList, getNodeList, runLookingGlass } from "@/api";
 import { EmptyState } from "@/components/empty-state";
 import { TerminalBox, TERM_TEXT, TERM_DIM, TERM_ERR } from "@/components/terminal-box";
 import { formatIcmpPing } from "@/utils/icmp-ping";
-import type { PingAttempt } from "@/components/tcp-ping-diagnosis";
+import { DiagnosisGroup, DiagnosisPanelFeedback, type PingAttempt } from "@/components/tcp-ping-diagnosis";
 import { formatTcpPing } from "@/utils/tcp-ping";
 
 interface NodeOption {
@@ -38,7 +38,7 @@ function buildDeviceRows(groups: DeviceGroup[], nodes: NodeOption[]) {
   const visible = new Map(nodes.map(node => [node.id, node]));
   const groupNodes = new Map(groups.map(group => [group.id, group.nodeId]));
   const assigned = new Set(groupNodes.values());
-  const rows = groups.map(group => {
+  const rows: { key: string; group?: DeviceGroup; name: string; type: string; online: NodeOption[] }[] = groups.map(group => {
     const ids = group.direction === "chain"
       ? (group.chainHops ?? []).map(hop => groupNodes.get(hop.targetDeviceGroupId))
       : [group.nodeId];
@@ -46,7 +46,7 @@ function buildDeviceRows(groups: DeviceGroup[], nodes: NodeOption[]) {
       const node = id == null ? undefined : visible.get(id);
       return node?.status === 1 ? [node] : [];
     });
-    return { key: `group-${group.id}`, name: group.name, type: directionLabels[group.direction] ?? "—", online };
+    return { key: `group-${group.id}`, group, name: group.name, type: directionLabels[group.direction] ?? "—", online };
   });
   // 管理员还可诊断尚未分配到设备组的节点。
   for (const node of nodes) {
@@ -112,19 +112,20 @@ export default function LookingGlassPage() {
   const [nodes, setNodes] = useState<NodeOption[]>([]);
   const [groups, setGroups] = useState<DeviceGroup[]>([]);
   const rows = useMemo(() => buildDeviceRows(groups, nodes), [groups, nodes]);
-  const [selectedNode, setSelectedNode] = useState<NodeOption | null>(null);
+  const [selection, setSelection] = useState<{ node: NodeOption; group?: DeviceGroup } | null>(null);
+  const selectedNode = selection?.node;
+  const group = selection?.group;
   const [type, setType] = useState<DiagnosisType>('icmp_ping');
   const [target, setTarget] = useState('');
   const runVersion = useRef(0);
   const [running, setRunning] = useState(false);
   // 每个目标一项：按顺序逐个诊断，诊断完一个显示一个
   const [items, setItems] = useState<TargetRun[]>([]);
-  const resultHeading = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => {
-    // 开始按钮禁用后会失去焦点，让键盘操作留在弹窗内。
-    if (running) resultHeading.current?.focus({ preventScroll: true });
-  }, [running]);
+  const stats = {
+    sent: items.filter(item => item.status !== 'pending').length,
+    failed: items.filter(item => item.error).length,
+    recovered: items.filter(item => item.result).length,
+  };
 
   useEffect(() => {
     let active = true;
@@ -176,7 +177,7 @@ export default function LookingGlassPage() {
         update(i, { status: 'running' });
         try {
           const res = await runLookingGlass({ nodeId, type, target: targets[i] });
-          if (res.code === 0) {
+          if (res.code === 0 && res.data?.data) {
             update(i, { status: 'done', result: res.data });
           } else {
             update(i, { status: 'done', error: res.msg || '诊断失败' });
@@ -214,6 +215,32 @@ export default function LookingGlassPage() {
       {!data.output && !data.errorMessage && <div className={TERM_DIM}>no output</div>}
     </TerminalBox>
   );
+
+  const renderTarget = (item: TargetRun, index: number) => {
+    const data = item.result?.data;
+    const time = data?.averageTime;
+    const status = item.status === 'pending' ? '等待诊断'
+      : item.status === 'running' ? '诊断中…'
+      : !data?.success ? '失败'
+      : time != null && Number.isFinite(time) && time >= 0 ? `用时 ${Number(time.toFixed(2))} ms` : '成功';
+    const line = (
+      <span className={item.status !== 'done' ? 'text-default-500' : data?.success ? '' : 'text-danger'}>
+        [{index}] {status} 地址：{item.target}{item.error && `（${item.error}）`}
+      </span>
+    );
+    if (!item.result) return <div key={item.target}>{line}</div>;
+    const result = item.result;
+    return (
+      <details key={item.target} open>
+        <summary className="cursor-pointer hover:underline" title="查看诊断明细">{line}</summary>
+        {result.type === 'ping' ? renderPingResult(result.data, result.target) : renderRawOutputResult(result.data, result.type)}
+      </details>
+    );
+  };
+
+  const heading = group?.direction === 'inbound' ? '入口诊断 (Inbound)'
+    : group?.direction === 'outbound' || group?.direction === 'chain' ? '出口诊断 (Outbounds)'
+    : group?.direction === 'both' ? '入口＋出口诊断 (Inbound / Outbound)' : '节点诊断 (LookingGlass)';
 
   return (
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
@@ -256,7 +283,7 @@ export default function LookingGlassPage() {
                             className="looking-glass-device max-w-full" title={`发起诊断：${node.name}`}
                             aria-label={`发起诊断：${node.name}`}
                             onPress={() => {
-                              setSelectedNode(node);
+                              setSelection({ node, group: row.group });
                               setItems([]);
                             }}>
                             <span className="truncate">{node.name}</span>
@@ -272,11 +299,11 @@ export default function LookingGlassPage() {
         </CardBody>
       </Card>
 
-      <Modal isOpen={selectedNode !== null} onOpenChange={open => {
+      <Modal isOpen={!!selectedNode && !items.length} onOpenChange={open => {
         if (!open) {
           runVersion.current++;
           setRunning(false);
-          setSelectedNode(null);
+          setSelection(null);
         }
       }}
         size="2xl" scrollBehavior="inside" placement="center" backdrop="opaque">
@@ -329,37 +356,38 @@ export default function LookingGlassPage() {
                 </Button>
               </div>
             </div>
-            {items.length > 0 && (
-              <div className="space-y-4">
-                <h2 ref={resultHeading} tabIndex={-1} className="text-sm font-semibold outline-none">诊断结果</h2>
-                {items.map((item) => (
-                  <div key={item.target} className="space-y-2">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-sm font-semibold text-foreground min-w-0 truncate">
-                        {item.result ? `${item.result.nodeName} → ${item.target}` : item.target}
-                      </span>
-                      {item.status === 'done' && (
-                        <Chip size="sm" variant="light" color={item.result?.data.success ? 'success' : 'danger'}>
-                          {item.result?.data.success ? '成功' : '失败'}
-                        </Chip>
-                      )}
-                    </div>
-                    {item.status === 'pending' ? (
-                      <div className="text-xs text-default-400">等待诊断...</div>
-                    ) : item.status === 'running' ? (
-                      <EmptyState loading className="py-2" />
-                    ) : item.result ? (
-                      item.result.type === 'ping' ? renderPingResult(item.result.data, item.result.target) : renderRawOutputResult(item.result.data, item.result.type)
-                    ) : (
-                      <TerminalBox resizeFromHeight={384}><div className={TERM_ERR}>{item.error}</div></TerminalBox>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
           </ModalBody>
         </ModalContent>
       </Modal>
+
+      <DiagnosisResultDialog
+        isOpen={items.length > 0}
+        title={`诊断结果 (#${selectedNode?.id})`}
+        onOpenChange={open => {
+          if (!open) {
+            runVersion.current++;
+            setRunning(false);
+            setItems([]);
+          }
+        }}
+      >
+        <div className="space-y-5">
+          <section className="text-foreground">
+            <h3 className="mb-2 text-base font-semibold">{heading}</h3>
+            <DiagnosisGroup name={group?.name ?? '未分组'} groupId={group?.id} rows={[{
+              key: String(selectedNode?.id),
+              name: selectedNode?.name ?? '',
+              details: (
+                <>
+                  <div role="status">目标地址数：{items.filter(item => item.result?.data.success).length}/{items.length}</div>
+                  {items.map(renderTarget)}
+                </>
+              ),
+            }]} />
+          </section>
+          <DiagnosisPanelFeedback stats={stats} />
+        </div>
+      </DiagnosisResultDialog>
     </div>
   );
 }

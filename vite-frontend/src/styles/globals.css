@@ -592,8 +592,37 @@ td.probe-clickable:hover { text-decoration: underline; text-underline-offset: 2p
 .probe-title, .probe-totals, .probe-total { flex-shrink: 0; white-space: nowrap; }
 @media (max-width: 640px) { .probe-topbar { padding: 0 14px; }.probe-page { padding: 14px; }.probe-content { padding: 14px 0; }.probe-table { min-width: 760px; font-size: 11px; }.probe-table th, .probe-table td { padding: 7px 8px; }.probe-table th:first-child, .probe-table td:first-child, .dark .probe-table th:first-child, .dark .probe-table td:first-child { position: static; left: auto; z-index: auto; background: transparent; box-shadow: none; } }
 
-.app-toast { background: #fff !important; color: #1f2023 !important; border: 1px solid #e4e4e7; border-radius: 10px !important; padding: 6px 12px !important; font-size: 13px; font-weight: 500; box-shadow: 0 4px 14px rgb(0 0 0 / 10%) !important; max-width: 360px; }.app-toast > div { margin: 0 2px; }.toast-icon { width: 16px; height: 16px; flex-shrink: 0; }
-.dark .app-toast { background: #222326 !important; color: #e8e8ea !important; border-color: #2e2f33; box-shadow: 0 8px 24px rgb(0 0 0 / 45%) !important; }
+/* 窄屏时让提示避开顶栏账号按钮，无顶栏的页面保留原位置。 */
+@media (max-width: 768px) {
+  body:has(.app-topbar) {
+    --toast-top: calc(3.5rem + var(--safe-area-top));
+  }
+}
+.app-toast {
+  background: #fff !important;
+  color: #1f2023 !important;
+  border-radius: 8px !important;
+  padding: 9px 12px !important;
+  gap: 8px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  line-height: 22px !important;
+  font-weight: 400;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 10%) !important;
+  max-width: min(360px, 100%) !important;
+}
+.app-toast > div {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.toast-icon { width: 16px; height: 16px; flex-shrink: 0; }
+.dark .app-toast {
+  background: #202020 !important;
+  color: #e1e1e1 !important;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 8%), 0 3px 6px -4px rgb(0 0 0 / 12%) !important;
+}
+
 @media (max-width: 640px) { .user-chip-name { max-width: 96px; padding: 0 10px; } }
 /* 隐藏滚动条但保留滚动能力（侧边栏菜单用） */
 .hide-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }

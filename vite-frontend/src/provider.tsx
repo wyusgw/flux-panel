@@ -32,13 +32,13 @@ export function Provider({ children }: ProvidersProps) {
           <ErrorDialogHost />
           <Toaster
             position="top-center"
-            containerStyle={{ top: 14 }}
+            containerStyle={{ top: 'var(--toast-top, 14px)' }}
             toastOptions={{
               duration: 2000,
               className: 'app-toast',
               blank: { icon: <ToastInfoIcon /> },
-              success: { icon: <ToastSuccessIcon /> },
-              error: { icon: <ToastErrorIcon /> },
+              success: { icon: <ToastSuccessIcon compact /> },
+              error: { icon: <ToastErrorIcon compact /> },
             }}
           />
           </StyleThemeProvider>

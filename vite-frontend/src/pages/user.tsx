@@ -910,7 +910,6 @@ export default function UserPage() {
             <p className="text-foreground">
               {user.name || user.user}
               {user.demoMode === 1 && <span className="ml-1.5 text-xs font-normal text-warning-600">演示</span>}
-              {user.roleId === 0 && user.demoMode !== 1 && <span className="ml-1.5 text-xs font-normal text-primary">管理员</span>}
             </p>
             {user.name && <p className="mt-0.5 text-xs text-default-500">@{user.user}</p>}
           </div>

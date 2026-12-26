@@ -70,7 +70,7 @@ const TEMPLATE_META: TemplateMeta[] = [
 ];
 
 const InfoIcon = () => (
-  <InfoCircleFilled className="w-5 h-5 flex-shrink-0" />
+  <InfoCircleFilled className="size-6 shrink-0 text-primary" />
 );
 
 interface GroupOverrideForm {
@@ -319,7 +319,7 @@ export default function PushNotificationPage() {
   if (loading) return null;
 
   return (
-    <div className="settings-page p-4 lg:p-6 max-w-[1600px] mx-auto space-y-4">
+    <div className="settings-page p-4 lg:p-6 space-y-3.5">
       {/* Telegram Bot 推送通道 */}
       <Card className="settings-panel">
         <CardHeader className="flex flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
@@ -328,27 +328,26 @@ export default function PushNotificationPage() {
               <HelpTooltip content="用于向用户 / 管理员发送充值到账、设备上下线等推送通知，采用长轮询方式接收 Telegram 消息，无需公网 HTTPS 入口">Telegram Bot 推送通道</HelpTooltip>
             </h1>
           </div>
-          <Button size="sm" className={ACTION_BUTTON} color={telegramChanged ? 'primary' : 'default'} isDisabled={!telegramChanged && !(telegramEnabled && telegramToken)} onPress={saveTelegramChannel} isLoading={telegramSaving}>
-            {telegramChanged ? '保存通道配置' : '重新同步通道配置'}
-          </Button>
         </CardHeader>
-        <CardBody className="p-4 lg:p-5 space-y-4">
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-center">
+        <CardBody className="p-4 lg:p-6 space-y-3.5">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-x-0 items-center">
             <label htmlFor="telegramEnabled" className="text-sm font-medium text-foreground">启用 Telegram Bot</label>
-            <div className="w-full max-w-2xl lg:justify-self-end"><Switch classNames={SWITCH_CLASSES} id="telegramEnabled" size="sm" isSelected={telegramEnabled} onValueChange={setTelegramEnabled} /></div>
+            <div className="w-full lg:pl-7"><Switch classNames={SWITCH_CLASSES} id="telegramEnabled" size="sm" isSelected={telegramEnabled} onValueChange={setTelegramEnabled} /></div>
           </div>
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-x-0 items-start">
             <label htmlFor="telegramToken" className="text-sm font-medium text-foreground pt-2">Bot Token</label>
-            <Input id="telegramToken" size="sm" autoComplete="off" placeholder="请输入 Bot 的 Token" value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} variant="bordered" className="w-full max-w-2xl lg:justify-self-end" />
+            <Input id="telegramToken" size="sm" autoComplete="off" placeholder="请输入 Bot 的 Token" value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} variant="bordered" className="w-full" />
           </div>
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-start">
-            <label htmlFor="telegramUsername" className="text-sm font-medium text-foreground pt-2 inline-flex items-center gap-1 leading-none">
-              <HelpTooltip content="保存 Bot Token 后自动校验并回填，用于生成绑定跳转链接，无需手动填写">Bot 用户名</HelpTooltip>
-            </label>
-            <Input id="telegramUsername" size="sm" autoComplete="off" isReadOnly placeholder="保存 Bot Token 后自动填充" value={telegramUsername} variant="bordered" className="w-full max-w-2xl lg:justify-self-end" />
-          </div>
+          {(telegramEnabled || telegramUsername) && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-x-0 items-start">
+              <label htmlFor="telegramUsername" className="text-sm font-medium text-foreground pt-2 inline-flex items-center gap-1 leading-none">
+                <HelpTooltip content="保存 Bot Token 后自动校验并回填，用于生成绑定跳转链接，无需手动填写">Bot 用户名</HelpTooltip>
+              </label>
+              <Input id="telegramUsername" size="sm" autoComplete="off" isReadOnly placeholder="保存 Bot Token 后自动填充" value={telegramUsername} variant="bordered" className="w-full" />
+            </div>
+          )}
           <div>
-            <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-x-0 items-start">
               <label htmlFor="telegramWebhookUrl" className="text-sm font-medium text-foreground pt-2 inline-flex items-center gap-1 leading-none">
                 <HelpTooltip content="可选。不填则使用长轮询（Poller）模式拉取消息；填写后 Telegram 会改为主动推送到此地址，保存时自动向 Telegram 注册/取消注册">Webhook URL</HelpTooltip>
               </label>
@@ -360,7 +359,7 @@ export default function PushNotificationPage() {
                 value={telegramWebhookUrl}
                 onChange={(e) => setTelegramWebhookUrl(e.target.value)}
                 variant="bordered"
-                className="w-full max-w-2xl lg:justify-self-end"
+                className="w-full"
                 endContent={
                   <button
                     type="button"
@@ -374,16 +373,21 @@ export default function PushNotificationPage() {
               />
             </div>
             <Collapse isOpen={telegramEnabled && Boolean(telegramToken)} contentClassName="pt-4">
-              <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-center pt-3 border-t border-default-100">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-x-0 items-center pt-3 border-t border-default-100">
                 <div>
                   <p className="text-sm font-medium text-foreground">发送测试消息</p>
                   <p className="mt-1 text-xs text-default-500 max-w-md">向当前管理员账号已绑定的 Telegram 发送一条测试消息（需先在个人中心绑定 Telegram）</p>
                 </div>
-                <div className="w-full max-w-2xl lg:justify-self-end">
+                <div className="w-full">
                   <Button size="sm" className={ACTION_BUTTON} variant="bordered" isLoading={telegramTesting} onPress={handleTestTelegram}>发送测试消息</Button>
                 </div>
               </div>
             </Collapse>
+          </div>
+          <div className="flex justify-end">
+            <Button size="sm" className={ACTION_BUTTON} color={telegramChanged ? 'primary' : 'default'} isDisabled={!telegramChanged && !(telegramEnabled && telegramToken)} onPress={saveTelegramChannel} isLoading={telegramSaving}>
+              {telegramChanged ? '保存通道配置' : '重新同步通道配置'}
+            </Button>
           </div>
         </CardBody>
       </Card>
@@ -396,10 +400,10 @@ export default function PushNotificationPage() {
           </h1>
         </CardHeader>
         <CardBody className="p-4 lg:p-6 space-y-3.5">
-          <div className="flex gap-3 p-3 rounded-medium bg-primary-50 dark:bg-primary-500/10 text-primary-700 dark:text-primary-300 text-xs leading-6">
+          <div className="flex gap-3 p-4 sm:px-6 sm:py-5 rounded-lg border border-primary-200 bg-primary-50 dark:bg-[#111b2c] dark:border-[#15325b] text-sm leading-[26px]">
             <InfoIcon />
             <div>
-              <p className="font-semibold">行为说明</p>
+              <p className="mb-1 text-base font-semibold">行为说明</p>
               <p>1. 设备离线宽限期：从最后一次心跳开始计时，启用时最短为 3 秒。超过后会标记离线并触发通知。</p>
               <p>2. 设备离线保留期：设备离线后继续保留在线会话信息的最长时间，超过后会被彻底移除。</p>
               <p>3. 全局默认值可以单独开启或关闭；关闭时，宽限期为断线立即标记离线，保留期为不保留离线前的状态。</p>

@@ -9,9 +9,10 @@ interface ErrorNoticeProps {
   actionLabel: string;
   onAction: () => void;
   dismissible?: boolean;
+  blurBackground?: boolean;
 }
 
-export function ErrorNotice({ message, detail, actionLabel, onAction, dismissible = false }: ErrorNoticeProps) {
+export function ErrorNotice({ message, detail, actionLabel, onAction, dismissible = false, blurBackground = false }: ErrorNoticeProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const dragProps = useDialogDrag();
   const titleId = useId();
@@ -27,7 +28,7 @@ export function ErrorNotice({ message, detail, actionLabel, onAction, dismissibl
   // 避开底层表单的 aria-hidden 区域，让 React Aria 忽略提示框内的外部点击判定。
   return createPortal(
     <dialog ref={ref} data-react-aria-top-layer="" aria-labelledby={titleId} aria-describedby={messageId}
-      className="error-notice m-auto w-[calc(100%-2rem)] max-w-[413px] rounded-lg border-0 p-5 text-left text-foreground [overflow-wrap:anywhere]"
+      className={`error-notice m-auto w-[calc(100%-2rem)] max-w-[413px] rounded-lg border-0 p-5 text-left [overflow-wrap:anywhere] ${blurBackground ? 'error-blur text-foreground' : 'bg-[#212121] text-[#e5e5e5] shadow-xl'}`}
       onCancel={event => { event.preventDefault(); if (dismissible) onAction(); }}
       onClick={event => {
         if (!dismissible || event.target !== event.currentTarget) return;

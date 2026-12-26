@@ -718,7 +718,7 @@ html.theme-transparent .probe-page {
 }
 
 /* 顶栏、侧栏、卡片：半透明 + 背景模糊 */
-html.theme-transparent header:not(.error-notice > header),
+html.theme-transparent header:not(.error-blur > header),
 html.theme-transparent aside,
 html.theme-transparent .management-table-card,
 html.theme-transparent .settings-panel,
@@ -940,9 +940,11 @@ html.dark:not(.theme-transparent) .hover-dropdown-content { background-color: #1
   width: 24px;
   height: 24px;
 }
-.error-blur,
-.error-notice,
 .error-notice::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+.error-blur,
+.error-notice.error-blur::backdrop {
   background: transparent;
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);

@@ -2886,30 +2886,30 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         />
 
         {/* 统计数据模态框 */}
-        <Modal isOpen={statsModalOpen} onOpenChange={setStatsModalOpen} size="sm" placement="center" backdrop="opaque">
+        <Modal isOpen={statsModalOpen} onOpenChange={setStatsModalOpen} classNames={{ base: "notice-dialog", body: "notice-body" }} scrollBehavior="inside" placement="center" backdrop="opaque">
           <ModalContent>
             {(onClose) => (
               <>
-                <ModalHeader className="items-start gap-3">
+                <ModalHeader className="items-start gap-2.5">
                     <svg className="w-6 h-6 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                       <circle cx="12" cy="12" r="11" fill="#6f9bff" />
                       <circle cx="12" cy="7.4" r="1.5" fill="#15161a" />
                       <rect x="10.7" y="10.2" width="2.6" height="7.6" rx="1.3" fill="#15161a" />
                     </svg>
-                    <p className="text-sm font-medium text-foreground pt-0.5">统计数据，流量不计倍率。</p>
+                    <p className="font-semibold text-foreground">统计数据，流量不计倍率。</p>
                 </ModalHeader>
-                <ModalBody className="pb-2">
+                <ModalBody>
                   {dailyFlowLoading ? (
                     <EmptyState loading className="py-6" />
                   ) : (
-                    <div className="pl-9 py-2 space-y-2 text-sm text-foreground">
+                    <div className="pl-[34px] space-y-2 text-foreground">
                       <p>今日流量：{formatFlow(dailyFlow?.today || 0)}</p>
                       <p>昨日流量：{formatFlow(dailyFlow?.yesterday || 0)}</p>
                     </div>
                   )}
                 </ModalBody>
                 <ModalFooter>
-                  <Button color="primary" className="w-full" onPress={onClose}>知道了</Button>
+                  <Button size="sm" color="primary" onPress={onClose}>知道了</Button>
                 </ModalFooter>
               </>
             )}

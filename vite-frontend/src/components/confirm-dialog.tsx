@@ -24,12 +24,12 @@ export const ConfirmDialog = ({
   loading
 }: ConfirmDialogProps) => (
   <Modal isOpen={isOpen} onOpenChange={onOpenChange} size="sm" placement="center" backdrop="opaque" scrollBehavior="inside" hideCloseButton
-    classNames={{ base: "w-[calc(100%_-_2rem)] max-w-[416px]", backdrop: "bg-black/50" }}>
+    classNames={{ base: "notice-dialog", body: "notice-body", backdrop: "bg-black/50" }}>
     <ModalContent>
       {(onClose) => (
         <>
           <ModalHeader className="[overflow-wrap:anywhere]">{title}</ModalHeader>
-          <ModalBody className="py-2.5">
+          <ModalBody>
             <div className="space-y-3 break-words text-sm leading-[22px] text-foreground">{message}</div>
           </ModalBody>
           <ModalFooter>

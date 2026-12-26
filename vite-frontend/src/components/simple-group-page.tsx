@@ -320,16 +320,16 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
         loading={deleteLoading}
       />
 
-      <Modal isOpen={helpOpen} onOpenChange={setHelpOpen} size="lg" placement="center" backdrop="opaque" hideCloseButton classNames={{ base: "max-w-[600px]" }}>
+      <Modal isOpen={helpOpen} onOpenChange={setHelpOpen} scrollBehavior="inside" placement="center" backdrop="opaque" hideCloseButton classNames={{ base: "notice-dialog", body: "notice-body" }}>
         <ModalContent>
           {(onClose) => (
             <>
-              <ModalHeader className="flex items-center gap-[11px]">
-                <InfoCircleFilled className="w-[22px] h-[22px] flex-shrink-0 text-primary" />
+              <ModalHeader className="flex items-center gap-2.5">
+                <InfoCircleFilled className="size-6 shrink-0 text-primary" />
                 {label}说明
               </ModalHeader>
               <ModalBody className="py-0">
-                <ol className="text-sm text-foreground space-y-[13px] leading-relaxed pl-[33px]">
+                <ol className="text-foreground space-y-3 pl-[34px]">
                   {help.map((text, index) => <li key={index}>{index + 1}. {text}</li>)}
                 </ol>
               </ModalBody>

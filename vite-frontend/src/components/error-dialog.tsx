@@ -57,7 +57,8 @@ export function ErrorDialogHost() {
     <Modal
       isOpen={current?.type === 'info'}
       onOpenChange={(open) => { if (!open) close(); }}
-      size="sm"
+      classNames={{ base: 'notice-dialog', body: 'notice-body' }}
+      scrollBehavior="inside"
       backdrop="opaque"
       placement="center"
       hideCloseButton
@@ -65,13 +66,13 @@ export function ErrorDialogHost() {
       <ModalContent>
         {() => (
           <>
-            <ModalHeader className="flex items-center gap-2.5 pb-2">
+            <ModalHeader className="flex items-center gap-2.5">
               {/* 全局样式 .toast-icon 把图标固定为 16px（且不在样式层内），这里用 ! 强制设为 24px（对照参考截图：图标约比标题文字略大） */}
               <span className="inline-flex w-6 h-6 flex-shrink-0 [&_svg]:!w-6 [&_svg]:!h-6"><ToastInfoIcon /></span>
-              <h2 className="text-lg font-semibold break-words min-w-0">{current?.title}</h2>
+              <h2 className="font-semibold break-words min-w-0">{current?.title}</h2>
             </ModalHeader>
-            <ModalBody className="pt-0">
-              {current?.message && <p className="text-sm text-default-600 break-words whitespace-pre-wrap pl-[34px]">{current.message}</p>}
+            <ModalBody>
+              {current?.message && <p className="text-default-600 break-words whitespace-pre-wrap pl-[34px]">{current.message}</p>}
             </ModalBody>
             <ModalFooter>
               <Button size="sm" color="primary" onPress={close}>知道了</Button>

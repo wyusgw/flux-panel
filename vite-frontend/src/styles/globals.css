@@ -932,6 +932,36 @@ html.dark:not(.theme-transparent) .hover-dropdown-content { background-color: #1
   outline: none;
 }
 
+/* 简短提示与确认框共用尺寸，长内容由正文自然撑高。 */
+.notice-dialog {
+  width: calc(100% - 2rem);
+  max-width: 416px;
+  overflow-wrap: anywhere;
+}
+.notice-dialog[role="dialog"] > header,
+dialog.notice-dialog > header {
+  padding: 20px 24px 8px;
+  font-size: 16px;
+  line-height: 24px;
+}
+.notice-dialog > .notice-body {
+  padding: 0 24px;
+  font-size: 14px;
+  line-height: 22px;
+}
+.notice-dialog > footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 24px 20px;
+}
+.notice-dialog > footer button {
+  height: 32px;
+  padding-inline: 16px;
+  font-size: 14px;
+}
+.notice-dialog > footer button:only-child {
+  letter-spacing: normal;
+}
 .error-notice {
   max-height: 85dvh;
   overflow: auto;

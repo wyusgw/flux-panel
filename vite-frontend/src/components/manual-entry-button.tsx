@@ -72,8 +72,10 @@ export function ManualEntryButton({ account, loading, onSaved }: ManualEntryProp
         if (!open && preview) setPreview(null);
         else setManualOpen(open);
       }}
-        classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}
-        scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton>
+        classNames={preview
+          ? { base: "notice-dialog", body: "notice-body" }
+          : { base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}
+        scrollBehavior={preview ? "inside" : "outside"} backdrop="opaque" placement="center" hideCloseButton>
         <ModalContent>
           {onClose => preview ? (
             <>
@@ -84,7 +86,7 @@ export function ManualEntryButton({ account, loading, onSaved }: ManualEntryProp
                 <p>操作后余额: {preview.after} 元</p>
                 <p className={Number(preview.after) < 0 ? "text-danger" : ""}>若操作后余额为负数，则操作无法完成。</p>
               </ModalBody>
-              <ModalFooter className="mt-3">
+              <ModalFooter>
                 <Button size="sm" variant="bordered" className="dialog-btn" isDisabled={saving} onPress={() => setPreview(null)}>取消</Button>
                 <Button size="sm" color="primary" className="dialog-btn" isDisabled={Number(preview.after) < 0} isLoading={saving} onPress={submit}>确定</Button>
               </ModalFooter>

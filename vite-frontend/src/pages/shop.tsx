@@ -506,14 +506,14 @@ export default function ShopPage() {
         }
       }}
         size="sm" placement="center" backdrop="opaque" scrollBehavior="inside" isDismissable={false} hideCloseButton
-        classNames={{ base: "max-w-[416px]", backdrop: "bg-black/50" }}>
+        classNames={{ base: qrPaid ? "notice-dialog" : "max-w-[416px]", body: qrPaid ? "notice-body" : undefined, backdrop: "bg-black/50" }}>
         <ModalContent>
           {(onClose) => (
             <>
               <ModalHeader>{qrPaid ? '充值成功' : qrPay?.wechat ? '微信扫码支付' : '支付宝扫码支付'}</ModalHeader>
-              <ModalBody className="items-center gap-3">
+              <ModalBody className={qrPaid ? undefined : "items-center gap-3"}>
                 {qrPaid ? (
-                  <p className="text-small text-default-600">已到账，当前余额 {Number(walletBalance)} 元</p>
+                  <p className="text-default-600">已到账，当前余额 {Number(walletBalance)} 元</p>
                 ) : qrPay && (
                   <>
                     <p className="text-base font-semibold text-foreground">应付 {qrPay.payAmount.toFixed(2)} 元</p>
@@ -544,12 +544,12 @@ export default function ShopPage() {
       </Modal>
 
       <Modal isOpen={successModalOpen} onOpenChange={setSuccessModalOpen} size="sm" placement="center" backdrop="opaque"
-        scrollBehavior="inside" hideCloseButton classNames={{ base: "max-w-[416px]", backdrop: "bg-black/50" }}>
+        scrollBehavior="inside" hideCloseButton classNames={{ base: "notice-dialog", body: "notice-body", backdrop: "bg-black/50" }}>
         <ModalContent>
           {(onClose) => (
             <>
               <ModalHeader>购买成功</ModalHeader>
-              <ModalBody className="py-2.5">
+              <ModalBody>
                 <p className="break-words text-sm leading-[22px] text-foreground">已购买「{purchasedPlanName}」。</p>
               </ModalBody>
               <ModalFooter>

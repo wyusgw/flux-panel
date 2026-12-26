@@ -748,9 +748,9 @@ export default function AccountCenterPage() {
       </Card>
 
       {currentPlan && (
-        <Modal isOpen={confirmation === 'renewDetails'} placement="center" size="xl" hideCloseButton
+        <Modal isOpen={confirmation === 'renewDetails'} placement="center" hideCloseButton
           isDismissable={!renewLoading} isKeyboardDismissDisabled={renewLoading} scrollBehavior="inside"
-          classNames={{ base: "w-[calc(100%_-_2rem)] max-w-[600px]", backdrop: "bg-black/50" }}
+          classNames={{ base: "notice-dialog", body: "notice-body", backdrop: "bg-black/50" }}
           onOpenChange={open => {
             if (!open && !renewLoading) {
               setConfirmation(null);
@@ -761,7 +761,7 @@ export default function AccountCenterPage() {
             {onClose => (
               <>
                 <ModalHeader>立即续费</ModalHeader>
-                <ModalBody className="gap-3.5 py-2.5 text-sm leading-[22px]">
+                <ModalBody className="gap-3.5">
                   <p>当前套餐：{currentPlan.name}</p>
                   <p>当前失效时间：{formatExpiryTime(userInfo.expTime)}</p>
                   <p>余额支付：{currentPlan.price} 元</p>
@@ -825,7 +825,7 @@ export default function AccountCenterPage() {
       </Card>
 
       {/* Telegram 绑定码弹窗 */}
-      <Modal isOpen={isBindOpen} onClose={handleCloseBind} size="sm" placement="center" backdrop="opaque">
+      <Modal isOpen={isBindOpen} onClose={handleCloseBind} classNames={{ base: "notice-dialog", body: "notice-body" }} scrollBehavior="inside" placement="center" backdrop="opaque">
         <ModalContent>
           <ModalHeader>关联 Telegram</ModalHeader>
           <ModalBody className="space-y-3 text-sm">
@@ -934,7 +934,7 @@ export default function AccountCenterPage() {
       </Modal>
 
       {/* 随机生成密码展示 */}
-      <Modal isOpen={isGeneratedOpen} onOpenChange={() => {}} isDismissable={false} hideCloseButton size="sm" placement="center" backdrop="opaque">
+      <Modal isOpen={isGeneratedOpen} onOpenChange={() => {}} isDismissable={false} hideCloseButton classNames={{ base: "notice-dialog", body: "notice-body" }} scrollBehavior="inside" placement="center" backdrop="opaque">
         <ModalContent>
           <ModalHeader>密码重置成功</ModalHeader>
           <ModalBody className="space-y-3 text-sm">
@@ -951,7 +951,7 @@ export default function AccountCenterPage() {
             <p className="text-xs text-default-500">请使用新密码重新登录。</p>
           </ModalBody>
           <ModalFooter>
-            <Button size="sm" color="primary" className="w-full text-sm font-normal" onPress={handleGeneratedConfirm}>我已保存，重新登录</Button>
+            <Button size="sm" color="primary" onPress={handleGeneratedConfirm}>我已保存，重新登录</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>

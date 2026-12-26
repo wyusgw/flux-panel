@@ -2,7 +2,7 @@ import { DragGripIcon, RowReorder, RowReorderHandle } from "@/components/row-reo
 import { TipButton } from "@/components/tip-button";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch } from "@/components/rule-search-modal";
 import { Collapse } from "@/components/collapse";
-import { QuestionCircleOutlined, BarChartOutlined, CheckSquareOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExclamationCircleFilled, FileAddOutlined, FilterFilled, FireOutlined, FolderAddOutlined, InfoCircleOutlined, PauseCircleOutlined, PlayCircleOutlined, SearchOutlined, SettingOutlined, SwapOutlined, RightOutlined, EditFilled } from "@/components/ant-icons";
+import { SyncOutlined, QuestionCircleOutlined, BarChartOutlined, CheckSquareOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExclamationCircleFilled, FileAddOutlined, FilterFilled, FireOutlined, FolderAddOutlined, InfoCircleOutlined, PauseCircleOutlined, PlayCircleOutlined, SearchOutlined, SettingOutlined, SwapOutlined, RightOutlined, EditFilled } from "@/components/ant-icons";
 import { useState, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -21,6 +21,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
 import { Checkbox, CheckboxGroup } from "@heroui/checkbox";
 import toast from 'react-hot-toast';
 import { copyText } from '@/utils/clipboard';
+import { formatFlow } from '@/utils/format-flow';
 import { EmptyState } from "@/components/empty-state";
 import { JsonEditor } from "@/components/json-editor";
 import { TerminalBox, TERM_TEXT, TERM_ERR } from "@/components/terminal-box";
@@ -1163,15 +1164,6 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     }
   };
 
-  // 格式化流量
-  const formatFlow = (value: number): string => {
-    if (value === 0) return '0 B';
-    if (value < 1024) return value + ' B';
-    if (value < 1024 * 1024) return (value / 1024).toFixed(2) + ' KB';
-    if (value < 1024 * 1024 * 1024) return (value / (1024 * 1024)).toFixed(2) + ' MB';
-    return (value / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
-  };
-
   // 格式化入口地址
   const formatInAddress = (ipString: string, port: number): string => {
     if (!ipString || !port) return '';
@@ -1946,6 +1938,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
               {isImpersonating ? `用户转发规则${impersonateUserName ? ` ${impersonateUserName}` : ''} (UID=${impersonateUserId})` : '我的转发规则'}
             </h1>
             <Button size="sm" variant="bordered" startContent={<IconSearch />} onPress={() => setSearchModalOpen(true)}>{activeSearchCount > 0 ? `搜索规则（${activeSearchCount}）` : '搜索规则'}</Button>
+            <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={loading} onPress={() => loadData()}>刷新</Button>
             <Button size="sm" variant="bordered" startContent={<IconStats />} onPress={openStats}>统计数据</Button>
           </div>
           <div className="flex items-center gap-2">
@@ -1962,7 +1955,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         {/* 信息 / 分组筛选条：流量、到期时间、规则数都是当前页面所属用户（scopeUserId）的数据，
             管理员代管其他用户时显示的是目标用户本人的套餐信息，不是管理员自己的；
             管理分组、按分组筛选、未分组数量在代管模式下同样可用 */}
-        <div className="flex flex-wrap items-center gap-3.5">
+        <div className="flex flex-wrap items-center gap-3.5 -mt-px">
           <span className="rounded border border-default-200 dark:border-[#424242] dark:bg-[#1d1d1d] px-[7px] py-0.5 text-xs text-foreground">
             流量: <span className={(packageInfo?.flow ?? 0) <= 0 || usedGiB >= (packageInfo?.flow ?? 0) ? 'text-orange-500' : ''}>{usedGiB.toFixed(2)} GiB / {(packageInfo?.flow ?? 0).toFixed(2)} GiB</span>
           </span>
@@ -1978,29 +1971,27 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             size="sm"
             variant={activeGroupFilter === null ? 'solid' : 'light'}
             color={activeGroupFilter === null ? 'primary' : 'default'}
-            className="cursor-pointer rounded h-[22px]"
+            className="-ml-0.5 cursor-pointer rounded h-[22px]"
             onClick={() => setActiveGroupFilter(null)}
           >
             全部
           </Chip>
-          {myForwardsAll.some(f => !f.groupId) && (
-            <Chip
-              size="sm"
-              variant={activeGroupFilter === -1 ? 'solid' : 'light'}
-              color={activeGroupFilter === -1 ? 'primary' : 'default'}
-              className="cursor-pointer rounded h-[22px]"
-              onClick={() => setActiveGroupFilter(-1)}
-            >
-              未分组 ({myForwardsAll.filter(f => !f.groupId).length})
-            </Chip>
-          )}
+          <Chip
+            size="sm"
+            variant={activeGroupFilter === -1 ? 'solid' : 'light'}
+            color={activeGroupFilter === -1 ? 'primary' : 'default'}
+            className="-ml-2.5 cursor-pointer rounded h-[22px]"
+            onClick={() => setActiveGroupFilter(-1)}
+          >
+            未分组 ({myForwardsAll.filter(f => !f.groupId).length})
+          </Chip>
           {scopedForwardGroups.map(group => (
             <Chip
               key={group.id}
               size="sm"
               variant={activeGroupFilter === group.id ? 'solid' : 'light'}
               color={activeGroupFilter === group.id ? 'primary' : 'default'}
-              className="cursor-pointer rounded h-[22px]"
+              className="-ml-2.5 cursor-pointer rounded h-[22px]"
               onClick={() => setActiveGroupFilter(group.id)}
             >
               {group.name} ({group.ruleCount})
@@ -2009,14 +2000,14 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         </div>
 
         {/* 工具列 */}
-        <div className="flex flex-wrap items-center gap-3.5">
+        <div className="forward-toolbar flex flex-wrap items-center gap-3.5">
           <Button size="sm" variant="bordered" startContent={<IconAddSingle />} onPress={handleAdd}>添加规则</Button>
           <Button size="sm" variant="bordered" startContent={<IconImport />} onPress={handleImport}>批量导入</Button>
           <Button size="sm" variant="bordered" startContent={<IconExport />} isDisabled={selectedIds.length === 0} onPress={handleExport}>批量导出</Button>
           <Button size="sm" variant="bordered" startContent={<IconToggle />} isDisabled={batchActionsDisabled} onPress={() => handleBatchServiceChange()}>批量切换</Button>
-          <Button size="sm" variant="bordered" startContent={<IconPause />} isDisabled={batchActionsDisabled} onPress={() => handleBatchServiceChange(false)}>批量暂停</Button>
-          <Button size="sm" variant="bordered" startContent={<IconPlay />} isDisabled={batchActionsDisabled} onPress={() => handleBatchServiceChange(true)}>批量启动</Button>
-          <Button size="sm" variant="bordered" startContent={<IconFlow />} isDisabled={selectedIds.length === 0} onPress={handleBatchClearFlow}>重置流量</Button>
+          {selectedIds.length > 0 && <Button size="sm" variant="bordered" startContent={<IconPause />} isDisabled={batchActionsDisabled} onPress={() => handleBatchServiceChange(false)}>批量暂停</Button>}
+          {selectedIds.length > 0 && <Button size="sm" variant="bordered" startContent={<IconPlay />} isDisabled={batchActionsDisabled} onPress={() => handleBatchServiceChange(true)}>批量启动</Button>}
+          <Button size="sm" variant="bordered" startContent={<IconFlow />} isDisabled={selectedIds.length === 0} onPress={handleBatchClearFlow}>清空流量</Button>
           <Button size="sm" variant="bordered" startContent={<IconDelete />} isDisabled={batchActionsDisabled} onPress={handleBatchDelete}>删除选中</Button>
         </div>
 
@@ -2035,48 +2026,52 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                   classNames={{ base: "w-full", table: "w-full management-table-selectable forward-table", th: "management-table-heading", td: "management-table-cell", sortIcon: "hidden" }}
                 >
                   <TableHeader>
-                    <TableColumn key="reorder" className="w-16">排序</TableColumn>
-                    <TableColumn key="id" allowsSorting><SortableHeader label="ID" columnKey="id" sort={sortDescriptor} /></TableColumn>
-                    <TableColumn key="name" allowsSorting><SortableHeader label="规则名" columnKey="name" sort={sortDescriptor} /></TableColumn>
-                    <TableColumn key="in" allowsSorting><SortableHeader label="入口" columnKey="in" sort={sortDescriptor} /></TableColumn>
-                    <TableColumn key="out" allowsSorting><SortableHeader label="出口" columnKey="out" sort={sortDescriptor} /></TableColumn>
-                    <TableColumn key="flow" allowsSorting><SortableHeader label="已用流量" columnKey="flow" sort={sortDescriptor} /></TableColumn>
-                    <TableColumn key="status">
-                      <div className="flex items-center gap-1.5">
-                        状态
-                        <Popover placement="bottom-start">
-                          <PopoverTrigger>
-                            <button
-                              type="button"
-                              aria-label="筛选状态"
-                              title="筛选状态"
-                              className={`table-filter-button inline-flex items-center justify-center rounded p-0.5 transition-colors ${statusFilter.length > 0 ? 'text-primary' : 'text-default-400 hover:text-default-600'}`}
-                            >
-                              <IconFilter />
-                            </button>
-                          </PopoverTrigger>
-                          <PopoverContent>
-                            <div className="p-2 min-w-[120px]">
-                              <CheckboxGroup
-                                aria-label="状态筛选"
-                                size="sm"
-                                value={statusFilter}
-                                onValueChange={(values) => { setStatusFilter(values); setPage(1); }}
+                    {[
+                      ...(displayForwards.length ? [
+                        <TableColumn key="reorder" className="w-16">排序</TableColumn>,
+                        <TableColumn key="id" allowsSorting><SortableHeader label="ID" columnKey="id" sort={sortDescriptor} /></TableColumn>,
+                      ] : []),
+                      <TableColumn key="name" allowsSorting><SortableHeader label="规则名" columnKey="name" sort={sortDescriptor} /></TableColumn>,
+                      <TableColumn key="in" allowsSorting><SortableHeader label="入口" columnKey="in" sort={sortDescriptor} /></TableColumn>,
+                      <TableColumn key="out" allowsSorting><SortableHeader label="出口" columnKey="out" sort={sortDescriptor} /></TableColumn>,
+                      <TableColumn key="flow" allowsSorting><SortableHeader label="已用流量" columnKey="flow" sort={sortDescriptor} /></TableColumn>,
+                      <TableColumn key="status">
+                        <div className="flex items-center justify-between gap-1.5">
+                          状态
+                          <Popover placement="bottom-start">
+                            <PopoverTrigger>
+                              <button
+                                type="button"
+                                aria-label="筛选状态"
+                                title="筛选状态"
+                                className={`table-filter-button inline-flex items-center justify-center rounded p-0.5 transition-colors ${statusFilter.length > 0 ? 'text-primary' : 'text-default-400 hover:text-default-600'}`}
                               >
-                                <Checkbox value="1">正常</Checkbox>
-                                <Checkbox value="0">已暂停</Checkbox>
-                                <Checkbox value="-1">异常</Checkbox>
-                                {['queued', 'syncing', 'unbound', 'offline', 'retry', 'exhausted'].map(key => (
-                                  <Checkbox key={key} value={key}>{getStatusDisplay(key).text}</Checkbox>
-                                ))}
-                              </CheckboxGroup>
-                              <Button size="sm" variant="light" className="table-filter-button mt-2 w-full" isDisabled={statusFilter.length === 0} onPress={() => { setStatusFilter([]); setPage(1); }}>清除筛选</Button>
-                            </div>
-                          </PopoverContent>
-                        </Popover>
-                      </div>
-                    </TableColumn>
-                    <TableColumn key="actions">操作</TableColumn>
+                                <IconFilter />
+                              </button>
+                            </PopoverTrigger>
+                            <PopoverContent>
+                              <div className="p-2 min-w-[120px]">
+                                <CheckboxGroup
+                                  aria-label="状态筛选"
+                                  size="sm"
+                                  value={statusFilter}
+                                  onValueChange={(values) => { setStatusFilter(values); setPage(1); }}
+                                >
+                                  <Checkbox value="1">正常</Checkbox>
+                                  <Checkbox value="0">已暂停</Checkbox>
+                                  <Checkbox value="-1">异常</Checkbox>
+                                  {['queued', 'syncing', 'unbound', 'offline', 'retry', 'exhausted'].map(key => (
+                                    <Checkbox key={key} value={key}>{getStatusDisplay(key).text}</Checkbox>
+                                  ))}
+                                </CheckboxGroup>
+                                <Button size="sm" variant="light" className="table-filter-button mt-2 w-full" isDisabled={statusFilter.length === 0} onPress={() => { setStatusFilter([]); setPage(1); }}>清除筛选</Button>
+                              </div>
+                            </PopoverContent>
+                          </Popover>
+                        </div>
+                      </TableColumn>,
+                      <TableColumn key="actions">操作</TableColumn>,
+                    ]}
                   </TableHeader>
                   <TableBody items={loading ? [] : displayForwards} emptyContent={<EmptyState loading={loading} />}>
                     {(forward) => {
@@ -2197,7 +2192,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           >
             <button
               type="button"
-              className="rail-drag-handle"
+              className={railPos && railPos.x < 24 ? "rail-drag-handle rail-handle-right" : "rail-drag-handle"}
               aria-controls={railPanelId}
               aria-expanded={railExpanded}
               aria-label={railExpanded ? '收起工具栏' : '展开工具栏'}
@@ -2886,18 +2881,30 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         />
 
         {/* 统计数据模态框 */}
-        <Modal isOpen={statsModalOpen} onOpenChange={setStatsModalOpen} classNames={{ base: "notice-dialog", body: "notice-body" }} scrollBehavior="inside" placement="center" backdrop="opaque">
+        <Modal
+          hideCloseButton
+          isOpen={statsModalOpen}
+          onOpenChange={setStatsModalOpen}
+          classNames={{
+            base: "notice-dialog",
+            body: "notice-body",
+            backdrop: "dark:bg-black/[0.45]",
+          }}
+          scrollBehavior="inside"
+          placement="center"
+          backdrop="opaque"
+        >
           <ModalContent>
             {(onClose) => (
               <>
                 <NoticeHeader>统计数据，流量不计倍率。</NoticeHeader>
                 <ModalBody>
                   {dailyFlowLoading ? (
-                    <EmptyState loading className="py-6" />
+                    <EmptyState loading className="h-[86px]" />
                   ) : (
-                    <div className="space-y-2">
-                      <p>今日流量：{formatFlow(dailyFlow?.today || 0)}</p>
-                      <p>昨日流量：{formatFlow(dailyFlow?.yesterday || 0)}</p>
+                    <div className="space-y-3.5 py-3.5">
+                      <p>今日流量: {formatFlow(dailyFlow?.today)}</p>
+                      <p>昨日流量: {formatFlow(dailyFlow?.yesterday)}</p>
                     </div>
                   )}
                 </ModalBody>

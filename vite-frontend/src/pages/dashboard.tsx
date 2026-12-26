@@ -6,6 +6,7 @@ import { Modal, ModalContent, ModalHeader, ModalBody } from "@/components/dragga
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from 'react-hot-toast';
+import { ToastErrorIcon, ToastWarningIcon } from '@/components/toast-icons';
 import { copyText } from '@/utils/clipboard';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
@@ -103,7 +104,7 @@ export default function DashboardPage() {
         : `${label}将在${days === 1 ? ' 24 小时内' : ` ${days} 天内`}过期${account ? '，请及时续费' : ''}`;
       toast(message, {
         duration: account ? (expired ? 8000 : 6000) : (expired ? 6000 : 5000),
-        style: { background: expired ? '#ef4444' : '#f59e0b', color: '#fff' },
+        icon: expired ? <ToastErrorIcon compact /> : <ToastWarningIcon />,
       });
     };
 

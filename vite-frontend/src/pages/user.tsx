@@ -178,8 +178,8 @@ export default function UserPage() {
   // 用户表单相关状态
   const { isOpen: isUserModalOpen, onOpen: onUserModalOpen, onClose: onUserModalClose } = useDisclosure();
   const [isEdit, setIsEdit] = useState(false);
-  const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
-  const accountSettingsId = useId();
+  const [packageSettingsOpen, setPackageSettingsOpen] = useState(false);
+  const packageSettingsId = useId();
   const originalWallet = useRef<number | null>(null);
   // 流量重置日期是否选了「自定义」（仅界面状态：自定义时额外显示重置日期与重置时刻输入）
   const [customReset, setCustomReset] = useState(false);
@@ -424,7 +424,7 @@ export default function UserPage() {
     originalWallet.current = user.walletBalance ?? 0;
     setInvalidExpiry(false);
     setIsEdit(true);
-    setAccountSettingsOpen(false);
+    setPackageSettingsOpen(false);
     setUserForm({
       id: user.id,
       name: user.name,
@@ -986,25 +986,8 @@ export default function UserPage() {
 
   const editingUser = isEdit ? users.find(user => user.id === userForm.id) : undefined;
 
-  const accountSettings = (
+  const packageSettings = (
     <div className="space-y-4">
-      <div>
-        <FieldLabel>用户名</FieldLabel>
-        <Input
-          aria-label="用户名" aria-required="true" autoComplete="off" variant="bordered"
-          value={userForm.user}
-          onChange={(e) => setUserForm(prev => ({ ...prev, user: e.target.value }))}
-        />
-      </div>
-      <div>
-        <FieldLabel>密码</FieldLabel>
-        <Input
-          aria-label="密码" aria-required={!isEdit} autoComplete="off" variant="bordered" type="password"
-          value={userForm.pwd}
-          onChange={(e) => setUserForm(prev => ({ ...prev, pwd: e.target.value }))}
-          placeholder={isEdit ? '留空则不修改密码' : '请输入密码'}
-        />
-      </div>
       <div>
         <FieldLabel>套餐</FieldLabel>
         <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
@@ -1225,7 +1208,25 @@ export default function UserPage() {
                 </Collapse>
               </div>
 
-              {!isEdit && accountSettings}
+              <div>
+                <FieldLabel>用户名</FieldLabel>
+                <Input
+                  aria-label="用户名" aria-required="true" autoComplete="off" variant="bordered"
+                  value={userForm.user}
+                  onChange={(e) => setUserForm(prev => ({ ...prev, user: e.target.value }))}
+                />
+              </div>
+              <div>
+                <FieldLabel>密码</FieldLabel>
+                <Input
+                  aria-label="密码" aria-required={!isEdit} autoComplete="off" variant="bordered" type="password"
+                  value={userForm.pwd}
+                  onChange={(e) => setUserForm(prev => ({ ...prev, pwd: e.target.value }))}
+                  placeholder={isEdit ? '留空则不修改密码' : '请输入密码'}
+                />
+              </div>
+
+              {!isEdit && packageSettings}
 
               <div>
                 <FieldLabel>用户组</FieldLabel>
@@ -1323,16 +1324,16 @@ export default function UserPage() {
                 <div>
                   <button
                     type="button"
-                    aria-expanded={accountSettingsOpen}
-                    aria-controls={accountSettingsId}
-                    onClick={() => setAccountSettingsOpen(open => !open)}
+                    aria-expanded={packageSettingsOpen}
+                    aria-controls={packageSettingsId}
+                    onClick={() => setPackageSettingsOpen(open => !open)}
                     className="settings-disclosure-trigger flex w-full cursor-pointer items-center gap-2 rounded text-left text-sm font-semibold focus-visible:outline-offset-2"
                   >
                     <RightOutlined aria-hidden="true" className="size-3 shrink-0" />
-                    账号与套餐设置
+                    套餐设置
                   </button>
-                  <Collapse id={accountSettingsId} isOpen={accountSettingsOpen}>
-                    <div className="pt-4">{accountSettings}</div>
+                  <Collapse id={packageSettingsId} isOpen={packageSettingsOpen}>
+                    <div className="pt-4">{packageSettings}</div>
                   </Collapse>
                 </div>
               )}

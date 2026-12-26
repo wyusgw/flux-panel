@@ -950,7 +950,7 @@ export default function UserPage() {
           : <span className="text-default-500">—</span>;
       default:
         return (
-          <div className="flex items-center gap-1.5 [&>button]:!border-1 [&>button]:!border-default-300">
+          <div className="flex items-center gap-1.5 [&>button]:!border-1">
             <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleManageForwards(user)} isDisabled={user.roleId === 0} title="管理转发规则">
               <PaperClipOutlined />
             </TipButton>
@@ -1056,7 +1056,7 @@ export default function UserPage() {
   return (
     
       <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
-        <Card className="management-table-card max-w-[1600px] mx-auto">
+        <Card className="management-table-card w-full">
           <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
             <h1 className="text-base font-semibold text-foreground">用户管理</h1>
             <Popover placement="bottom-end">
@@ -1079,8 +1079,8 @@ export default function UserPage() {
               </PopoverContent>
             </Popover>
           </CardHeader>
-          <CardBody className="p-4 space-y-4">
-            <div className="flex flex-nowrap items-center gap-3.5 overflow-x-auto [&>*]:shrink-0 [&>button]:!border-1 [&>button]:!border-default-300 [&>button]:!font-normal [&>button]:!text-sm">
+          <CardBody className="p-6 gap-3.5">
+            <div className="flex flex-nowrap items-center gap-3.5 overflow-x-auto [&>*]:shrink-0 [&>button]:!border-1 [&>button]:!font-normal [&>button]:!text-sm">
               <Button size="sm" variant="bordered" onPress={handleAdd} startContent={<UserAddOutlined />}>添加用户</Button>
               <Button size="sm" variant="bordered" onPress={openRuleSearch} startContent={<SearchIcon />}>
                 {countRuleSearch(ruleFilters) > 0 ? `搜索规则（${countRuleSearch(ruleFilters)}）` : '搜索规则'}
@@ -1130,15 +1130,14 @@ export default function UserPage() {
               </TableBody>
             </Table>
             </div>
-            <div>
-              <TablePagination
-                total={sortedUsers.length}
-                page={page}
-                pageSize={pageSize}
-                onPageChange={setPage}
-                onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
-              />
-            </div>
+            <TablePagination
+              className="pt-0.5 pb-4"
+              total={sortedUsers.length}
+              page={page}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
+            />
           </CardBody>
         </Card>
 

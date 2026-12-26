@@ -9,6 +9,7 @@ interface TablePaginationProps {
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
   pageSizeOptions?: number[];
+  className?: string;
 }
 
 export const TablePagination = ({
@@ -17,6 +18,7 @@ export const TablePagination = ({
   pageSize,
   onPageChange,
   onPageSizeChange,
+  className = "px-4 py-3",
   pageSizeOptions = [10, 20, 50]
 }: TablePaginationProps) => {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -25,7 +27,7 @@ export const TablePagination = ({
   if (total === 0) return null;
 
   return (
-    <div className="flex items-center justify-end gap-3 px-4 py-3 text-sm text-default-500 flex-wrap">
+    <div className={`flex items-center justify-end gap-3 text-sm text-default-500 flex-wrap ${className}`}>
       <span>共 {total} 条</span>
       <div className="flex items-center gap-1">
         <Button

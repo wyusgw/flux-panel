@@ -370,16 +370,16 @@ export default function PackagePlanPage() {
 
   return (
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
-      <Card className="management-table-card max-w-[1600px] mx-auto">
+      <Card className="management-table-card w-full">
         <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
           <h1 className="text-base font-semibold text-foreground">套餐管理</h1>
         </CardHeader>
-        <CardBody className="p-4 space-y-3">
+        <CardBody className="p-6 gap-3.5">
           <div className="flex flex-wrap items-center gap-3.5">
             {selectedIds.length > 0 && <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setBatchDeleteModalOpen(true)}>批量删除（{selectedIds.length}）</Button>}
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加套餐</Button>
           </div>
-          <RowReorder className="-mx-4 -mb-4" items={plans} onMove={handleRowDrop}>
+          <RowReorder items={plans} onMove={handleRowDrop}>
             <Table removeWrapper aria-label="套餐列表" selectionMode="multiple" selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>
               <TableHeader>
                 <TableColumn className="w-16">排序</TableColumn>

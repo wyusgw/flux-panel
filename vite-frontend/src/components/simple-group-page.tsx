@@ -237,10 +237,10 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
               onSelectionChange={setSelectedKeys}
               classNames={{ base: "w-full", table: "w-full min-w-[600px] table-fixed", th: "management-table-heading px-4", td: "management-table-cell px-4" }}>
               <TableHeader>
-                <TableColumn className="w-[15%]">排序</TableColumn>
-                <TableColumn className="w-[23%]">{label} ID</TableColumn>
-                <TableColumn className="w-[15%]">名称</TableColumn>
-                <TableColumn className="w-[22%]">{countLabel}</TableColumn>
+                <TableColumn className={groups.length ? "w-[15%]" : "w-[16.65%]"}>排序</TableColumn>
+                <TableColumn className={groups.length ? "w-[23%]" : "w-[25.55%]"}>{label} ID</TableColumn>
+                <TableColumn className={groups.length ? "w-[15%]" : "w-[16.65%]"}>名称</TableColumn>
+                <TableColumn className={groups.length ? "w-[22%]" : "w-[24.45%]"}>{countLabel}</TableColumn>
                 <TableColumn>操作</TableColumn>
               </TableHeader>
               <TableBody emptyContent={<EmptyState loading={loading} />}>

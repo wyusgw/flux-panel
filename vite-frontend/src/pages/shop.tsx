@@ -352,7 +352,7 @@ export default function ShopPage() {
   if (!initialLoadComplete) return null;
 
   return (
-    <div className="management-page px-4 py-5 lg:pt-[13px]! lg:pr-2.5! lg:pl-4!">
+    <div className="management-page px-4 py-5">
       <Card className="management-table-card mb-3.5">
         <CardHeader className="px-6 py-4 border-b border-default-100"><h1 className="text-base font-semibold text-foreground">我的钱包</h1></CardHeader>
         <CardBody className="p-6 gap-6 lg:gap-9">

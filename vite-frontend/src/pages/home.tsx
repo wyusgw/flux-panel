@@ -81,19 +81,19 @@ export default function HomePage() {
 
   return (
     <div className="dashboard-home px-4 lg:px-6 py-5 lg:py-6">
-      <section className="dashboard-panel bg-content1 flex flex-col gap-4 px-4 lg:px-6 pt-8 pb-6">
-        <h1 className="text-xl font-semibold text-foreground">欢迎使用</h1>
+      <section className="dashboard-panel bg-content1 flex flex-col gap-3.5 px-4 lg:px-6 pt-8 lg:pt-[52px] pb-6">
+        <h1 className="lg:mb-2.5 text-xl font-semibold text-foreground">欢迎使用</h1>
         <p className="mb-2 text-xl font-semibold text-foreground">面板版本: {PANEL_VERSION}</p>
 
         <Card className="home-inner-card" shadow="none">
-          <CardHeader className={`px-6 py-4 border-b border-default-100 ${emptyAnnouncement ? "[.h5-main_&]:min-h-14 [.h5-main_&]:py-2" : ""}`}>
+          <CardHeader className="px-6 py-3 min-h-14 border-b border-default-100">
             <h2 className="text-base font-semibold text-foreground">站点公告</h2>
           </CardHeader>
-          <CardBody className={`min-h-24 px-6 py-4 ${emptyAnnouncement ? "[.h5-main_&]:min-h-7 [.h5-main_&]:p-0" : ""}`}>
+          <CardBody className={`px-6 py-6 ${emptyAnnouncement ? "[.h5-main_&]:min-h-7 [.h5-main_&]:p-0" : ""}`}>
             {announcementStatus === 'loading' ? null : announcementStatus === 'error' ? (
               <p role="alert">站点公告加载失败。<button className="text-primary" onClick={loadAnnouncement}>重试</button></p>
             ) : !emptyAnnouncement ? (
-              <AnnouncementContent value={announcement} className="text-base leading-7 text-foreground" />
+              <AnnouncementContent value={announcement} className="text-lg leading-7 text-foreground" />
             ) : (
               <EmptyState text="暂无站点公告" className="py-12 [.h5-main_&]:hidden" />
             )}
@@ -105,9 +105,9 @@ export default function HomePage() {
           selectionMode="multiple"
           className="home-inner-card home-accordion"
           itemClasses={{
-            trigger: 'flex-row-reverse gap-3 px-4 py-3',
+            trigger: 'flex-row-reverse min-h-[46px] gap-3 px-4 py-3',
             title: 'text-sm',
-            indicator: '-rotate-180 duration-[350ms] ease-in-out motion-reduce:transition-none',
+            indicator: 'w-3 text-foreground -rotate-180 duration-[350ms] ease-in-out motion-reduce:transition-none',
             content: 'px-4 pt-0 pb-3',
           }}
         >

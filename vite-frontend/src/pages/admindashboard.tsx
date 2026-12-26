@@ -174,10 +174,10 @@ export default function AdminDashboardPage() {
 
   const queuePending = queueHealth ? queueHealth.queuedCount + queueHealth.retryingCount + queueHealth.exhaustedCount : 0;
 
-  return <div className="dashboard-home grid w-full min-w-0 gap-4 p-3.5">
+  return <div className="dashboard-home grid w-full min-w-0 gap-3.5 p-3.5">
     <section className="dashboard-panel overflow-hidden">
       <div className="flex min-h-14 items-center border-b border-default-200 px-4 sm:px-6"><h2 className="text-base font-semibold">数据一览</h2></div>
-      <div className="grid grid-cols-2 sm:px-4 sm:py-3.5 sm:[&>*]:min-h-32 sm:[&>*]:px-8 sm:[&>*]:py-4 [&_p:first-child]:text-sm">
+      <div className="grid grid-cols-2 sm:px-4 sm:py-[15px] sm:[&>*]:min-h-32 sm:[&>*]:px-8 sm:[&>*]:py-4 [&_p:first-child]:text-sm">
         <StatCell label="今日充值" value={rechargeStats ? currency(rechargeStats.today) : '—'} chart={rechargeStats && <RechargeTrend data={rechargeStats.dailyTrend} />} />
         <StatCell label="昨日充值" value={rechargeStats ? currency(rechargeStats.yesterday) : '—'} />
         <StatCell label="本月充值" value={rechargeStats ? currency(rechargeStats.thisMonth) : '—'} chart={rechargeStats && <RechargeTrend data={rechargeStats.monthlyTrend} />} />

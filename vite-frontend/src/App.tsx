@@ -73,6 +73,14 @@ const useH5Mode = () => {
   return isH5;
 };
 
+// 同一次权限中断只提示一次，恢复后再次中断时重新挂载。
+function PermissionInterruptionNotice({ detail }: { detail?: string }) {
+  const [acknowledged, setAcknowledged] = useState(false);
+  if (acknowledged) return null;
+  return <ErrorNotice message="暂时无法确认访问权限。" detail={detail}
+    actionLabel="知道了" onAction={() => setAcknowledged(true)} />;
+}
+
 // 简化的路由保护组件 - 使用 React Router 导航避免循环
 const ProtectedRoute = ({ children, skipLayout = false }: { children: React.ReactNode, skipLayout?: boolean }) => {
   const authenticated = isLoggedIn();
@@ -105,8 +113,7 @@ const ProtectedRoute = ({ children, skipLayout = false }: { children: React.Reac
   return (
     <>
       {skipLayout ? content : <Layout><Suspense fallback={null}>{content}</Suspense></Layout>}
-      {preserveDraft && <ErrorNotice message="暂时无法确认访问权限。" detail={errorDetail}
-        actionLabel="返回主页" onAction={() => navigate('/dashboard', { replace: true })} />}
+      {preserveDraft && <PermissionInterruptionNotice detail={errorDetail} />}
     </>
   );
 };

@@ -1628,7 +1628,7 @@ func (w *WebSocketReporter) handleTcpPing(data interface{}) (TcpPingResponse, er
 
 	// 设置默认值
 	if req.Count <= 0 {
-		req.Count = 4
+		req.Count = 5
 	}
 	if req.Timeout <= 0 {
 		req.Timeout = 5000 // 默认5秒超时

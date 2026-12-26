@@ -27,7 +27,7 @@ import java.util.Objects;
 public class TcpPingDiagnosisUtil {
 
     /** 每个目标默认做几次 TCP 连接尝试（参考 ping 命令逐次列出结果），可在站点设置 diagnosis_ping_count 中调整 */
-    public static final int DEFAULT_PING_COUNT = 4;
+    public static final int DEFAULT_PING_COUNT = 5;
     public static final int MIN_PING_COUNT = 1;
     public static final int MAX_PING_COUNT = 30;
     private static final String CONFIG_PING_COUNT = "diagnosis_ping_count";

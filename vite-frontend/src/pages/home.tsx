@@ -77,7 +77,7 @@ export default function HomePage() {
     localStorage.setItem('e', '/dashboard');
   }, []);
 
-  const emptyAnnouncement = announcementStatus === 'ready' && !announcement.trim();
+  const emptyAnnouncement = announcementStatus !== 'error' && !announcement.trim();
 
   return (
     <div className="dashboard-home px-4 lg:px-6 py-5 lg:py-6">
@@ -90,9 +90,7 @@ export default function HomePage() {
             <h2 className="text-base font-semibold text-foreground">站点公告</h2>
           </CardHeader>
           <CardBody className={`min-h-24 px-6 py-4 ${emptyAnnouncement ? "[.h5-main_&]:min-h-7 [.h5-main_&]:p-0" : ""}`}>
-            {announcementStatus === 'loading' ? (
-              <EmptyState loading className="py-3" />
-            ) : announcementStatus === 'error' ? (
+            {announcementStatus === 'loading' ? null : announcementStatus === 'error' ? (
               <p role="alert">站点公告加载失败。<button className="text-primary" onClick={loadAnnouncement}>重试</button></p>
             ) : !emptyAnnouncement ? (
               <AnnouncementContent value={announcement} className="text-base leading-7 text-foreground" />

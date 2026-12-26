@@ -521,7 +521,7 @@ export default function NodeProbePage() {
 
     const connect = () => {
       const baseUrl = axios.defaults.baseURL || (import.meta.env.VITE_API_BASE ? `${import.meta.env.VITE_API_BASE}/api/v1/` : '/api/v1/');
-      const url = baseUrl.replace(/^http/, 'ws').replace(/\/api\/v1\/$/, '') + `/system-info?type=0&probeBatch=1&secret=${localStorage.getItem('token')}`;
+      const url = baseUrl.replace(/^http/, 'ws').replace(/\/api\/v1\/$/, '') + `/systeminfo?type=0&probeBatch=1&secret=${localStorage.getItem('token')}`;
       const socket = new WebSocket(url);
       socketRef.current = socket;
 

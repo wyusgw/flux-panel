@@ -61,7 +61,7 @@ func TestConnectionConfigCompatibility(t *testing.T) {
 		want   string
 	}{
 		{"relative", 200, "/socket", "/socket"},
-		{"old panel", 405, "", "/system-info"},
+		{"old panel", 405, "", "/systeminfo"},
 		{"unknown node", 401, "", ""},
 		{"malformed config", 200, "", ""},
 		{"foreign host on plain HTTP", 200, "ws://other.test/socket", ""},
@@ -73,7 +73,7 @@ func TestConnectionConfigCompatibility(t *testing.T) {
 				json.NewEncoder(w).Encode(map[string]string{"websocketUrl": tc.target})
 			}))
 			defer srv.Close()
-			legacy, err := url.Parse("ws" + strings.TrimPrefix(srv.URL, "http") + "/system-info?secret=test")
+			legacy, err := url.Parse("ws" + strings.TrimPrefix(srv.URL, "http") + "/systeminfo?secret=test")
 			if err != nil {
 				t.Fatal(err)
 			}

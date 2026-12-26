@@ -151,7 +151,7 @@ public class FlowController extends BaseController {
         }
     }
 
-    @Value("${NODE_WEBSOCKET_URL:/system-info}")
+    @Value("${NODE_WEBSOCKET_URL:/systeminfo}")
     private String nodeWebSocketUrl;
 
     @GetMapping("/config")

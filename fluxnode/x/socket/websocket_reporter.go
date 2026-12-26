@@ -1587,7 +1587,7 @@ func newPanelReporter(addr, secret, version string) *WebSocketReporter {
 		wsOrigin = "ws" + strings.TrimPrefix(addr, "http")
 	}
 	query := url.Values{"type": {"1"}, "secret": {secret}, "version": {version}}
-	reporter := NewWebSocketReporter(wsOrigin+"/system-info?"+query.Encode(), secret)
+	reporter := NewWebSocketReporter(wsOrigin+"/systeminfo?"+query.Encode(), secret)
 	reporter.discoverEndpoint = true
 	return reporter
 }

@@ -593,7 +593,7 @@ export default function AccountCenterPage() {
       const res = await unbindTelegram(session);
       if (getToken() !== session) return;
       if (res.code === 0) {
-        toast.success('已取消关联');
+        showInfoDialog({ title: '取消绑定 Telegram', message: '已解除 Telegram 帐号关联' });
         loadData();
       } else {
         toast.error(res.msg || '取消关联失败');

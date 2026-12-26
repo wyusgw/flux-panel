@@ -301,7 +301,7 @@ export default function RedeemCodePage() {
                 }}
                 classNames={{
                   ...HEADER_TABLE_CLASS_NAMES,
-                  table: "w-full min-w-[700px] management-table-selectable",
+                  table: "w-full min-w-[700px] management-table-selectable redeemcode-table",
                   td: "management-table-cell !h-[55px]",
                 }}
               >

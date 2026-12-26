@@ -380,20 +380,24 @@ export default function PackagePlanPage() {
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加套餐</Button>
           </div>
           <RowReorder items={plans} onMove={handleRowDrop}>
-            <Table removeWrapper aria-label="套餐列表" selectionMode="multiple" selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>
+            <Table removeWrapper aria-label="套餐列表" selectionMode="multiple" showSelectionCheckboxes={plans.length > 0} selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} classNames={{ base: "w-full", table: plans.length ? "w-full management-table-selectable" : "w-full plan-empty-table", th: "management-table-heading", td: "management-table-cell" }}>
               <TableHeader>
-                <TableColumn className="w-16">排序</TableColumn>
-                <TableColumn>名称</TableColumn>
-                <TableColumn>类型</TableColumn>
-                <TableColumn>用户组</TableColumn>
-                <TableColumn>可用流量</TableColumn>
-                <TableColumn>时长</TableColumn>
-                <TableColumn>规则数</TableColumn>
-                <TableColumn>用户限速</TableColumn>
-                <TableColumn>流量重置</TableColumn>
-                <TableColumn>价格</TableColumn>
-                <TableColumn>隐藏</TableColumn>
-                <TableColumn align="end">操作</TableColumn>
+                {[
+                  <TableColumn key="sort" className={plans.length ? "w-16" : ""}>排序</TableColumn>,
+                  <TableColumn key="name">名称</TableColumn>,
+                  <TableColumn key="type">类型</TableColumn>,
+                  <TableColumn key="group">分配用户组</TableColumn>,
+                  <TableColumn key="flow">可用流量</TableColumn>,
+                  ...(plans.length ? [<TableColumn key="duration">时长</TableColumn>] : []),
+                  <TableColumn key="rules">规则数</TableColumn>,
+                  ...(plans.length ? [
+                    <TableColumn key="speed">用户限速</TableColumn>,
+                    <TableColumn key="reset">流量重置</TableColumn>,
+                  ] : []),
+                  <TableColumn key="price">价格</TableColumn>,
+                  <TableColumn key="hidden">隐藏</TableColumn>,
+                  <TableColumn key="actions">操作</TableColumn>,
+                ]}
               </TableHeader>
               <TableBody emptyContent={<EmptyState loading={loading} />}>
                 {loading ? [] : plans.map(plan => (

@@ -5,7 +5,7 @@ import { TipButton } from "@/components/tip-button";
 import { Collapse } from "@/components/collapse";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch, RuleSearchFilters } from "@/components/rule-search-modal";
 import { getDeviceGroupList, getForwardList } from "@/api";
-import { ControlOutlined, DeleteOutlined, DisconnectOutlined, FireOutlined, PaperClipOutlined, RightOutlined, SafetyCertificateOutlined, SettingOutlined, ShoppingOutlined, UserAddOutlined } from "@/components/ant-icons";
+import { SyncOutlined, ControlOutlined, DeleteOutlined, DisconnectOutlined, FireOutlined, PaperClipOutlined, RightOutlined, SafetyCertificateOutlined, SettingOutlined, ShoppingOutlined, UserAddOutlined } from "@/components/ant-icons";
 import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -104,8 +104,8 @@ const USER_COLUMNS: UserColumn[] = [
   { key: 'group', label: '用户组', sortable: false, filter: 'options' },
   { key: 'num', label: '最大规则数', sortable: true },
   { key: 'wallet', label: '钱包余额', sortable: true },
-  { key: 'remark', label: '备注', sortable: false },
   { key: 'actions', label: '操作', sortable: false },
+  { key: 'remark', label: '备注', sortable: false },
 ];
 const USER_COLUMNS_STORAGE_KEY = 'user_table_visible_columns_v3';
 // 筛选里表示「没有套餐 / 没有用户组」的选项值
@@ -947,10 +947,10 @@ export default function UserPage() {
       case 'remark':
         return user.remark
           ? <span className="block max-w-48 truncate" title={user.remark}>{user.remark}</span>
-          : <span className="text-default-500">—</span>;
+          : null;
       default:
         return (
-          <div className="flex items-center gap-1.5 [&>button]:!border-1">
+          <div className="flex items-center gap-2 [&>button]:!border-1">
             <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleManageForwards(user)} isDisabled={user.roleId === 0} title="管理转发规则">
               <PaperClipOutlined />
             </TipButton>
@@ -1080,13 +1080,14 @@ export default function UserPage() {
             </Popover>
           </CardHeader>
           <CardBody className="p-6 gap-3.5">
-            <div className="flex flex-nowrap items-center gap-3.5 overflow-x-auto [&>*]:shrink-0 [&>button]:!border-1 [&>button]:!font-normal [&>button]:!text-sm">
+            <div className="flex flex-wrap items-center gap-3.5 [&>*]:shrink-0 [&>button]:!border-1 [&>button]:!font-normal [&>button]:!text-sm">
               <Button size="sm" variant="bordered" onPress={handleAdd} startContent={<UserAddOutlined />}>添加用户</Button>
               <Button size="sm" variant="bordered" onPress={openRuleSearch} startContent={<SearchIcon />}>
                 {countRuleSearch(ruleFilters) > 0 ? `搜索规则（${countRuleSearch(ruleFilters)}）` : '搜索规则'}
               </Button>
               <Button size="sm" variant="bordered" onPress={() => handleOpenCleanup('users')} startContent={<DeleteOutlined />}>清理无效用户</Button>
               <Button size="sm" variant="bordered" onPress={() => handleOpenCleanup('forwards')} startContent={<DeleteOutlined />}>清理无效规则</Button>
+              <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={loading} onPress={() => loadUsers()}>刷新</Button>
             </div>
             <div className="settings-table-scroll">
             <Table

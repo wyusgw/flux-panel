@@ -106,7 +106,7 @@ export default function InviteRecordsPage() {
                 onSelectionChange={keys => setSelected(new Set(
                   keys === "all" ? rows.map(row => String(row.id)) : Array.from(keys, String)
                 ))}
-                classNames={{ ...HEADER_TABLE_CLASS_NAMES, table: "w-full min-w-[920px] management-table-selectable" }}
+                classNames={{ ...HEADER_TABLE_CLASS_NAMES, table: "w-full min-w-[920px] management-table-selectable inviterecords-table" }}
               >
                 <TableHeader>
                   <TableColumn>{headers.user}</TableColumn>

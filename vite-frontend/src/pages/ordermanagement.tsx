@@ -202,7 +202,7 @@ export default function OrderManagementPage() {
               onSelectionChange={keys => setSelectedKeys(new Set(
                 keys === "all" ? pagedOrders.map(row => String(row.id)) : Array.from(keys, String)
               ))}
-              classNames={{ base: "w-full", table: "w-full min-w-[1100px] management-table-selectable", ...HEADER_TABLE_CLASS_NAMES }}
+              classNames={{ base: "w-full", table: "w-full min-w-[1100px] management-table-selectable ordermanagement-table", ...HEADER_TABLE_CLASS_NAMES }}
             >
               <TableHeader>
                 <TableColumn className={HEADER_COLUMN_CLASS}>{headers.orderNo}</TableColumn>

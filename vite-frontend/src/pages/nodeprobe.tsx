@@ -106,8 +106,8 @@ const formatBytes = (value = 0) => {
   }
   return `${scaled.toFixed(2)} ${units[unit]}`;
 };
-const formatSpeed = (value?: number) => value === undefined ? '—' : `${formatBytes(value)}/s`;
-const formatTraffic = (value?: number) => value === undefined ? '—' : formatBytes(value);
+const formatSpeed = (value?: number) => value === undefined ? '' : `${formatBytes(value)}/s`;
+const formatTraffic = (value?: number) => value === undefined ? '' : formatBytes(value);
 const formatUptime = (value = 0) => {
   if (value >= 86400) return `${Math.floor(value / 86400)} 天`;
   const pad = (n: number) => String(n).padStart(2, '0');

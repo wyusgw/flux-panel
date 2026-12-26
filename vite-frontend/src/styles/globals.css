@@ -664,7 +664,7 @@ tr:has(.row-reorder-handle[data-drop-edge="bottom"]) > td { box-shadow: inset 0 
   --rail-motion: 0.32s cubic-bezier(0.22, 0.8, 0.24, 1);
   position: fixed;
   right: 24px;
-  bottom: min(48px, 5vh);
+  bottom: min(44px, 5vh);
   z-index: 30;
   display: flex;
   flex-direction: column;
@@ -696,6 +696,28 @@ tr:has(.row-reorder-handle[data-drop-edge="bottom"]) > td { box-shadow: inset 0 
 }
 .forward-rail-collapsed .rail-drag-handle { height: 38px; margin-bottom: 0; border-radius: 50%; color: #71717a; }
 .dark .forward-rail-collapsed .rail-drag-handle { color: #a1a1aa; }
+/* 桌面展开时把手贴在侧边，保留九个操作的完整点击区域。 */
+@media (hover: hover) and (pointer: fine) {
+  .forward-rail:not(.forward-rail-collapsed) {
+    overflow: visible;
+    border: 0;
+  }
+  .forward-rail:not(.forward-rail-collapsed) .rail-drag-handle {
+    position: absolute;
+    right: 100%;
+    top: 0;
+    width: 24px;
+    height: 40px;
+    background: inherit;
+    opacity: 0;
+  }
+  .forward-rail:not(.forward-rail-collapsed) .rail-handle-right { right: auto; left: 100%; }
+  .forward-rail:not(:hover, :focus-within, .forward-rail-collapsed) .rail-drag-handle { pointer-events: none; }
+  .forward-rail:is(:hover, :focus-within) .rail-drag-handle { opacity: 1; }
+  .forward-rail .rail-actions { border-radius: 8px; }
+  .forward-rail .rail-btn { padding-block: 5px 6px; }
+  .forward-rail .rail-btn:first-child { border-top: 0; }
+}
 .rail-drag-handle:focus-visible { outline-offset: -2px; }
 .rail-drag-handle:active { cursor: grabbing; background: #f4f4f5; }
 .dark .rail-drag-handle:active { background: #27272a; }
@@ -710,6 +732,8 @@ tr:has(.row-reorder-handle[data-drop-edge="bottom"]) > td { box-shadow: inset 0 
 .rail-btn svg { width: 16px; height: 16px; }
 .rail-btn:disabled { opacity: .35; cursor: not-allowed; }
 .dark .rail-btn { color: #e1e1e1; }
+.dark .rail-btn:disabled,
+.dark .forward-toolbar button:disabled { opacity: .85; }
 .forward-table { min-width: 760px; }
 .tunnel-table { min-width: 680px; }
 @media (max-width: 767px) { .forward-page { padding-right: 12px; } }
@@ -865,7 +889,69 @@ html.theme-transparent [role="dialog"] {
   width: 14px;
   height: 14px;
 }
-/* 我的订单只在空表时按表头分配列宽。 */
+/* 空列表按表头分配宽度，实际数据行仍可按内容撑开。 */
+.forward-table th[aria-sort] > span { display: flex; justify-content: space-between; }
+@container (min-width: 1000px) {
+  .management-page :is(.ordermanagement-table, .inviterecords-table, .redeemcode-table, .forward-table, .plan-empty-table):has(.empty-state) {
+    table-layout: fixed;
+  }
+  .forward-table:has(.empty-state) th:nth-child(2) { width: 18.3%; }
+  .forward-table:has(.empty-state) th:nth-child(3),
+  .forward-table:has(.empty-state) th:nth-child(4),
+  .forward-table:has(.empty-state) th:nth-child(6) { width: 15.45%; }
+  .forward-table:has(.empty-state) th:nth-child(5) { width: 21.2%; }
+  .ordermanagement-table:has(.empty-state) th:nth-child(2) { width: 12%; }
+  .ordermanagement-table:has(.empty-state) th:nth-child(4),
+  .ordermanagement-table:has(.empty-state) th:nth-child(5) { width: 11.75%; }
+  .ordermanagement-table:has(.empty-state) th:nth-child(6) { width: 13.9%; }
+  .ordermanagement-table:has(.empty-state) th:last-child { width: 8%; }
+  .inviterecords-table:has(.empty-state) th:nth-child(3) { width: 15.5%; }
+  .inviterecords-table:has(.empty-state) th:nth-child(4) { width: 18.35%; }
+  .inviterecords-table:has(.empty-state) th:last-child { width: 10.6%; }
+  .redeemcode-table:has(.empty-state) th:nth-last-child(-n+2) { width: 23.35%; }
+  .plan-empty-table th:nth-child(4) { width: 16.35%; }
+  .plan-empty-table th:nth-child(5) { width: 14.05%; }
+  .plan-empty-table th:nth-child(6) { width: 11.9%; }
+}
+.group-shortcut {
+  position: fixed;
+  right: 24px;
+  bottom: min(48px, 5vh);
+  z-index: 30;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: white;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 12%);
+  font-size: 12px;
+  line-height: 16px;
+}
+.group-shortcut svg { width: 16px; height: 16px; }
+.dark .group-shortcut { background: #202020; color: #e1e1e1; }
+.group-shortcut:hover { color: #1677ff; }
+.push-settings .settings-panel > .border-b h1 { font-size: 14px; }
+.push-settings .settings-panel label { font-weight: 600; }
+.push-settings .settings-panel > .flex-auto > section,
+.push-settings .settings-panel > .flex-auto > section > h2 { border-color: var(--panel-line, #e4e4e7); }
+.push-settings .settings-panel > .flex-auto > section > h2 { line-height: 21px; }
+.push-settings .settings-table-scroll { border-bottom: 1px solid var(--panel-line, #e4e4e7); }
+html.dark:not(.theme-transparent) .settings-page .settings-panel button.bg-primary { background: #1668dc; }
+.dark .push-settings .settings-panel button.bg-primary[disabled] { opacity: 0.8; }
+.dark .management-page .settings-table-scroll th label:has(input[type="checkbox"]:not(:checked):not(:indeterminate)) > span[aria-hidden="true"] {
+  background: #333;
+  border-radius: 4px;
+}
+.dark .management-page .settings-table-scroll th label > span[aria-hidden="true"]::before {
+  border-width: 1px;
+  border-radius: 4px;
+}
+html.dark:not(.theme-transparent) .push-settings [data-slot="input-wrapper"][data-disabled="true"],
+html.dark:not(.theme-transparent) .push-settings [data-disabled="true"] [data-slot="input-wrapper"] {
+  background: #2a2a2a;
+}
 .management-page th .table-filter-button { margin-right: -8px; }
 @container (min-width: 850px) {
   .orders-page table:has(.orders-empty) { table-layout: fixed; }

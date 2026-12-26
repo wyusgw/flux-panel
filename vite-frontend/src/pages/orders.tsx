@@ -142,17 +142,22 @@ export default function OrdersPage() {
   }, [filteredOrders, page, pageSize]);
 
   return (
-    <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
-      <Card className="management-table-card max-w-[1600px] mx-auto">
-        <CardHeader className="px-6 py-4 border-b border-default-100">
+    <div className="management-page orders-page px-4 lg:px-6 py-5 lg:py-6">
+      <Card className="management-table-card w-full">
+        <CardHeader className="px-6 h-14 border-b border-default-100">
           <h1 className="text-base font-semibold text-foreground">我的订单</h1>
         </CardHeader>
         <CardBody className="p-6">
-          <div className="settings-table-scroll border-b border-default-100">
+          <div className="settings-table-scroll">
             <Table
               removeWrapper
               aria-label="我的订单列表"
-              classNames={{ base: "w-full", table: "w-full management-table", ...HEADER_TABLE_CLASS_NAMES }}
+              classNames={{
+                base: "w-full",
+                table: "w-full management-table",
+                ...HEADER_TABLE_CLASS_NAMES,
+                emptyWrapper: "p-0",
+              }}
             >
               <TableHeader>
                 <TableColumn className={HEADER_COLUMN_CLASS}>{headers.orderNo}</TableColumn>
@@ -164,7 +169,7 @@ export default function OrdersPage() {
                 <TableColumn className={HEADER_COLUMN_CLASS}>{headers.status}</TableColumn>
                 <TableColumn className={HEADER_COLUMN_CLASS}>操作</TableColumn>
               </TableHeader>
-              <TableBody items={loading ? [] : pagedOrders} emptyContent={<EmptyState loading={loading} />}>
+              <TableBody items={loading ? [] : pagedOrders} emptyContent={<EmptyState loading={loading} className="orders-empty" />}>
                 {(order: OrderItem) => {
                   const status = getStatusDisplay(order.orderStatus);
                   return (

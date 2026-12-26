@@ -101,7 +101,7 @@ export default function AdminLayout({
   return (
     <div className="admin-shell flex flex-col min-h-screen bg-gray-100 dark:bg-black">
       {/* 顶栏：横跨整个窗口，左侧站点名称，右侧用户菜单与主题切换；侧边栏从顶栏下方开始，直接以菜单项起头 */}
-      <header className="app-topbar h-16 flex items-center justify-between px-4 sm:px-6 relative z-10 shrink-0">
+      <header className="app-topbar h-16 flex items-center justify-between px-4 sm:px-7 relative z-10 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           {/* 移动端菜单按钮 */}
           {isMobile && (
@@ -134,7 +134,7 @@ export default function AdminLayout({
 
       <aside className={`z-50 flex flex-col shrink-0 bg-white dark:bg-[#141414] ${isMobile
         ? `fixed top-0 left-0 h-dvh w-[200px] max-w-full transition-transform duration-300 ${mobileMenuVisible ? 'translate-x-0' : '-translate-x-full'}`
-        : 'sticky top-3 w-[200px] max-h-[calc(100dvh-4.75rem)] mt-3 ml-3'}`}>
+        : 'sticky top-3.5 w-[200px] max-h-[calc(100dvh-4.75rem)] mt-3.5 ml-3.5'}`}>
         <PanelNavigation isAdmin={isAdmin} onNavigate={handleMenuClick} />
       </aside>
 

@@ -9,7 +9,7 @@ interface EmptyStateProps {
 }
 
 export const EmptyState = ({ text = "暂无数据", className, compact = false, loading = false }: EmptyStateProps) => (
-  <div role={loading ? "status" : undefined} className={`flex flex-col items-center justify-center gap-2 ${className ?? (compact ? 'py-3' : 'py-12')}`}>
+  <div role={loading ? "status" : undefined} className={`empty-state flex flex-col items-center justify-center gap-2 ${className ?? (compact ? 'py-3' : 'py-12')}`}>
     {loading ? (
       <svg aria-hidden="true" viewBox="-12 -12 24 24" className="h-6 w-6">
         <LoadingPetals />

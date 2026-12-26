@@ -24,6 +24,7 @@ import { isAdmin } from '@/utils/auth';
 import { fetchSiteConfigs, clearConfigCache, saveSiteName } from '@/config/site';
 import { HelpTooltip } from '@/components/help-tooltip';
 import { FieldLabel, UnitField } from '@/components/form-field';
+import { JsonEditor } from "@/components/json-editor";
 import { EmptyState } from "@/components/empty-state";
 import { ToastWarningIcon } from '@/components/toast-icons';
 
@@ -481,7 +482,6 @@ export default function ConfigPage() {
   const { isOpen: isPaymentJsonOpen, onOpen: onPaymentJsonOpen, onClose: onPaymentJsonClose } = useDisclosure();
   const [paymentJsonDraft, setPaymentJsonDraft] = useState('');
   const [paymentJsonError, setPaymentJsonError] = useState('');
-  const paymentJsonGutter = useRef<HTMLPreElement>(null);
 
   // 权限检查
   useEffect(() => {
@@ -595,7 +595,9 @@ export default function ConfigPage() {
       if (JSON.stringify(channels) !== current) updatePaymentChannels(channels);
       onPaymentJsonClose();
     } catch (error) {
-      setPaymentJsonError(error instanceof SyntaxError ? 'JSON 语法有误，请检查后重试' : (error as Error).message);
+      const message = error instanceof SyntaxError ? 'JSON 语法有误，请检查后重试' : (error as Error).message;
+      setPaymentJsonError(message);
+      toast.error(message);
     }
   };
 
@@ -1076,18 +1078,13 @@ export default function ConfigPage() {
           <ModalContent>
             <ModalHeader>JSON 编辑</ModalHeader>
             <ModalBody className="min-h-0 gap-2 py-0">
-              <div className="payment-json-editor">
-                <pre ref={paymentJsonGutter} className="payment-json-gutter" aria-hidden="true">{paymentJsonDraft.split('\n').map((_, index) => index + 1).join('\n')}</pre>
-                <textarea aria-label="支付设置 JSON" aria-invalid={!!paymentJsonError} aria-describedby={paymentJsonError ? 'payment-json-error' : undefined}
-                  autoComplete="off" autoCapitalize="off" spellCheck={false} wrap="off"
-                  value={paymentJsonDraft}
-                  onChange={(event) => { setPaymentJsonDraft(event.target.value); setPaymentJsonError(''); }}
-                  onScroll={(event) => {
-                    if (paymentJsonGutter.current) paymentJsonGutter.current.scrollTop = event.currentTarget.scrollTop;
-                  }}
-                />
-              </div>
-              {paymentJsonError && <p id="payment-json-error" role="alert" className="sr-only">{paymentJsonError}</p>}
+              <JsonEditor
+                ariaLabel="支付设置 JSON"
+                error={paymentJsonError}
+                className="min-h-0 flex-1 bg-default-100/25 focus-within:border-default-400"
+                value={paymentJsonDraft}
+                onChange={(value) => { setPaymentJsonDraft(value); setPaymentJsonError(''); }}
+              />
             </ModalBody>
             <ModalFooter>
               <Button className="dialog-btn" size="sm" variant="bordered" onPress={onPaymentJsonClose}>取消</Button>

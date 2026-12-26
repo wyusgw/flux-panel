@@ -845,37 +845,6 @@ section[role="dialog"] > footer { padding: 12px 24px 20px; gap: 8px; }
   max-width: none;
   height: min(676px, calc(100dvh - 2rem));
 }
-.payment-json-editor {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  border-top: 1px solid hsl(var(--heroui-default-200));
-  background: hsl(var(--heroui-default-100) / 0.25);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 13px;
-  line-height: 20px;
-}
-.payment-json-gutter {
-  flex: 0 0 44px;
-  overflow: hidden;
-  padding: 4px 8px 4px 0;
-  color: hsl(var(--heroui-default-600));
-  text-align: right;
-  user-select: none;
-}
-.payment-json-editor textarea {
-  flex: 1;
-  min-width: 0;
-  resize: none;
-  padding: 4px 12px;
-  outline: none;
-  background: transparent;
-  color: hsl(var(--heroui-foreground));
-  font: inherit;
-  tab-size: 2;
-}
-.payment-json-editor:focus-within { border-top-color: hsl(var(--heroui-default-400)); }
-
 /* 垂直滑块独立显示在缩图右侧，保留输入框的水平滚动。 */
 .json-editor-input::-webkit-scrollbar { width: 0; height: 10px; }
 .json-editor-input::-webkit-scrollbar-thumb { background: hsl(var(--heroui-default-500) / 0.45); }

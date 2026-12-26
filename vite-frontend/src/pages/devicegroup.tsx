@@ -1198,7 +1198,7 @@ export default function DeviceGroupPage() {
                       />
                       <div className="flex items-center gap-3">
                         <span className="whitespace-nowrap text-sm font-semibold text-foreground">
-                          <HelpTooltip content="监听入口节点的多个本机 IP，让 UDP 回包使用收到数据包的本机 IP。仅对设备组模式的 UDP 通配监听生效，需要节点版本 1.2.7 及以上。保存后会自动同步运行中的转发规则。">UDP 智能绑定 (源进源出)</HelpTooltip>
+                          <HelpTooltip content="通过监听每个网卡的 IP 地址实现 UDP 源进源出，优先级高于 BIND_INBOUND。双 IP 的机器且对 UDP 有需求的，建议打开。">UDP 智能绑定 (源进源出)</HelpTooltip>
                         </span>
                         <Switch size="sm" aria-label="UDP 智能绑定 (源进源出)" isSelected={form.udpSourceInOut} onValueChange={(v) => setForm(prev => ({ ...prev, udpSourceInOut: v }))} />
                       </div>

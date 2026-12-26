@@ -15,6 +15,42 @@ import { showApiFailure } from '@/components/error-dialog';
 import { HelpTooltip } from '@/components/help-tooltip';
 import { EmptyState } from "@/components/empty-state";
 
+const SWITCH_CLASSES = {
+  base: 'shrink-0 align-middle',
+  wrapper: 'settings-switch-track m-0',
+  thumb: 'settings-switch-thumb',
+};
+
+const ACTION_BUTTON = 'h-8 rounded-md px-4 text-sm';
+
+function OfflineDuration({ id, label, enabled, seconds, min, onToggle, onSecondsChange }: {
+  id?: string;
+  label: string;
+  enabled: boolean;
+  seconds: string;
+  min?: number;
+  onToggle: (enabled: boolean) => void;
+  onSecondsChange: (seconds: string) => void;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <Switch id={id} aria-label={label} classNames={SWITCH_CLASSES} size="sm" isSelected={enabled} onValueChange={onToggle} />
+      <Input
+        aria-label={`${label}秒数`} autoComplete="off" type="number" min={min}
+        isDisabled={!enabled} value={seconds} onValueChange={onSecondsChange}
+        variant="bordered" size="sm"
+        classNames={{
+          base: 'min-w-0 max-w-[220px] data-[disabled=true]:opacity-100',
+          inputWrapper: `overflow-hidden py-0 pr-0 ${enabled ? '' : '!bg-default-100 dark:!bg-[#2a2a2a]'}`,
+          input: 'text-sm disabled:!text-default-400',
+          innerWrapper: 'gap-0',
+        }}
+        endContent={<span className="flex h-full w-9 shrink-0 items-center justify-center border-l border-default-300 bg-default-100 text-sm text-default-500 dark:bg-[#2a2a2a]">秒</span>}
+      />
+    </div>
+  );
+}
+
 interface TemplateMeta {
   key: string;
   title: string;
@@ -291,14 +327,14 @@ export default function PushNotificationPage() {
               <HelpTooltip content="用于向用户 / 管理员发送充值到账、设备上下线等推送通知，采用长轮询方式接收 Telegram 消息，无需公网 HTTPS 入口">Telegram Bot 推送通道</HelpTooltip>
             </h1>
           </div>
-          <Button size="sm" color={telegramChanged ? 'primary' : 'default'} isDisabled={!telegramChanged && !(telegramEnabled && telegramToken)} onPress={saveTelegramChannel} isLoading={telegramSaving}>
+          <Button size="sm" className={ACTION_BUTTON} color={telegramChanged ? 'primary' : 'default'} isDisabled={!telegramChanged && !(telegramEnabled && telegramToken)} onPress={saveTelegramChannel} isLoading={telegramSaving}>
             {telegramChanged ? '保存通道配置' : '重新同步通道配置'}
           </Button>
         </CardHeader>
         <CardBody className="p-4 lg:p-5 space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-center">
             <label htmlFor="telegramEnabled" className="text-sm font-medium text-foreground">启用 Telegram Bot</label>
-            <div className="w-full max-w-2xl lg:justify-self-end"><Switch id="telegramEnabled" isSelected={telegramEnabled} onValueChange={setTelegramEnabled} /></div>
+            <div className="w-full max-w-2xl lg:justify-self-end"><Switch classNames={SWITCH_CLASSES} id="telegramEnabled" size="sm" isSelected={telegramEnabled} onValueChange={setTelegramEnabled} /></div>
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-start">
             <label htmlFor="telegramToken" className="text-sm font-medium text-foreground pt-2">Bot Token</label>
@@ -316,6 +352,7 @@ export default function PushNotificationPage() {
                 <HelpTooltip content="可选。不填则使用长轮询（Poller）模式拉取消息；填写后 Telegram 会改为主动推送到此地址，保存时自动向 Telegram 注册/取消注册">Webhook URL</HelpTooltip>
               </label>
               <Input id="telegramWebhookUrl"
+                classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
                 size="sm"
                 autoComplete="off"
                 placeholder="留空则使用 Poller 模式"
@@ -326,7 +363,7 @@ export default function PushNotificationPage() {
                 endContent={
                   <button
                     type="button"
-                    className="text-xs font-medium text-default-600 hover:text-foreground flex-shrink-0 disabled:text-default-300 disabled:cursor-not-allowed"
+                    className="h-8 w-[100px] shrink-0 border-l border-default-300 text-sm font-medium text-default-600 hover:text-foreground disabled:text-default-300 disabled:cursor-not-allowed"
                     disabled={!telegramToken}
                     onClick={() => setTelegramWebhookUrl(`${window.location.origin}/api/v1/telegram/webhook/${telegramToken}`)}
                   >
@@ -342,7 +379,7 @@ export default function PushNotificationPage() {
                   <p className="mt-1 text-xs text-default-500 max-w-md">向当前管理员账号已绑定的 Telegram 发送一条测试消息（需先在个人中心绑定 Telegram）</p>
                 </div>
                 <div className="w-full max-w-2xl lg:justify-self-end">
-                  <Button size="sm" variant="bordered" isLoading={telegramTesting} onPress={handleTestTelegram}>发送测试消息</Button>
+                  <Button size="sm" className={ACTION_BUTTON} variant="bordered" isLoading={telegramTesting} onPress={handleTestTelegram}>发送测试消息</Button>
                 </div>
               </div>
             </Collapse>
@@ -357,7 +394,7 @@ export default function PushNotificationPage() {
             <HelpTooltip content="控制设备断线后多久才判定离线、离线后最后一次状态信息保留多久">设备离线通知</HelpTooltip>
           </h1>
         </CardHeader>
-        <CardBody className="p-4 lg:p-5 space-y-5">
+        <CardBody className="p-4 lg:p-6 space-y-3.5">
           <div className="flex gap-3 p-3 rounded-medium bg-primary-50 dark:bg-primary-500/10 text-primary-700 dark:text-primary-300 text-xs leading-6">
             <InfoIcon />
             <div>
@@ -369,29 +406,25 @@ export default function PushNotificationPage() {
             </div>
           </div>
 
-          <div>
-            <h2 className="text-sm font-semibold text-foreground mb-3">全局默认设置</h2>
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-center">
-                <label htmlFor="graceEnabled" className="text-sm text-foreground inline-flex items-center gap-1 leading-none"><HelpTooltip content="设备最后一次心跳超过该时间后才标记为离线">设备离线宽限期</HelpTooltip></label>
-                <div className="w-full max-w-2xl lg:justify-self-end flex items-center gap-2">
-                  <Switch id="graceEnabled" size="sm" isSelected={graceEnabled} onValueChange={setGraceEnabled} />
-                  <Input aria-label="离线宽限期秒数" autoComplete="off" type="number" min={3} isDisabled={!graceEnabled} value={graceSeconds} onChange={(e) => setGraceSeconds(e.target.value)} variant="bordered" size="sm" endContent={<span className="text-xs text-default-400">秒</span>} className="max-w-[160px]" />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,0.75fr)_minmax(360px,1.25fr)] gap-3 lg:gap-8 items-center">
-                <label htmlFor="retainEnabled" className="text-sm text-foreground inline-flex items-center gap-1 leading-none"><HelpTooltip content="设备离线后，最后一次状态信息继续保留展示的时长">设备离线保留期</HelpTooltip></label>
-                <div className="w-full max-w-2xl lg:justify-self-end flex items-center gap-2">
-                  <Switch id="retainEnabled" size="sm" isSelected={retainEnabled} onValueChange={setRetainEnabled} />
-                  <Input aria-label="离线保留期秒数" autoComplete="off" type="number" isDisabled={!retainEnabled} value={retainSeconds} onChange={(e) => setRetainSeconds(e.target.value)} variant="bordered" size="sm" endContent={<span className="text-xs text-default-400">秒</span>} className="max-w-[160px]" />
-                </div>
-              </div>
+          <section className="rounded-lg border border-default-200">
+            <h2 className="border-b border-default-200 px-3 py-2 text-sm font-semibold text-foreground">全局默认设置</h2>
+            <div className="grid grid-cols-1 items-center gap-x-14 gap-y-3 p-3 md:grid-cols-2">
+              <label htmlFor="graceEnabled" className="text-sm font-semibold text-foreground">
+                <HelpTooltip content="设备最后一次心跳超过该时间后才标记为离线">设备离线宽限期</HelpTooltip>
+              </label>
+              <OfflineDuration id="graceEnabled" label="设备离线宽限期" enabled={graceEnabled} seconds={graceSeconds}
+                min={3} onToggle={setGraceEnabled} onSecondsChange={setGraceSeconds} />
+              <label htmlFor="retainEnabled" className="text-sm font-semibold text-foreground">
+                <HelpTooltip content="设备离线后，最后一次状态信息继续保留展示的时长">设备离线保留期</HelpTooltip>
+              </label>
+              <OfflineDuration id="retainEnabled" label="设备离线保留期" enabled={retainEnabled} seconds={retainSeconds}
+                onToggle={setRetainEnabled} onSecondsChange={setRetainSeconds} />
             </div>
-          </div>
+          </section>
 
-          <div>
-            <h2 className="text-sm font-semibold text-foreground mb-3">设备组覆盖设置</h2>
-            <div className="settings-table-scroll">
+          <section className="min-w-0 rounded-lg border border-default-200">
+            <h2 className="border-b border-default-200 px-3 py-2 text-sm font-semibold text-foreground">设备组覆盖设置</h2>
+            <div className="settings-table-scroll p-3">
               <Table removeWrapper aria-label="设备组离线通知覆盖设置" classNames={{ ...HEADER_TABLE_CLASS_NAMES, table: "min-w-[640px]" }}>
                 <TableHeader>
                   <TableColumn className={HEADER_COLUMN_CLASS}>设备组</TableColumn>
@@ -405,16 +438,16 @@ export default function PushNotificationPage() {
                       <TableRow key={group.id}>
                         <TableCell className="font-medium">{group.name} (#{group.id})</TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-2">
-                            <Switch size="sm" isSelected={o.graceEnabled} onValueChange={(v) => updateGroupOverride(group.id, { graceEnabled: v })} />
-                            <Input aria-label="离线宽限期秒数" autoComplete="off" type="number" min={3} isDisabled={!o.graceEnabled} value={o.graceSeconds} onChange={(e) => updateGroupOverride(group.id, { graceSeconds: e.target.value })} variant="bordered" size="sm" endContent={<span className="text-xs text-default-400">秒</span>} className="max-w-[140px]" />
-                          </div>
+                          <OfflineDuration label={`${group.name} 自定义设备离线宽限期`} min={3}
+                            enabled={o.graceEnabled} seconds={o.graceSeconds}
+                            onToggle={v => updateGroupOverride(group.id, { graceEnabled: v })}
+                            onSecondsChange={v => updateGroupOverride(group.id, { graceSeconds: v })} />
                         </TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-2">
-                            <Switch size="sm" isSelected={o.retainEnabled} onValueChange={(v) => updateGroupOverride(group.id, { retainEnabled: v })} />
-                            <Input autoComplete="off" type="number" isDisabled={!o.retainEnabled} value={o.retainSeconds} onChange={(e) => updateGroupOverride(group.id, { retainSeconds: e.target.value })} variant="bordered" size="sm" endContent={<span className="text-xs text-default-400">秒</span>} className="max-w-[140px]" />
-                          </div>
+                          <OfflineDuration label={`${group.name} 自定义设备离线保留期`}
+                            enabled={o.retainEnabled} seconds={o.retainSeconds}
+                            onToggle={v => updateGroupOverride(group.id, { retainEnabled: v })}
+                            onSecondsChange={v => updateGroupOverride(group.id, { retainSeconds: v })} />
                         </TableCell>
                       </TableRow>
                     );
@@ -422,10 +455,10 @@ export default function PushNotificationPage() {
                 </TableBody>
               </Table>
             </div>
-          </div>
+          </section>
 
           <div className="flex justify-end pt-2">
-            <Button color={offlineChanged ? 'primary' : 'default'} isDisabled={!offlineChanged} onPress={saveOfflineConfig} isLoading={offlineSaving}>保存离线通知配置</Button>
+            <Button size="sm" className={ACTION_BUTTON} color={offlineChanged ? 'primary' : 'default'} isDisabled={!offlineChanged} onPress={saveOfflineConfig} isLoading={offlineSaving}>保存离线通知配置</Button>
           </div>
         </CardBody>
       </Card>
@@ -438,9 +471,9 @@ export default function PushNotificationPage() {
               <HelpTooltip content="自定义各类 Telegram 通知的正文内容，以及到期/流量提醒的阈值与每日推送时间；标题由系统固定生成，Telegram 关联多个账号时还会自动加上账号名">消息模板与提醒设置</HelpTooltip>
             </h1>
           </div>
-          <Button size="sm" color={templatesChanged ? 'primary' : 'default'} isDisabled={!templatesChanged} onPress={saveTemplates} isLoading={templatesSaving}>保存模板与设置</Button>
+          <Button size="sm" className={ACTION_BUTTON} color={templatesChanged ? 'primary' : 'default'} isDisabled={!templatesChanged} onPress={saveTemplates} isLoading={templatesSaving}>保存模板与设置</Button>
         </CardHeader>
-        <CardBody className="p-4 lg:p-5 space-y-5">
+        <CardBody className="p-4 lg:p-6 space-y-3.5">
           <div className="grid grid-cols-3 gap-3">
             <div>
               <label htmlFor="expiryReminderDays" className="text-xs font-medium text-foreground mb-1 block">到期提醒阈值（天）</label>

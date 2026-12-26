@@ -883,6 +883,10 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             return R.err(currentUser.getErrorMessage());
         }
 
+        if (!notificationUtil.isTelegramEnabled()) {
+            return R.err(409, "本站未启用 Telegram Bot");
+        }
+
         String code = generateTelegramBindCode();
         long now = System.currentTimeMillis();
 

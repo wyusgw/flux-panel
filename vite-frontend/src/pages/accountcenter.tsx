@@ -19,7 +19,6 @@ import { EmptyState } from '@/components/empty-state';
 import { showInfoDialog } from '@/components/error-dialog';
 import { HelpTooltip } from '@/components/help-tooltip';
 import { formatWalletOrderReceipt, type WalletOrderReceipt } from '@/api/wallet-requests';
-import { getCachedConfigs } from '@/config/site';
 import { UNLIMITED_QUOTA } from '@/utils/package-type';
 import { copyText } from '@/utils/clipboard';
 import { safeLogout } from '@/utils/logout';
@@ -552,18 +551,14 @@ export default function AccountCenterPage() {
   const handleOpenBind = async () => {
     setBindLoading(true);
     try {
-      const configs = await getCachedConfigs();
-      if (getToken() !== session) return;
-      if (configs.telegram_enabled !== 'true') {
-        showInfoDialog({ title: '绑定 Telegram', message: '本站未启用 Telegram Bot' });
-        return;
-      }
       const res = await getTelegramBindCode(session);
       if (getToken() !== session) return;
       if (res.code === 0) {
         setBindCode(res.data.code);
         setBotUsername(res.data.botUsername || '');
         openBind();
+      } else if (res.code === 409) {
+        showInfoDialog({ title: '绑定 Telegram', message: res.msg });
       } else {
         toast.error(res.msg || '获取绑定码失败');
       }

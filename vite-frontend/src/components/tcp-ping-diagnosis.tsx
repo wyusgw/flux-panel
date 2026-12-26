@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 export interface PingAttempt {
   seq: number;
   success: boolean;
@@ -74,28 +76,40 @@ function TargetResult({ result, index }: { result: DiagnosisResultItem; index: n
   );
 }
 
-function DiagnosisTable({ nodes }: { nodes: NodeResults }) {
+export function DiagnosisGroup({ name, groupId, rows, emptyText }: {
+  name: string;
+  groupId?: number | null;
+  rows: { key: string; name: string; details: ReactNode }[];
+  emptyText?: string;
+}) {
   return (
-    <div className="m-2 overflow-hidden rounded-md border border-default-200">
-      <table className="w-full table-fixed text-left text-sm leading-relaxed [overflow-wrap:anywhere]">
-        <thead className="bg-default-50">
-          <tr>
-            <th scope="col" className="w-1/4 border-r border-default-200 p-2 font-semibold sm:w-[13%]">名称</th>
-            <th scope="col" className="p-2 font-semibold">诊断结果详情</th>
-          </tr>
-        </thead>
-        <tbody>
-          {Array.from(nodes, ([key, targets]) => (
-            <tr key={key} className="border-t border-default-200">
-              <th scope="row" className="border-r border-default-200 p-2 font-normal">{targets[0].nodeName || '—'}</th>
-              <td className="p-2 font-mono">
-                <div>目标地址数：{targets.filter(target => target.success).length}/{targets.length}</div>
-                {targets.map((result, index) => <TargetResult key={index} result={result} index={index} />)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="overflow-hidden rounded-lg border border-default-200">
+      {(name || groupId != null) && (
+        <div className="flex items-center justify-between gap-3 border-b border-default-200 px-3 py-2">
+          <span className="text-sm font-semibold [overflow-wrap:anywhere]">{name || '—'}</span>
+          {groupId != null && <span className="shrink-0 rounded border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-xs text-primary">GID: {groupId}</span>}
+        </div>
+      )}
+      {rows.length ? (
+        <div className="m-2 overflow-hidden rounded-md border border-default-200">
+          <table className="w-full table-fixed text-left text-sm leading-relaxed [overflow-wrap:anywhere]">
+            <thead className="bg-default-50">
+              <tr>
+                <th scope="col" className="w-1/4 border-r border-default-200 p-2 font-semibold sm:w-[13%]">名称</th>
+                <th scope="col" className="p-2 font-semibold">诊断结果详情</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(row => (
+                <tr key={row.key} className="border-t border-default-200">
+                  <th scope="row" className="border-r border-default-200 p-2 font-normal">{row.name || '—'}</th>
+                  <td className="p-2 font-mono">{row.details}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <div className="px-3 py-2 text-sm text-default-500">{emptyText}</div>}
     </div>
   );
 }
@@ -119,17 +133,17 @@ export function DiagnosisLeg({
         {Array.from(groups, ([key, { groupId, name: fallback, nodes }]) => {
           const name = groupId == null ? fallback : resolveGroupName?.(groupId)
             || (groupId === placeholder?.groupId && placeholder.name) || fallback;
-          return (
-            <div key={key} className="overflow-hidden rounded-lg border border-default-200">
-              {(name || groupId != null) && (
-                <div className="flex items-center justify-between gap-3 border-b border-default-200 px-3 py-2">
-                  <span className="text-sm font-semibold [overflow-wrap:anywhere]">{name || '—'}</span>
-                  {groupId != null && <span className="shrink-0 rounded border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-xs text-primary">GID: {groupId}</span>}
-                </div>
-              )}
-              {nodes.size ? <DiagnosisTable nodes={nodes} /> : <div className="px-3 py-2 text-sm text-default-500">{emptyText}</div>}
-            </div>
-          );
+          const rows = Array.from(nodes, ([nodeKey, targets]) => ({
+            key: nodeKey,
+            name: targets[0].nodeName,
+            details: (
+              <>
+                <div>目标地址数：{targets.filter(target => target.success).length}/{targets.length}</div>
+                {targets.map((result, index) => <TargetResult key={index} result={result} index={index} />)}
+              </>
+            ),
+          }));
+          return <DiagnosisGroup key={key} name={name} groupId={groupId} rows={rows} emptyText={emptyText} />;
         })}
       </div>
     </section>

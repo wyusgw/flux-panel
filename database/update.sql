@@ -2279,3 +2279,19 @@ SET @sql = (SELECT IF(NOT EXISTS (
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
+
+SET @sql = IF(EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
+    AND table_name = 'node' AND column_name = 'server_ip' AND data_type <> 'longtext'
+), 'ALTER TABLE `node` MODIFY COLUMN `server_ip` LONGTEXT NOT NULL', 'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = IF(EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
+    AND table_name = 'tunnel' AND column_name = 'out_ip' AND data_type <> 'longtext'
+), 'ALTER TABLE `tunnel` MODIFY COLUMN `out_ip` LONGTEXT NOT NULL', 'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;

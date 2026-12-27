@@ -1358,3 +1358,9 @@ html.theme-reveal::view-transition-new(root) {
   .queue-status-mark { width: 64px; right: -13px; bottom: -13px; }
   .queue-table { min-width: 520px; }
 }
+
+@media (hover: hover) and (pointer: fine) {
+  textarea.resize-y:not(:hover[data-near-corner], :active[data-near-corner]) {
+    resize: none;
+  }
+}

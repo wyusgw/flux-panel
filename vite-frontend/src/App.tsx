@@ -324,7 +324,24 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
   );
 }
 
+// 弹窗可能渲染在应用根节点之外，统一处理可纵向拉伸的文本框。
+function updateResizeHandle(event: PointerEvent) {
+  const field = event.target;
+  if (event.buttons || !(field instanceof HTMLTextAreaElement) || !field.classList.contains("resize-y")) return;
+  const { right, bottom } = field.getBoundingClientRect();
+  field.toggleAttribute("data-near-corner", right - event.clientX <= 28 && bottom - event.clientY <= 28);
+}
+
 export default function App() {
+  useEffect(() => {
+    document.addEventListener("pointerover", updateResizeHandle, true);
+    document.addEventListener("pointermove", updateResizeHandle, true);
+    return () => {
+      document.removeEventListener("pointerover", updateResizeHandle, true);
+      document.removeEventListener("pointermove", updateResizeHandle, true);
+    };
+  }, []);
+
   const { location, permissions } = useServerMenuPermissions();
   return (
     <MenuPermissionContext.Provider key={getToken()} value={permissions}>

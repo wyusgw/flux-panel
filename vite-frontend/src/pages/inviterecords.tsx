@@ -1,9 +1,10 @@
+import { CheckboxTable } from "@/components/checkbox-table";
 import { ManualEntryButton } from "@/components/manual-entry-button";
 import { useEffect, useState } from "react";
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Chip } from "@heroui/chip";
-import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from "@heroui/table";
+import { TableHeader, TableColumn, TableBody, TableRow, TableCell } from "@heroui/table";
 import toast from "react-hot-toast";
 import { archiveInviteRecords, getInviteRecords } from "@/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -101,7 +102,7 @@ export default function InviteRecordsPage() {
           </div>
           <div>
             <div className="settings-table-scroll border-b border-default-100">
-              <Table removeWrapper aria-label="邀请记录" selectionMode="multiple"
+              <CheckboxTable removeWrapper aria-label="邀请记录" selectionMode="multiple"
                 selectedKeys={selected}
                 onSelectionChange={keys => setSelected(new Set(
                   keys === "all" ? rows.map(row => String(row.id)) : Array.from(keys, String)
@@ -140,7 +141,7 @@ export default function InviteRecordsPage() {
                     );
                   }}
                 </TableBody>
-              </Table>
+              </CheckboxTable>
             </div>
             <TablePagination total={filtered.length} page={currentPage} pageSize={pageSize}
               onPageChange={changePage} onPageSizeChange={size => { setPageSize(size); changePage(1); }} />

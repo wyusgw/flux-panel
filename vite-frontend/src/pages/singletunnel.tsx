@@ -1,3 +1,4 @@
+import { CheckboxTable } from "@/components/checkbox-table";
 import { ServerAddresses, serverAddresses, AddressTextarea } from "@/components/server-addresses";
 import { DirectForwardSelect } from "@/components/direct-forward-select";
 import { Collapse } from "@/components/collapse";
@@ -16,7 +17,7 @@ import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Select, SelectItem } from "@/components/select";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
-import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
+import { TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
 import { DropdownMenu, DropdownItem, DropdownSection } from "@heroui/dropdown";
 import { HoverDropdown } from "@/components/hover-dropdown";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
@@ -518,7 +519,7 @@ export default function SingleTunnelPage() {
             )}
           </div>
           <RowReorder items={visibleDevices} onMove={moveDevice}>
-            <Table
+            <CheckboxTable
               removeWrapper
               aria-label="单端隧道设备"
               selectionMode="multiple"
@@ -574,7 +575,7 @@ export default function SingleTunnelPage() {
                   </TableRow>
                 )}
               </TableBody>
-            </Table>
+            </CheckboxTable>
           </RowReorder>
         </CardBody>
       </Card>

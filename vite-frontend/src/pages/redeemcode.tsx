@@ -1,3 +1,4 @@
+import { CheckboxTable } from "@/components/checkbox-table";
 import { fitsMoneyColumn } from "@/utils/money";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Collapse } from "@/components/collapse";
@@ -8,7 +9,6 @@ import { Input } from "@heroui/input";
 import { Textarea } from "@heroui/input";
 import { Select, SelectItem } from "@/components/select";
 import {
-  Table,
   TableHeader,
   TableColumn,
   TableBody,
@@ -286,7 +286,7 @@ export default function RedeemCodePage() {
           </div>
           <div>
             <div className="settings-table-scroll border-b border-default-100">
-              <Table
+              <CheckboxTable
                 removeWrapper
                 aria-label="兑换码列表"
                 selectionMode="multiple"
@@ -335,7 +335,7 @@ export default function RedeemCodePage() {
                     </TableRow>
                   )}
                 </TableBody>
-              </Table>
+              </CheckboxTable>
             </div>
             <TablePagination
               total={codes.length}

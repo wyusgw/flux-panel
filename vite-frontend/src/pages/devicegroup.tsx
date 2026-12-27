@@ -1,3 +1,4 @@
+import { CheckboxTable } from "@/components/checkbox-table";
 import { ServerAddresses, serverAddresses, AddressTextarea } from "@/components/server-addresses";
 import { DirectForwardSelect } from "@/components/direct-forward-select";
 import { GroupManageDrawer } from "@/components/group-manage-drawer";
@@ -20,7 +21,7 @@ import { Textarea } from "@heroui/input";
 import { Select, SelectItem } from "@/components/select";
 import { showApiFailure } from "@/components/error-dialog";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
-import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
+import { TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
 import { DropdownMenu, DropdownItem, DropdownSection } from "@heroui/dropdown";
 import { HoverDropdown } from "@/components/hover-dropdown";
 import { Switch } from "@heroui/switch";
@@ -974,7 +975,7 @@ export default function DeviceGroupPage() {
             ))}
           </div>
           <div><RowReorder items={visibleGroups} onMove={handleGroupRowDrop}>
-            <Table removeWrapper aria-label="设备列表" selectionMode="multiple" selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} disabledKeys={visibleOrphans.map(node => `node-${node.id}`)} classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>
+            <CheckboxTable removeWrapper aria-label="设备列表" selectionMode="multiple" selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} disabledKeys={visibleOrphans.map(node => `node-${node.id}`)} classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>
           <TableHeader><TableColumn className="w-16">排序</TableColumn><TableColumn>设备 ID</TableColumn><TableColumn>名称</TableColumn><TableColumn>角色</TableColumn><TableColumn>服务器</TableColumn><TableColumn>连接地址</TableColumn><TableColumn>所属分组</TableColumn><TableColumn>可见用户组</TableColumn><TableColumn>倍率</TableColumn><TableColumn>备注</TableColumn><TableColumn>操作</TableColumn></TableHeader>
           <TableBody emptyContent={<EmptyState loading={loading} />}>{loading ? [] : [
             ...visibleGroups.map(group => { const isChainGroup = group.direction === 'chain'; return <TableRow key={`group-${group.id}`}><TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell><TableCell>#{group.id}</TableCell><TableCell className="font-medium">{group.name}</TableCell><TableCell>{{ inbound: '入口', outbound: '出口', monitor: '仅监控', both: '入口＋出口', chain: '链式出口' }[group.direction || 'inbound']}</TableCell><TableCell>{isChainGroup ? <span className="text-default-500">{(group.chainHops || []).length} 跳链路</span> : group.nodeName}</TableCell>
@@ -984,7 +985,7 @@ export default function DeviceGroupPage() {
               <TableCell>{renderConnectionAddresses(node)}</TableCell>
               <TableCell>未分组</TableCell><TableCell>—</TableCell><TableCell>—</TableCell><TableCell>此设备尚未建立设备组</TableCell><TableCell><div className="flex items-center gap-2">{renderDockMenu(node.id, `${node.name} (#${node.id})`)}<TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(node.id)} title="重置 Token"><KeyIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(node.id)} title="设备设置" aria-label="设备设置"><DeviceSettingIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDeleteNode(node)} title="删除"><DeleteIcon /></TipButton><Button size="sm" color="default" onPress={() => handleConfigureOrphan(node)}>补全配置</Button></div></TableCell></TableRow>)
           ]}</TableBody>
-        </Table>
+        </CheckboxTable>
           </RowReorder></div></CardBody>
       </Card>
       <button type="button" className="group-shortcut hidden lg:flex" aria-label="管理分组" onClick={() => setDrawerOpen(true)}>

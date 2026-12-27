@@ -1,10 +1,10 @@
+import { CheckboxTable } from "@/components/checkbox-table";
 import { ManualEntryButton } from "@/components/manual-entry-button";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { ToolbarDeleteIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import {
-  Table,
   TableHeader,
   TableColumn,
   TableBody,
@@ -194,7 +194,7 @@ export default function OrderManagementPage() {
           </div>
           <div>
           <div className="settings-table-scroll border-b border-default-100">
-            <Table
+            <CheckboxTable
               removeWrapper
               aria-label="订单管理列表"
               selectionMode="multiple"
@@ -263,7 +263,7 @@ export default function OrderManagementPage() {
                   );
                 }}
               </TableBody>
-            </Table>
+            </CheckboxTable>
           </div>
           <TablePagination
             total={filteredOrders.length}

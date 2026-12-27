@@ -1,3 +1,4 @@
+import { CheckboxTable } from "@/components/checkbox-table";
 import { DragGripIcon, RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch } from "@/components/rule-search-modal";
@@ -12,7 +13,7 @@ import { Textarea } from "@heroui/input";
 import { Tooltip } from "@heroui/tooltip";
 import { Select, SelectItem } from "@/components/select";
 import { Modal, ModalContent, ModalHeader, NoticeHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
-import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from "@heroui/table";
+import { TableHeader, TableColumn, TableBody, TableRow, TableCell } from "@heroui/table";
 import type { SortDescriptor } from "@heroui/table";
 import { TablePagination } from "@/components/table-pagination";
 import { FieldLabel, UnitField } from "@/components/form-field";
@@ -2015,7 +2016,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         {/* 没有规则或筛选后没有匹配时也保留表格：表头（含状态筛选图标）始终可见，表体显示「暂无数据」 */}
         <div>
               <RowReorder items={displayForwards} disabled={!canDragSort} onMove={handleForwardRowDrop}>
-                <Table
+                <CheckboxTable
                   removeWrapper
                   aria-label="我的转发规则列表"
                   selectionMode="multiple"
@@ -2166,7 +2167,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                       );
                     }}
                   </TableBody>
-                </Table>
+                </CheckboxTable>
               </RowReorder>
               <div className="border-t border-default-100">
                 {myForwards.length > 0 && (

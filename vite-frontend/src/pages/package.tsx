@@ -1,3 +1,4 @@
+import { CheckboxTable } from "@/components/checkbox-table";
 import { StepNumberInput } from "@/components/step-number-input";
 import { daysInMonth } from "@/utils/time";
 import { fitsMoneyColumn } from "@/utils/money";
@@ -14,7 +15,7 @@ import { Switch } from "@heroui/switch";
 import { Checkbox } from "@heroui/checkbox";
 import { UploadOutlined } from "@/components/ant-icons";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
-import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
+import { TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
 import toast from 'react-hot-toast';
 import type { Selection } from "@react-types/shared";
 
@@ -380,7 +381,7 @@ export default function PackagePlanPage() {
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加套餐</Button>
           </div>
           <RowReorder items={plans} onMove={handleRowDrop}>
-            <Table removeWrapper aria-label="套餐列表" selectionMode="multiple" showSelectionCheckboxes={plans.length > 0} selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} classNames={{ base: "w-full", table: plans.length ? "w-full management-table-selectable" : "w-full plan-empty-table", th: "management-table-heading", td: "management-table-cell" }}>
+            <CheckboxTable removeWrapper aria-label="套餐列表" selectionMode="multiple" showSelectionCheckboxes={plans.length > 0} selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} classNames={{ base: "w-full", table: plans.length ? "w-full management-table-selectable" : "w-full plan-empty-table", th: "management-table-heading", td: "management-table-cell" }}>
               <TableHeader>
                 {[
                   <TableColumn key="sort" className={plans.length ? "w-16" : ""}>排序</TableColumn>,
@@ -426,7 +427,7 @@ export default function PackagePlanPage() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+            </CheckboxTable>
           </RowReorder>
           </CardBody>
       </Card>

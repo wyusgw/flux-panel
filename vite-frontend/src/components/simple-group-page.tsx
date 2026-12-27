@@ -1,3 +1,4 @@
+import { CheckboxTable } from "@/components/checkbox-table";
 import { StepNumberInput } from "@/components/step-number-input";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { useState, useEffect, useRef } from "react";
@@ -5,7 +6,7 @@ import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Modal, ModalContent, ModalHeader, NoticeHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
-import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
+import { TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
 import toast from 'react-hot-toast';
 
 import { EmptyState } from "@/components/empty-state";
@@ -230,12 +231,12 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
             )}
           </div>
           <RowReorder items={groups} onMove={handleRowDrop}>
-            <Table removeWrapper aria-label={`${label}列表`}
+            <CheckboxTable removeWrapper aria-label={`${label}列表`}
               selectionMode={api.batchRemove ? 'multiple' : 'none'}
-              showSelectionCheckboxes={false}
+              showSelectionCheckboxes={!!api.batchRemove && groups.length > 0}
               selectedKeys={selectedKeys}
               onSelectionChange={setSelectedKeys}
-              classNames={{ base: "w-full", table: "w-full min-w-[600px] table-fixed", th: "management-table-heading px-4", td: "management-table-cell px-4" }}>
+              classNames={{ base: "w-full", table: `w-full min-w-[600px] table-fixed ${api.batchRemove && groups.length ? "management-table-selectable" : ""}`, th: "management-table-heading px-4", td: "management-table-cell px-4" }}>
               <TableHeader>
                 <TableColumn className={groups.length ? "w-[15%]" : "w-[16.65%]"}>排序</TableColumn>
                 <TableColumn className={groups.length ? "w-[23%]" : "w-[25.55%]"}>{label} ID</TableColumn>
@@ -259,7 +260,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+            </CheckboxTable>
           </RowReorder>
         </CardBody>
       </Card>

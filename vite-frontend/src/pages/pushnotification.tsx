@@ -61,6 +61,7 @@ interface TemplateMeta {
   key: string;
   title: string;
   placeholders: string;
+  note?: string;
   defaultValue: string;
 }
 
@@ -71,7 +72,7 @@ const TEMPLATE_META: TemplateMeta[] = [
   { key: 'telegram_tpl_renew_success', title: '自动续费成功', placeholders: '{amount} 扣款金额', defaultValue: '扣款金额：¥{amount}' },
   { key: 'telegram_tpl_renew_failed', title: '自动续费失败', placeholders: '{reason} 失败原因', defaultValue: '原因：{reason}' },
   { key: 'telegram_tpl_expiry_reminder', title: '套餐到期提醒', placeholders: '{days} 距到期天数', defaultValue: '您的套餐将于 {days} 天后到期，请及时续费' },
-  { key: 'telegram_tpl_flow_reminder', title: '流量即将用尽提醒', placeholders: '{percent} 已用流量百分比', defaultValue: '您的套餐流量已使用 {percent}%，即将用尽，请留意' },
+  { key: 'telegram_tpl_flow_reminder', title: '流量即将用尽提醒', placeholders: '{percent} 已用流量百分比', note: '发送时会附上已用流量与套餐总量，以及已用规则数与上限。', defaultValue: '您的套餐流量已使用 {percent}%，即将用尽，请留意' },
 ];
 
 const InfoIcon = () => (
@@ -507,7 +508,9 @@ export default function PushNotificationPage() {
             {TEMPLATE_META.map((meta) => (
               <div key={meta.key} className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <label htmlFor={meta.key} className="text-sm font-medium text-foreground">{meta.title}</label>
+                  <HelpTooltip content={[`可用占位符：${meta.placeholders}`, meta.note].filter(Boolean).join('\n')}>
+                    <label htmlFor={meta.key} className="text-sm font-medium text-foreground">{meta.title}</label>
+                  </HelpTooltip>
                   <button
                     type="button"
                     className="push-template-reset text-xs font-medium text-default-500 hover:text-foreground"
@@ -524,10 +527,6 @@ export default function PushNotificationPage() {
                   value={templates[meta.key] ?? ''}
                   onChange={(e) => setTemplates(prev => ({ ...prev, [meta.key]: e.target.value }))}
                 />
-                <p className="text-xs text-default-400">可用占位符：{meta.placeholders}</p>
-                {meta.key === 'telegram_tpl_flow_reminder' && (
-                  <p className="text-xs text-default-400">发送时会附上已用流量与套餐总量，以及已用规则数与上限。</p>
-                )}
               </div>
             ))}
           </div>

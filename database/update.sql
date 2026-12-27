@@ -2295,3 +2295,11 @@ SET @sql = IF(EXISTS (
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
+
+SET @sql = IF(NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
+    AND table_name = 'node' AND column_name = 'detected_ip'
+), 'ALTER TABLE `node` ADD COLUMN `detected_ip` VARCHAR(45) DEFAULT NULL', 'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;

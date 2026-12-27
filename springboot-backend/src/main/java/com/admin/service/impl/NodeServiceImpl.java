@@ -8,6 +8,7 @@ import com.admin.common.dto.NodeUpdateDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.ChainExit;
 import com.admin.common.utils.ExitFailover;
+import com.admin.common.utils.ServerAddresses;
 import com.admin.common.utils.JwtUtil;
 import com.admin.common.utils.OfflineRetainPolicy;
 import com.admin.common.utils.WebSocketServer;
@@ -163,6 +164,11 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
      */
     @Override
     public R createNode(NodeDto nodeDto) {
+        try {
+            nodeDto.setServerIp(ServerAddresses.normalize(nodeDto.getServerIp()));
+        } catch (IllegalArgumentException ex) {
+            return R.err(ex.getMessage());
+        }
         Node node = buildNewNode(nodeDto);
         boolean result = this.save(node);
         return result ? R.ok(node) : R.err(ERROR_CREATE_MSG);
@@ -289,6 +295,11 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     @Override
     @Transactional
     public R updateNode(NodeUpdateDto nodeUpdateDto) {
+        try {
+            nodeUpdateDto.setServerIp(ServerAddresses.normalize(nodeUpdateDto.getServerIp()));
+        } catch (IllegalArgumentException ex) {
+            return R.err(ex.getMessage());
+        }
         // 1. 验证节点是否存在
         Node node = this.getOne(new QueryWrapper<Node>().eq("id", nodeUpdateDto.getId()).last("FOR UPDATE"));
         if (node == null) {

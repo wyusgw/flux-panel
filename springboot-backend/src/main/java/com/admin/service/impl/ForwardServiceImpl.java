@@ -1734,7 +1734,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                 throw new IllegalArgumentException("出口节点不存在");
             }
             // 入口TCP ping出口（使用转发的出口端口）
-            probes.add(new TcpPingDiagnosisUtil.Probe(inNode, outNode.getServerIp(), forward.getOutPort(), "入口->出口", "inbound", forward.getInDeviceGroupId()));
+            TcpPingDiagnosisUtil.addServerProbes(probes, inNode, outNode.getServerIp(), forward.getOutPort(), "入口->出口", "inbound", forward.getInDeviceGroupId());
             for (String remoteAddress : remoteAddresses) {
                 String targetIp = extractIpFromAddress(remoteAddress);
                 int targetPort = extractPortFromAddress(remoteAddress);
@@ -1751,7 +1751,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                     continue;
                 }
                 String label = "备用出口" + (i + 1);
-                probes.add(new TcpPingDiagnosisUtil.Probe(inNode, backupNode.getServerIp(), forward.getOutPort(), "入口->" + label, "inbound", forward.getInDeviceGroupId()));
+                TcpPingDiagnosisUtil.addServerProbes(probes, inNode, backupNode.getServerIp(), forward.getOutPort(), "入口->" + label, "inbound", forward.getInDeviceGroupId());
                 for (String remoteAddress : remoteAddresses) {
                     String targetIp = extractIpFromAddress(remoteAddress);
                     int targetPort = extractPortFromAddress(remoteAddress);
@@ -1779,10 +1779,10 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             }
             hopNodes.add(node);
         }
-        probes.add(new TcpPingDiagnosisUtil.Probe(inNode, hopNodes.get(0).getServerIp(), hops.get(0).getPort(), "入口->第1跳", "inbound", forward.getInDeviceGroupId()));
+        TcpPingDiagnosisUtil.addServerProbes(probes, inNode, hopNodes.get(0).getServerIp(), hops.get(0).getPort(), "入口->第1跳", "inbound", forward.getInDeviceGroupId());
         for (int i = 0; i + 1 < hops.size(); i++) {
-            probes.add(new TcpPingDiagnosisUtil.Probe(hopNodes.get(i), hopNodes.get(i + 1).getServerIp(), hops.get(i + 1).getPort(),
-                    "第" + (i + 1) + "跳->第" + (i + 2) + "跳", "outbound", hops.get(i).getGroupId()));
+            TcpPingDiagnosisUtil.addServerProbes(probes, hopNodes.get(i), hopNodes.get(i + 1).getServerIp(), hops.get(i + 1).getPort(),
+                    "第" + (i + 1) + "跳->第" + (i + 2) + "跳", "outbound", hops.get(i).getGroupId());
         }
         int last = hops.size() - 1;
         for (String remoteAddress : remoteAddresses) {
@@ -2648,11 +2648,9 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
     /** 在一跳的节点上新建 / 更新中继服务；更新时节点上没有就新建 */
     FluxNodeDto pushHopService(Long nodeId, ChainExit.HopService spec, boolean update) {
-        FluxNodeDto result = update
-                ? FluxNodeUtil.UpdateRemoteService(nodeId, spec.base, spec.port, spec.remoteAddr, spec.protocol, spec.strategy, spec.weights, spec.interfaceName, spec.chain)
-                : FluxNodeUtil.AddRemoteService(nodeId, spec.base, spec.port, spec.remoteAddr, spec.protocol, spec.strategy, spec.weights, spec.interfaceName, spec.chain);
+        FluxNodeDto result = FluxNodeUtil.pushHopService(nodeId, spec, update);
         if (update && result.getMsg() != null && result.getMsg().contains(FLUXNODE_NOT_FOUND_MSG)) {
-            result = FluxNodeUtil.AddRemoteService(nodeId, spec.base, spec.port, spec.remoteAddr, spec.protocol, spec.strategy, spec.weights, spec.interfaceName, spec.chain);
+            result = FluxNodeUtil.pushHopService(nodeId, spec, false);
         }
         return result;
     }
@@ -3172,7 +3170,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     static List<String> buildOutAddrs(List<String> outIps, Integer outPort) {
         List<String> addrs = new ArrayList<>();
         for (String outIp : outIps) {
-            addrs.add(outIp.contains(":") ? "[" + outIp + "]:" + outPort : outIp + ":" + outPort);
+            addrs.add(ChainExit.address(outIp, outPort));
         }
         return addrs;
     }

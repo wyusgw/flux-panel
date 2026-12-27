@@ -131,7 +131,7 @@ public class NodeRegionLookup {
     static List<String> candidateHosts(String serverIp, String entryIps) {
         List<String> hosts = new ArrayList<>();
         List<String> raw = new ArrayList<>();
-        raw.add(serverIp);
+        raw.addAll(ServerAddresses.hosts(serverIp));
         if (entryIps != null) {
             raw.addAll(Arrays.asList(entryIps.split(",")));
         }

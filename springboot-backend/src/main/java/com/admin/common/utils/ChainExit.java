@@ -71,7 +71,7 @@ public final class ChainExit {
         if (ip == null) {
             return null;
         }
-        return ip.contains(":") ? "[" + ip + "]:" + port : ip + ":" + port;
+        return ServerAddresses.endpoints(ip, port);
     }
 
     /** 中间跳的名义转发目标：取规则的第一个目标地址（下一跳会忽略它，只按自己的转发目标连接） */
@@ -99,7 +99,9 @@ public final class ChainExit {
         /** 通往下一跳的链名；最后一跳为空 */
         public final String chain;
 
-        HopService(String base, Integer port, String remoteAddr, String protocol, String strategy, String weights, String interfaceName, String chain) {
+        public final int retries;
+
+        HopService(String base, Integer port, String remoteAddr, String protocol, String strategy, String weights, String interfaceName, String chain, int retries) {
             this.base = base;
             this.port = port;
             this.remoteAddr = remoteAddr;
@@ -108,6 +110,7 @@ public final class ChainExit {
             this.weights = weights;
             this.interfaceName = interfaceName;
             this.chain = chain;
+            this.retries = retries;
         }
     }
 
@@ -134,10 +137,10 @@ public final class ChainExit {
         ChainExitHop hop = hops.get(index);
         String base = hopServiceBase(serviceName, index);
         if (index == hops.size() - 1) {
-            return new HopService(base, hop.getPort(), remoteAddr, hop.getProtocol(), strategy, weights, interfaceName, null);
+            return new HopService(base, hop.getPort(), remoteAddr, hop.getProtocol(), strategy, weights, interfaceName, null, 0);
         }
         return new HopService(base, hop.getPort(), nominalTarget(remoteAddr), hop.getProtocol(), null, null, null,
-                hopChainBase(serviceName, index) + "_chains");
+                hopChainBase(serviceName, index) + "_chains", Math.max(0, ServerAddresses.hosts(hops.get(index + 1).getIp()).size() - 1));
     }
 
     /** 第 index 跳通往下一跳的链（连下一跳用下一跳的协议）；最后一跳没有链，返回 null */
@@ -151,7 +154,9 @@ public final class ChainExit {
 
     /** 下发给节点的中继服务配置（与 AddRemoteService 发出的一致） */
     static JSONObject buildHopService(HopService spec) {
-        return FluxNodeUtil.buildRemoteService(spec.base, spec.port, spec.remoteAddr, spec.protocol, spec.strategy, spec.weights, spec.interfaceName, spec.chain);
+        JSONObject service = FluxNodeUtil.buildRemoteService(spec.base, spec.port, spec.remoteAddr, spec.protocol, spec.strategy, spec.weights, spec.interfaceName, spec.chain);
+        if (spec.retries > 0) service.getJSONObject("handler").put("retries", spec.retries);
+        return service;
     }
 
     /** 下发给节点的链配置（与 AddChains 发出的一致） */

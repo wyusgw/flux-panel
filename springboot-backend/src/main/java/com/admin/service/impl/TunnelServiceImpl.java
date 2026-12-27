@@ -754,7 +754,7 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
             }
             // 隧道转发：入口TCP ping出口，出口TCP ping谷歌443端口
             int outNodePort = getOutNodeTcpPort(tunnel.getId());
-            context.probes.add(new TcpPingDiagnosisUtil.Probe(inNode, outNode.getServerIp(), outNodePort, "入口->出口", "inbound", null));
+            TcpPingDiagnosisUtil.addServerProbes(context.probes, inNode, outNode.getServerIp(), outNodePort, "入口->出口", "inbound", null);
             context.probes.add(new TcpPingDiagnosisUtil.Probe(outNode, "www.google.com", 443, "出口->外网", "outbound", null));
         }
         return context;

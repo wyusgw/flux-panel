@@ -127,6 +127,13 @@ public class TcpPingDiagnosisUtil {
         }
     }
 
+    public static void addServerProbes(List<Probe> probes, Node node, String addresses, int port,
+                                       String description, String leg, Long groupId) {
+        for (String host : ServerAddresses.hosts(addresses)) {
+            probes.add(new Probe(node, host, port, description, leg, groupId));
+        }
+    }
+
     public static String planVersion(List<Probe> probes) {
         List<List<Object>> plan = probes.stream().map(probe -> java.util.Arrays.<Object>asList(
                 probe.node.getId(), probe.targetIp, probe.targetPort, probe.leg, probe.groupId, probe.description))

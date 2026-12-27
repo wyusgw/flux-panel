@@ -262,7 +262,7 @@ public class FluxNodeUtil {
     }
 
     /**
-     * 多个出口地址时按顺序主备：remoteAddrs 第一个是主出口，其余是备用出口。
+     * 列表按主备出口排序，每个出口可包含逗号分隔的多个地址。
      */
     public static FluxNodeDto AddChains(Long node_id, String name, List<String> remoteAddrs, String protocol, String interfaceName) {
         return WebSocketServer.send_msg(node_id, buildChain(name, remoteAddrs, protocol, interfaceName), "AddChains");
@@ -282,43 +282,32 @@ public class FluxNodeUtil {
 
     /**
      * 构建链配置。只有一个出口时与旧版完全一致（节点名 node-{name}，无 selector）；
-     * 有备用出口时同一跳里放多个节点，按 fifo 优先使用靠前的出口，连接失败 1 次就把它摘除
+     * 单地址主备使用 fifo，多地址在同级内轮询，连接失败 1 次就把它摘除
      * {@link #FAILOVER_FAIL_TIMEOUT_NANOS} 纳秒，期间用后面的出口，到期后重新尝试主出口。
      * 链配置不经过节点端的时长预处理，failTimeout 必须直接给纳秒数。
      */
     static JSONObject buildChain(String name, List<String> remoteAddrs, String protocol, String interfaceName) {
         JSONArray nodes = new JSONArray();
-        for (int i = 0; i < remoteAddrs.size(); i++) {
-            JSONObject dialer = new JSONObject();
-            dialer.put("type", protocol);
-            if (Objects.equals(protocol, "quic")){
-                JSONObject metadata = new JSONObject();
-                metadata.put("keepAlive", true);
-                metadata.put("ttl", "10s");
-                dialer.put("metadata", metadata);
+        boolean roundRobin = remoteAddrs.stream().anyMatch(group -> group.contains(","));
+        for (int priority = 0; priority < remoteAddrs.size(); priority++) {
+            for (String endpoint : remoteAddrs.get(priority).split(",")) {
+                JSONObject node = chainNode(name, nodes.size(), endpoint, protocol, interfaceName);
+                if (roundRobin && priority > 0) {
+                    JSONObject metadata = new JSONObject();
+                    metadata.put("backup", true);
+                    metadata.put("exitPriority", priority);
+                    node.put("metadata", metadata);
+                }
+                nodes.add(node);
             }
-
-            JSONObject connector = new JSONObject();
-            connector.put("type", "relay");
-
-            JSONObject node = new JSONObject();
-            node.put("name", i == 0 ? "node-" + name : "node-" + name + "-b" + i);
-            node.put("addr", remoteAddrs.get(i));
-            node.put("connector", connector);
-            node.put("dialer", dialer);
-
-            if (StringUtils.isNotBlank(interfaceName)) {
-                node.put("interface", interfaceName);
-            }
-            nodes.add(node);
         }
 
         JSONObject hop = new JSONObject();
         hop.put("name", "hop-" + name);
         hop.put("nodes", nodes);
-        if (remoteAddrs.size() > 1) {
+        if (nodes.size() > 1) {
             JSONObject selector = new JSONObject();
-            selector.put("strategy", "fifo");
+            selector.put("strategy", roundRobin ? "rr" : "fifo");
             selector.put("maxFails", 1);
             selector.put("failTimeout", FAILOVER_FAIL_TIMEOUT_NANOS);
             hop.put("selector", selector);
@@ -331,6 +320,37 @@ public class FluxNodeUtil {
         data.put("name", name + "_chains");
         data.put("hops", hops);
         return data;
+    }
+
+    private static JSONObject chainNode(String name, int i, String endpoint, String protocol, String interfaceName) {
+        JSONObject dialer = new JSONObject();
+        dialer.put("type", protocol);
+        if (Objects.equals(protocol, "quic")){
+            JSONObject metadata = new JSONObject();
+            metadata.put("keepAlive", true);
+            metadata.put("ttl", "10s");
+            dialer.put("metadata", metadata);
+        }
+
+        JSONObject connector = new JSONObject();
+        connector.put("type", "relay");
+
+        JSONObject node = new JSONObject();
+        node.put("name", i == 0 ? "node-" + name : "node-" + name + "-b" + i);
+        node.put("addr", endpoint);
+        node.put("connector", connector);
+        node.put("dialer", dialer);
+
+        if (StringUtils.isNotBlank(interfaceName)) {
+            node.put("interface", interfaceName);
+        }
+        return node;
+    }
+
+    public static FluxNodeDto pushHopService(Long nodeId, ChainExit.HopService spec, boolean update) {
+        JSONArray services = new JSONArray();
+        services.add(ChainExit.buildHopService(spec));
+        return WebSocketServer.send_msg(nodeId, services, update ? "UpdateService" : "AddService");
     }
 
     public static FluxNodeDto DeleteChains(Long node_id, String name) {
@@ -427,7 +447,7 @@ public class FluxNodeUtil {
 
         // 配置处理器
         JSONObject handler = createHandler(protocol, name, fow_type, sendProxyProtocol,
-                tunnel != null && tunnel.getBackupOutNodeIds() != null ? tunnel.getBackupOutNodeIds().size() : 0);
+                ServerAddresses.retries(tunnel));
         service.put("handler", handler);
 
         // 配置监听器

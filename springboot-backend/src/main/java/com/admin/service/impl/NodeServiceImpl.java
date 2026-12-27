@@ -83,7 +83,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     private static final String ERROR_UPDATE_MSG = "节点更新失败";
     private static final String ERROR_DELETE_MSG = "节点删除失败";
     private static final String ERROR_NODE_NOT_FOUND = "节点不存在";
-    static final String ERROR_ADDRESS_REQUIRED = "除仅监控外，设备必须填写服务器 IP / 域名";
     
     /** 隧道使用检查相关消息 */
     private static final String ERROR_IN_NODE_IN_USE = "该节点还有 %d 个隧道作为入口节点在使用，请先删除相关隧道";
@@ -243,6 +242,8 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
         hideNodeSecrets(nodeList);
         for (Node node : nodeList) {
+            if (isAdmin) node.setAddressHint(node.getDetectedIp());
+            else node.setServerIp(node.serverAddress());
             if (Integer.valueOf(1).equals(node.getStatus()) && !WebSocketServer.hasReportedOnlineNode(node.getId())) {
                 node.setStatus(0);
             }
@@ -296,7 +297,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     @Transactional
     public R updateNode(NodeUpdateDto nodeUpdateDto) {
         try {
-            nodeUpdateDto.setServerIp(ServerAddresses.normalize(nodeUpdateDto.getServerIp()));
+            nodeUpdateDto.setServerIp(StrUtil.trimToEmpty(ServerAddresses.normalize(nodeUpdateDto.getServerIp())));
         } catch (IllegalArgumentException ex) {
             return R.err(ex.getMessage());
         }
@@ -304,16 +305,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         Node node = this.getOne(new QueryWrapper<Node>().eq("id", nodeUpdateDto.getId()).last("FOR UPDATE"));
         if (node == null) {
             return R.err(ERROR_NODE_NOT_FOUND);
-        }
-
-        // 服务器地址不再由 DTO 强制必填：只有节点下的设备组全部是仅监控时才允许留空
-        if (StrUtil.isBlank(nodeUpdateDto.getServerIp())) {
-            List<DeviceGroup> groups = deviceGroupMapper.selectList(new QueryWrapper<DeviceGroup>().eq("node_id", node.getId()));
-            boolean required = groups.stream().anyMatch(group ->
-                    isAddressMissing(group.getDirection(), nodeUpdateDto.getServerIp()));
-            if (required) {
-                return R.err(ERROR_ADDRESS_REQUIRED);
-            }
         }
 
         //1.1 如果节点在线 且传入更新的 http/tls/socks 任意一项与数据库不一致，则通过 WS 通知节点更新设置
@@ -368,13 +359,8 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
 
         Long nodeId = node.getId();
-        if (!Objects.equals(node.entryAddress(), updateNode.entryAddress())) {
-            updateTunnelAddress(nodeId, "in_node_id", "in_ip", updateNode.entryAddress());
-        }
-        if (updateNode.getServerIp() != null && !Objects.equals(node.getServerIp(), updateNode.getServerIp())) {
-            List<Long> tunnelIds = updateTunnelAddress(nodeId, "out_node_id", "out_ip", updateNode.getServerIp());
-            forwardService.syncForNodeAddressChange(nodeId, tunnelIds);
-        }
+        updateNode.setDetectedIp(node.getDetectedIp());
+        syncAddresses(node, updateNode);
 
         if (queueSettings) {
             // Save the desired revision and its retry task together before sending anything to the node.
@@ -405,6 +391,30 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
 
         return R.ok(SUCCESS_UPDATE_MSG);
+    }
+
+    @Override
+    @Transactional
+    public void recordDetectedIp(Long nodeId, String secret, String address, java.util.function.BooleanSupplier currentSession) {
+        Node node = getOne(new QueryWrapper<Node>().eq("id", nodeId).eq("secret", secret).last("FOR UPDATE"));
+        if (node == null || !currentSession.getAsBoolean() || Objects.equals(node.getDetectedIp(), address)) return;
+        if (!update(null, new UpdateWrapper<Node>().eq("id", nodeId).eq("secret", secret).set("detected_ip", address))) return;
+        Node current = new Node();
+        current.setIp(node.getIp());
+        current.setServerIp(node.getServerIp());
+        current.setDetectedIp(address);
+        syncAddresses(node, current);
+    }
+
+    private void syncAddresses(Node node, Node current) {
+        Long nodeId = node.getId();
+        if (!Objects.equals(node.entryAddress(), current.entryAddress())) {
+            updateTunnelAddress(nodeId, "in_node_id", "in_ip", current.entryAddress());
+        }
+        if (!Objects.equals(node.serverAddress(), current.serverAddress())) {
+            List<Long> tunnelIds = updateTunnelAddress(nodeId, "out_node_id", "out_ip", current.serverAddress());
+            forwardService.syncForNodeAddressChange(nodeId, tunnelIds);
+        }
     }
 
     private List<Long> updateTunnelAddress(Long nodeId, String nodeColumn, String ipColumn, String ip) {
@@ -476,8 +486,8 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     private Node buildNewNode(NodeDto nodeDto) {
         Node node = new Node();
         BeanUtils.copyProperties(nodeDto, node);
-        // 仅监控设备没有地址；server_ip 列不允许 NULL，统一存空字符串
-        node.setServerIp(StrUtil.nullToEmpty(node.getServerIp()));
+        // 留空时使用设备连接来源地址；server_ip 列不允许 NULL，统一存空字符串
+        node.setServerIp(StrUtil.trimToEmpty(node.getServerIp()));
         node.setIp(StrUtil.trimToEmpty(node.getIp()));
         
         // 验证端口范围
@@ -495,10 +505,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         return node;
     }
 
-    /** 除仅监控外，设备组所在节点都必须有服务器地址；direction 为空的旧数据按入口处理 */
-    static boolean isAddressMissing(String direction, String serverIp) {
-        return !"monitor".equals(direction) && StrUtil.isBlank(serverIp);
-    }
 
     /**
      * 构建节点更新对象

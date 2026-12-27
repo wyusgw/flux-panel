@@ -233,12 +233,14 @@ class WebSocketNodeLifecycleTest {
         admin.setStatus(1);
         when(server.userMapper.selectById(adminId)).thenReturn(admin);
         WebSocketSession probe = session(adminId, Map.of("type", "0", "id", adminId, "roleId", 0));
-        WebSocketSession connected = nodeSession(nodeId);
+        WebSocketSession connected = session(nodeId, Map.of("type", "1", "id", nodeId, "nodeSecret", "test-fixture",
+                "nodeVersion", "1.2.9", "sourceIp", "203.0.113.10"));
 
         try {
             server.afterConnectionEstablished(probe);
             when(server.forwardService.queueOnlineNodeForwards(nodeId)).thenReturn(java.util.Set.of(77L));
             server.afterConnectionEstablished(connected);
+            assertEquals("203.0.113.10", node.getDetectedIp());
             var order = org.mockito.Mockito.inOrder(server.forwardService, server.taskQueueService);
             order.verify(server.forwardService, timeout(2000)).queueOnlineNodeForwards(nodeId);
             order.verify(server.taskQueueService, timeout(2000)).retryByNodeId(nodeId, java.util.Set.of(77L));

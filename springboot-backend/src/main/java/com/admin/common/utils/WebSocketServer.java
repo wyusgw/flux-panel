@@ -398,6 +398,13 @@ public class WebSocketServer extends TextWebSocketHandler {
             if (nodeSessions.get(nodeId) != session) {
                 return;
             }
+            // 地址变化可能需要同步多个转发任务，避免占用所有设备共用的会话锁。
+            String sourceIp = (String) session.getAttributes().get("sourceIp");
+            if (sourceIp != null) {
+                nodeService.recordDetectedIp(nodeId, secret, sourceIp, () -> nodeSessions.get(nodeId) == session);
+                if (nodeSessions.get(nodeId) != session) return;
+                node.setDetectedIp(sourceIp);
+            }
             if (settings != null) {
                 CompletableFuture.runAsync(() -> reconcileNodeSettings(nodeId, session, settings.revision()));
             }

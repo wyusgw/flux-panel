@@ -140,7 +140,7 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
         }
 
         // 5. 根据隧道类型设置出口参数
-        R outNodeSetupResult = setupOutNodeParameters(tunnel, tunnelDto, inNode.getServerIp());
+        R outNodeSetupResult = setupOutNodeParameters(tunnel, tunnelDto, inNode.serverAddress());
         if (outNodeSetupResult.getCode() != 0) {
             return outNodeSetupResult;
         }
@@ -230,7 +230,7 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
             route.setInNodeId(inNodeId);
             route.setOutNodeId(outNodeId);
             route.setProtocol(tunnelUpdateDto.getProtocol());
-            R result = setupOutNodeParameters(existingTunnel, route, entry.getServerIp());
+            R result = setupOutNodeParameters(existingTunnel, route, entry.serverAddress());
             if (result.getCode() != 0) return result;
             existingTunnel.setType(type);
             existingTunnel.setInNodeId(inNodeId);
@@ -481,7 +481,7 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
         
         // 设置出口参数
         tunnel.setOutNodeId(tunnelDto.getOutNodeId());
-        tunnel.setOutIp(outNode.getServerIp());
+        tunnel.setOutIp(outNode.serverAddress());
         
         return R.ok();
     }
@@ -754,7 +754,7 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
             }
             // 隧道转发：入口TCP ping出口，出口TCP ping谷歌443端口
             int outNodePort = getOutNodeTcpPort(tunnel.getId());
-            TcpPingDiagnosisUtil.addServerProbes(context.probes, inNode, outNode.getServerIp(), outNodePort, "入口->出口", "inbound", null);
+            TcpPingDiagnosisUtil.addServerProbes(context.probes, inNode, outNode.serverAddress(), outNodePort, "入口->出口", "inbound", null);
             context.probes.add(new TcpPingDiagnosisUtil.Probe(outNode, "www.google.com", 443, "出口->外网", "outbound", null));
         }
         return context;

@@ -2,7 +2,11 @@ package com.admin.config;
 
 
 import com.admin.common.dto.NodeSettingsSnapshot;
-import com.admin.common.utils.IpUtils;
+import cn.hutool.core.lang.Validator;
+import org.springframework.beans.factory.annotation.Value;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.util.Arrays;
 import com.admin.common.utils.JwtUtil;
 import com.admin.common.utils.WebSocketServer;
 import com.admin.entity.Node;
@@ -27,6 +31,9 @@ import java.util.Objects;
 @Configuration
 @Slf4j
 public class WebSocketInterceptor extends HttpSessionHandshakeInterceptor {
+
+    @Value("${NODE_TRUSTED_PROXY:}")
+    private String trustedProxy = "";
 
     @Resource
     NodeService nodeService;
@@ -58,6 +65,8 @@ public class WebSocketInterceptor extends HttpSessionHandshakeInterceptor {
             }
             attributes.put("id", node.getId());
             attributes.put("nodeSecret", secret);
+            String sourceIp = nodeSourceIp(request);
+            if (sourceIp != null) attributes.put("sourceIp", sourceIp);
             attributes.put("nodeVersion", version);
             NodeSettingsSnapshot settings = NodeSettingsSnapshot.decode(request.getHeaders().getFirst("X-Node-Settings"), secret);
             if (settings != null) {
@@ -94,9 +103,27 @@ public class WebSocketInterceptor extends HttpSessionHandshakeInterceptor {
         return true;
     }
 
+    // 仅信任面板指定的反向代理重写的地址，直连节点不能自行指定来源。
+    String nodeSourceIp(ServerHttpRequest request) {
+        InetSocketAddress peer = request.getRemoteAddress();
+        if (peer == null || peer.isUnresolved()) return null;
+        if (!trustedProxy.isBlank()) {
+            try {
+                if (Arrays.asList(InetAddress.getAllByName(trustedProxy)).contains(peer.getAddress())) {
+                    String ip = request.getHeaders().getFirst("X-Real-IP");
+                    return ip != null && (Validator.isIpv4(ip) || Validator.isIpv6(ip)) ? ip : null;
+                }
+            } catch (UnknownHostException e) {
+                log.warn("无法解析节点反向代理 {}", trustedProxy);
+                return null;
+            }
+        }
+        return peer.getAddress().getHostAddress().split("%")[0];
+    }
+
     public String getClientIp(ServerHttpRequest request) {
         InetSocketAddress remoteAddress = request.getRemoteAddress();
-        if (remoteAddress != null) {
+        if (remoteAddress != null && !remoteAddress.isUnresolved()) {
             return remoteAddress.getAddress().getHostAddress();
         }
         return null;

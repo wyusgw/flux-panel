@@ -106,7 +106,7 @@ public class NodeRegionLookup {
     public Map<String, String> regionsOf(Node node) {
         InetAddress v4 = null;
         InetAddress v6 = null;
-        for (String host : candidateHosts(node.getServerIp(), node.getIp())) {
+        for (String host : candidateHosts(node.serverAddress(), node.getIp())) {
             for (InetAddress address : addressesOf(host)) {
                 if (!isPublic(address)) {
                     continue;

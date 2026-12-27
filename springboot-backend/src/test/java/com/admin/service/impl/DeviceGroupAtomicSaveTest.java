@@ -236,7 +236,7 @@ class DeviceGroupAtomicSaveTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void switchingToMonitorCanClearAddressesOnlyWhenNoOtherGroupRequiresThem(boolean shared) {
+    void switchingToMonitorAllowsAutomaticAddressOnSharedNodes(boolean shared) {
         var database = new EmbeddedDatabaseBuilder().generateUniqueName(true).setType(EmbeddedDatabaseType.H2).build();
         try {
             JdbcTemplate jdbc = new JdbcTemplate(database);
@@ -306,12 +306,8 @@ class DeviceGroupAtomicSaveTest {
             dto.setNode(settings);
 
             R result = service.updateDeviceGroup(dto);
-            if (shared) {
-                assertEquals(NodeServiceImpl.ERROR_ADDRESS_REQUIRED, result.getMsg());
-            } else {
-                assertEquals(0, result.getCode());
-            }
-            assertEquals(shared ? "inbound" : "monitor", jdbc.queryForObject("SELECT direction FROM saved_group WHERE id = 7", String.class));
+            assertEquals(0, result.getCode());
+            assertEquals("monitor", jdbc.queryForObject("SELECT direction FROM saved_group WHERE id = 7", String.class));
         } finally {
             database.shutdown();
         }

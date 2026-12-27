@@ -67,7 +67,7 @@ public class DemoChangeService {
         // An upgrade can reserialize user-group snapshots when retiring a column.
         VOLATILE_COLUMNS.put("user_group", Collections.emptySet());
         VOLATILE_COLUMNS.put("user_tunnel", new HashSet<>(Arrays.asList("in_flow", "out_flow", "last_flow_reset_at")));
-        VOLATILE_COLUMNS.put("node", new HashSet<>(Arrays.asList("status", "version", "updated_time", "offline_time", "last_info", "settings_revision")));
+        VOLATILE_COLUMNS.put("node", new HashSet<>(Arrays.asList("status", "version", "updated_time", "offline_time", "last_info", "detected_ip", "settings_revision")));
         VOLATILE_COLUMNS.put("tunnel", Collections.singleton("updated_time"));
     }
 

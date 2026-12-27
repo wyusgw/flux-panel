@@ -22,7 +22,6 @@ public class UserDeviceGroupUpdateDto {
     @NotBlank(message = "设备组名称不能为空")
     private String name;
 
-    @NotBlank(message = "服务器 IP / 域名不能为空")
     private String serverIp;
 
     /** 留空时默认使用 serverIp */

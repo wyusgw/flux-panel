@@ -8,25 +8,23 @@ import javax.validation.Validation;
 import javax.validation.Validator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NodeAddressRequiredTest {
 
     @Test
-    void monitorOnlyMayLeaveAddressesBlank() {
-        assertFalse(NodeServiceImpl.isAddressMissing("monitor", ""));
-        assertFalse(NodeServiceImpl.isAddressMissing("monitor", null));
-    }
-
-    @Test
-    void otherTypesRequireServerAddress() {
-        for (String direction : new String[]{"inbound", "outbound", "both", null}) {
-            assertTrue(NodeServiceImpl.isAddressMissing(direction, ""), direction);
-            assertTrue(NodeServiceImpl.isAddressMissing(direction, " "), direction);
-            assertTrue(NodeServiceImpl.isAddressMissing(direction, null), direction);
-            assertFalse(NodeServiceImpl.isAddressMissing(direction, "2.2.2.2"), direction);
-        }
+    void detectedAddressFollowsReconnectsUnlessOverridden() {
+        Node node = new Node();
+        node.setServerIp(" ");
+        node.setDetectedIp("203.0.113.10");
+        assertEquals("203.0.113.10", node.entryAddress());
+        node.setServerIp("a.example.com,b.example.com");
+        node.setDetectedIp("2001:db8::2");
+        assertEquals("a.example.com,b.example.com", node.serverAddress());
+        node.setIp("entry.example.com");
+        node.setServerIp("");
+        assertEquals("2001:db8::2", node.serverAddress());
+        assertEquals("entry.example.com", node.entryAddress());
+        assertEquals("", node.getServerIp());
     }
 
     @Test
@@ -49,19 +47,19 @@ class NodeAddressRequiredTest {
     }
 
     @Test
-    void selfHostedDeviceOnlyRequiresTheServerAddress() {
+    void selfHostedDeviceAcceptsAutomaticAddress() {
         Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
         com.admin.common.dto.UserDeviceGroupDto create = new com.admin.common.dto.UserDeviceGroupDto();
         create.setName("mine");
         create.setDirection("inbound");
-        assertEquals(1, validator.validate(create).size(), "只缺服务器地址");
+        assertEquals(0, validator.validate(create).size());
         create.setServerIp("1.1.1.1");
         assertEquals(0, validator.validate(create).size());
 
         com.admin.common.dto.UserDeviceGroupUpdateDto update = new com.admin.common.dto.UserDeviceGroupUpdateDto();
         update.setId(1L);
         update.setName("mine");
-        update.setServerIp("1.1.1.1");
+        update.setServerIp("");
         assertEquals(0, validator.validate(update).size());
     }
 

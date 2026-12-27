@@ -128,7 +128,7 @@ public class TunnelResolver {
         tunnel.setInNodeId(inGroup.getNodeId());
         tunnel.setInIp(inNode.entryAddress());
         tunnel.setOutNodeId(outGroup != null ? outGroup.getNodeId() : null);
-        tunnel.setOutIp(outNode != null ? outNode.getServerIp() : inNode.getServerIp());
+        tunnel.setOutIp(outNode != null ? outNode.serverAddress() : inNode.serverAddress());
         tunnel.setType(outGroup != null ? 2 : 1); // 2-隧道转发，1-端口转发
         // 协议由出口设备组自身配置决定（未配置或未选择时默认 tls）；仅端口转发（无出口组）时该值不会被实际用到
         tunnel.setProtocol(effectiveExitProtocol(outGroup == null ? null : outGroup.getProtocol()));
@@ -181,11 +181,11 @@ public class TunnelResolver {
                 return null;
             }
             Node node = nodeService.getById(target.getNodeId());
-            if (node == null || node.getServerIp() == null || node.getServerIp().trim().isEmpty()) {
+            if (node == null || node.serverAddress() == null || node.serverAddress().trim().isEmpty()) {
                 return null;
             }
             String protocol = ChainExit.effectiveProtocol(target.getProtocol(), hop.getMux() != null && hop.getMux() == 1);
-            hops.add(new ChainExitHop(node.getId(), target.getId(), null, protocol, node.getServerIp()));
+            hops.add(new ChainExitHop(node.getId(), target.getId(), null, protocol, node.serverAddress()));
         }
         return hops;
     }
@@ -219,7 +219,7 @@ public class TunnelResolver {
             if (node == null) {
                 return hopName + "「" + target.getName() + "」没有绑定设备";
             }
-            if (node.getServerIp() == null || node.getServerIp().trim().isEmpty()) {
+            if (node.serverAddress() == null || node.serverAddress().trim().isEmpty()) {
                 return hopName + "「" + target.getName() + "」的设备没有连接地址";
             }
         }
@@ -235,7 +235,7 @@ public class TunnelResolver {
         if (inNode == null) return null;
         for (ChainExitHop hop : recordedHops) {
             Node node = nodeService.getById(hop.getNodeId());
-            hop.setIp(node != null ? node.getServerIp() : null);
+            hop.setIp(node != null ? node.serverAddress() : null);
         }
         return chainTunnel(inGroup, inNode, recordedHops);
     }
@@ -304,11 +304,11 @@ public class TunnelResolver {
                 continue;
             }
             Node node = nodeService.getById(nodeId);
-            if (node == null || node.getServerIp() == null || node.getServerIp().isEmpty()) {
+            if (node == null || node.serverAddress() == null || node.serverAddress().isEmpty()) {
                 continue;
             }
             ids.add(nodeId);
-            ips.add(node.getServerIp());
+            ips.add(node.serverAddress());
         }
         tunnel.setBackupOutNodeIds(ids);
         tunnel.setBackupOutIps(ips);

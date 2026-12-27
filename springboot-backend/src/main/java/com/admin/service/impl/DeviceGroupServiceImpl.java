@@ -169,9 +169,6 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             if (node == null) {
                 return R.err(ERROR_NODE_NOT_FOUND);
             }
-            if (NodeServiceImpl.isAddressMissing(dto.getDirection(), node.getServerIp())) {
-                return R.err(NodeServiceImpl.ERROR_ADDRESS_REQUIRED);
-            }
         }
 
         DeviceGroup group = new DeviceGroup();
@@ -357,7 +354,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
                 nodeInfo.put("id", node.getId());
                 nodeInfo.put("name", node.getName());
                 nodeInfo.put("ip", node.getIp());
-                nodeInfo.put("serverIp", node.getServerIp());
+                nodeInfo.put("serverIp", node.serverAddress());
                 nodeInfo.put("version", node.getVersion());
                 nodeInfo.put("portSta", node.getPortSta());
                 nodeInfo.put("portEnd", node.getPortEnd());
@@ -425,7 +422,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             return updateDeviceGroupRecord(dto);
         }
         if (dto.getNodeId() != null) {
-            // 先保存目标类型，节点校验地址时才能以本次修改后的设备组角色为准。
+            // 先保存目标类型，再更新关联节点。
             R groupResult = updateDeviceGroupRecord(dto);
             if (groupResult.getCode() != 0) {
                 return groupResult;
@@ -518,10 +515,6 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             Node node = nodeService.getById(dto.getNodeId());
             if (node == null) {
                 return R.err(ERROR_NODE_NOT_FOUND);
-            }
-            String address = dto.getNode() == null ? node.getServerIp() : dto.getNode().getServerIp();
-            if (NodeServiceImpl.isAddressMissing(direction, address)) {
-                return R.err(NodeServiceImpl.ERROR_ADDRESS_REQUIRED);
             }
         }
 
@@ -642,9 +635,6 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
     private R saveGroupNode(String direction, Long nodeId, NodeDto settings, List<Long> nodeGroupIds) {
         if ("chain".equals(normalizeDirection(direction))) {
             return R.err("链式出口不能绑定节点");
-        }
-        if (NodeServiceImpl.isAddressMissing(direction, settings.getServerIp())) {
-            return R.err(NodeServiceImpl.ERROR_ADDRESS_REQUIRED);
         }
         Set<Long> memberships = nodeGroupIds == null ? null : new LinkedHashSet<>(nodeGroupIds);
         if (memberships != null && !memberships.isEmpty() &&
@@ -854,6 +844,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             item.put("nodeId", group.getNodeId());
             if (node != null) {
                 item.put("serverIp", node.getServerIp());
+                item.put("addressHint", node.getDetectedIp());
                 item.put("entryIp", node.getIp());
                 item.put("portSta", node.getPortSta());
                 item.put("portEnd", node.getPortEnd());

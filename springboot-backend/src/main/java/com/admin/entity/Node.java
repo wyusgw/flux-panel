@@ -27,9 +27,22 @@ public class Node extends BaseEntity {
 
     private String serverIp;
 
+    /** 认证连接的来源地址，独立于手动配置，仅在建立连接时更新。 */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
+    private String detectedIp;
+
+    @TableField(exist = false)
+    private String addressHint;
+
+    public String serverAddress() {
+        if (serverIp != null && !serverIp.isBlank()) return serverIp;
+        return detectedIp == null ? "" : detectedIp;
+    }
+
     /** 表单保留原始连接地址，实际入口在未指定时跟随当前服务器地址。 */
     public String entryAddress() {
-        return ip == null || ip.isBlank() ? (serverIp == null ? "" : serverIp) : ip;
+        return ip == null || ip.isBlank() ? serverAddress() : ip;
     }
 
     private String version;

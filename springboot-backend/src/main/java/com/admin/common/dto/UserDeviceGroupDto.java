@@ -25,7 +25,6 @@ public class UserDeviceGroupDto {
     @NotBlank(message = "请选择入口或出口")
     private String direction;
 
-    @NotBlank(message = "服务器 IP / 域名不能为空")
     private String serverIp;
 
     /** 留空时默认使用 serverIp */

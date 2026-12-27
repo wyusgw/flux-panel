@@ -1734,7 +1734,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                 throw new IllegalArgumentException("出口节点不存在");
             }
             // 入口TCP ping出口（使用转发的出口端口）
-            TcpPingDiagnosisUtil.addServerProbes(probes, inNode, outNode.getServerIp(), forward.getOutPort(), "入口->出口", "inbound", forward.getInDeviceGroupId());
+            TcpPingDiagnosisUtil.addServerProbes(probes, inNode, outNode.serverAddress(), forward.getOutPort(), "入口->出口", "inbound", forward.getInDeviceGroupId());
             for (String remoteAddress : remoteAddresses) {
                 String targetIp = extractIpFromAddress(remoteAddress);
                 int targetPort = extractPortFromAddress(remoteAddress);
@@ -1751,7 +1751,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
                     continue;
                 }
                 String label = "备用出口" + (i + 1);
-                TcpPingDiagnosisUtil.addServerProbes(probes, inNode, backupNode.getServerIp(), forward.getOutPort(), "入口->" + label, "inbound", forward.getInDeviceGroupId());
+                TcpPingDiagnosisUtil.addServerProbes(probes, inNode, backupNode.serverAddress(), forward.getOutPort(), "入口->" + label, "inbound", forward.getInDeviceGroupId());
                 for (String remoteAddress : remoteAddresses) {
                     String targetIp = extractIpFromAddress(remoteAddress);
                     int targetPort = extractPortFromAddress(remoteAddress);
@@ -1779,9 +1779,9 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             }
             hopNodes.add(node);
         }
-        TcpPingDiagnosisUtil.addServerProbes(probes, inNode, hopNodes.get(0).getServerIp(), hops.get(0).getPort(), "入口->第1跳", "inbound", forward.getInDeviceGroupId());
+        TcpPingDiagnosisUtil.addServerProbes(probes, inNode, hopNodes.get(0).serverAddress(), hops.get(0).getPort(), "入口->第1跳", "inbound", forward.getInDeviceGroupId());
         for (int i = 0; i + 1 < hops.size(); i++) {
-            TcpPingDiagnosisUtil.addServerProbes(probes, hopNodes.get(i), hopNodes.get(i + 1).getServerIp(), hops.get(i + 1).getPort(),
+            TcpPingDiagnosisUtil.addServerProbes(probes, hopNodes.get(i), hopNodes.get(i + 1).serverAddress(), hops.get(i + 1).getPort(),
                     "第" + (i + 1) + "跳->第" + (i + 2) + "跳", "outbound", hops.get(i).getGroupId());
         }
         int last = hops.size() - 1;
@@ -2226,7 +2226,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
         ViteConfig allowPrivate = viteConfigService.getOne(new QueryWrapper<ViteConfig>().eq("name", ForwardTargetPolicy.CONFIG_ALLOW_PRIVATE));
         Node dialNode = nodeService.getNodeById(dialNodeId);
-        List<String> nodeAddrs = dialNode == null ? Collections.emptyList() : Arrays.asList(dialNode.getServerIp(), dialNode.getIp());
+        List<String> nodeAddrs = dialNode == null ? Collections.emptyList() : Arrays.asList(dialNode.serverAddress(), dialNode.getIp());
         return ForwardTargetPolicy.checkRemoteAddrs(remoteAddr,
                 allowPrivate != null && "true".equals(allowPrivate.getValue()), nodeAddrs, InetAddress::getAllByName);
     }

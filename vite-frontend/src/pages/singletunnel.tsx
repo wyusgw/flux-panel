@@ -1,3 +1,4 @@
+import { ServerAddresses, serverAddresses, AddressTextarea } from "@/components/server-addresses";
 import { DirectForwardSelect } from "@/components/direct-forward-select";
 import { Collapse } from "@/components/collapse";
 import { OfflineDeploymentDialog } from "@/components/offline-deployment-dialog";
@@ -12,7 +13,7 @@ import type { Selection } from "@react-types/shared";
 import { ToolbarAddIcon, ToolbarDeleteIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
-import { Input, Textarea } from "@heroui/input";
+import { Input } from "@heroui/input";
 import { Select, SelectItem } from "@/components/select";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
@@ -334,7 +335,7 @@ export default function SingleTunnelPage() {
     const newErrors: { [key: string]: string } = {};
     if (!form.name.trim()) newErrors.name = '请输入设备名称';
     if (!form.direction) newErrors.direction = '请选择设备类型';
-    if (form.direction && !form.serverIp.trim()) newErrors.serverIp = '请输入服务器 IP 或域名';
+    if (form.direction && !serverAddresses(form.serverIp)) newErrors.serverIp = '请输入服务器 IP 或域名';
     if (portRangeText.trim() && !parsePortRange(portRangeText)) newErrors.portRange = PORT_RANGE_ERROR;
     setErrors(newErrors);
     const firstError = Object.values(newErrors)[0];
@@ -350,7 +351,8 @@ export default function SingleTunnelPage() {
       // 入口地址留空时默认使用服务器地址
       const submitData = {
         ...rest,
-        entryIp: joinEntryIps(entryIps) || form.serverIp.trim(),
+        serverIp: serverAddresses(form.serverIp),
+        entryIp: joinEntryIps(entryIps) || serverAddresses(form.serverIp),
         directForwardMode: form.direction === 'inbound' ? directForwardMode : undefined,
       };
       const res = isEdit
@@ -635,14 +637,13 @@ export default function SingleTunnelPage() {
                     </Select>
 
                     <Collapse isOpen={!!form.direction} contentClassName="space-y-3 pt-3">
-                      <Input labelPlacement="outside-top" size="sm" autoComplete="off" label="服务器 IP / 域名" placeholder="例如：203.0.113.10 或 node.example.com" value={form.serverIp} onChange={(e) => setForm(prev => ({ ...prev, serverIp: e.target.value }))} isInvalid={!!errors.serverIp} errorMessage={errors.serverIp} variant="bordered" />
+                      <ServerAddresses value={form.serverIp} onChange={serverIp => setForm(prev => ({ ...prev, serverIp }))} error={errors.serverIp} />
 
-                      <Textarea labelPlacement="outside-top" size="sm" autoComplete="off" variant="bordered" disableAutosize rows={3}
+                      <AddressTextarea
                         label={<HelpTooltip content="用户连接使用的 IP 或域名，一行一个，数量不限；留空时默认使用服务器 IP / 域名">连接地址</HelpTooltip>}
                         placeholder="留空默认使用服务器 IP / 域名"
                         value={form.entryIps.join('\n')}
                         onChange={(e) => setForm(prev => ({ ...prev, entryIps: e.target.value.split('\n') }))}
-                        classNames={{ inputWrapper: 'p-0', input: 'h-[4.5rem] min-h-[calc(2rem-2px)] resize-y px-2 py-1' }}
                       />
 
                       <div>

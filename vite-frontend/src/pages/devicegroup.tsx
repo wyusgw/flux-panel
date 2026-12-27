@@ -1,3 +1,4 @@
+import { ServerAddresses, serverAddresses, AddressTextarea } from "@/components/server-addresses";
 import { DirectForwardSelect } from "@/components/direct-forward-select";
 import { GroupManageDrawer } from "@/components/group-manage-drawer";
 import { Chip } from "@heroui/chip";
@@ -239,7 +240,7 @@ const formToAdvancedJson = (f: DeviceGroupForm): Record<string, unknown> => {
     return json;
   }
   if (f.direction !== 'monitor') {
-    json.server_ip = f.serverIp;
+    json.server_ip = serverAddresses(f.serverIp);
     json.entry_ips = f.entryIps.map(ip => ip.trim()).filter(Boolean);
     json.port_range = `${f.portSta}-${f.portEnd}`;
   }
@@ -602,7 +603,7 @@ export default function DeviceGroupPage() {
         newErrors.chainHops = '每一跳都必须选择出口设备组';
       }
     } else if (form.direction !== 'monitor') {
-      if (!form.serverIp.trim()) newErrors.serverIp = '请输入服务器 IP 或域名';
+      if (!serverAddresses(form.serverIp)) newErrors.serverIp = '请输入服务器 IP 或域名';
       if (portRangeText.trim() && !parsePortRange(portRangeText)) newErrors.portRange = PORT_RANGE_ERROR;
     }
     setErrors(newErrors);
@@ -634,8 +635,8 @@ export default function DeviceGroupPage() {
 
     const node = {
       name: f.name,
-      ip: joinEntryIps(f.entryIps) || f.serverIp.trim(),
-      serverIp: f.serverIp,
+      ip: joinEntryIps(f.entryIps) || serverAddresses(f.serverIp),
+      serverIp: serverAddresses(f.serverIp),
       portSta: f.portSta,
       portEnd: f.portEnd,
     };
@@ -1133,14 +1134,13 @@ export default function DeviceGroupPage() {
                     {/* 选择类型之后才显示该类型对应的选项 */}
                     <Collapse isOpen={typeChosen && form.direction !== 'chain'} contentClassName="pt-3">
                       <Collapse isOpen={form.direction !== 'monitor'} contentClassName="space-y-3 pb-3">
-                        <Input labelPlacement="outside-top" size="sm" autoComplete="off" label="服务器 IP / 域名" placeholder="例如：203.0.113.10 或 node.example.com" value={form.serverIp} onChange={(e) => setForm(prev => ({ ...prev, serverIp: e.target.value }))} isInvalid={!!errors.serverIp} errorMessage={errors.serverIp} variant="bordered" />
+                        <ServerAddresses value={form.serverIp} onChange={serverIp => setForm(prev => ({ ...prev, serverIp }))} error={errors.serverIp} />
 
-                        <Textarea labelPlacement="outside-top" size="sm" autoComplete="off" variant="bordered" disableAutosize rows={3}
+                        <AddressTextarea
                           label={<HelpTooltip content="用户连接使用的 IP 或域名，一行一个，数量不限；留空时默认使用服务器 IP / 域名">连接地址</HelpTooltip>}
                           placeholder="留空默认使用服务器 IP / 域名"
                           value={form.entryIps.join('\n')}
                           onChange={(e) => setForm(prev => ({ ...prev, entryIps: e.target.value.split('\n') }))}
-                          classNames={{ inputWrapper: 'p-0', input: 'h-[4.5rem] min-h-[calc(2rem-2px)] resize-y px-2 py-1' }}
                         />
 
                         <Input

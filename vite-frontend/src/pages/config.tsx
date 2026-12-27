@@ -203,9 +203,9 @@ function EPayPaymentOptions({ selection, onChange, customValue, onCustomChange }
             .map(type => <SelectItem key={type.value}>{type.label}</SelectItem>)}
         </Select>
         {selection === CUSTOM_EPAY_PAY_TYPE && (
-          <Input label="付款方式值" labelPlacement="outside-top" size="sm" variant="bordered"
-            autoComplete="off" value={customValue} onValueChange={onCustomChange}
-            description={`輸入易支付服務商提供的 type 值，最多 ${MAX_PAY_TYPE_LENGTH} 個字符`} />
+          <Input label={<HelpTooltip content={`輸入易支付服務商提供的 type 值，最多 ${MAX_PAY_TYPE_LENGTH} 個字符`}>付款方式值</HelpTooltip>}
+            labelPlacement="outside-top" size="sm" variant="bordered"
+            autoComplete="off" value={customValue} onValueChange={onCustomChange} />
         )}
       </Collapse>
     </div>

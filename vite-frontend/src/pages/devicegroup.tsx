@@ -959,7 +959,7 @@ export default function DeviceGroupPage() {
           <div className="flex flex-wrap items-center gap-3.5">
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加设备组</Button>
             {selectedGroupIds.length > 0 && (
-              <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setBatchDeleteModalOpen(true)}>批量删除（{selectedGroupIds.length}）</Button>
+              <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setBatchDeleteModalOpen(true)}>批量删除</Button>
             )}
             <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={loading} onPress={() => loadData()}>刷新</Button>
             <Button size="sm" variant="bordered" className="border-dashed" startContent={<SettingOutlined />} onPress={() => setDrawerOpen(true)}>管理分组</Button>

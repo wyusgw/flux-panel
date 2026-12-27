@@ -376,7 +376,7 @@ export default function PackagePlanPage() {
         </CardHeader>
         <CardBody className="p-6 gap-3.5">
           <div className="flex flex-wrap items-center gap-3.5">
-            {selectedIds.length > 0 && <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setBatchDeleteModalOpen(true)}>批量删除（{selectedIds.length}）</Button>}
+            {selectedIds.length > 0 && <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setBatchDeleteModalOpen(true)}>批量删除</Button>}
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加套餐</Button>
           </div>
           <RowReorder items={plans} onMove={handleRowDrop}>

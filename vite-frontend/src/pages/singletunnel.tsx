@@ -475,7 +475,7 @@ export default function SingleTunnelPage() {
           <div className="flex flex-wrap items-center gap-3.5">
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加设备组</Button>
             {selectedDevices.length > 0 && (
-              <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setDeleteTargets(selectedDevices)}>批量删除（{selectedDevices.length}）</Button>
+              <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setDeleteTargets(selectedDevices)}>批量删除</Button>
             )}
             <Button size="sm" variant="bordered" startContent={<FireOutlined />} isDisabled={selectedDevices.length === 0} onPress={() => setClearFlowOpen(true)}>清空流量</Button>
             <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={loading} onPress={() => loadData()}>刷新</Button>

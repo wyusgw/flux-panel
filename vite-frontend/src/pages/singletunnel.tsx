@@ -55,6 +55,7 @@ interface MyDeviceGroup {
   singleTunnelGroupId?: number | null;
   nodeId: number | null;
   serverIp?: string;
+  addressHint?: string;
   entryIp?: string;
   portSta?: number;
   portEnd?: number;
@@ -336,7 +337,6 @@ export default function SingleTunnelPage() {
     const newErrors: { [key: string]: string } = {};
     if (!form.name.trim()) newErrors.name = '请输入设备名称';
     if (!form.direction) newErrors.direction = '请选择设备类型';
-    if (form.direction && !serverAddresses(form.serverIp)) newErrors.serverIp = '请输入服务器 IP 或域名';
     if (portRangeText.trim() && !parsePortRange(portRangeText)) newErrors.portRange = PORT_RANGE_ERROR;
     setErrors(newErrors);
     const firstError = Object.values(newErrors)[0];
@@ -544,7 +544,7 @@ export default function SingleTunnelPage() {
                     <TableCell>#{group.id}</TableCell>
                     <TableCell className="font-medium">{group.name}</TableCell>
                     <TableCell>{group.direction === 'inbound' ? '入口' : '出口'}</TableCell>
-                    <TableCell className="break-all">{group.serverIp || '—'}</TableCell>
+                    <TableCell className="break-all">{group.serverIp || group.addressHint || '—'}</TableCell>
                     <TableCell>{singleTunnelGroups.find(item => item.id === group.singleTunnelGroupId)?.name || '未分组'}</TableCell>
                     <TableCell>{formatFlow(group.usedFlow)}</TableCell>
                     <TableCell>
@@ -638,7 +638,7 @@ export default function SingleTunnelPage() {
                     </Select>
 
                     <Collapse isOpen={!!form.direction} contentClassName="space-y-3 pt-3">
-                      <ServerAddresses value={form.serverIp} onChange={serverIp => setForm(prev => ({ ...prev, serverIp }))} error={errors.serverIp} />
+                      <ServerAddresses addressHint={groups.find(group => group.id === form.id)?.addressHint} value={form.serverIp} onChange={serverIp => setForm(prev => ({ ...prev, serverIp }))} error={errors.serverIp} />
 
                       <AddressTextarea
                         label={<HelpTooltip content="用户连接使用的 IP 或域名，一行一个，数量不限；留空时默认使用服务器 IP / 域名">连接地址</HelpTooltip>}

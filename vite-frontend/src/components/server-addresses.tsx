@@ -23,13 +23,13 @@ export function AddressTextarea(props: ComponentProps<typeof Textarea>) {
   );
 }
 
-type Props = { value: string; onChange: (value: string) => void; error?: string };
+type Props = { addressHint?: string; value: string; onChange: (value: string) => void; error?: string };
 
-export function ServerAddresses({ value, onChange, error }: Props) {
+export function ServerAddresses({ addressHint, value, onChange, error }: Props) {
   return (
     <AddressTextarea
       label="服务器 IP / 域名"
-      placeholder={"203.0.113.10\nnode.example.com"}
+      placeholder={addressHint || "留空时自动识别设备 IP"}
       value={value.replace(/[,，]/g, "\n")}
       onValueChange={onChange}
       isInvalid={!!error}

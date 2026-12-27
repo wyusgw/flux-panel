@@ -24,7 +24,7 @@ const DownloadIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
 );
 
 type Node = {
-  id: number; name: string; ip?: string; serverIp?: string; status?: number; portSta?: number; portEnd?: number;
+  id: number; name: string; ip?: string; serverIp?: string; addressHint?: string; status?: number; portSta?: number; portEnd?: number;
   liveVersion?: string;
   connectionStatus?: 'online' | 'offline';
   /** 设备离线保留期：离线前最后一次上报的状态（节点列表里离线且在保留期内才有） */
@@ -144,10 +144,10 @@ const buildStatusContent = (node: Node, groupMeta: DeviceGroup | undefined, effe
   return (
     <>
       <PopRow><b>{node.name} | ID: {node.id}</b></PopRow>
-      <PopRow>服务器：{node.serverIp || '—'}</PopRow>
+      <PopRow>服务器：{node.serverIp || node.addressHint || '—'}</PopRow>
       {effectiveAdmin && !monitorOnly && (
         <>
-          <PopRow>入口：{node.ip || node.serverIp || '—'}</PopRow>
+          <PopRow>入口：{node.ip || node.serverIp || node.addressHint || '—'}</PopRow>
           <PopRow>端口：{node.portSta ?? '—'} - {node.portEnd ?? '—'}</PopRow>
         </>
       )}

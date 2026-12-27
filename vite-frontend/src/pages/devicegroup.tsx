@@ -92,6 +92,7 @@ interface NodeItem {
   name: string;
   ip?: string;
   serverIp?: string;
+  addressHint?: string;
   portSta?: number;
   portEnd?: number;
   http?: number;
@@ -176,7 +177,7 @@ const parseEntryIps = (value?: string | null): string[] => {
 const joinEntryIps = (values: string[]): string => values.map(v => v.trim()).filter(Boolean).join(',');
 
 const renderConnectionAddresses = (node?: NodeItem) => {
-  const addresses = parseEntryIps(node?.ip?.trim() || node?.serverIp).join('\n');
+  const addresses = parseEntryIps(node?.ip?.trim() || node?.serverIp || node?.addressHint).join('\n');
   return addresses ? <div className="max-w-64 whitespace-pre-line [overflow-wrap:anywhere]">{addresses}</div> : '—';
 };
 
@@ -309,7 +310,7 @@ const applyAdvancedJson = (base: DeviceGroupForm, text: string): { form?: Device
     return { form: f };
   }
 
-  if (json.server_ip !== undefined) f.serverIp = String(json.server_ip).trim();
+  if (json.server_ip !== undefined) f.serverIp = String(json.server_ip ?? '').trim();
   if (json.entry_ips !== undefined) {
     const ips = Array.isArray(json.entry_ips) ? json.entry_ips : [json.entry_ips];
     f.entryIps = ips.map((ip: unknown) => String(ip).trim()).filter(Boolean);
@@ -321,7 +322,6 @@ const applyAdvancedJson = (base: DeviceGroupForm, text: string): { form?: Device
     if (!parsed) return { error: `port_range ${PORT_RANGE_ERROR.replace('端口范围', '')}` };
     [f.portSta, f.portEnd] = parsed;
   }
-  if (type !== 'monitor' && !f.serverIp) return { error: 'server_ip 不能为空' };
   if (json.protocol !== undefined) {
     const protocol = json.protocol == null ? '' : String(json.protocol).trim();
     if (protocol && !ADVANCED_PROTOCOLS.includes(protocol)) return { error: `protocol 只能是 ${ADVANCED_PROTOCOLS.join(' / ')}` };
@@ -604,7 +604,6 @@ export default function DeviceGroupPage() {
         newErrors.chainHops = '每一跳都必须选择出口设备组';
       }
     } else if (form.direction !== 'monitor') {
-      if (!serverAddresses(form.serverIp)) newErrors.serverIp = '请输入服务器 IP 或域名';
       if (portRangeText.trim() && !parsePortRange(portRangeText)) newErrors.portRange = PORT_RANGE_ERROR;
     }
     setErrors(newErrors);
@@ -981,7 +980,7 @@ export default function DeviceGroupPage() {
             ...visibleGroups.map(group => { const isChainGroup = group.direction === 'chain'; return <TableRow key={`group-${group.id}`}><TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell><TableCell>#{group.id}</TableCell><TableCell className="font-medium">{group.name}</TableCell><TableCell>{{ inbound: '入口', outbound: '出口', monitor: '仅监控', both: '入口＋出口', chain: '链式出口' }[group.direction || 'inbound']}</TableCell><TableCell>{isChainGroup ? <span className="text-default-500">{(group.chainHops || []).length} 跳链路</span> : group.nodeName}</TableCell>
               <TableCell>{isChainGroup || group.direction === 'monitor' || group.nodeId == null ? '—' : renderConnectionAddresses(nodesById.get(group.nodeId))}</TableCell>
               <TableCell>{categoryNames.get(group.categoryId || 0) || '未分组'}</TableCell><TableCell>{userGroupNames(group.userGroupIds)}</TableCell><TableCell>{group.ratio}</TableCell><TableCell>{group.remark}</TableCell><TableCell><div className="flex items-center gap-2">{!isChainGroup && group.nodeId && renderDockMenu(group.nodeId, `${group.name} (#${group.id})`)}{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(group.nodeId!)} title="重置 Token"><KeyIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title="编辑"><EditIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleOpenJsonEdit(group)} title="高级编辑" aria-label="高级编辑"><EditFilled /></TipButton>{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(group.nodeId!)} title="设备设置" aria-label="设备设置"><DeviceSettingIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDelete(group)} title="删除"><DeleteIcon /></TipButton></div></TableCell></TableRow>; }),
-            ...visibleOrphans.map(node => <TableRow key={`node-${node.id}`}><TableCell>—</TableCell><TableCell>—</TableCell><TableCell className="font-medium">{node.name}</TableCell><TableCell><span className="text-warning">未配置</span></TableCell><TableCell>{node.serverIp || node.ip || '—'}</TableCell>
+            ...visibleOrphans.map(node => <TableRow key={`node-${node.id}`}><TableCell>—</TableCell><TableCell>—</TableCell><TableCell className="font-medium">{node.name}</TableCell><TableCell><span className="text-warning">未配置</span></TableCell><TableCell>{node.serverIp || node.addressHint || node.ip || '—'}</TableCell>
               <TableCell>{renderConnectionAddresses(node)}</TableCell>
               <TableCell>未分组</TableCell><TableCell>—</TableCell><TableCell>—</TableCell><TableCell>此设备尚未建立设备组</TableCell><TableCell><div className="flex items-center gap-2">{renderDockMenu(node.id, `${node.name} (#${node.id})`)}<TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(node.id)} title="重置 Token"><KeyIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(node.id)} title="设备设置" aria-label="设备设置"><DeviceSettingIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDeleteNode(node)} title="删除"><DeleteIcon /></TipButton><Button size="sm" color="default" onPress={() => handleConfigureOrphan(node)}>补全配置</Button></div></TableCell></TableRow>)
           ]}</TableBody>
@@ -1135,7 +1134,7 @@ export default function DeviceGroupPage() {
                     {/* 选择类型之后才显示该类型对应的选项 */}
                     <Collapse isOpen={typeChosen && form.direction !== 'chain'} contentClassName="pt-3">
                       <Collapse isOpen={form.direction !== 'monitor'} contentClassName="space-y-3 pb-3">
-                        <ServerAddresses value={form.serverIp} onChange={serverIp => setForm(prev => ({ ...prev, serverIp }))} error={errors.serverIp} />
+                        <ServerAddresses addressHint={nodes.find(node => node.id === form.nodeId)?.addressHint} value={form.serverIp} onChange={serverIp => setForm(prev => ({ ...prev, serverIp }))} error={errors.serverIp} />
 
                         <AddressTextarea
                           label={<HelpTooltip content="用户连接使用的 IP 或域名，一行一个，数量不限；留空时默认使用服务器 IP / 域名">连接地址</HelpTooltip>}

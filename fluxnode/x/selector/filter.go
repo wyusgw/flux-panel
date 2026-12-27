@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/go-gost/core/metadata"
-	mdutil "github.com/wyusgw/flux-panel/fluxnode/x/metadata/util"
 	"github.com/go-gost/core/selector"
+	mdutil "github.com/wyusgw/flux-panel/fluxnode/x/metadata/util"
 )
 
 type failFilter[T any] struct {
@@ -78,10 +78,19 @@ func (f *backupFilter[T]) Filter(ctx context.Context, vs ...T) []T {
 	}
 
 	var l, backups []T
+	var priority int
 	for _, v := range vs {
 		if mi, _ := any(v).(metadata.Metadatable); mi != nil {
 			if mdutil.GetBool(mi.Metadata(), labelBackup) {
-				backups = append(backups, v)
+				// 同一备用出口的多个地址仅在该级内轮询，失败过滤先于本过滤器。
+				rank := mdutil.GetInt(mi.Metadata(), "exitPriority")
+				if len(backups) == 0 || rank < priority {
+					priority = rank
+					backups = backups[:0]
+				}
+				if rank == priority {
+					backups = append(backups, v)
+				}
 				continue
 			}
 		}

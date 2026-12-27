@@ -177,16 +177,19 @@ function EPayPaymentOptions({ selection, onChange, customValue, onCustomChange }
 
   return (
     <div className="rounded-md border border-default-200 bg-default-100/30">
-      <button type="button" aria-expanded={isOpen} aria-controls={panelId}
-        onClick={() => setIsOpen(open => !open)}
-        className="settings-disclosure-trigger flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-3 text-start text-sm font-medium text-foreground transition-colors hover:bg-default-100 outline-0 focus-visible:underline motion-reduce:transition-none">
-        付款方式
-        <RightOutlined className="size-3 shrink-0 text-default-500" />
-      </button>
+      <div className="relative flex min-h-9 items-center justify-between rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-default-100 motion-reduce:transition-none [&_.help-trigger]:relative">
+        <HelpTooltip content="选择支付服务商已开通的方式">
+          <button type="button" aria-expanded={isOpen} aria-controls={panelId}
+            onClick={() => setIsOpen(open => !open)}
+            className="settings-disclosure-trigger cursor-pointer outline-0 before:absolute before:inset-0 focus-visible:underline">
+            付款方式
+          </button>
+        </HelpTooltip>
+        <RightOutlined className="pointer-events-none size-3 shrink-0 text-default-500" />
+      </div>
       <Collapse id={panelId} isOpen={isOpen} contentClassName="px-3 pb-3 pt-1 space-y-2">
         <Select aria-label="选择付款方式" size="sm" variant="bordered"
           placeholder="留空則為默認"
-          description="请选择支付服务商已开通的方式"
           selectionMode="single"
           isClearable
           popoverProps={{ placement: 'top' }}

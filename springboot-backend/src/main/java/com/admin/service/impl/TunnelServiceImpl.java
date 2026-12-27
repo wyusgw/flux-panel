@@ -234,7 +234,7 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
             if (result.getCode() != 0) return result;
             existingTunnel.setType(type);
             existingTunnel.setInNodeId(inNodeId);
-            existingTunnel.setInIp(entry.getIp());
+            existingTunnel.setInIp(entry.entryAddress());
         }
         boolean configurationChanged = routeChanged || !Objects.equals(existingTunnel.getTcpListenAddr(), tcpListenAddr)
                 || !Objects.equals(existingTunnel.getUdpListenAddr(), udpListenAddr)
@@ -394,7 +394,7 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
         
         // 设置入口节点信息
         tunnel.setInNodeId(tunnelDto.getInNodeId());
-        tunnel.setInIp(inNode.getIp());
+        tunnel.setInIp(inNode.entryAddress());
         
         // 设置流量计算类型
         tunnel.setFlow(tunnelDto.getFlow());

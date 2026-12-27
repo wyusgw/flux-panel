@@ -368,8 +368,8 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
 
         Long nodeId = node.getId();
-        if (updateNode.getIp() != null && !Objects.equals(node.getIp(), updateNode.getIp())) {
-            updateTunnelAddress(nodeId, "in_node_id", "in_ip", updateNode.getIp());
+        if (!Objects.equals(node.entryAddress(), updateNode.entryAddress())) {
+            updateTunnelAddress(nodeId, "in_node_id", "in_ip", updateNode.entryAddress());
         }
         if (updateNode.getServerIp() != null && !Objects.equals(node.getServerIp(), updateNode.getServerIp())) {
             List<Long> tunnelIds = updateTunnelAddress(nodeId, "out_node_id", "out_ip", updateNode.getServerIp());
@@ -478,7 +478,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         BeanUtils.copyProperties(nodeDto, node);
         // 仅监控设备没有地址；server_ip 列不允许 NULL，统一存空字符串
         node.setServerIp(StrUtil.nullToEmpty(node.getServerIp()));
-        node.setIp(StrUtil.nullToEmpty(resolveEntryIp(node.getIp(), node.getServerIp())));
+        node.setIp(StrUtil.trimToEmpty(node.getIp()));
         
         // 验证端口范围
         validatePortRange(node.getPortSta(), node.getPortEnd());
@@ -500,11 +500,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         return !"monitor".equals(direction) && StrUtil.isBlank(serverIp);
     }
 
-    /** 连接地址留空时默认使用服务器地址 */
-    static String resolveEntryIp(String ip, String serverIp) {
-        return StrUtil.isBlank(ip) ? serverIp : ip;
-    }
-
     /**
      * 构建节点更新对象
      * 
@@ -515,7 +510,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         Node node = new Node();
         node.setId(nodeUpdateDto.getId());
         node.setName(nodeUpdateDto.getName());
-        node.setIp(resolveEntryIp(nodeUpdateDto.getIp(), nodeUpdateDto.getServerIp()));
+        node.setIp(StrUtil.trimToEmpty(nodeUpdateDto.getIp()));
         node.setServerIp(nodeUpdateDto.getServerIp());
         node.setPortSta(nodeUpdateDto.getPortSta());
         node.setPortEnd(nodeUpdateDto.getPortEnd());

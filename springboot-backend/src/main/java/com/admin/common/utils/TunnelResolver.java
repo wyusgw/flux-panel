@@ -126,7 +126,7 @@ public class TunnelResolver {
 
         Tunnel tunnel = new Tunnel();
         tunnel.setInNodeId(inGroup.getNodeId());
-        tunnel.setInIp(inNode.getIp());
+        tunnel.setInIp(inNode.entryAddress());
         tunnel.setOutNodeId(outGroup != null ? outGroup.getNodeId() : null);
         tunnel.setOutIp(outNode != null ? outNode.getServerIp() : inNode.getServerIp());
         tunnel.setType(outGroup != null ? 2 : 1); // 2-隧道转发，1-端口转发
@@ -245,7 +245,7 @@ public class TunnelResolver {
         ChainExitHop first = hops.get(0);
         Tunnel tunnel = new Tunnel();
         tunnel.setInNodeId(inGroup.getNodeId());
-        tunnel.setInIp(inNode.getIp());
+        tunnel.setInIp(inNode.entryAddress());
         tunnel.setOutNodeId(first.getNodeId());
         tunnel.setOutIp(first.getIp());
         tunnel.setType(2);

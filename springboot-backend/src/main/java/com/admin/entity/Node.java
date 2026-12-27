@@ -27,6 +27,11 @@ public class Node extends BaseEntity {
 
     private String serverIp;
 
+    /** 表单保留原始连接地址，实际入口在未指定时跟随当前服务器地址。 */
+    public String entryAddress() {
+        return ip == null || ip.isBlank() ? (serverIp == null ? "" : serverIp) : ip;
+    }
+
     private String version;
 
     private Integer portSta;

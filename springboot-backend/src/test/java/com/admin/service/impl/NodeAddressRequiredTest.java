@@ -1,6 +1,7 @@
 package com.admin.service.impl;
 
 import com.admin.common.dto.NodeDto;
+import com.admin.entity.Node;
 import org.junit.jupiter.api.Test;
 
 import javax.validation.Validation;
@@ -30,11 +31,21 @@ class NodeAddressRequiredTest {
 
     @Test
     void blankEntryIpDefaultsToServerAddress() {
-        assertEquals("node.example.com", NodeServiceImpl.resolveEntryIp("", "node.example.com"));
-        assertEquals("node.example.com", NodeServiceImpl.resolveEntryIp(" ", "node.example.com"));
-        assertEquals("node.example.com", NodeServiceImpl.resolveEntryIp(null, "node.example.com"));
-        assertEquals("1.1.1.1,2.2.2.2", NodeServiceImpl.resolveEntryIp("1.1.1.1,2.2.2.2", "node.example.com"));
-        assertEquals("", NodeServiceImpl.resolveEntryIp("", ""));
+        Node node = new Node();
+        node.setServerIp("node.example.com");
+        assertEquals("node.example.com", node.entryAddress());
+        node.setIp(" ");
+        assertEquals("node.example.com", node.entryAddress());
+        node.setIp("");
+        assertEquals("node.example.com", node.entryAddress());
+        node.setServerIp("192.0.2.1,second.example.com");
+        assertEquals("192.0.2.1,second.example.com", node.entryAddress());
+        assertEquals("", node.getIp());
+        node.setIp("1.1.1.1,2.2.2.2");
+        assertEquals("1.1.1.1,2.2.2.2", node.entryAddress());
+        node.setServerIp("");
+        node.setIp("");
+        assertEquals("", node.entryAddress());
     }
 
     @Test

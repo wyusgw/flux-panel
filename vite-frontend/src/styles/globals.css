@@ -590,7 +590,8 @@ td.probe-clickable:hover { text-decoration: underline; text-underline-offset: 2p
 @media (prefers-reduced-motion: reduce) { .mode-swap-in { animation: none; } }
 .dark .probe-page { background: #000; color: #e4e2e6; }.dark .probe-mark { color: #a78bfa; }.dark .probe-topbar p { color: #9a94a3; }.dark .probe-title { background: #16171a; border-color: #3a3a3d; color: #e4e2e6; }.dark .probe-title em { color: #9a94a3; }.dark .probe-total { background: #211a33; color: #c9b8ee; }.dark .probe-scroll { background: rgb(17 18 20 / 65%); }.dark .probe-table th { color: #b7b2bd; border-bottom-color: #3a3a3d; }.dark .probe-table td { border-bottom-color: #26272b; }.dark .probe-meter { background: #2a2b2f; }.dark .probe-node-popover { background: #16171a; border-color: #3a3a3d; }.dark .probe-node-popover-row { color: #b7b2bd; }.dark .probe-node-popover-row b { color: #e4e2e6; }.dark .probe-loading-ring { background: conic-gradient(from 0deg, transparent, #a78bfa); }.dark .probe-loading p { color: #9a94a3; }.dark .probe-empty h2 { color: #e4e2e6; }.dark .probe-empty > p { color: #9a94a3; }
 /* 节点状态页分组标题栏：移动端保持「名称 + 上行/下行合计」横向一排，不换行不截断，宽度不够时整排可左右滑动 */
-.probe-group-head { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+.probe-group-head { margin-inline: 6px; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+@media (max-width: 640px) { .probe-group-head { margin-inline: 4px; } }
 .probe-group-head::-webkit-scrollbar { display: none; }
 .probe-title, .probe-totals, .probe-total { flex-shrink: 0; white-space: nowrap; }
 @media (max-width: 640px) { .probe-topbar { padding: 0 14px; }.probe-page { padding: 14px 0; }.probe-content { padding: 14px 0; }.probe-table { min-width: 760px; font-size: 11px; }.probe-table th, .probe-table td { padding: 7px 8px; }}

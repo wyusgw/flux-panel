@@ -353,7 +353,7 @@ export default function SingleTunnelPage() {
       const submitData = {
         ...rest,
         serverIp: serverAddresses(form.serverIp),
-        entryIp: joinEntryIps(entryIps) || serverAddresses(form.serverIp),
+        entryIp: joinEntryIps(entryIps),
         directForwardMode: form.direction === 'inbound' ? directForwardMode : undefined,
       };
       const res = isEdit

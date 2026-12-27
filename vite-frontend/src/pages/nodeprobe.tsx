@@ -147,7 +147,7 @@ const buildStatusContent = (node: Node, groupMeta: DeviceGroup | undefined, effe
       <PopRow>服务器：{node.serverIp || '—'}</PopRow>
       {effectiveAdmin && !monitorOnly && (
         <>
-          <PopRow>入口：{node.ip || '—'}</PopRow>
+          <PopRow>入口：{node.ip || node.serverIp || '—'}</PopRow>
           <PopRow>端口：{node.portSta ?? '—'} - {node.portEnd ?? '—'}</PopRow>
         </>
       )}

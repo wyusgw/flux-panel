@@ -176,7 +176,7 @@ const parseEntryIps = (value?: string | null): string[] => {
 const joinEntryIps = (values: string[]): string => values.map(v => v.trim()).filter(Boolean).join(',');
 
 const renderConnectionAddresses = (node?: NodeItem) => {
-  const addresses = parseEntryIps(node?.ip).join('\n') || node?.serverIp?.trim();
+  const addresses = parseEntryIps(node?.ip?.trim() || node?.serverIp).join('\n');
   return addresses ? <div className="max-w-64 whitespace-pre-line [overflow-wrap:anywhere]">{addresses}</div> : '—';
 };
 
@@ -636,7 +636,7 @@ export default function DeviceGroupPage() {
 
     const node = {
       name: f.name,
-      ip: joinEntryIps(f.entryIps) || serverAddresses(f.serverIp),
+      ip: joinEntryIps(f.entryIps),
       serverIp: serverAddresses(f.serverIp),
       portSta: f.portSta,
       portEnd: f.portEnd,

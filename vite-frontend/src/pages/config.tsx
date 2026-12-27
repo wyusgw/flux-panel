@@ -179,7 +179,7 @@ function EPayPaymentOptions({ selection, onChange, customValue, onCustomChange }
     <div className="rounded-md border border-default-200 bg-default-100/30">
       <button type="button" aria-expanded={isOpen} aria-controls={panelId}
         onClick={() => setIsOpen(open => !open)}
-        className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-3 text-start text-sm font-medium text-foreground transition-colors hover:bg-default-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none">
+        className="settings-disclosure-trigger flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-3 text-start text-sm font-medium text-foreground transition-colors hover:bg-default-100 outline-0 focus-visible:underline motion-reduce:transition-none">
         付款方式
         <RightOutlined className="size-3 shrink-0 text-default-500" />
       </button>

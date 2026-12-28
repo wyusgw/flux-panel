@@ -440,6 +440,8 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   };
 
   // 套餐流量/到期/规则数上限（用于顶部信息条）
+  const [summaryReady, setSummaryReady] = useState(false);
+  const [hasRuleList, setHasRuleList] = useState(false);
   const [packageInfo, setPackageInfo] = useState<{ flow: number; inFlow: number; outFlow: number; expTime: number | null; num: number } | null>(null);
 
   // 模态框状态
@@ -589,9 +591,12 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   const [groupSubmitLoading, setGroupSubmitLoading] = useState(false);
 
   useEffect(() => {
-    loadData();
-    loadForwardGroups();
-    loadPackageInfo();
+    // 首次加载时保留信息条的位置，等数值和分组就绪后一次显示。后续刷新不再隐藏。
+    let active = true;
+    Promise.all([loadData(), loadForwardGroups(), loadPackageInfo()]).then(() => {
+      if (active) setSummaryReady(true);
+    });
+    return () => { active = false; };
   }, []);
 
   const loadForwardGroups = async () => {
@@ -677,6 +682,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           serviceRunning: forward.status === 1
         })) || [];
         setForwards(forwardsData);
+        setHasRuleList(true);
       } else {
         toast.error(forwardsRes.msg || '获取转发列表失败');
       }
@@ -1929,6 +1935,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   const GB = 1024 * 1024 * 1024;
   const usedGiB = ((packageInfo?.inFlow || 0) + (packageInfo?.outFlow || 0)) / GB;
 
+  const flowExhausted = packageInfo && (packageInfo.flow <= 0 || usedGiB >= packageInfo.flow);
+  const expired = packageInfo && (!isTimeConfigured(packageInfo.expTime) || packageInfo.expTime < Date.now());
+
   return (
 
       <div className={`management-page pl-4 lg:pl-6 py-5 lg:py-6 forward-page ${isMobile ? "pr-4" : "pr-16"}`}>
@@ -1956,17 +1965,14 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         {/* 信息 / 分组筛选条：流量、到期时间、规则数都是当前页面所属用户（scopeUserId）的数据，
             管理员代管其他用户时显示的是目标用户本人的套餐信息，不是管理员自己的；
             管理分组、按分组筛选、未分组数量在代管模式下同样可用 */}
-        <div className="flex flex-wrap items-center gap-3.5 -mt-px">
+        <div className={`flex flex-wrap items-center gap-3.5 -mt-px ${summaryReady ? '' : 'invisible'}`}>
           <span className="rounded border border-default-200 dark:border-[#424242] dark:bg-[#1d1d1d] px-[7px] py-0.5 text-xs text-foreground">
-            流量: <span className={(packageInfo?.flow ?? 0) <= 0 || usedGiB >= (packageInfo?.flow ?? 0) ? 'text-orange-500' : ''}>{usedGiB.toFixed(2)} GiB / {(packageInfo?.flow ?? 0).toFixed(2)} GiB</span>
+            流量: <span className={flowExhausted ? 'text-orange-500' : ''}>{packageInfo ? `${usedGiB.toFixed(2)} GiB / ${packageInfo.flow.toFixed(2)} GiB` : '—'}</span>
           </span>
-          {/* 没有到期时间表示永久，与用户管理、仪表盘的显示一致 */}
-          {/* 套餐已过期或流量用完时，到期时间用橙色提醒（与个人中心的套餐失效一致）；
-              没配置到期时间（为空或留空）时显示 1970/1/1 上午8:00:00，同样用橙色 */}
           <span className="rounded border border-default-200 dark:border-[#424242] dark:bg-[#1d1d1d] px-[7px] py-0.5 text-xs text-foreground">
-            到期: <span className={!isTimeConfigured(packageInfo?.expTime) || packageInfo.expTime < Date.now() || (packageInfo?.flow ?? 0) <= 0 || usedGiB >= (packageInfo?.flow ?? 0) ? 'text-orange-500' : ''}>{formatExpiryTime(packageInfo?.expTime)}</span>
+            到期: <span className={expired || flowExhausted ? 'text-orange-500' : ''}>{packageInfo ? formatExpiryTime(packageInfo.expTime) : '—'}</span>
           </span>
-          <span className="rounded border border-default-200 dark:border-[#424242] dark:bg-[#1d1d1d] px-[7px] py-0.5 text-xs text-foreground">规则数: {myForwardsAll.length} / {packageInfo?.num ?? '-'}</span>
+          <span className="rounded border border-default-200 dark:border-[#424242] dark:bg-[#1d1d1d] px-[7px] py-0.5 text-xs text-foreground">规则数: {hasRuleList ? myForwardsAll.length : '—'} / {packageInfo?.num ?? '—'}</span>
           <Button size="sm" variant="bordered" className="border-dashed" startContent={<SettingOutlined />} onPress={() => setGroupManageModalOpen(true)}>管理分组</Button>
           <Chip
             size="sm"
@@ -1984,7 +1990,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             className="-ml-2.5 cursor-pointer rounded h-[22px]"
             onClick={() => setActiveGroupFilter(-1)}
           >
-            未分组 ({myForwardsAll.filter(f => !f.groupId).length})
+            未分组 ({hasRuleList ? myForwardsAll.filter(f => !f.groupId).length : '—'})
           </Chip>
           {scopedForwardGroups.map(group => (
             <Chip

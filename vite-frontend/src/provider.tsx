@@ -1,3 +1,4 @@
+import { locale } from "@/i18n";
 import type { NavigateOptions } from "react-router-dom";
 import * as React from "react";
 
@@ -24,8 +25,8 @@ export function Provider({ children }: ProvidersProps) {
   const navigate = useNavigate();
 
   return (
-    <I18nProvider locale="zh-CN">
-      <HeroUIProvider navigate={navigate} useHref={useHref}>
+    <I18nProvider locale={locale}>
+      <HeroUIProvider locale={locale} navigate={navigate} useHref={useHref}>
         <ThemeProvider>
           <StyleThemeProvider>
           {children}

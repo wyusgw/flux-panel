@@ -54,12 +54,12 @@ public class GlobalExceptionHandler {
             headers.setAllow(e.getSupportedHttpMethods());
             builder.headers(headers);
         }
-        return builder.body(R.err(405, e.getMessage()));
+        return builder.body(R.err(405, "请求方式不支持"));
     }
 
     @ExceptionHandler(value = HttpMediaTypeNotSupportedException.class)
     public R handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException e) {
-        return R.err(415, e.getMessage());
+        return R.err(415, "不支持的请求内容类型");
     }
 
     // 请求体不是合法 JSON、缺少参数、参数类型不对：都是调用方的问题，400
@@ -67,7 +67,7 @@ public class GlobalExceptionHandler {
             MethodArgumentTypeMismatchException.class})
     public R handleBadRequest(Exception e) {
         log.info("请求参数错误：----------------{}", e.getMessage());
-        return R.err(400, e.getMessage());
+        return R.err(400, "请求参数错误");
     }
 
     @ExceptionHandler(org.springframework.dao.DuplicateKeyException.class)
@@ -79,7 +79,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(value = Exception.class)
     public R Exception(Exception e){
         log.info("异常：----------------{}", e.getMessage());
-        return R.err(-2, e.getMessage());
+        return R.err(-2, "服务器内部错误，请稍后重试");
     }
 
 }

@@ -103,7 +103,8 @@ class HttpStatusAdviceTest {
 
     @Test
     void uncaughtExceptionBecomes500() throws Exception {
-        mvc.perform(post("/api/v1/stub/boom")).andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value(-2));
+        mvc.perform(post("/api/v1/stub/boom")).andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value(-2))
+                .andExpect(jsonPath("$.msg").value("服务器内部错误，请稍后重试"));
     }
 
     @Test
@@ -116,14 +117,23 @@ class HttpStatusAdviceTest {
         mvc.perform(get("/api/v1/stub/ok"))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Allow", "POST"))
-                .andExpect(jsonPath("$.code").value(405));
+                .andExpect(jsonPath("$.code").value(405))
+                .andExpect(jsonPath("$.msg").value("请求方式不支持"));
     }
 
     @Test
     void malformedJsonBecomes400() throws Exception {
         mvc.perform(post("/api/v1/stub/body").contentType("application/json").content("{bad"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value(400));
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.msg").value("请求参数错误"));
+    }
+
+    @Test
+    void unsupportedContentTypeUsesStableMessage() throws Exception {
+        mvc.perform(post("/api/v1/stub/body").contentType("application/octet-stream").content("bad"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.msg").value("不支持的请求内容类型"));
     }
 
     @Test

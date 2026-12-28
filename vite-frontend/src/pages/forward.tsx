@@ -2914,7 +2914,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           <ModalContent>
             {(onClose) => (
               <>
-                <NoticeHeader>统计数据，流量不计倍率。</NoticeHeader>
+                <NoticeHeader>统计数据, 流量不计倍率。</NoticeHeader>
                 <ModalBody>
                   {dailyFlowLoading ? (
                     <EmptyState loading className="h-[86px]" />

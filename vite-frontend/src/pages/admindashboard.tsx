@@ -1,4 +1,5 @@
 import { tr } from "../i18n/index.ts";
+import { formatRechargeTrendLabel } from "@/utils/time";
 import { TipButton } from "@/components/tip-button";
 import { BarChartOutlined, FilterFilled, TableOutlined } from "@/components/ant-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -16,7 +17,7 @@ import { getAllUsers, getTaskQueueHealth, getDashboardFlowStats, getDashboardRec
 
 type User = { id: number; user: string; name?: string; inFlow?: number; outFlow?: number };
 type TaskQueueHealth = { running: boolean; queuedCount: number; retryingCount: number; exhaustedCount: number; successLastHour: number };
-type RankRow = { name: string; value: number };
+type RankRow = { name: string; value: number; missingNameId?: number };
 type FlowStats = {
   todayTotal: number; yesterdayTotal: number;
   todayUserRanking: RankRow[]; yesterdayUserRanking: RankRow[];
@@ -48,7 +49,7 @@ const RechargeTrend = ({ data }: { data: TrendPoint[] }) => (
             const row = payload[0].payload as TrendPoint;
             return (
               <div className="bg-white dark:bg-default-100 border border-default-200 rounded-lg px-2 py-1 text-[11px] shadow-lg">
-                <p className="text-default-500">{row.label}</p>
+                <p className="text-default-500">{formatRechargeTrendLabel(row.label)}</p>
                 <p className="font-medium text-foreground">{currency(row.amount)}</p>
               </div>
             );
@@ -63,13 +64,18 @@ const RechargeTrend = ({ data }: { data: TrendPoint[] }) => (
 // 排行卡片的表头筛选与排序（样式与转发规则表格一致）：「排名」「总流量」列可点击排序，
 // 「用户 / 节点」列表头有漏斗图标，点开按名称关键字筛选；筛选和排序后保留原始名次，表格与图表视图共用同一份结果
 const IconFilter = () => <FilterFilled />;
-function RankTable({ title, rows: allRows, kind }: { title: string; rows: { name: string; value: number }[]; kind: 'flow' | 'node' }) {
+function RankTable({ title, rows: allRows, kind }: { title: string; rows: RankRow[]; kind: 'flow' | 'node' }) {
   const [view, setView] = useState<'table' | 'chart'>('table');
   const [keyword, setKeyword] = useState('');
   const [sortDescriptor, setSortDescriptor] = useState<SortDescriptor | undefined>(undefined);
   const noun = kind === 'node' ? tr("节点") : tr("用户");
   const trimmed = keyword.trim().toLowerCase();
-  const ranked = useMemo(() => allRows.map((row, index) => ({ ...row, rank: index + 1 })), [allRows]);
+  const ranked = useMemo(() => allRows.map((row, index) => ({
+    ...row,
+    rank: index + 1,
+    name: row.missingNameId == null ? row.name
+      : kind === 'node' ? tr("节点#{0}", row.missingNameId) : tr("用户{0}", row.missingNameId),
+  })), [allRows, kind]);
   const rows = useMemo(() => {
     const filtered = ranked.filter(row => !trimmed || row.name.toLowerCase().includes(trimmed));
     if (!sortDescriptor?.column) return filtered;

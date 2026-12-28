@@ -14,3 +14,10 @@ export const formatExpiryTime = (timestamp?: number | null): string =>
 
 export const daysInMonth = (date = new Date()): number =>
   new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+
+// The dashboard returns M月 for monthly points and M/D for daily points.
+export function formatRechargeTrendLabel(label: string, language = locale): string {
+  const monthly = /^(1[0-2]|[1-9])月$/.exec(label);
+  if (!monthly) return label;
+  return new Date(2000, Number(monthly[1]) - 1, 1).toLocaleDateString(language, { month: "long" });
+}

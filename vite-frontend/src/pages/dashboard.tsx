@@ -536,7 +536,7 @@ export default function DashboardPage() {
         <div className="dashboard-home px-4 lg:px-6 py-5 lg:py-6 max-w-[1600px] mx-auto">
           <div className="flex flex-col gap-4 mb-5 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <p className="text-xs font-medium tracking-[0.16em] text-blue-400 uppercase">Console</p>
+              <p className="text-xs font-medium tracking-[0.16em] text-blue-400 uppercase">{tr("控制台")}</p>
               <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">{tr("仪表盘")}</h1>
               <p className="mt-1 text-sm text-default-500">{tr("查看账户资源、流量使用情况与转发状态。")}</p>
             </div>

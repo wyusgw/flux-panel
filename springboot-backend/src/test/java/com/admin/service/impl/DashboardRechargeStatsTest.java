@@ -1,5 +1,7 @@
 package com.admin.service.impl;
 
+import com.admin.entity.NodeDailyRawFlow;
+import com.admin.entity.UserDailyRawFlow;
 import com.admin.mapper.OrderMapper;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
@@ -14,10 +16,33 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class DashboardRechargeStatsTest {
+
+    @Test
+    void rankingMarksOnlyMissingNamesForTranslation() {
+        var dashboard = new DashboardServiceImpl();
+        var user = new UserDailyRawFlow();
+        user.setUserId(42);
+        user.setRawBytes(100L);
+        var node = new NodeDailyRawFlow();
+        node.setNodeId(3L);
+        node.setRawBytes(200L);
+        List<Map<String, Object>> users = ReflectionTestUtils.invokeMethod(dashboard, "rankUsers",
+                List.of(user), Map.of(42L, "用户42"));
+        List<Map<String, Object>> nodes = ReflectionTestUtils.invokeMethod(dashboard, "rankNodes",
+                List.of(node), Map.of(3L, "节点#3"));
+        assertEquals(Map.of("name", "用户42", "value", 100L), users.get(0));
+        assertEquals(Map.of("name", "节点#3", "value", 200L), nodes.get(0));
+        users = ReflectionTestUtils.invokeMethod(dashboard, "rankUsers", List.of(user), Map.of());
+        nodes = ReflectionTestUtils.invokeMethod(dashboard, "rankNodes", List.of(node), Map.of());
+        assertEquals(42L, users.get(0).get("missingNameId"));
+        assertEquals(3L, nodes.get(0).get("missingNameId"));
+    }
 
     @Test
     void countsOnlyPaidRechargeAndKeepsArchivedAndLegacyOrders() throws Exception {

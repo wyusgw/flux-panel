@@ -152,6 +152,7 @@ public class DashboardServiceImpl implements DashboardService {
                 .map(f -> {
                     Long userId = f.getUserId() != null ? f.getUserId().longValue() : null;
                     Map<String, Object> row = new LinkedHashMap<>();
+                    if (!names.containsKey(userId)) row.put("missingNameId", userId);
                     row.put("name", names.getOrDefault(userId, "用户" + f.getUserId()));
                     row.put("value", f.getRawBytes());
                     return row;
@@ -165,6 +166,7 @@ public class DashboardServiceImpl implements DashboardService {
                 .limit(RANKING_SIZE)
                 .map(f -> {
                     Map<String, Object> row = new LinkedHashMap<>();
+                    if (!names.containsKey(f.getNodeId())) row.put("missingNameId", f.getNodeId());
                     row.put("name", names.getOrDefault(f.getNodeId(), "节点#" + f.getNodeId()));
                     row.put("value", f.getRawBytes());
                     return row;

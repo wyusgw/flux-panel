@@ -136,7 +136,7 @@ public class RedeemCodeServiceImpl extends ServiceImpl<RedeemCodeMapper, RedeemC
             item.put("code", redeemCode.getCode());
             item.put("type", StringUtils.isBlank(redeemCode.getType()) ? TYPE_DISCOUNT : redeemCode.getType());
             item.put("packageId", redeemCode.getPackageId());
-            item.put("packageName", redeemCode.getPackageId() == null ? null : packageNameMap.getOrDefault(redeemCode.getPackageId(), "未知套餐"));
+            item.put("packageName", redeemCode.getPackageId() == null ? null : packageNameMap.get(redeemCode.getPackageId()));
             item.put("discountRatio", redeemCode.getDiscountRatio());
             item.put("amount", redeemCode.getAmount());
             item.put("usesRemaining", redeemCode.getUsesRemaining());

@@ -57,8 +57,8 @@ function TargetResult({ result, index }: { result: DiagnosisResultItem; index: n
   const { targetIp, targetPort, averageTime, attempts, success, message } = result;
   const host = targetIp || '—';
   const address = targetPort ? `${host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host}:${targetPort}` : host;
-  const status = !success ? message || tr("连接失败")
-    : formatDiagnosisTime(averageTime) || message || tr("连接成功");
+  const status = !success ? tr(message || "连接失败")
+    : formatDiagnosisTime(averageTime) || tr(message || "连接成功");
   const line = <span className={success ? '' : 'text-danger'}>[{index}] {status} {tr("地址：")}{address}</span>;
 
   if (!attempts?.length) return <div>{line}</div>;
@@ -68,7 +68,7 @@ function TargetResult({ result, index }: { result: DiagnosisResultItem; index: n
       <div className="my-1 max-h-48 overflow-auto rounded bg-default-50 p-2 text-xs leading-relaxed">
         {attempts.map(attempt => (
           <div key={attempt.seq} className={attempt.success ? '' : 'text-danger'}>
-            #{attempt.seq} {attempt.success ? (attempt.timeMs != null ? `${attempt.timeMs} ms` : tr("连接成功")) : attempt.error || tr("连接失败")}
+            #{attempt.seq} {attempt.success ? (attempt.timeMs != null ? `${attempt.timeMs} ms` : tr("连接成功")) : tr(attempt.error || "连接失败")}
           </div>
         ))}
       </div>

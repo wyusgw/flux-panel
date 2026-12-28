@@ -181,7 +181,7 @@ interface ForwardGroup {
 interface DeviceGroupOption {
   id: number;
   name: string;
-  nodeName: string;
+  nodeName?: string | null;
   ratio?: number;
   direction?: 'inbound' | 'outbound' | 'monitor' | 'both' | 'chain';
   node?: { status?: number };
@@ -194,7 +194,7 @@ interface DeviceGroupOption {
 }
 
 const MAX_RULE_NAME_LENGTH = 50;
-const COPY_NAME_SUFFIX = ' - 副本';
+const COPY_NAME_SUFFIX = tr(' - 副本');
 
 const ruleNameError = (name: string): string | undefined => {
   if (!name) return tr("请输入转发规则名称");
@@ -529,7 +529,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       setCreateAccess({
         owner: scopeUserId,
         groups,
-        message: noAssignment ? tr("暂无节点") : (res.code === 0 ? tr("无法读取授权节点列表") : res.msg || tr("加载授权节点失败"))
+        message: noAssignment ? tr("暂无节点") : (res.code === 0 ? tr("无法读取授权节点列表") : tr(res.msg || "加载授权节点失败"))
       });
     };
     const refreshIfVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
@@ -892,7 +892,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     const nameError = ruleNameError(name);
     if (nameError) return { error: nameError };
     const unknown = Object.keys(json).filter(key => !ADVANCED_KEYS.includes(key));
-    if (unknown.length > 0) return { error: tr("不支持的字段：{0}，可用字段：{1}", unknown.join('、'), ADVANCED_KEYS.join('、')) };
+    if (unknown.length > 0) return { error: tr("不支持的字段：{0}，可用字段：{1}", unknown.join(tr("、")), ADVANCED_KEYS.join(tr("、"))) };
 
     const dest = Array.isArray(json.dest) ? json.dest : (json.dest != null ? [json.dest] : []);
     const addresses = dest.map((addr: unknown) => String(addr).trim()).filter(Boolean);
@@ -954,7 +954,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       const res = await updateForward(data);
       if (res.code === 0) {
         if (res.msg && res.msg.includes('离线')) {
-          toast(res.msg, { icon: <ToastWarningIcon />, duration: 6000 });
+          toast(tr(res.msg), { icon: <ToastWarningIcon />, duration: 6000 });
         } else {
           toast.success(tr("修改成功"));
         }
@@ -1082,7 +1082,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         // 节点离线时后端仍会保存规则，但会带一句提醒（含"离线"字样）——这种情况用更醒目、停留更久的提示，
         // 让用户知道规则还没真的同步到节点，而不是被"创建成功"这种一闪而过的提示盖掉
         if (res.msg && res.msg.includes('离线')) {
-          toast(res.msg, { icon: <ToastWarningIcon />, duration: 6000 });
+          toast(tr(res.msg), { icon: <ToastWarningIcon />, duration: 6000 });
         } else {
           toast.success(isEdit ? tr("修改成功") : tr("创建成功"));
         }
@@ -1593,7 +1593,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             setImportResults(prev => [{
               line,
               success: false,
-              message: response.msg || tr("创建失败")
+              message: tr(response.msg || "创建失败")
             }, ...prev]);
           }
         } catch (error) {
@@ -1875,7 +1875,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         pending && tr("{0} 条等待节点同步", pending),
         failed && tr("{0} 条操作失败", failed),
         skipped && tr("{0} 条已跳过", skipped),
-      ].filter(Boolean).join('，');
+      ].filter(Boolean).join(tr("，"));
       toast[failed ? 'error' : 'success'](summary);
       await loadData(false);
     } finally {
@@ -2833,7 +2833,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                         <TerminalBox className="max-h-40 overflow-y-auto">
                           {importResults.map((result, index) => (
                             <div key={index} className={result.success ? TERM_TEXT : TERM_ERR}>
-                              {result.success ? 'ok    ' : 'failed'} {result.line}{`: ${result.message}`}
+                              {result.success ? tr("成功") : tr("失败")} {result.line}{`: ${result.message}`}
                             </div>
                           ))}
                         </TerminalBox>

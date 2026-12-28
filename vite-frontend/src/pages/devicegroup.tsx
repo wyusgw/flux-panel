@@ -62,7 +62,7 @@ interface ChainHopItem {
   targetDeviceGroupId: number;
   mux: boolean;
   targetName?: string;
-  targetNodeName?: string;
+  targetNodeName?: string | null;
 }
 
 interface DeviceGroupItem {
@@ -70,7 +70,7 @@ interface DeviceGroupItem {
   id: number;
   name: string;
   nodeId: number | null;
-  nodeName?: string;
+  nodeName?: string | null;
   /** 绑定设备的摘要（列表接口返回），status 为 1 表示在线 */
   node?: { status?: number } | null;
   userGroupIds: number[];
@@ -280,7 +280,7 @@ const applyAdvancedJson = (base: DeviceGroupForm, text: string): { form?: Device
   if ((type === 'chain') !== (base.direction === 'chain')) return { error: tr("链式出口和其它类型之间不能在高级编辑里切换，请使用编辑") };
   const allowed = advancedKeysFor(type);
   const unknown = Object.keys(json).filter(key => !allowed.includes(key));
-  if (unknown.length > 0) return { error: tr("不支持的字段：{0}，可用字段：{1}", unknown.join('、'), allowed.join('、')) };
+  if (unknown.length > 0) return { error: tr("不支持的字段：{0}，可用字段：{1}", unknown.join(tr("、")), allowed.join(tr("、"))) };
 
   const isIdList = (value: unknown) => Array.isArray(value) && value.every(id => Number.isInteger(id) && (id as number) > 0);
   for (const key of ['user_groups', 'allowed_in', 'allowed_out']) {
@@ -653,7 +653,7 @@ export default function DeviceGroupPage() {
     try {
       const res = await persistGroupForm(form, isEdit);
       if (res.code === 0) {
-        toast.success(res.msg && res.msg !== '操作成功' ? res.msg : isEdit ? tr("修改成功") : tr("创建成功"));
+        toast.success(res.msg && res.msg !== '操作成功' ? tr(res.msg) : isEdit ? tr("修改成功") : tr("创建成功"));
         if (submittedDraft === formDraftVersion.current) setModalOpen(false);
         loadData(false);
       } else if (submittedDraft === formDraftVersion.current) {
@@ -716,7 +716,7 @@ export default function DeviceGroupPage() {
 
   const userGroupNames = (ids?: number[]) => {
     if (!ids || ids.length === 0) return tr("所有用户可见");
-    return ids.map(id => userGroups.find(g => g.id === id)?.name || `#${id}`).join('、');
+    return ids.map(id => userGroups.find(g => g.id === id)?.name || `#${id}`).join(tr("、"));
   };
 
   const handleConfigureOrphan = (node: NodeItem) => {
@@ -753,7 +753,7 @@ export default function DeviceGroupPage() {
         if (submittedDraft === jsonDraftVersion.current) showApiFailure(tr("编辑设备组"), res);
         return;
       }
-      toast.success(res.msg && res.msg !== '操作成功' ? res.msg : tr("保存成功"));
+      toast.success(res.msg && res.msg !== '操作成功' ? tr(res.msg) : tr("保存成功"));
       if (submittedDraft === jsonDraftVersion.current) setJsonTarget(null);
       loadData(false);
     } catch (error) {
@@ -784,7 +784,7 @@ export default function DeviceGroupPage() {
         ...advancedForm
       });
       if (res.code === 0) {
-        toast.success(res.msg && res.msg !== '操作成功' ? res.msg : tr("高级配置已保存"));
+        toast.success(res.msg && res.msg !== '操作成功' ? tr(res.msg) : tr("高级配置已保存"));
         setAdvancedModalOpen(false);
         loadData();
       } else {
@@ -978,7 +978,7 @@ export default function DeviceGroupPage() {
             <CheckboxTable removeWrapper aria-label={tr("设备列表")} selectionMode="multiple" selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} disabledKeys={visibleOrphans.map(node => `node-${node.id}`)} classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>
           <TableHeader><TableColumn className="w-16">{tr("排序")}</TableColumn><TableColumn>{tr("设备 ID")}</TableColumn><TableColumn>{tr("名称")}</TableColumn><TableColumn>{tr("角色")}</TableColumn><TableColumn>{tr("服务器")}</TableColumn><TableColumn>{tr("连接地址")}</TableColumn><TableColumn>{tr("所属分组")}</TableColumn><TableColumn>{tr("可见用户组")}</TableColumn><TableColumn>{tr("倍率")}</TableColumn><TableColumn>{tr("备注")}</TableColumn><TableColumn>{tr("操作")}</TableColumn></TableHeader>
           <TableBody emptyContent={<EmptyState loading={loading} />}>{loading ? [] : [
-            ...visibleGroups.map(group => { const isChainGroup = group.direction === 'chain'; return <TableRow key={`group-${group.id}`}><TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell><TableCell>#{group.id}</TableCell><TableCell className="font-medium">{group.name}</TableCell><TableCell>{{ inbound: tr("入口"), outbound: tr("出口"), monitor: tr("仅监控"), both: tr("入口＋出口"), chain: tr("链式出口") }[group.direction || 'inbound']}</TableCell><TableCell>{isChainGroup ? <span className="text-default-500">{(group.chainHops || []).length} {tr("跳链路")}</span> : group.nodeName}</TableCell>
+            ...visibleGroups.map(group => { const isChainGroup = group.direction === 'chain'; return <TableRow key={`group-${group.id}`}><TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell><TableCell>#{group.id}</TableCell><TableCell className="font-medium">{group.name}</TableCell><TableCell>{{ inbound: tr("入口"), outbound: tr("出口"), monitor: tr("仅监控"), both: tr("入口＋出口"), chain: tr("链式出口") }[group.direction || 'inbound']}</TableCell><TableCell>{isChainGroup ? <span className="text-default-500">{(group.chainHops || []).length} {tr("跳链路")}</span> : group.nodeName ?? tr("未知节点")}</TableCell>
               <TableCell>{isChainGroup || group.direction === 'monitor' || group.nodeId == null ? '—' : renderConnectionAddresses(nodesById.get(group.nodeId))}</TableCell>
               <TableCell>{categoryNames.get(group.categoryId || 0) || tr("未分组")}</TableCell><TableCell>{userGroupNames(group.userGroupIds)}</TableCell><TableCell>{group.ratio}</TableCell><TableCell>{group.remark}</TableCell><TableCell><div className="flex items-center gap-2">{!isChainGroup && group.nodeId && renderDockMenu(group.nodeId, `${group.name} (#${group.id})`)}{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(group.nodeId!)} title={tr("重置 Token")}><KeyIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title={tr("编辑")}><EditIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleOpenJsonEdit(group)} title={tr("高级编辑")} aria-label={tr("高级编辑")}><EditFilled /></TipButton>{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(group.nodeId!)} title={tr("设备设置")} aria-label={tr("设备设置")}><DeviceSettingIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDelete(group)} title={tr("删除")}><DeleteIcon /></TipButton></div></TableCell></TableRow>; }),
             ...visibleOrphans.map(node => <TableRow key={`node-${node.id}`}><TableCell>—</TableCell><TableCell>—</TableCell><TableCell className="font-medium">{node.name}</TableCell><TableCell><span className="text-warning">{tr("未配置")}</span></TableCell><TableCell>{node.serverIp || node.addressHint || node.ip || '—'}</TableCell>

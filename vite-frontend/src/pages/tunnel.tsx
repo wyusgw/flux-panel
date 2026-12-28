@@ -331,11 +331,11 @@ export default function TunnelPage() {
         : await createTunnel(data);
         
       if (response.code === 0) {
-        toast.success(isEdit && typeof response.data === 'string' ? response.data : isEdit ? tr("更新成功") : tr("创建成功"));
+        toast.success(isEdit && typeof response.data === 'string' ? tr(response.data) : isEdit ? tr("更新成功") : tr("创建成功"));
         if (submittedDraft === draftVersion.current) setModalOpen(false);
         loadData(false);
       } else {
-        toast.error(response.msg || (isEdit ? tr("更新失败") : tr("创建失败")));
+        toast.error(tr(response.msg || (isEdit ? "更新失败" : "创建失败")));
       }
     } catch (error) {
       console.error('提交失败:', error);
@@ -375,7 +375,7 @@ export default function TunnelPage() {
             nodeId: '-',
             targetIp: '-',
             targetPort: 443,
-            message: response.msg || tr("诊断过程中发生错误")
+            message: tr(response.msg || "诊断过程中发生错误")
           }]
         });
       }

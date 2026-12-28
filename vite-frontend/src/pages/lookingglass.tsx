@@ -187,7 +187,7 @@ export default function LookingGlassPage() {
               : undefined;
             update(i, { status: 'done', result: res.data, timing });
           } else {
-            update(i, { status: 'done', error: res.msg || tr("诊断失败") });
+            update(i, { status: 'done', error: tr(res.msg || "诊断失败") });
           }
         } catch (error) {
           update(i, { status: 'done', error: tr("诊断失败，请重试") });
@@ -204,11 +204,11 @@ export default function LookingGlassPage() {
     const port = data.port ?? Number(target?.[3] ?? 80);
     return (
       <TerminalBox resizeFromHeight={384}>
-        {data.attempts?.length ? formatTcpPing(host, port, data.attempts).map((line, index) => (
+        {data.attempts?.length ? formatTcpPing(host, port, data.attempts, tr).map((line, index) => (
           <div key={index} className={line.failed ? TERM_ERR : TERM_TEXT}>{line.text}</div>
         )) : (
           <div className={data.success ? TERM_TEXT : TERM_ERR}>
-            {data.errorMessage || (data.success ? tr("TCP 连接成功") : tr("连接失败"))}
+            {data.errorMessage ? tr(data.errorMessage) : (data.success ? tr("TCP 连接成功") : tr("连接失败"))}
           </div>
         )}
       </TerminalBox>
@@ -217,9 +217,9 @@ export default function LookingGlassPage() {
 
   const renderRawOutputResult = (data: RawOutputResultData, resultType: DiagnosisType) => (
     <TerminalBox resizeFromHeight={384}>
-      {data.errorMessage && <div className={TERM_ERR}>{data.errorMessage}</div>}
-      {data.output && <div className={TERM_TEXT}>{resultType === 'icmp_ping' ? formatIcmpPing(data.output) : data.output}</div>}
-      {!data.output && !data.errorMessage && <div className={TERM_DIM}>no output</div>}
+      {data.errorMessage && <div className={TERM_ERR}>{tr(data.errorMessage)}</div>}
+      {data.output && <div className={TERM_TEXT}>{resultType === 'icmp_ping' ? formatIcmpPing(data.output, tr) : data.output}</div>}
+      {!data.output && !data.errorMessage && <div className={TERM_DIM}>{tr("无输出")}</div>}
     </TerminalBox>
   );
 
@@ -231,7 +231,7 @@ export default function LookingGlassPage() {
       : item.timing?.text ?? tr("成功");
     const line = (
       <span className={item.status !== 'done' ? 'text-default-500' : data?.success ? '' : 'text-danger'}>
-        [{index}] <span title={item.timing?.title}>{status}</span> {tr("地址：")}{item.target}{item.error && `（${item.error}）`}
+        [{index}] <span title={item.timing?.title}>{status}</span> {tr("地址：")}{item.target}{item.error && tr("（{0}）", item.error)}
       </span>
     );
     if (!item.result) return <div key={item.target}>{line}</div>;

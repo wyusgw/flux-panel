@@ -46,7 +46,7 @@ type Node = {
     uptime: number;
   } | null;
 };
-type DeviceGroup = { id: number; name: string; direction?: string; nodeId: number; nodeName?: string; node?: Node; userGroupIds?: number[]; ownerUserId?: number | null; singleTunnelGroupName?: string | null; ratio?: number; remark?: string; hideInProbe?: number };
+type DeviceGroup = { id: number; name: string; direction?: string; nodeId: number; nodeName?: string | null; node?: Node; userGroupIds?: number[]; ownerUserId?: number | null; singleTunnelGroupName?: string | null; ratio?: number; remark?: string; hideInProbe?: number };
 type UserGroup = { id: number; name: string };
 
 /**
@@ -408,12 +408,12 @@ export default function NodeProbePage() {
     try {
       const [nodeResponse, userGroupResponse, nodeGroupResponse] = await Promise.all([getNodeList(), getUserGroupNames(), getProbeNodeGroups(), loadDeviceGroups()]);
       if (request !== nodeListRequest.current) return;
-      if (nodeResponse.code !== 0) throw new Error(nodeResponse.msg || tr("节点列表请求失败"));
+      if (nodeResponse.code !== 0) throw new Error(tr(nodeResponse.msg || "节点列表请求失败"));
       if (!Array.isArray(nodeResponse.data)) {
         setLoadError({ message: tr("服务端返回了无法识别的节点状态。"), detail: tr("Error: 节点状态不是数组") });
         return;
       }
-      if (nodeGroupResponse.code !== 0 || !Array.isArray(nodeGroupResponse.data)) throw new Error(nodeGroupResponse.msg || tr("节点分组请求失败"));
+      if (nodeGroupResponse.code !== 0 || !Array.isArray(nodeGroupResponse.data)) throw new Error(tr(nodeGroupResponse.msg || "节点分组请求失败"));
       setNodeGroups(nodeGroupResponse.data);
       setLoadError(null);
       const visibleNodes: Node[] = nodeResponse.data;
@@ -718,7 +718,7 @@ export default function NodeProbePage() {
   const detailContent = useMemo(() => {
     if (!detailNode) return null;
     switch (detailKind) {
-      case 'status': return buildStatusContent(detailNode, groupMetaByNodeId.get(detailNode.id), effectiveAdmin, [...(probeGroups.titlesByNode.get(detailNode.id) ?? [])].join('、') || '—');
+      case 'status': return buildStatusContent(detailNode, groupMetaByNodeId.get(detailNode.id), effectiveAdmin, [...(probeGroups.titlesByNode.get(detailNode.id) ?? [])].join(tr("、")) || '—');
       case 'os': return buildOsContent(detailNode);
       case 'cpu': return buildCpuContent(detailNode);
       case 'ram': return buildRamContent(detailNode);

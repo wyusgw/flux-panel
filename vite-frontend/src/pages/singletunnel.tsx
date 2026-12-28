@@ -361,7 +361,7 @@ export default function SingleTunnelPage() {
         ? await updateUserDeviceGroup(submitData)
         : await createUserDeviceGroup(submitData);
       if (res.code === 0) {
-        toast.success(isEdit ? (res.msg || tr("更新成功")) : tr("添加成功"));
+        toast.success(isEdit ? (res.msg && res.msg !== "操作成功" ? tr(res.msg) : tr("更新成功")) : tr("添加成功"));
         setModalOpen(false);
         loadData();
       } else {
@@ -381,7 +381,7 @@ export default function SingleTunnelPage() {
     for (const device of deleteTargets) {
       try {
         const res = await deleteUserDeviceGroup(device.id);
-        if (res.code !== 0) errors.push(device.name + '：' + (res.msg || tr("删除失败")));
+        if (res.code !== 0) errors.push(tr("{0}：{1}", device.name, tr(res.msg || "删除失败")));
       } catch {
         errors.push(device.name + tr("：删除失败"));
       }

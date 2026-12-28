@@ -344,7 +344,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             item.put("directForwardMode", Objects.requireNonNullElse(group.getDirectForwardMode(), 1));
             item.put("singleTunnelGroupId", group.getSingleTunnelGroupId());
             item.put("singleTunnelGroupName", group.getSingleTunnelGroupId() != null
-                    ? singleTunnelGroupNameMap.getOrDefault(group.getSingleTunnelGroupId(), "未知分组")
+                    ? singleTunnelGroupNameMap.get(group.getSingleTunnelGroupId())
                     : null);
             // 普通用户的节点列表按设备组权限过滤；同时在此返回已验证可见的节点摘要，
             // 供节点状态页与设备组保持同一份可见性数据，避免两个接口筛选不同步。
@@ -361,7 +361,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
                 nodeInfo.put("status", node.getStatus());
                 item.put("node", nodeInfo);
             } else if (!"chain".equals(group.getDirection())) {
-                item.put("nodeName", "未知节点");
+                item.put("nodeName", null);
             }
             item.put("userGroupIds", group.getUserGroupIds());
             item.put("allowedOutGroupIds", group.getAllowedOutGroupIds());
@@ -393,7 +393,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
                     if (targetGroup != null) {
                         hopItem.put("targetName", targetGroup.getName());
                         Node targetNode = targetGroup.getNodeId() != null ? nodeService.getById(targetGroup.getNodeId()) : null;
-                        hopItem.put("targetNodeName", targetNode != null ? targetNode.getName() : "未知节点");
+                        hopItem.put("targetNodeName", targetNode != null ? targetNode.getName() : null);
                         // 转发规则列表按各跳设备是否在线显示链式出口的状态
                         hopItem.put("targetNodeStatus", targetNode != null ? targetNode.getStatus() : null);
                     }

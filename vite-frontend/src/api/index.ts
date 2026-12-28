@@ -1,4 +1,4 @@
-import { tr } from "../i18n/index.ts";
+import { locale, tr } from "../i18n/index.ts";
 import Network from './network';
 import { getToken } from '@/utils/auth';
 import { getUserIdFromToken } from '@/utils/jwt';
@@ -106,7 +106,9 @@ async function submitWalletOrder(path: string, details: object, checkout: Omit<W
   if (!session || getToken() !== session) return sessionChanged;
   const storageKey = walletStorageKey(`wallet-order:${getUserIdFromToken(session)}:${path}:${JSON.stringify(details)}`);
   const request = await getWalletRequest(storageKey, checkout);
-  const result = await Network.post(path, { ...details, ...request }, undefined, session);
+  // Keep the checkout language out of the retry key so switching languages reuses a pending order.
+  const payload = path === '/recharge/create' ? { ...details, ...request, language: locale } : { ...details, ...request };
+  const result = await Network.post(path, payload, undefined, session);
   if (!result || typeof result.code !== 'number' || result.deliveryUnknown) {
     return { code: -1, data: null, msg: tr("暂时无法确认订单结果，请重新提交同一操作以查询结果") };
   }

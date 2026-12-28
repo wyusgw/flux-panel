@@ -1,3 +1,4 @@
+import { getInviteInfo } from "@/utils/order-name";
 import { locale, tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
 import { ManualEntryButton } from "@/components/manual-entry-button";
@@ -47,7 +48,7 @@ export default function InviteRecordsPage() {
     setPage(value);
     setSelected(new Set());
   };
-  const { filtered, headers } = useOrderTableFilters(records, typeText, statuses, () => changePage(1));
+  const { filtered, headers } = useOrderTableFilters(records, typeText, statuses, () => changePage(1), getInviteInfo);
   const currentPage = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
   const rows = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const selectedIds = rows.filter(row => selected.has(String(row.id))).map(row => row.id);
@@ -126,7 +127,7 @@ export default function InviteRecordsPage() {
                       <TableRow key={String(row.id)} textValue={tr("{0} {1} {2} 元", row.userName, typeText(row.type), row.amount)}>
                         <TableCell>{row.userName}</TableCell>
                         <TableCell className="whitespace-nowrap">{new Date(row.createdTime).toLocaleString(locale)}</TableCell>
-                        <TableCell><div className="max-w-md whitespace-pre-wrap break-all">{row.info}</div></TableCell>
+                        <TableCell><div className="max-w-md whitespace-pre-wrap break-all">{getInviteInfo(row)}</div></TableCell>
                         <TableCell>{row.amount} {tr("元")}</TableCell>
                         <TableCell>{typeText(row.type)}</TableCell>
                         <TableCell>

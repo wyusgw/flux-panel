@@ -233,6 +233,7 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         String notifyUrl = host + "/api/v1/recharge/notify/" + type;
         String returnUrl = host + "/shop";
 
+        String subject = rechargeSubject(dto.getLanguage());
         String money = payAmount.toPlainString();
         String gatewayNote = null;
 
@@ -242,12 +243,12 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         try {
             switch (type) {
                 case TYPE_ALIPAY_F2F:
-                    payUrl = PaymentGatewayUtil.alipayPrecreate(url, pid, secret, orderNo, payAmount, "钱包充值", notifyUrl);
+                    payUrl = PaymentGatewayUtil.alipayPrecreate(url, pid, secret, orderNo, payAmount, subject, notifyUrl);
                     qrCode = true;
                     break;
                 case TYPE_WECHAT_NATIVE:
                     payUrl = PaymentGatewayUtil.wechatNativeCreate(url, config.getString("appId"), pid,
-                            config.getString("serialNo"), secret, orderNo, payAmount, "钱包充值", notifyUrl);
+                            config.getString("serialNo"), secret, orderNo, payAmount, subject, notifyUrl);
                     qrCode = true;
                     break;
                 case TYPE_EPUSDT:
@@ -278,7 +279,7 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
                     params.put("out_trade_no", orderNo);
                     params.put("notify_url", notifyUrl);
                     params.put("return_url", returnUrl);
-                    params.put("name", "钱包充值");
+                    params.put("name", subject);
                     params.put("money", money);
                     params.put("sign_type", "MD5");
                     params.put("sign", EpayUtil.sign(params, secret));
@@ -333,6 +334,14 @@ public class RechargeServiceImpl extends ServiceImpl<OrderMapper, Order> impleme
         }
 
         return checkoutResult(order, true);
+    }
+
+    static String rechargeSubject(String language) {
+        return switch (Objects.toString(language, "zh-CN")) {
+            case "en" -> "Wallet top-up";
+            case "zh-TW" -> "錢包充值";
+            default -> "钱包充值";
+        };
     }
 
     private R replayCheckout(Order order, RechargeDto request, BigDecimal amount) {

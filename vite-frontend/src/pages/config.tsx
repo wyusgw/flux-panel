@@ -80,7 +80,7 @@ function parsePaymentChannelDraft(text: string): PaymentChannel[] {
       }
       const missing = CHANNEL_FIELDS[channel.type].filter(field =>
         field.required && !String(channel.config?.[field.key] ?? '').trim());
-      if (missing.length) throw new Error(tr("第 {0} 个渠道请填写{1}", index + 1, missing.map(field => field.label).join('、')));
+      if (missing.length) throw new Error(tr("第 {0} 个渠道请填写{1}", index + 1, missing.map(field => field.label).join(tr("、"))));
     }
     if (channel.type === 'tokenpay' && Array.from(String(channel.config?.currency ?? '').trim()).length > MAX_PAY_TYPE_LENGTH) {
       throw new Error(tr("第 {0} 个渠道的 TokenPay 币种不能超过 {1} 个字符", index + 1, MAX_PAY_TYPE_LENGTH));
@@ -119,16 +119,16 @@ const CHANNEL_FIELDS: Record<string, ChannelField[]> = {
   ],
   epusdt: [
     { key: 'url', label: 'URL', help: tr("EPUSDT 服务地址，例如 https://epusdt.example.com"), required: true },
-    { key: 'secret', label: 'API Token', help: tr("EPUSDT 配置文件中的 api_auth_token"), password: true, required: true }
+    { key: 'secret', label: tr("API 令牌"), help: tr("EPUSDT 配置文件中的 api_auth_token"), password: true, required: true }
   ],
   tokenpay: [
     { key: 'url', label: 'URL', help: tr("TokenPay 服务地址，例如 https://tokenpay.example.com"), required: true },
-    { key: 'secret', label: 'ApiToken', help: tr("TokenPay 配置文件中的 ApiToken"), password: true, required: true },
+    { key: 'secret', label: tr("API 令牌"), help: tr("TokenPay 配置文件中的 ApiToken"), password: true, required: true },
     { key: 'currency', label: tr("币种"), help: tr("TokenPay 支持的币种代码，例如 USDT_TRC20、TRX、EVM_ETH_USDT_ERC20"), placeholder: 'USDT_TRC20', required: true }
   ],
   cryptomus: [
-    { key: 'pid', label: 'Merchant UUID', help: tr("Cryptomus 后台商户设置中的 Merchant ID"), required: true },
-    { key: 'secret', label: 'Payment API Key', password: true, required: true },
+    { key: 'pid', label: tr("商户 UUID"), help: tr("Cryptomus 后台商户设置中的 Merchant ID"), required: true },
+    { key: 'secret', label: tr("支付 API 密钥"), password: true, required: true },
     { key: 'currency', label: tr("账单币种"), help: tr("创建账单使用的币种，留空为 CNY；若 Cryptomus 不支持人民币，可填 USD 等并设置汇率"), placeholder: 'CNY' },
     { key: 'rate', label: tr("汇率"), help: tr("1 单位账单币种等于多少元人民币，例如 USD 填 7.2；账单币种为 CNY 时无需填写"), placeholder: '7.2' },
     { key: 'url', label: tr("API 地址"), help: tr("留空使用 https://api.cryptomus.com"), placeholder: 'https://api.cryptomus.com' }
@@ -651,7 +651,7 @@ export default function ConfigPage() {
     const missing = (CHANNEL_FIELDS[configuringChannel.type] ?? [])
       .filter(field => field.required && !configuringChannel.config?.[field.key]?.trim());
     if (missing.length > 0) {
-      toast.error(tr("请填写{0}", missing.map(field => field.label).join('、')));
+      toast.error(tr("请填写{0}", missing.map(field => field.label).join(tr("、"))));
       return;
     }
     if (configuringChannel.type === 'epay' && epayPayTypeSelection === CUSTOM_EPAY_PAY_TYPE) {

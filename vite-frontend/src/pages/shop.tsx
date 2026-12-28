@@ -288,7 +288,7 @@ export default function ShopPage() {
       if (res.code === 409 && res.data?.previousOrderNo) {
         setRepeatRedemption({ code, receipt: res.data });
       } else if (res.code === 0 && res.data?.pending) {
-        toast(res.msg || tr("订单处理中，请稍后查看"));
+        toast(tr(res.msg || "订单处理中，请稍后查看"));
         setRedeemInput('');
         loadData();
       } else if (res.code === 0) {
@@ -329,7 +329,7 @@ export default function ShopPage() {
       } else if (res.code === 0 && res.data?.pending) {
         // 订单已提交但还在队列里处理，不能当作购买成功
         setPlanToPurchase(null);
-        toast(res.msg || tr("订单处理中，请稍后查看"));
+        toast(tr(res.msg || "订单处理中，请稍后查看"));
         loadData();
       } else if (res.code === 0) {
         setPlanToPurchase(null);

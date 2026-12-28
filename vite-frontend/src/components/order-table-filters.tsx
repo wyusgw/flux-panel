@@ -1,3 +1,4 @@
+import { getOrderName } from "@/utils/order-name";
 import { tr } from "../i18n/index.ts";
 import { useMemo, useState } from "react";
 import { HeaderCell, TableHeaderFilter } from "@/components/table-header-filter";
@@ -20,6 +21,7 @@ export function useOrderTableFilters<T extends FilterableOrder>(
   typeText: (type: string) => string,
   statuses: { status: number; text: string }[],
   onChange: () => void,
+  displayInfo: (order: T) => string = getOrderName,
 ) {
   const [text, setText] = useState(EMPTY_TEXT);
   const [types, setTypes] = useState<string[]>([]);
@@ -30,12 +32,12 @@ export function useOrderTableFilters<T extends FilterableOrder>(
     return orders.filter(order =>
       has(order.orderNo, text.orderNo) &&
       has(order.userName || `#${order.userId}`, text.user) &&
-      has(order.info, text.info) &&
+      (has(order.info, text.info) || has(displayInfo(order), text.info)) &&
       has(order.amount, text.amount) &&
       (types.length === 0 || types.includes(order.type)) &&
       (statusValues.length === 0 || statusValues.includes(String(order.orderStatus)))
     );
-  }, [orders, text, types, statusValues]);
+  }, [orders, text, types, statusValues, displayInfo]);
 
   const typeOptions = useMemo(
     () => Array.from(new Set(orders.map(order => order.type))).map(type => ({ value: type, label: typeText(type) })),

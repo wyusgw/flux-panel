@@ -33,6 +33,15 @@ import static org.mockito.Mockito.when;
 class RechargePayOptionsTest {
 
     @Test
+    void gatewaySubjectUsesOnlySupportedLanguages() {
+        assertEquals("Wallet top-up", RechargeServiceImpl.rechargeSubject("en"));
+        assertEquals("錢包充值", RechargeServiceImpl.rechargeSubject("zh-TW"));
+        assertEquals("钱包充值", RechargeServiceImpl.rechargeSubject("zh-CN"));
+        assertEquals("钱包充值", RechargeServiceImpl.rechargeSubject(null));
+        assertEquals("钱包充值", RechargeServiceImpl.rechargeSubject("other"));
+    }
+
+    @Test
     void archivedWechatCredentialsExcludeTheSigningKeyAndOrderResponses() throws Exception {
         JSONObject channel = JSONObject.parseObject("""
                 {"type":"wechatnative","config":{"pid":"merchant","appId":"app","publicKey":"platform",
@@ -104,6 +113,7 @@ class RechargePayOptionsTest {
 
         var request = new RechargeDto();
         request.setChannelId("gateway");
+        request.setLanguage("en");
         request.setAmount(BigDecimal.TEN);
         request.setRequestId("0123456789abcdef0123456789abcdef");
         var httpRequest = new MockHttpServletRequest();
@@ -116,6 +126,8 @@ class RechargePayOptionsTest {
             assertEquals(0, result.getCode());
             String payUrl = ((JSONObject) result.getData()).getString("payUrl");
             assertTrue(payUrl.contains("&type=usdt.tron&"));
+            assertTrue(payUrl.contains("name=Wallet+top-up"));
+            request.setLanguage("zh-TW");
             var stored = ArgumentCaptor.forClass(Order.class);
             verify(recharge).save(stored.capture());
             doReturn(stored.getValue()).when(recharge).getOne(any());

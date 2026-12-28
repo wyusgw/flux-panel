@@ -43,7 +43,7 @@ export function ManualEntryButton({ account, loading, onSaved }: ManualEntryProp
       if (!preview) {
         const previewEntry = wallet ? previewManualOrder : previewInviteRecord;
         const res = await previewEntry({ userId, info, amount });
-        if (res.code !== 0) return toast.error(res.msg || tr("获取{0}失败", balanceLabel));
+        if (res.code !== 0) return toast.error(res.msg ? tr(res.msg) : tr("获取{0}失败", balanceLabel));
         if (wallet && !res.data.requestId) return toast.error(tr("钱包预览无效，请重试"));
         setPreview(res.data);
         return;

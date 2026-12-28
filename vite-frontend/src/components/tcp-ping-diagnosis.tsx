@@ -1,3 +1,4 @@
+import { formatDiagnosisTime } from "@/utils/diagnosis-time";
 import type { ReactNode } from "react";
 
 export interface PingAttempt {
@@ -56,9 +57,7 @@ function TargetResult({ result, index }: { result: DiagnosisResultItem; index: n
   const host = targetIp || '—';
   const address = targetPort ? `${host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host}:${targetPort}` : host;
   const status = !success ? message || '连接失败'
-    : averageTime != null && Number.isFinite(averageTime) && averageTime >= 0
-      ? `用时 ${Number(averageTime.toFixed(2))} ms`
-      : message || '连接成功';
+    : formatDiagnosisTime(averageTime) || message || '连接成功';
   const line = <span className={success ? '' : 'text-danger'}>[{index}] {status} 地址：{address}</span>;
 
   if (!attempts?.length) return <div>{line}</div>;

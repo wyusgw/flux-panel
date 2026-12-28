@@ -1,3 +1,5 @@
+import { LanguageSwitch } from "./language-switch";
+import { tr } from "../i18n/index.ts";
 import { useEffect, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useTheme } from '@heroui/use-theme';
@@ -55,13 +57,14 @@ export const ThemeSwitch = ({ className }: { className?: string }) => {
 
   return (
     <>
+      <LanguageSwitch />
       <StyleThemeToggle className={className} />
     <button
       type="button"
       onClick={toggleTheme}
       className={`theme-toggle p-1.5 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-200 dark:hover:text-gray-200 transition-colors active:bg-transparent ${className || ''}`}
-      title={isDark ? '切换到浅色模式' : '切换到深色模式'}
-      aria-label="切换主题"
+      title={isDark ? tr("切换到浅色模式") : tr("切换到深色模式")}
+      aria-label={tr("切换主题")}
     >
       {!isDark ? (
         <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">

@@ -1,3 +1,4 @@
+import { locale, tr } from "../i18n/index.ts";
 import { useState } from "react";
 import { Input } from "@heroui/input";
 import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
@@ -61,7 +62,7 @@ export function DayOfMonthPicker({
       description={description}
       // 输入的日期本月不存在（如 11 月输入 31）：红字提示，但输入仍然保留并生效，到时按本月月底重置
       isInvalid={selected > daysInMonth}
-      errorMessage={`${now.getMonth() + 1} 月没有 ${selected} 日，本月将在月底（${now.getMonth() + 1} 月 ${daysInMonth} 日）重置`}
+      errorMessage={tr("{0} 月没有 {1} 日，本月将在月底（{2} 月 {3} 日）重置", now.getMonth() + 1, selected, now.getMonth() + 1, daysInMonth)}
       variant="bordered"
       inputMode="numeric"
       autoComplete="off"
@@ -69,17 +70,17 @@ export function DayOfMonthPicker({
       onValueChange={handleInput}
       onBlur={() => setDraft(null)}
       // 带标签的表单样式与时间输入框一致：标签在上、数值在下左对齐、日历图标在右；无标签时保持「每月 N 日」的紧凑样式
-      startContent={label ? undefined : <span className="text-sm text-default-500 whitespace-nowrap">每月</span>}
+      startContent={label ? undefined : <span className="text-sm text-default-500 whitespace-nowrap">{tr("每月")}</span>}
       classNames={{
         input: compact ? 'w-[2.5ch] flex-none px-0 text-center tabular-nums' : label ? 'font-medium' : 'text-center',
         inputWrapper: isChanged ? 'border-warning-300 data-[hover=true]:border-warning-400' : '',
       }}
       endContent={
         <div className={compact ? 'flex min-w-0 flex-1 items-center justify-between gap-1' : 'flex items-center gap-1'}>
-          {!label && <span className="whitespace-nowrap text-sm text-default-500">日</span>}
+          {!label && locale !== "en" && <span className="whitespace-nowrap text-sm text-default-500">{tr("日")}</span>}
           <Popover placement="bottom-end" isOpen={open} onOpenChange={setOpen}>
             <PopoverTrigger>
-              <button type="button" aria-label="选择日期" className="shrink-0 p-1 rounded-md hover:bg-default-100">
+              <button type="button" aria-label={tr("选择日期")} className="shrink-0 p-1 rounded-md hover:bg-default-100">
                 <IconCalendar />
               </button>
             </PopoverTrigger>

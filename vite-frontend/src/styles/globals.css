@@ -1259,14 +1259,14 @@ html.dark:not(.theme-transparent) section.group-manage-drawer[role="dialog"] {
       outline: 1px solid hsl(var(--heroui-primary));
       outline-offset: -1px;
     }
-    button:is(.border-medium, .border, .rail-btn, .dock-btn, .bg-transparent):not(:where(.dashboard-home *, .table-filter-button)):hover,
+    button:is(.border-medium, .border, .rail-btn, .dock-btn, .bg-transparent):not(:where(.dashboard-home *, .table-filter-button, .language-trigger)):hover,
     .management-page td.management-table-cell button.px-0:hover {
       border-color: hsl(var(--heroui-primary)) !important;
       color: hsl(var(--heroui-primary)) !important;
       opacity: 1;
     }
     [data-slot="input-wrapper"]:hover,
-    button[data-slot="trigger"]:not(:where(.group-row-actions > button, .table-filter-button)):hover,
+    button[data-slot="trigger"]:not(:where(.group-row-actions > button, .table-filter-button, .language-trigger)):hover,
     :where(input:not([data-slot]):is(:not([type]), [type="text"], [type="search"], [type="email"], [type="password"], [type="number"], [type="url"], [type="tel"], [type="date"], [type="time"]), textarea:not([data-slot], .json-editor-input), select:not([tabindex="-1"])):hover {
       border-color: hsl(var(--heroui-primary)) !important;
       outline: 1px solid hsl(var(--heroui-primary));
@@ -1376,3 +1376,11 @@ html.theme-reveal::view-transition-new(root) {
     resize: none;
   }
 }
+
+/* English labels need natural spacing in compact Chinese controls. */
+html:lang(en) .dialog-btn { letter-spacing: normal; }
+html:lang(en) .panel-nav-item { padding-inline-end: 6px; }
+html:lang(en) .panel-nav-item.ps-12 { padding-inline-start: 36px; }
+html:lang(en) .rail-btn { font-size: 10px; }
+html:lang(en) .tunnel-permissions th.management-table-heading { white-space: normal; }
+html:lang(en) .tunnel-permissions td.management-table-cell { white-space: normal; overflow-wrap: anywhere; }

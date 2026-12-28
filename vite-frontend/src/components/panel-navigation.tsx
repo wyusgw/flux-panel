@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { DownOutlined } from "@/components/ant-icons";
@@ -53,14 +54,14 @@ export function PanelNavigation({ isAdmin, onNavigate }: PanelNavigationProps) {
   );
 
   return (
-    <nav ref={navRef} aria-label="主导航" className="flex-1 min-h-0 overflow-y-auto hide-scrollbar p-1">
+    <nav ref={navRef} aria-label={tr("主导航")} className="flex-1 min-h-0 overflow-y-auto hide-scrollbar p-1">
       <ul className="grid gap-1">
         {primary.map(renderItem)}
         {management.length > 0 && (
           <li>
             <button type="button" onClick={() => setExpanded(value => !value)} aria-expanded={expanded}
               className="panel-nav-item mb-1 ps-6 justify-between">
-              <span>管理</span>
+              <span>{tr("管理")}</span>
               <DownOutlined stroke="currentColor" strokeWidth={80}
                 className={`me-0.5 w-2 h-2 motion-safe:transition-transform motion-safe:duration-200 ${expanded ? "rotate-180" : ""}`} />
             </button>

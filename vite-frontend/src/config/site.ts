@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { useSyncExternalStore } from 'react';
 import { getConfigs } from '@/api';
 
@@ -100,7 +101,7 @@ export const fetchSiteConfigs = async (publicOnly = false): Promise<Record<strin
   const response = await getConfigs(publicOnly);
   if (response.code !== 0 || !response.data
     || typeof response.data !== 'object' || Array.isArray(response.data)) {
-    throw new Error(response.msg || '加载配置失败');
+    throw new Error(response.msg || tr("加载配置失败"));
   }
   const configs: Record<string, string> = response.data;
   Object.entries(configs).forEach(([key, value]) => {

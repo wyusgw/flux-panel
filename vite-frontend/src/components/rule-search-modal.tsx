@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { useEffect, useId, useState } from "react";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Button } from "@heroui/button";
@@ -68,20 +69,20 @@ export const RuleSearchModal = ({ isOpen, onOpenChange, title, filters, deviceGr
             <ModalHeader>{title}</ModalHeader>
             <ModalBody className="py-0">
               <form id={formId} className="dialog-form flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); onConfirm(draft); }}>
-                <Input labelPlacement="outside-top" size="sm" autoComplete="off" label="规则名称 (模糊)" variant="bordered" value={draft.name} onChange={(e) => setDraft(prev => ({ ...prev, name: e.target.value }))} />
-                <Select labelPlacement="outside-top" size="sm" label="入口" variant="bordered" listboxProps={{ emptyContent: <EmptyState compact /> }} selectedKeys={draft.inId ? [draft.inId] : []} onSelectionChange={(keys) => setDraft(prev => ({ ...prev, inId: pickKey(keys) }))}>
+                <Input labelPlacement="outside-top" size="sm" autoComplete="off" label={tr("规则名称 (模糊)")} variant="bordered" value={draft.name} onChange={(e) => setDraft(prev => ({ ...prev, name: e.target.value }))} />
+                <Select labelPlacement="outside-top" size="sm" label={tr("入口")} variant="bordered" listboxProps={{ emptyContent: <EmptyState compact /> }} selectedKeys={draft.inId ? [draft.inId] : []} onSelectionChange={(keys) => setDraft(prev => ({ ...prev, inId: pickKey(keys) }))}>
                   {deviceGroups.filter(g => g.direction === 'inbound' || g.direction === 'both').map(g => <SelectItem key={String(g.id)}>{g.name}</SelectItem>)}
                 </Select>
-                <Select labelPlacement="outside-top" size="sm" label="出口" variant="bordered" listboxProps={{ emptyContent: <EmptyState compact /> }} selectedKeys={draft.outId ? [draft.outId] : []} onSelectionChange={(keys) => setDraft(prev => ({ ...prev, outId: pickKey(keys) }))}>
+                <Select labelPlacement="outside-top" size="sm" label={tr("出口")} variant="bordered" listboxProps={{ emptyContent: <EmptyState compact /> }} selectedKeys={draft.outId ? [draft.outId] : []} onSelectionChange={(keys) => setDraft(prev => ({ ...prev, outId: pickKey(keys) }))}>
                   {deviceGroups.filter(g => g.direction !== 'inbound' && g.direction !== 'monitor').map(g => <SelectItem key={String(g.id)}>{g.name}</SelectItem>)}
                 </Select>
-                <Input labelPlacement="outside-top" size="sm" autoComplete="off" label="监听端口 (精确)" variant="bordered" value={draft.port} onChange={(e) => setDraft(prev => ({ ...prev, port: e.target.value }))} />
-                <Input labelPlacement="outside-top" size="sm" autoComplete="off" label="目标地址或端口 (模糊)" variant="bordered" value={draft.target} onChange={(e) => setDraft(prev => ({ ...prev, target: e.target.value }))} />
+                <Input labelPlacement="outside-top" size="sm" autoComplete="off" label={tr("监听端口 (精确)")} variant="bordered" value={draft.port} onChange={(e) => setDraft(prev => ({ ...prev, port: e.target.value }))} />
+                <Input labelPlacement="outside-top" size="sm" autoComplete="off" label={tr("目标地址或端口 (模糊)")} variant="bordered" value={draft.target} onChange={(e) => setDraft(prev => ({ ...prev, target: e.target.value }))} />
               </form>
             </ModalBody>
             <ModalFooter>
-              <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
-              <Button size="sm" color="primary" className="dialog-btn" isLoading={loading} type="submit" form={formId}>确定</Button>
+              <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
+              <Button size="sm" color="primary" className="dialog-btn" isLoading={loading} type="submit" form={formId}>{tr("确定")}</Button>
             </ModalFooter>
           </>
         )}

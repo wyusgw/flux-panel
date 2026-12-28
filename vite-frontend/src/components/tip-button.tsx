@@ -18,7 +18,7 @@ export const TipButton = ({ title, ...props }: TipButtonProps) => {
       closeDelay={0}
       offset={8}
       classNames={{
-        base: "before:bg-[#424242] before:dark:bg-[#424242]",
+        base: "before:bg-[#424242]",
         content: "min-h-[34px] rounded-md bg-[#424242] px-2 py-1.5 text-sm text-white shadow-medium",
       }}
     >

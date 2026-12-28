@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import type { ReactNode } from "react";
 import { Button } from "@heroui/button";
 import { Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from "@/components/draggable-modal";
@@ -24,7 +25,7 @@ export function DiagnosisResultDialog({ isOpen, onOpenChange, title, children }:
             <ModalHeader>{title}</ModalHeader>
             <ModalBody className="min-h-0 min-w-0 py-0">{children}</ModalBody>
             <ModalFooter className="shrink-0">
-              <Button size="sm" color="primary" className="dialog-btn" onPress={onClose}>关闭</Button>
+              <Button size="sm" color="primary" className="dialog-btn" onPress={onClose}>{tr("关闭")}</Button>
             </ModalFooter>
           </>
         )}

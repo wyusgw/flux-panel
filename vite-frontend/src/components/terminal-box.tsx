@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { useState, type ReactNode } from "react";
 import { ResizeHandle } from "@/components/resize-handle";
 
@@ -25,7 +26,7 @@ export function TerminalBox({ children, className = '', resizeFromHeight }: {
           {children}
         </div>
         <div className="text-slate-300">
-          <ResizeHandle label="调整诊断结果框高度" onResize={setHeight} />
+          <ResizeHandle label={tr("调整诊断结果框高度")} onResize={setHeight} />
         </div>
       </div>
     );

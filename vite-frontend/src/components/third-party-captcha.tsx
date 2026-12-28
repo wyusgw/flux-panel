@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { useEffect, useRef } from 'react';
 
 /**
@@ -33,7 +34,7 @@ const loadScript = (provider: ThirdPartyProvider): Promise<void> => {
       // 失败后允许下次重新尝试加载
       delete scriptPromises[provider];
       script.remove();
-      reject(new Error('验证码脚本加载失败'));
+      reject(new Error(tr("验证码脚本加载失败")));
     };
     document.head.appendChild(script);
   });
@@ -49,7 +50,7 @@ const waitForApi = async (provider: ThirdPartyProvider): Promise<any> => {
     if (api && (provider !== 'GOOGLE' || typeof api.render === 'function')) return api;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  throw new Error('验证码组件初始化超时');
+  throw new Error(tr("验证码组件初始化超时"));
 };
 
 export function ThirdPartyCaptcha({ provider, siteKey, onToken, onCancel, onError }: {
@@ -81,13 +82,13 @@ export function ThirdPartyCaptcha({ provider, siteKey, onToken, onCancel, onErro
             sitekey: siteKey,
             theme: isDark ? 'dark' : 'light',
             callback: (token: string) => callbacks.current.onToken(token),
-            'error-callback': () => callbacks.current.onError('验证码验证失败或加载失败'),
+            'error-callback': () => callbacks.current.onError(tr("验证码验证失败或加载失败")),
           });
         };
         // reCAPTCHA 要在 ready 之后才能 render
         if (provider === 'GOOGLE' && typeof api.ready === 'function') api.ready(render); else render();
       } catch (error: any) {
-        if (!cancelled) callbacks.current.onError(`${PROVIDER_NAMES[provider]} 加载失败，请检查网络是否能访问该服务`);
+        if (!cancelled) callbacks.current.onError(tr("{0} 加载失败，请检查网络是否能访问该服务", PROVIDER_NAMES[provider]));
       }
     })();
 
@@ -114,7 +115,7 @@ export function ThirdPartyCaptcha({ provider, siteKey, onToken, onCancel, onErro
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
-      <button type="button" aria-label="取消验证" className="absolute inset-0 bg-black/60 dark:bg-black/80 backdrop-blur-sm captcha-backdrop-enter" onClick={onCancel} />
+      <button type="button" aria-label={tr("取消验证")} className="absolute inset-0 bg-black/60 dark:bg-black/80 backdrop-blur-sm captcha-backdrop-enter" onClick={onCancel} />
       <div ref={containerRef} className="relative flex justify-center" />
     </div>
   );

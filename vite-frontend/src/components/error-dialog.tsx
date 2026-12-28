@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { useSyncExternalStore } from 'react';
 import { Modal, ModalContent, NoticeHeader, ModalBody, ModalFooter } from '@/components/draggable-modal';
 import { Button } from '@heroui/button';
@@ -39,7 +40,7 @@ export const showInfoDialog = (options: Omit<ErrorDialogOptions, 'type'>) => {
  */
 export const showApiFailure = (action: string, res?: { code?: number; msg?: string } | null) => {
   const code = typeof res?.code === 'number' ? `(${res.code})` : '';
-  showErrorDialog({ title: `${action}失败${code}`, message: res?.msg?.trim() || '未知错误，请稍后重试' });
+  showErrorDialog({ title: tr("{0}失败{1}", action, code), message: tr(res?.msg?.trim() || "未知错误，请稍后重试") });
 };
 
 export function ErrorDialogHost() {
@@ -49,7 +50,7 @@ export function ErrorDialogHost() {
 
   if (current && current.type !== 'info') {
     return <ErrorNotice message={current.title} detail={current.message}
-      actionLabel="知道了" onAction={close} dismissible />;
+      actionLabel={tr("知道了")} onAction={close} dismissible />;
   }
 
   return (
@@ -70,7 +71,7 @@ export function ErrorDialogHost() {
               {current?.message && <p className="break-words whitespace-pre-wrap">{current.message}</p>}
             </ModalBody>
             <ModalFooter>
-              <Button size="sm" color="primary" onPress={close}>知道了</Button>
+              <Button size="sm" color="primary" onPress={close}>{tr("知道了")}</Button>
             </ModalFooter>
           </>
         )}

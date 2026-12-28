@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { KeyboardEvent, useId, useMemo, useRef, useState } from "react";
 import { tokenizeJson } from "@/utils/json-highlight";
 import { checkJson } from "@/utils/json-diagnostics";
@@ -104,7 +105,7 @@ export const JsonEditor = ({ value, onChange, ariaLabel, error, className = "h-[
       </div>
       {(current || error) && (
         <span id={errorId} className="sr-only">
-          {current ? `第 ${current.line} 行，第 ${current.column} 列 · ${current.message}` : error}
+          {current ? tr("第 {0} 行，第 {1} 列 · {2}", current.line, current.column, current.message) : error}
         </span>
       )}
     </div>

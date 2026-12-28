@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { FilterFilled } from "@/components/ant-icons";
 import type { ReactNode, SyntheticEvent } from "react";
 import { Button } from "@heroui/button";
@@ -47,8 +48,8 @@ export const TableHeaderFilter = (props: FilterProps) => {
         <PopoverTrigger>
           <button
             type="button"
-            aria-label={`筛选${label}`}
-            title={`筛选${label}`}
+            aria-label={tr("筛选{0}", label)}
+            title={tr("筛选{0}", label)}
             className={`table-filter-button inline-flex items-center justify-center rounded p-0.5 transition-colors ${active ? 'text-primary' : 'text-default-400 hover:text-default-600'}`}
           >
             <FilterIcon />
@@ -61,19 +62,19 @@ export const TableHeaderFilter = (props: FilterProps) => {
                 size="sm"
                 variant="bordered"
                 autoComplete="off"
-                aria-label={`搜索${label}`}
-                placeholder={`搜索${label}`}
+                aria-label={tr("搜索{0}", label)}
+                placeholder={tr("搜索{0}", label)}
                 value={props.text}
                 onChange={(event) => props.onTextChange(event.target.value)}
               />
             ) : (
               <div className="max-h-56 overflow-y-auto">
-                <CheckboxGroup aria-label={`筛选${label}`} size="sm" value={props.selected} onValueChange={props.onSelectedChange}>
+                <CheckboxGroup aria-label={tr("筛选{0}", label)} size="sm" value={props.selected} onValueChange={props.onSelectedChange}>
                   {props.options.map(option => <Checkbox key={option.value} value={option.value}>{option.label}</Checkbox>)}
                 </CheckboxGroup>
               </div>
             )}
-            <Button size="sm" variant="light" className="table-filter-button mt-2 w-full" isDisabled={!active} onPress={onClear}>清除筛选</Button>
+            <Button size="sm" variant="light" className="table-filter-button mt-2 w-full" isDisabled={!active} onPress={onClear}>{tr("清除筛选")}</Button>
           </div>
         </PopoverContent>
       </Popover>

@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CheckOutlined, CopyOutlined, RightOutlined } from "@/components/ant-icons";
 import { Collapse } from "@/components/collapse";
@@ -21,7 +22,7 @@ const TRIGGER_STYLE =
 export function CopyableCommand({
   label,
   command,
-  copyLabel = "复制命令",
+  copyLabel = tr("复制命令"),
   layout = "inline",
   leadingContent,
   onCopy,
@@ -53,8 +54,8 @@ export function CopyableCommand({
     <button
       type="button"
       className={`absolute right-0 top-0 grid size-8 place-items-center rounded transition-opacity motion-reduce:transition-none ${showCheck ? "text-success" : COPY_IDLE_STYLE}`}
-      aria-label={showCheck ? `${copyLabel}（已复制）` : copyLabel}
-      title={showCheck ? "已复制" : copyLabel}
+      aria-label={showCheck ? tr("{0}（已复制）", copyLabel) : copyLabel}
+      title={showCheck ? tr("已复制") : copyLabel}
       disabled={!command}
       onClick={handleCopy}
     >

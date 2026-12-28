@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { useDialogDrag } from './draggable-modal';
 import { ToastErrorIcon } from './toast-icons';
 import { useId, useLayoutEffect, useRef } from 'react';
@@ -41,7 +42,7 @@ export function ErrorNotice({ message, detail, actionLabel, onAction, dismissibl
         <h2 id={titleId} className="min-w-0 font-semibold">{message}</h2>
       </header>
       <p id={messageId} className="notice-body whitespace-pre-wrap">
-        {detail?.trim().replace(/^error\s*[:：]\s*/i, '') || '未提供详细错误信息。'}
+        {detail?.trim().replace(/^error\s*[:：]\s*/i, '') || tr("未提供详细错误信息。")}
       </p>
       <footer>
         <button type="button"

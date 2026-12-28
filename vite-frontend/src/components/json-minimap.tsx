@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from "react";
 import type { JsonIssue } from "@/utils/json-diagnostics";
 
@@ -34,9 +35,9 @@ function MinimapDivider({ map, onResize }: {
 
   return (
     <div className="relative z-10 w-0 shrink-0">
-      <div role="separator" tabIndex={0} aria-orientation="vertical" aria-label="代码缩图宽度"
+      <div role="separator" tabIndex={0} aria-orientation="vertical" aria-label={tr("代码缩图宽度")}
         aria-valuemin={MIN_WIDTH} aria-valuemax={bounds.max} aria-valuenow={bounds.width}
-        aria-valuetext={`${bounds.width} 像素`} title="左右拖动调整缩图宽度，双击恢复默认"
+        aria-valuetext={tr("{0} 像素", bounds.width)} title={tr("左右拖动调整缩图宽度，双击恢复默认")}
         className="group absolute inset-y-0 -left-1 flex w-2 cursor-ew-resize touch-none select-none justify-center outline-none"
         onPointerDown={event => {
           if (event.button !== 0 || !event.isPrimary) return;

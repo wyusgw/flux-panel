@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { CopyableCommand } from "@/components/copyable-command";
 
 export interface OfflineDownloadUrls {
@@ -22,7 +23,7 @@ interface OfflineDeploymentDownloadsProps {
 export function OfflineDeploymentDownloads({ urls, onCopy }: OfflineDeploymentDownloadsProps) {
   return (
     <div className="space-y-1">
-      <p className="font-medium text-foreground">请下载对应架构的离线包和 offline.sh。</p>
+      <p className="font-medium text-foreground">{tr("请下载对应架构的离线包和 offline.sh。")}</p>
       <ul className="space-y-0.5">
         {downloads.map(({ urlKey, filename, architecture }) => {
           const url = urls?.[urlKey] || (urlKey === "offlineScript" ? DEFAULT_OFFLINE_SCRIPT_URL : undefined);
@@ -34,7 +35,7 @@ export function OfflineDeploymentDownloads({ urls, onCopy }: OfflineDeploymentDo
           return (
             <li key={filename}>
               <CopyableCommand
-                label="下载命令"
+                label={tr("下载命令")}
                 leadingContent={
                   <a
                     className="min-w-0 justify-self-start rounded-sm wrap-anywhere text-primary outline-offset-2 transition-colors hover:text-primary-700 focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none dark:hover:text-primary/70"
@@ -47,8 +48,8 @@ export function OfflineDeploymentDownloads({ urls, onCopy }: OfflineDeploymentDo
                   </a>
                 }
                 command={command}
-                copyLabel={`复制 ${copyTarget} 下载命令`}
-                onCopy={text => onCopy(text, `已复制 ${copyTarget} 下载命令`)}
+                copyLabel={tr("复制 {0} 下载命令", copyTarget)}
+                onCopy={text => onCopy(text, tr("已复制 {0} 下载命令", copyTarget))}
               />
             </li>
           );

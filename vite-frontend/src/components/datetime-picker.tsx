@@ -1,10 +1,11 @@
+import { locale, tr } from "../i18n/index.ts";
 import { useEffect, useRef, useState } from "react";
 import { Input } from "@heroui/input";
 import { Button } from "@heroui/button";
 import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
 
 const pad = (value: number) => String(value).padStart(2, "0");
-const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
+const WEEKDAYS = [tr("日"), tr("一"), tr("二"), tr("三"), tr("四"), tr("五"), tr("六")];
 const ITEM_HEIGHT = 28;
 
 const format = (date: Date) =>
@@ -85,7 +86,7 @@ function TimeColumn({ label, count, value, onChange }: { label: string; count: n
  * 清空表示没有时间（调用方自行约定含义，例如“永不过期”）。弹层左边是月历，右边是时分秒三列，
  * 底部「此刻」填入当前时间，「确定」关闭弹层。没有选过时间时，点选日期默认取当天 23:59:59
  */
-export function DateTimePicker({ value, onChange, onInvalidChange, ariaLabel, placeholder = "选择日期时间" }: {
+export function DateTimePicker({ value, onChange, onInvalidChange, ariaLabel, placeholder = tr("选择日期时间") }: {
   value: Date | null;
   onChange: (value: Date | null) => void;
   onInvalidChange: (invalid: boolean) => void;
@@ -168,7 +169,7 @@ export function DateTimePicker({ value, onChange, onInvalidChange, ariaLabel, pl
             variant="bordered"
             placeholder={placeholder}
             isInvalid={!!draft?.trim() && !parse(draft)}
-            errorMessage="请输入有效的日期时间，例如 2031-02-28 23:59:59"
+            errorMessage={tr("请输入有效的日期时间，例如 2031-02-28 23:59:59")}
             value={shown}
             onValueChange={handleInput}
             classNames={{ inputWrapper: "group" }}
@@ -179,7 +180,7 @@ export function DateTimePicker({ value, onChange, onInvalidChange, ariaLabel, pl
                 {value && (
                   <button
                     type="button"
-                    aria-label="清除"
+                    aria-label={tr("清除")}
                     // 不能把点击传给外层，否则会同时触发弹层的打开/关闭
                     onPointerDown={(event) => event.stopPropagation()}
                     onPointerUp={(event) => event.stopPropagation()}
@@ -206,13 +207,13 @@ export function DateTimePicker({ value, onChange, onInvalidChange, ariaLabel, pl
           <div className="w-full p-3 sm:w-[260px]">
             <div className="flex items-center justify-between pb-2 text-sm font-semibold">
               <div className="flex text-default-500">
-                <button type="button" aria-label="上一年" className="p-1 hover:text-foreground" onClick={() => shiftMonths(-12)}><Chevron direction="left" double /></button>
-                <button type="button" aria-label="上一月" className="p-1 hover:text-foreground" onClick={() => shiftMonths(-1)}><Chevron direction="left" /></button>
+                <button type="button" aria-label={tr("上一年")} className="p-1 hover:text-foreground" onClick={() => shiftMonths(-12)}><Chevron direction="left" double /></button>
+                <button type="button" aria-label={tr("上一月")} className="p-1 hover:text-foreground" onClick={() => shiftMonths(-1)}><Chevron direction="left" /></button>
               </div>
-              <span className="tabular-nums">{year}年 {month + 1}月</span>
+              <span className="tabular-nums">{view.toLocaleDateString(locale, { year: "numeric", month: "long" })}</span>
               <div className="flex text-default-500">
-                <button type="button" aria-label="下一月" className="p-1 hover:text-foreground" onClick={() => shiftMonths(1)}><Chevron direction="right" /></button>
-                <button type="button" aria-label="下一年" className="p-1 hover:text-foreground" onClick={() => shiftMonths(12)}><Chevron direction="right" double /></button>
+                <button type="button" aria-label={tr("下一月")} className="p-1 hover:text-foreground" onClick={() => shiftMonths(1)}><Chevron direction="right" /></button>
+                <button type="button" aria-label={tr("下一年")} className="p-1 hover:text-foreground" onClick={() => shiftMonths(12)}><Chevron direction="right" double /></button>
               </div>
             </div>
             <div className="grid grid-cols-7 text-center text-xs text-default-500">
@@ -240,15 +241,15 @@ export function DateTimePicker({ value, onChange, onInvalidChange, ariaLabel, pl
               {format(base)}
             </div>
             <div className="flex px-1 pb-1">
-              <TimeColumn label="时" count={24} value={base.getHours()} onChange={(next) => pickTime("h", next)} />
-              <TimeColumn label="分" count={60} value={base.getMinutes()} onChange={(next) => pickTime("m", next)} />
-              <TimeColumn label="秒" count={60} value={base.getSeconds()} onChange={(next) => pickTime("s", next)} />
+              <TimeColumn label={tr("时")} count={24} value={base.getHours()} onChange={(next) => pickTime("h", next)} />
+              <TimeColumn label={tr("分")} count={60} value={base.getMinutes()} onChange={(next) => pickTime("m", next)} />
+              <TimeColumn label={tr("秒")} count={60} value={base.getSeconds()} onChange={(next) => pickTime("s", next)} />
             </div>
           </div>
         </div>
         <div className="flex w-full items-center justify-between border-t border-default-200 px-3 py-2">
-          <button type="button" className="text-sm text-primary hover:opacity-80" onClick={() => commit(new Date())}>此刻</button>
-          <Button size="sm" color="primary" className="h-6 min-w-0 px-3" onPress={() => setOpen(false)}>确定</Button>
+          <button type="button" className="text-sm text-primary hover:opacity-80" onClick={() => commit(new Date())}>{tr("此刻")}</button>
+          <Button size="sm" color="primary" className="h-6 min-w-0 px-3" onPress={() => setOpen(false)}>{tr("确定")}</Button>
         </div>
         </div>
       </PopoverContent>

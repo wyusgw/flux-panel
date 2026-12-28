@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { formatDiagnosisTime } from "@/utils/diagnosis-time";
 import type { ReactNode } from "react";
 
@@ -56,18 +57,18 @@ function TargetResult({ result, index }: { result: DiagnosisResultItem; index: n
   const { targetIp, targetPort, averageTime, attempts, success, message } = result;
   const host = targetIp || '—';
   const address = targetPort ? `${host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host}:${targetPort}` : host;
-  const status = !success ? message || '连接失败'
-    : formatDiagnosisTime(averageTime) || message || '连接成功';
-  const line = <span className={success ? '' : 'text-danger'}>[{index}] {status} 地址：{address}</span>;
+  const status = !success ? message || tr("连接失败")
+    : formatDiagnosisTime(averageTime) || message || tr("连接成功");
+  const line = <span className={success ? '' : 'text-danger'}>[{index}] {status} {tr("地址：")}{address}</span>;
 
   if (!attempts?.length) return <div>{line}</div>;
   return (
     <details>
-      <summary className="cursor-pointer list-none hover:underline [&::-webkit-details-marker]:hidden" title="查看逐次连接详情">{line}</summary>
+      <summary className="cursor-pointer list-none hover:underline [&::-webkit-details-marker]:hidden" title={tr("查看逐次连接详情")}>{line}</summary>
       <div className="my-1 max-h-48 overflow-auto rounded bg-default-50 p-2 text-xs leading-relaxed">
         {attempts.map(attempt => (
           <div key={attempt.seq} className={attempt.success ? '' : 'text-danger'}>
-            #{attempt.seq} {attempt.success ? (attempt.timeMs != null ? `${attempt.timeMs} ms` : '连接成功') : attempt.error || '连接失败'}
+            #{attempt.seq} {attempt.success ? (attempt.timeMs != null ? `${attempt.timeMs} ms` : tr("连接成功")) : attempt.error || tr("连接失败")}
           </div>
         ))}
       </div>
@@ -94,8 +95,8 @@ export function DiagnosisGroup({ name, groupId, rows, emptyText }: {
           <table className="w-full table-fixed text-left text-sm leading-relaxed [overflow-wrap:anywhere]">
             <thead className="bg-default-50">
               <tr>
-                <th scope="col" className="w-1/4 border-r border-default-200 p-2 font-semibold sm:w-[13%]">名称</th>
-                <th scope="col" className="p-2 font-semibold">诊断结果详情</th>
+                <th scope="col" className="w-1/4 border-r border-default-200 p-2 font-semibold sm:w-[13%]">{tr("名称")}</th>
+                <th scope="col" className="p-2 font-semibold">{tr("诊断结果详情")}</th>
               </tr>
             </thead>
             <tbody>
@@ -114,7 +115,7 @@ export function DiagnosisGroup({ name, groupId, rows, emptyText }: {
 }
 
 export function DiagnosisLeg({
-  title, subtitle, results, emptyText = '无数据', resolveGroupName, placeholder,
+  title, subtitle, results, emptyText = tr("无数据"), resolveGroupName, placeholder,
 }: {
   title: string;
   subtitle: string;
@@ -137,7 +138,7 @@ export function DiagnosisLeg({
             name: targets[0].nodeName,
             details: (
               <>
-                <div>目标地址数：{targets.filter(target => target.success).length}/{targets.length}</div>
+                <div>{tr("目标地址数：")}{targets.filter(target => target.success).length}/{targets.length}</div>
                 {targets.map((result, index) => <TargetResult key={index} result={result} index={index} />)}
               </>
             ),
@@ -152,11 +153,11 @@ export function DiagnosisLeg({
 export function DiagnosisPanelFeedback({ stats }: { stats?: DispatchStats }) {
   return (
     <section className="text-foreground">
-      <h3 className="mb-2 text-base font-semibold">面板反馈 (Backend)</h3>
+      <h3 className="mb-2 text-base font-semibold">{tr("面板反馈 (Backend)")}</h3>
       <div className="rounded-lg border border-default-200 p-2 font-mono text-sm leading-relaxed">
-        <div>发出任务 {stats?.sent ?? 0}</div>
-        <div>发出失败 {stats?.failed ?? 0}</div>
-        <div>回收任务 {stats?.recovered ?? 0}</div>
+        <div>{tr("发出任务")} {stats?.sent ?? 0}</div>
+        <div>{tr("发出失败")} {stats?.failed ?? 0}</div>
+        <div>{tr("回收任务")} {stats?.recovered ?? 0}</div>
       </div>
     </section>
   );

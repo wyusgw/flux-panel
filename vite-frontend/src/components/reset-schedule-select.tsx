@@ -1,7 +1,8 @@
+import { tr } from "../i18n/index.ts";
 import { Select, SelectItem } from "@/components/select";
 
 export const resetDayOptions = Array.from({ length: 31 }, (_, i) => ({
-  label: `每月 ${i + 1} 日`,
+  label: tr("每月 {0} 日", i + 1),
   value: String(i + 1),
 }));
 
@@ -14,8 +15,8 @@ export function ResetTimeSelect({ label, value, onChange, isChanged = false }: {
   const [hour, minute] = value.split(':');
   return (
     <div className="flex items-center gap-1">
-      {['时', '分'].map((unit) => {
-        const isHour = unit === '时';
+      {[tr("时"), tr("分")].map((unit) => {
+        const isHour = unit === tr("时");
         return (
           <Select
             key={unit}

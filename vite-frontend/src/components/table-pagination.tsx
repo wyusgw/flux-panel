@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { LeftOutlined, RightOutlined } from "@/components/ant-icons";
 import { Select, SelectItem } from "@/components/select";
 import { Button } from "@heroui/button";
@@ -28,7 +29,7 @@ export const TablePagination = ({
 
   return (
     <div className={`flex items-center justify-end gap-3 text-sm text-default-500 flex-wrap ${className}`}>
-      <span>共 {total} 条</span>
+      <span>{tr("共")} {total} {tr("条")}</span>
       <div className="flex items-center gap-1">
         <Button
           isIconOnly
@@ -36,7 +37,7 @@ export const TablePagination = ({
           variant="light"
           isDisabled={page <= 1}
           onPress={() => onPageChange(page - 1)}
-          aria-label="上一页"
+          aria-label={tr("上一页")}
         >
           <LeftOutlined />
         </Button>
@@ -49,7 +50,7 @@ export const TablePagination = ({
           variant="light"
           isDisabled={page >= totalPages}
           onPress={() => onPageChange(page + 1)}
-          aria-label="下一页"
+          aria-label={tr("下一页")}
         >
           <RightOutlined />
         </Button>
@@ -59,7 +60,7 @@ export const TablePagination = ({
         className="w-28"
         variant="bordered"
         classNames={{ trigger: 'border-1' }}
-        aria-label="每页条数"
+        aria-label={tr("每页条数")}
         selectedKeys={[String(pageSize)]}
         onSelectionChange={(keys) => {
           const value = Array.from(keys)[0];
@@ -67,7 +68,7 @@ export const TablePagination = ({
         }}
       >
         {pageSizeOptions.map((size) => (
-          <SelectItem key={String(size)}>{`${size} 条/页`}</SelectItem>
+          <SelectItem key={String(size)}>{tr("{0} 条/页", size)}</SelectItem>
         ))}
       </Select>
     </div>

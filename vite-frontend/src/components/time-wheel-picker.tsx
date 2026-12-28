@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@heroui/button";
 import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
@@ -118,8 +119,8 @@ export function TimeWheelPicker({ value, onChange, ariaLabel }: {
             className="absolute inset-x-0 rounded-medium bg-default-100 pointer-events-none"
             style={{ top: 22 + ((VISIBLE_ITEMS - 1) / 2) * ITEM_HEIGHT, height: ITEM_HEIGHT }}
           />
-          <WheelColumn label="时" count={24} value={hour} onChange={(next) => onChange(`${pad(next)}:${pad(minute)}`)} />
-          <WheelColumn label="分" count={60} value={minute} onChange={(next) => onChange(`${pad(hour)}:${pad(next)}`)} />
+          <WheelColumn label={tr("时")} count={24} value={hour} onChange={(next) => onChange(`${pad(next)}:${pad(minute)}`)} />
+          <WheelColumn label={tr("分")} count={60} value={minute} onChange={(next) => onChange(`${pad(hour)}:${pad(next)}`)} />
         </div>
       </PopoverContent>
     </Popover>

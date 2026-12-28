@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { MenuOutlined } from "@/components/ant-icons";
 import React, { startTransition, useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -44,7 +45,7 @@ export default function H5Layout({
     // 检测到默认账号密码登录时，登录页会写入这个标记：不阻断使用，正常进入主页后
     // 提示一次并跳转到个人中心账户设置的重置密码区域，提醒一次即消费掉，不会每次导航都重新提示
     if (consumePasswordChangePrompt()) {
-      toast('检测到您使用的是默认账号密码，为了账户安全请尽快修改', { icon: <ToastWarningIcon />, duration: 6000 });
+      toast(tr("检测到您使用的是默认账号密码，为了账户安全请尽快修改"), { icon: <ToastWarningIcon />, duration: 6000 });
       navigate('/accountCenter');
     }
 
@@ -85,7 +86,7 @@ export default function H5Layout({
         <div className="flex items-center gap-2 min-w-0">
           <button
             onClick={() => setMenuOpen(true)}
-            aria-label="打开导航菜单"
+            aria-label={tr("打开导航菜单")}
             className="h5-menu-trigger p-1.5 -ml-1.5 rounded-lg bg-transparent text-gray-600 dark:text-gray-300"
           >
             <MenuOutlined className="w-5 h-5" />
@@ -104,7 +105,7 @@ export default function H5Layout({
         className={`h5-menu-drawer fixed inset-0 z-40 transition-opacity duration-200 ${menuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
         aria-hidden={!menuOpen}
       >
-        <button type="button" aria-label="关闭菜单" tabIndex={menuOpen ? 0 : -1}
+        <button type="button" aria-label={tr("关闭菜单")} tabIndex={menuOpen ? 0 : -1}
           className="absolute inset-0 bg-black/40 backdrop-blur-sm"
           onClick={() => setMenuOpen(false)}
         />

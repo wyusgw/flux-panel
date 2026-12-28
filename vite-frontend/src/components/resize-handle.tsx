@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 
 export function ResizeHandle({ label, onResize }: {
@@ -36,7 +37,7 @@ export function ResizeHandle({ label, onResize }: {
   return (
     <button
       type="button"
-      aria-label={`${label}，使用上下方向键调整，Home 键恢复`}
+      aria-label={tr("{0}，使用上下方向键调整，Home 键恢复", label)}
       className="diagnosis-resize-handle absolute right-0 bottom-0 size-6 touch-none cursor-ns-resize select-none rounded-sm text-current opacity-60 [@media(hover:hover)]:opacity-0 group-hover/diagnosis-output:opacity-60 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-current focus-visible:-outline-offset-2"
       onPointerDown={startResize}
       onPointerMove={moveResize}

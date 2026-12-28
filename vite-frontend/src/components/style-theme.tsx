@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { getCachedConfigSync, getCachedConfigs } from '@/config/site';
 
@@ -133,8 +134,8 @@ export function StyleThemeToggle({ className }: { className?: string }) {
     <button
       onClick={toggle}
       className={`theme-toggle p-1.5 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-gray-800 transition-colors ${className || ''}`}
-      title={isTransparent ? '切换到经典主题' : '切换到透明主题'}
-      aria-label="切换经典 / 透明主题"
+      title={isTransparent ? tr("切换到经典主题") : tr("切换到透明主题")}
+      aria-label={tr("切换经典 / 透明主题")}
     >
       <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
         <rect x="3.5" y="4.5" width="17" height="15" rx="2" />

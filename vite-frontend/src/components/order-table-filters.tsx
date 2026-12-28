@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { useMemo, useState } from "react";
 import { HeaderCell, TableHeaderFilter } from "@/components/table-header-filter";
 
@@ -56,15 +57,15 @@ export function useOrderTableFilters<T extends FilterableOrder>(
   return {
     filtered,
     headers: {
-      orderNo: textHeader('订单号', 'orderNo'),
-      user: textHeader('用户', 'user'),
-      info: textHeader('订单信息', 'info'),
-      amount: textHeader('金额', 'amount'),
+      orderNo: textHeader(tr("订单号"), 'orderNo'),
+      user: textHeader(tr("用户"), 'user'),
+      info: textHeader(tr("订单信息"), 'info'),
+      amount: textHeader(tr("金额"), 'amount'),
       type: (
-        <HeaderCell label="类型">
+        <HeaderCell label={tr("类型")}>
           <TableHeaderFilter
             type="options"
-            label="类型"
+            label={tr("类型")}
             options={typeOptions}
             selected={types}
             onSelectedChange={(values) => { setTypes(values); onChange(); }}
@@ -73,10 +74,10 @@ export function useOrderTableFilters<T extends FilterableOrder>(
         </HeaderCell>
       ),
       status: (
-        <HeaderCell label="状态">
+        <HeaderCell label={tr("状态")}>
           <TableHeaderFilter
             type="options"
-            label="状态"
+            label={tr("状态")}
             options={statuses.map(item => ({ value: String(item.status), label: item.text }))}
             selected={statusValues}
             onSelectedChange={(values) => { setStatusValues(values); onChange(); }}

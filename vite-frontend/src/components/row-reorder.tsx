@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { useCallback, useState, type ReactNode } from 'react';
 import {
   DndContext, KeyboardSensor, PointerSensor, closestCenter, pointerWithin,
@@ -64,7 +65,7 @@ export function RowReorderHandle({ id, name }: { id: UniqueIdentifier; name: str
 
   return (
     <button type="button" ref={attach} {...attributes} {...listeners}
-      aria-label={`拖动调整顺序：${name}`} title="拖动调整顺序"
+      aria-label={tr("拖动调整顺序：{0}", name)} title={tr("拖动调整顺序")}
       className="row-reorder-handle"
       data-dragging={isDragging || undefined}
       data-drop-edge={isOver && !isDragging ? (index < activeIndex ? 'top' : 'bottom') : undefined}

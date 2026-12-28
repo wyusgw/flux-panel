@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import type { ComponentProps } from "react";
 import { Textarea } from "@heroui/input";
 
@@ -28,8 +29,8 @@ type Props = { addressHint?: string; value: string; onChange: (value: string) =>
 export function ServerAddresses({ addressHint, value, onChange, error }: Props) {
   return (
     <AddressTextarea
-      label="服务器 IP / 域名"
-      placeholder={addressHint || "留空时自动识别设备 IP"}
+      label={tr("服务器 IP / 域名")}
+      placeholder={addressHint || tr("留空时自动识别设备 IP")}
       value={value.replace(/[,，]/g, "\n")}
       onValueChange={onChange}
       isInvalid={!!error}

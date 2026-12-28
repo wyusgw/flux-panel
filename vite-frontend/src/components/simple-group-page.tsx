@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
 import { StepNumberInput } from "@/components/step-number-input";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
@@ -75,11 +76,11 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
         const loaded: GroupItem[] = res.data || [];
         setGroups([...loaded].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.id - b.id));
       } else {
-        toast.error(res.msg || `获取${label}失败`);
+        toast.error(res.msg || tr("获取{0}失败", label));
       }
     } catch (error) {
       console.error('加载数据失败:', error);
-      toast.error('加载数据失败');
+      toast.error(tr("加载数据失败"));
     } finally {
       setLoading(false);
     }
@@ -91,7 +92,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
     const newErrors: { [key: string]: string } = {};
     const id = form.id.trim();
     if (!editing && id && (!/^[1-9]\d{0,9}$/.test(id) || Number(id) > 2147483647)) {
-      newErrors.id = `${label} ID 必须是 1 至 2147483647 的整数`;
+      newErrors.id = tr("{0} ID 必须是 1 至 2147483647 的整数", label);
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -125,15 +126,15 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
     try {
       const res = await api.remove(groupToDelete.id);
       if (res.code === 0) {
-        toast.success('删除成功');
+        toast.success(tr("删除成功"));
         setDeleteModalOpen(false);
         loadData();
       } else {
-        toast.error(res.msg || '删除失败');
+        toast.error(tr(res.msg || "删除失败"));
       }
     } catch (error) {
       console.error('删除失败:', error);
-      toast.error('删除失败');
+      toast.error(tr("删除失败"));
     } finally {
       setDeleteLoading(false);
     }
@@ -148,15 +149,15 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
     try {
       const res = await api.batchRemove(selectedIds);
       if (res.code === 0) {
-        toast.success('删除成功');
+        toast.success(tr("删除成功"));
         setBatchDeleteOpen(false);
         setSelectedKeys(new Set([]));
         loadData();
       } else {
-        toast.error(res.msg || '删除失败');
+        toast.error(tr(res.msg || "删除失败"));
       }
     } catch (error) {
-      toast.error('删除失败');
+      toast.error(tr("删除失败"));
     } finally {
       setBatchDeleteLoading(false);
     }
@@ -178,15 +179,15 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
       }
 
       if (res.code === 0) {
-        toast.success(editing ? '修改成功' : '创建成功');
+        toast.success(editing ? tr("修改成功") : tr("创建成功"));
         if (submittedDraft === draftVersion.current) setModalOpen(false);
         loadData(false);
       } else {
-        toast.error(res.msg || '操作失败');
+        toast.error(tr(res.msg || "操作失败"));
       }
     } catch (error) {
       console.error('提交失败:', error);
-      toast.error('操作失败');
+      toast.error(tr("操作失败"));
     } finally {
       setSubmitLoading(false);
     }
@@ -208,11 +209,11 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
       const res = await api.reorder(reordered.map((g, index) => ({ id: g.id, sort: index })));
       if (res.code !== 0) {
         setGroups(groups);
-        toast.error(res.msg || '排序保存失败');
+        toast.error(tr(res.msg || "排序保存失败"));
       }
     } catch (error) {
       setGroups(groups);
-      toast.error('排序保存失败');
+      toast.error(tr("排序保存失败"));
     }
   };
 
@@ -220,29 +221,29 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
     <div className="management-page p-3.5">
       <Card className="management-table-card w-full">
         <CardHeader className="min-h-14 flex-row items-center px-6 py-4 border-b border-default-100">
-          <h1 className="text-base font-semibold text-foreground">{label}管理</h1>
+          <h1 className="text-base font-semibold text-foreground">{tr("{0}管理", label)}</h1>
         </CardHeader>
         <CardBody className="gap-3.5 p-6">
           <div className="flex flex-wrap items-center gap-3.5">
-            <Button size="sm" variant="bordered" className="rounded-md px-[15px] shadow-sm" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加{label}</Button>
-            <Button size="sm" variant="bordered" className="rounded-md px-[15px] shadow-sm" startContent={<QuestionCircleOutlined />} onPress={() => setHelpOpen(true)}>查看说明</Button>
+            <Button size="sm" variant="bordered" className="rounded-md px-[15px] shadow-sm" startContent={<ToolbarAddIcon />} onPress={handleAdd}>{tr("添加{0}", label)}</Button>
+            <Button size="sm" variant="bordered" className="rounded-md px-[15px] shadow-sm" startContent={<QuestionCircleOutlined />} onPress={() => setHelpOpen(true)}>{tr("查看说明")}</Button>
             {api.batchRemove && selectedIds.length > 0 && (
-              <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setBatchDeleteOpen(true)}>批量删除</Button>
+              <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setBatchDeleteOpen(true)}>{tr("批量删除")}</Button>
             )}
           </div>
           <RowReorder items={groups} onMove={handleRowDrop}>
-            <CheckboxTable removeWrapper aria-label={`${label}列表`}
+            <CheckboxTable removeWrapper aria-label={tr("{0}列表", label)}
               selectionMode={api.batchRemove ? 'multiple' : 'none'}
               showSelectionCheckboxes={!!api.batchRemove && groups.length > 0}
               selectedKeys={selectedKeys}
               onSelectionChange={setSelectedKeys}
               classNames={{ base: "w-full", table: `w-full min-w-[600px] table-fixed ${api.batchRemove && groups.length ? "management-table-selectable" : ""}`, th: "management-table-heading px-4", td: "management-table-cell px-4" }}>
               <TableHeader>
-                <TableColumn className={groups.length ? "w-[15%]" : "w-[16.65%]"}>排序</TableColumn>
+                <TableColumn className={groups.length ? "w-[15%]" : "w-[16.65%]"}>{tr("排序")}</TableColumn>
                 <TableColumn className={groups.length ? "w-[23%]" : "w-[25.55%]"}>{label} ID</TableColumn>
-                <TableColumn className={groups.length ? "w-[15%]" : "w-[16.65%]"}>名称</TableColumn>
+                <TableColumn className={groups.length ? "w-[15%]" : "w-[16.65%]"}>{tr("名称")}</TableColumn>
                 <TableColumn className={groups.length ? "w-[22%]" : "w-[24.45%]"}>{countLabel}</TableColumn>
-                <TableColumn>操作</TableColumn>
+                <TableColumn>{tr("操作")}</TableColumn>
               </TableHeader>
               <TableBody emptyContent={<EmptyState loading={loading} />}>
                 {loading ? [] : groups.map(group => (
@@ -253,8 +254,8 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
                     <TableCell>{group[countKey] ?? 0}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
-                        <TipButton isIconOnly size="sm" variant="bordered" className="size-8 rounded-md shadow-sm" onPress={() => handleEdit(group)} title="编辑"><EditIcon /></TipButton>
-                        <TipButton isIconOnly size="sm" variant="bordered" className="size-8 rounded-md shadow-sm" onPress={() => handleDelete(group)} title="删除"><DeleteIcon /></TipButton>
+                        <TipButton isIconOnly size="sm" variant="bordered" className="size-8 rounded-md shadow-sm" onPress={() => handleEdit(group)} title={tr("编辑")}><EditIcon /></TipButton>
+                        <TipButton isIconOnly size="sm" variant="bordered" className="size-8 rounded-md shadow-sm" onPress={() => handleDelete(group)} title={tr("删除")}><DeleteIcon /></TipButton>
                       </div>
                     </TableCell>
                   </TableRow>
@@ -269,13 +270,13 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
         <ModalContent>
           {(onClose) => (
             <>
-              <ModalHeader>{editing ? `编辑${label} ${groupText(editing)}` : `添加${label}`}</ModalHeader>
+              <ModalHeader>{editing ? tr("编辑{0} {1}", label, groupText(editing)) : tr("添加{0}", label)}</ModalHeader>
               <ModalBody className="dialog-form gap-4 py-0">
                 {!editing && (
                   <StepNumberInput labelPlacement="outside-top"
                     size="sm" autoComplete="off" inputMode="numeric" min={1} max={2147483647} step={1}
-                    label={`${label} ID（留空自动生成）`}
-                    placeholder="留空则自动生成"
+                    label={tr("{0} ID（留空自动生成）", label)}
+                    placeholder={tr("留空则自动生成")}
                     value={form.id}
                     onValueChange={id => setForm(prev => ({ ...prev, id }))}
                     isInvalid={!!errors.id}
@@ -285,16 +286,16 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
                 )}
                 <Input labelPlacement="outside-top"
                   size="sm" autoComplete="off"
-                  label="名称"
-                  placeholder="留空则显示分组 ID"
+                  label={tr("名称")}
+                  placeholder={tr("留空则显示分组 ID")}
                   value={form.name}
                   onChange={(e) => setForm(prev => ({ ...prev, name: e.target.value }))}
                   variant="bordered"
                 />
               </ModalBody>
               <ModalFooter>
-                <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>{editing ? '保存' : '确定'}</Button>
+                <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
+                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>{editing ? tr("保存") : tr("确定")}</Button>
               </ModalFooter>
             </>
           )}
@@ -304,9 +305,9 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
       <ConfirmDialog
         isOpen={batchDeleteOpen}
         onOpenChange={setBatchDeleteOpen}
-        title={`删除${label}`}
-        message={<>你确定要删除选中的 {selectedIds.length} 个{label}吗？</>}
-        confirmText="确定"
+        title={tr("删除{0}", label)}
+        message={tr("你确定要删除选中的 {0} 个{1}吗？", selectedIds.length, label)}
+        confirmText={tr("确定")}
         onConfirm={confirmBatchDelete}
         loading={batchDeleteLoading}
       />
@@ -314,9 +315,9 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
       <ConfirmDialog
         isOpen={deleteModalOpen}
         onOpenChange={setDeleteModalOpen}
-        title={`删除${label}`}
-        message={<>你确定要删除{label} {groupToDelete ? groupText(groupToDelete) : ''} 吗？</>}
-        confirmText="确定"
+        title={tr("删除{0}", label)}
+        message={<>{tr("你确定要删除")}{label} {groupToDelete ? groupText(groupToDelete) : ''} {tr("吗？")}</>}
+        confirmText={tr("确定")}
         onConfirm={confirmDelete}
         loading={deleteLoading}
       />
@@ -325,14 +326,14 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
         <ModalContent>
           {(onClose) => (
             <>
-              <NoticeHeader>{label}说明</NoticeHeader>
+              <NoticeHeader>{tr("{0}说明", label)}</NoticeHeader>
               <ModalBody className="py-0">
                 <ol className="space-y-3">
                   {help.map((text, index) => <li key={index}>{index + 1}. {text}</li>)}
                 </ol>
               </ModalBody>
               <ModalFooter>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={onClose}>知道了</Button>
+                <Button size="sm" color="primary" className="dialog-btn" onPress={onClose}>{tr("知道了")}</Button>
               </ModalFooter>
             </>
           )}

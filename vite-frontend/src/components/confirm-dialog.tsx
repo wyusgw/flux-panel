@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { ReactNode } from "react";
 import { Modal, ModalContent, NoticeHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { Button } from "@heroui/button";
@@ -18,7 +19,7 @@ export const ConfirmDialog = ({
   onOpenChange,
   title,
   message,
-  confirmText = "确定",
+  confirmText = tr("确定"),
   confirmDisabled,
   onConfirm,
   loading
@@ -33,7 +34,7 @@ export const ConfirmDialog = ({
             <div className="space-y-3 break-words">{message}</div>
           </ModalBody>
           <ModalFooter>
-            <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
+            <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
             <Button size="sm" color="primary" className="dialog-btn" onPress={onConfirm} isLoading={loading} isDisabled={confirmDisabled}>{confirmText}</Button>
           </ModalFooter>
         </>

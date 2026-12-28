@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { LoginOutlined, LogoutOutlined } from "@/components/ant-icons";
 import { useEffect, useId, useRef, useState } from "react";
 import { UserIcon } from "@/components/icons";
@@ -87,7 +88,7 @@ const ChipMenu = ({
         <button
           type="button"
           className={`user-chip-icon${open ? ' is-active' : ''}`}
-          aria-label="用户菜单"
+          aria-label={tr("用户菜单")}
           aria-haspopup="menu"
           aria-expanded={open}
           aria-controls={menuId}
@@ -109,9 +110,9 @@ const ChipMenu = ({
 };
 
 export const UserMenu = ({ username, onLogout }: { username: string; onLogout: () => void }) => (
-  <ChipMenu label={username} itemIcon={<LogoutIcon className="w-4 h-4" />} itemLabel="退出" onItemClick={onLogout} />
+  <ChipMenu label={username} itemIcon={<LogoutIcon className="w-4 h-4" />} itemLabel={tr("退出")} onItemClick={onLogout} />
 );
 
 export const GuestMenu = ({ onLogin }: { onLogin: () => void }) => (
-  <ChipMenu label="未登录" onLabelClick={onLogin} itemIcon={<LoginIcon />} itemLabel="登录" onItemClick={onLogin} />
+  <ChipMenu label={tr("未登录")} onLabelClick={onLogin} itemIcon={<LoginIcon />} itemLabel={tr("登录")} onItemClick={onLogin} />
 );

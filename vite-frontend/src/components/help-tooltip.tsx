@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { QuestionCircleOutlined } from "@/components/ant-icons";
 import { useState, type ReactNode } from "react";
 import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
@@ -40,7 +41,7 @@ export const HelpTooltip = ({ children, content }: { children: ReactNode; conten
         <PopoverTrigger>
           <button
             type="button"
-            aria-label="说明"
+            aria-label={tr("说明")}
             className="help-trigger inline-flex items-center pointer-events-auto"
             onMouseEnter={() => setOpen(true)}
             onMouseLeave={() => { if (!pinned) setOpen(false); }}

@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { LoadingPetals, NoDataIcon } from "@/components/icons";
 
 interface EmptyStateProps {
@@ -8,7 +9,7 @@ interface EmptyStateProps {
   loading?: boolean;
 }
 
-export const EmptyState = ({ text = "暂无数据", className, compact = false, loading = false }: EmptyStateProps) => (
+export const EmptyState = ({ text = tr("暂无数据"), className, compact = false, loading = false }: EmptyStateProps) => (
   <div role={loading ? "status" : undefined} className={`empty-state flex flex-col items-center justify-center gap-2 ${className ?? (compact ? 'py-3' : 'py-12')}`}>
     {loading ? (
       <svg aria-hidden="true" viewBox="-12 -12 24 24" className="h-6 w-6">
@@ -20,6 +21,6 @@ export const EmptyState = ({ text = "暂无数据", className, compact = false, 
         <p className={`${compact ? 'text-xs' : 'text-sm'} text-default-400 dark:text-[#595959]`}>{text}</p>
       </>
     )}
-    {loading && <span className="sr-only">加载中…</span>}
+    {loading && <span className="sr-only">{tr("加载中…")}</span>}
   </div>
 );

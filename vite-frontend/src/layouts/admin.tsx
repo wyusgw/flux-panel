@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { MenuOutlined } from "@/components/ant-icons";
 import React, { startTransition, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -54,7 +55,7 @@ export default function AdminLayout({
     // 检测到默认账号密码登录时，登录页会写入这个标记：不阻断使用，正常进入主页后
     // 提示一次并跳转到个人中心账户设置的重置密码区域，提醒一次即消费掉，不会每次导航都重新提示
     if (consumePasswordChangePrompt()) {
-      toast('检测到您使用的是默认账号密码，为了账户安全请尽快修改', { icon: <ToastWarningIcon />, duration: 6000 });
+      toast(tr("检测到您使用的是默认账号密码，为了账户安全请尽快修改"), { icon: <ToastWarningIcon />, duration: 6000 });
       navigate('/accountCenter');
     }
 
@@ -126,7 +127,7 @@ export default function AdminLayout({
       <div className={`flex flex-1 ${isMobile ? 'min-h-0' : 'overflow-clip'}`}>
       {/* 移动端遮罩层 */}
       {isMobile && mobileMenuVisible && (
-        <button type="button" aria-label="关闭菜单"
+        <button type="button" aria-label={tr("关闭菜单")}
           className="fixed inset-0 backdrop-blur-sm bg-white/50 dark:bg-black/30 z-40"
           onClick={hideMobileMenu}
         />

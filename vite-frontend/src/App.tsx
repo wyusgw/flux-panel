@@ -1,3 +1,4 @@
+import { tr } from "./i18n/index.ts";
 import { ErrorNotice } from '@/components/error-notice';
 import { Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
@@ -77,8 +78,8 @@ const useH5Mode = () => {
 function PermissionInterruptionNotice({ detail }: { detail?: string }) {
   const [acknowledged, setAcknowledged] = useState(false);
   if (acknowledged) return null;
-  return <ErrorNotice blurBackground message="暂时无法确认访问权限。" detail={detail}
-    actionLabel="知道了" onAction={() => setAcknowledged(true)} />;
+  return <ErrorNotice blurBackground message={tr("暂时无法确认访问权限。")} detail={detail}
+    actionLabel={tr("知道了")} onAction={() => setAcknowledged(true)} />;
 }
 
 // 简化的路由保护组件 - 使用 React Router 导航避免循环
@@ -101,7 +102,7 @@ const ProtectedRoute = ({ children, skipLayout = false }: { children: React.Reac
 
   useEffect(() => {
     if (authenticated && permissionsLoaded && !pageAllowed) {
-      toast.error('没有访问权限');
+      toast.error(tr("没有访问权限"));
       navigate('/dashboard', { replace: true });
     }
   }, [authenticated, permissionsLoaded, pageAllowed, navigate]);

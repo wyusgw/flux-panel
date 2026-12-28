@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { EmptyState } from "@/components/empty-state";
 import { AnnouncementContent } from "@/components/announcement-content";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -82,20 +83,20 @@ export default function HomePage() {
   return (
     <div className="dashboard-home px-4 lg:px-6 py-5 lg:py-6">
       <section className="dashboard-panel bg-content1 flex flex-col gap-3.5 px-4 lg:px-6 pt-8 lg:pt-[52px] pb-6">
-        <h1 className="lg:mb-2.5 text-xl font-semibold text-foreground">欢迎使用</h1>
-        <p className="mb-2 text-xl font-semibold text-foreground">面板版本: {PANEL_VERSION}</p>
+        <h1 className="lg:mb-2.5 text-xl font-semibold text-foreground">{tr("欢迎使用")}</h1>
+        <p className="mb-2 text-xl font-semibold text-foreground">{tr("面板版本:")} {PANEL_VERSION}</p>
 
         <Card className="home-inner-card" shadow="none">
           <CardHeader className="px-6 py-3 min-h-14 border-b border-default-100">
-            <h2 className="text-base font-semibold text-foreground">站点公告</h2>
+            <h2 className="text-base font-semibold text-foreground">{tr("站点公告")}</h2>
           </CardHeader>
           <CardBody className={`px-6 py-6 ${emptyAnnouncement ? "[.h5-main_&]:min-h-7 [.h5-main_&]:p-0" : ""}`}>
             {announcementStatus === 'loading' ? null : announcementStatus === 'error' ? (
-              <p role="alert">站点公告加载失败。<button className="text-primary" onClick={loadAnnouncement}>重试</button></p>
+              <p role="alert">{tr("站点公告加载失败。")}<button className="text-primary" onClick={loadAnnouncement}>{tr("重试")}</button></p>
             ) : !emptyAnnouncement ? (
               <AnnouncementContent value={announcement} className="text-lg leading-7 text-foreground" />
             ) : (
-              <EmptyState text="暂无站点公告" className="py-12 [.h5-main_&]:hidden" />
+              <EmptyState text={tr("暂无站点公告")} className="py-12 [.h5-main_&]:hidden" />
             )}
           </CardBody>
         </Card>
@@ -111,14 +112,14 @@ export default function HomePage() {
             content: 'px-4 pt-0 pb-3',
           }}
         >
-          <AccordionItem key="site-info" title="站点信息">
+          <AccordionItem key="site-info" title={tr("站点信息")}>
             <pre className="text-xs font-mono text-default-600 bg-default-100 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-all">
               {siteInfo ? JSON.stringify(siteInfo, null, 2) : null}
             </pre>
           </AccordionItem>
-          <AccordionItem key="backend-info" title="后端信息">
+          <AccordionItem key="backend-info" title={tr("后端信息")}>
             {backendError ? (
-              <p role="alert">后端信息加载失败。<button className="text-primary" onClick={loadBackendInfo}>重试</button></p>
+              <p role="alert">{tr("后端信息加载失败。")}<button className="text-primary" onClick={loadBackendInfo}>{tr("重试")}</button></p>
             ) : (
               <pre className="text-xs font-mono text-default-600 bg-default-100 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-all">
                 {backendInfo ? JSON.stringify(backendInfo, null, 2) : null}

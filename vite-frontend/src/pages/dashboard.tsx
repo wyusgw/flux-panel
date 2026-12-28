@@ -1,3 +1,4 @@
+import { locale, tr } from "../i18n/index.ts";
 import { AnnouncementContent } from "@/components/announcement-content";
 import { EmptyState } from "@/components/empty-state";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -100,16 +101,16 @@ export default function DashboardPage() {
       if (previous.get(key) === state) return;
 
       const message = expired
-        ? `${label}已过期${account ? '，请立即续费' : ''}`
-        : `${label}将在${days === 1 ? ' 24 小时内' : ` ${days} 天内`}过期${account ? '，请及时续费' : ''}`;
+        ? tr("{0}已过期{1}", label, account ? tr("，请立即续费") : '')
+        : tr("{0}将在{1}过期{2}", label, days === 1 ? tr(" 24 小时内") : tr(" {0} 天内", days), account ? tr("，请及时续费") : '');
       toast(message, {
         duration: account ? (expired ? 8000 : 6000) : (expired ? 6000 : 5000),
         icon: expired ? <ToastErrorIcon compact /> : <ToastWarningIcon />,
       });
     };
 
-    showNotice('account', userInfo.expTime, '账户', true);
-    tunnels.forEach(tunnel => showNotice(`tunnel-${tunnel.id}`, tunnel.expTime, `隧道“${tunnel.tunnelName}”`));
+    showNotice('account', userInfo.expTime, tr("账户"), true);
+    tunnels.forEach(tunnel => showNotice(`tunnel-${tunnel.id}`, tunnel.expTime, tr("隧道“{0}”", tunnel.tunnelName)));
     if (shown.toString() !== previous.toString()) {
       localStorage.setItem(storageKey, shown.toString());
     }
@@ -157,11 +158,11 @@ export default function DashboardPage() {
         // 检查有效期并显示通知
         if (data.userInfo) checkExpirationNotifications(data.userInfo, data.tunnelPermissions || []);
       } else {
-        toast.error(res.msg || '获取套餐信息失败');
+        toast.error(tr(res.msg || "获取套餐信息失败"));
       }
     } catch (error) {
       console.error('获取套餐信息失败:', error);
-      toast.error('获取套餐信息失败');
+      toast.error(tr("获取套餐信息失败"));
     } finally {
       setLoading(false);
     }
@@ -170,7 +171,7 @@ export default function DashboardPage() {
   const formatFlow = (value: number, unit: string = 'bytes'): string => {
     // 99999 表示无限制
     if (value === 99999) {
-      return '无限制';
+      return tr("无限制");
     }
     
     if (unit === 'gb') {
@@ -187,7 +188,7 @@ export default function DashboardPage() {
   const formatNumber = (value: number): string => {
     // 99999 表示无限制
     if (value === 99999) {
-      return '无限制';
+      return tr("无限制");
     }
     return value.toString();
   };
@@ -196,7 +197,7 @@ export default function DashboardPage() {
   const processFlowChartData = () => {
     return [...statisticsFlows].reverse().map(item => ({
       time: item.createdTime
-        ? new Date(item.createdTime).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+        ? new Date(item.createdTime).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
         : item.time,
       flow: item.flow || 0,
       formattedFlow: formatFlow(item.flow || 0)
@@ -208,7 +209,7 @@ export default function DashboardPage() {
     if (!expTime) return { 
       color: 'text-green-600 dark:text-green-400', 
       bg: 'bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/20',
-      text: '永久' 
+      text: tr("永久")
     };
 
     const now = new Date();
@@ -218,7 +219,7 @@ export default function DashboardPage() {
       return { 
         color: 'text-gray-600 dark:text-gray-400', 
         bg: 'bg-gray-50 dark:bg-black/10 border-gray-200 dark:border-gray-500/20',
-        text: '无效' 
+        text: tr("无效")
       };
     }
 
@@ -226,7 +227,7 @@ export default function DashboardPage() {
       return { 
         color: 'text-red-600 dark:text-red-400', 
         bg: 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/20',
-        text: '已过期' 
+        text: tr("已过期")
       };
     }
 
@@ -237,19 +238,19 @@ export default function DashboardPage() {
       return { 
         color: 'text-red-600 dark:text-red-400', 
         bg: 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/20',
-        text: `${diffDays}天后过期` 
+        text: tr("{0}天后过期", diffDays)
       };
     } else if (diffDays <= 30) {
       return { 
         color: 'text-orange-600 dark:text-orange-400', 
         bg: 'bg-orange-50 dark:bg-orange-500/10 border-orange-200 dark:border-orange-500/20',
-        text: `${diffDays}天后过期` 
+        text: tr("{0}天后过期", diffDays)
       };
     } else {
       return { 
         color: 'text-green-600 dark:text-green-400', 
         bg: 'bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/20',
-        text: `${diffDays}天后过期` 
+        text: tr("{0}天后过期", diffDays)
       };
     }
   };
@@ -337,7 +338,7 @@ export default function DashboardPage() {
 
   const formatResetTime = (resetDay?: number): string => {
     if (resetDay === undefined || resetDay === null) return '';
-    if (resetDay === 0) return '不重置';
+    if (resetDay === 0) return tr("不重置");
     
     const now = new Date();
     const currentDay = now.getDate();
@@ -354,18 +355,18 @@ export default function DashboardPage() {
     }
     
     if (daysUntilReset === 0) {
-      return '今日重置';
+      return tr("今日重置");
     } else if (daysUntilReset === 1) {
-      return '明日重置';
+      return tr("明日重置");
     } else {
-      return `${daysUntilReset}天后重置`;
+      return tr("{0}天后重置", daysUntilReset);
     }
   };
 
   const groupedForwards = () => {
     const groups: { [key: string]: { tunnelName: string; forwards: Forward[] } } = {};
     forwardList.forEach(forward => {
-      const tunnelName = forward.tunnelName || '未知隧道';
+      const tunnelName = forward.tunnelName || tr("未知隧道");
       if (!groups[tunnelName]) {
         groups[tunnelName] = {
           tunnelName,
@@ -457,7 +458,7 @@ export default function DashboardPage() {
     });
     
     setAddressList(formattedList);
-    setAddressModalTitle(`${title} (${ips.length}个)`);
+    setAddressModalTitle(tr("{0} ({1}个)", title, ips.length));
     setAddressModalOpen(true);
   };
 
@@ -481,7 +482,7 @@ export default function DashboardPage() {
     });
     
     setAddressList(formattedList);
-    setAddressModalTitle(`${title} (${addresses.length}个)`);
+    setAddressModalTitle(tr("{0} ({1}个)", title, addresses.length));
     setAddressModalOpen(true);
   };
 
@@ -489,12 +490,12 @@ export default function DashboardPage() {
     try {
       const success = await copyText(text);
       if (success) {
-        toast.success(`已复制`);
+        toast.success(tr("已复制"));
       } else {
-        toast.error('复制失败');
+        toast.error(tr("复制失败"));
       }
     } catch (error) {
-      toast.error('复制失败');
+      toast.error(tr("复制失败"));
     }
   };
 
@@ -505,7 +506,7 @@ export default function DashboardPage() {
       ));
       await copyToClipboard(addressItem.address);
     } catch (error) {
-      toast.error('复制失败');
+      toast.error(tr("复制失败"));
     } finally {
       setAddressList(prev => prev.map(item => 
         item.id === addressItem.id ? { ...item, copying: false } : item
@@ -536,11 +537,11 @@ export default function DashboardPage() {
           <div className="flex flex-col gap-4 mb-5 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <p className="text-xs font-medium tracking-[0.16em] text-blue-400 uppercase">Console</p>
-              <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">仪表盘</h1>
-              <p className="mt-1 text-sm text-default-500">查看账户资源、流量使用情况与转发状态。</p>
+              <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">{tr("仪表盘")}</h1>
+              <p className="mt-1 text-sm text-default-500">{tr("查看账户资源、流量使用情况与转发状态。")}</p>
             </div>
             <Button size="sm" color="default" className="font-medium" onPress={() => navigate('/forward')}>
-              管理转发
+              {tr("管理转发")}
             </Button>
           </div>
 
@@ -564,7 +565,7 @@ export default function DashboardPage() {
              <CardBody className="p-3 lg:p-4">
                <div className="flex flex-col space-y-2">
                  <div className="flex items-center justify-between">
-                   <p className="text-xs lg:text-sm text-default-600 truncate">总流量</p>
+                   <p className="text-xs lg:text-sm text-default-600 truncate">{tr("总流量")}</p>
                    <div className="p-1.5 lg:p-2 bg-blue-100 dark:bg-blue-500/20 rounded-lg flex-shrink-0">
                      <svg className="w-4 h-4 lg:w-5 lg:h-5 text-blue-600 dark:text-blue-400" fill="currentColor" viewBox="0 0 20 20">
                        <path d="M3 4a1 1 0 011-1h12a1 1 0 011 1v2a1 1 0 01-1 1H4a1 1 0 01-1-1V4zM3 10a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H4a1 1 0 01-1-1v-6zM14 9a1 1 0 00-1 1v6a1 1 0 001 1h2a1 1 0 001-1v-6a1 1 0 00-1-1h-2z" />
@@ -580,7 +581,7 @@ export default function DashboardPage() {
              <CardBody className="p-3 lg:p-4">
                <div className="flex flex-col space-y-2">
                  <div className="flex items-center justify-between">
-                   <p className="text-xs lg:text-sm text-default-600 truncate">已用流量</p>
+                   <p className="text-xs lg:text-sm text-default-600 truncate">{tr("已用流量")}</p>
                    <div className="p-1.5 lg:p-2 bg-green-100 dark:bg-green-500/20 rounded-lg flex-shrink-0">
                      <svg className="w-4 h-4 lg:w-5 lg:h-5 text-green-600 dark:text-green-400" fill="currentColor" viewBox="0 0 20 20">
                        <path fillRule="evenodd" d="M12 7a1 1 0 110-2h5a1 1 0 011 1v5a1 1 0 11-2 0V8.414l-4.293 4.293a1 1 0 01-1.414 0L8 10.414l-4.293 4.293a1 1 0 01-1.414-1.414l5-5a1 1 0 011.414 0L11 10.586 14.586 7H12z" clipRule="evenodd" />
@@ -592,7 +593,7 @@ export default function DashboardPage() {
                    {renderProgressBar(calculateUsagePercentage('flow'), 'sm', userInfo.flow === 99999)}
                    <div className="flex items-center justify-between mt-1">
                      <p className="text-xs text-default-500 truncate">
-                       {userInfo.flow === 99999 ? '无限制' : `${calculateUsagePercentage('flow').toFixed(1)}%`}
+                       {userInfo.flow === 99999 ? tr("无限制") : `${calculateUsagePercentage('flow').toFixed(1)}%`}
                      </p>
                      {(userInfo.flowResetTime !== undefined && userInfo.flowResetTime !== null) && (
                        <div className="text-xs text-default-500 flex items-center gap-1">
@@ -612,7 +613,7 @@ export default function DashboardPage() {
              <CardBody className="p-3 lg:p-4">
                <div className="flex flex-col space-y-2">
                  <div className="flex items-center justify-between">
-                   <p className="text-xs lg:text-sm text-default-600 truncate">转发配额</p>
+                   <p className="text-xs lg:text-sm text-default-600 truncate">{tr("转发配额")}</p>
                    <div className="p-1.5 lg:p-2 bg-purple-100 dark:bg-purple-500/20 rounded-lg flex-shrink-0">
                      <svg className="w-4 h-4 lg:w-5 lg:h-5 text-purple-600 dark:text-purple-400" fill="currentColor" viewBox="0 0 20 20">
                        <path fillRule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clipRule="evenodd" />
@@ -628,7 +629,7 @@ export default function DashboardPage() {
              <CardBody className="p-3 lg:p-4">
                <div className="flex flex-col space-y-2">
                  <div className="flex items-center justify-between">
-                   <p className="text-xs lg:text-sm text-default-600 truncate">已用转发</p>
+                   <p className="text-xs lg:text-sm text-default-600 truncate">{tr("已用转发")}</p>
                    <div className="p-1.5 lg:p-2 bg-orange-100 dark:bg-orange-500/20 rounded-lg flex-shrink-0">
                      <svg className="w-4 h-4 lg:w-5 lg:h-5 text-orange-600 dark:text-orange-400" fill="currentColor" viewBox="0 0 20 20">
                        <path fillRule="evenodd" d="M12.586 4.586a2 2 0 112.828 2.828l-3 3a2 2 0 01-2.828 0 1 1 0 00-1.414 1.414 4 4 0 005.656 0l3-3a4 4 0 00-5.656-5.656l-1.5 1.5a1 1 0 101.414 1.414l1.5-1.5zm-5 5a2 2 0 012.828 0 1 1 0 101.414-1.414 4 4 0 00-5.656 0l-3 3a4 4 0 105.656 5.656l1.5-1.5a1 1 0 10-1.414-1.414l-1.5 1.5a2 2 0 11-2.828-2.828l3-3z" clipRule="evenodd" />
@@ -639,7 +640,7 @@ export default function DashboardPage() {
                  <div className="mt-1">
                    {renderProgressBar(calculateUsagePercentage('forwards'), 'sm', userInfo.num === 99999)}
                    <p className="text-xs text-default-500 mt-1 truncate">
-                     {userInfo.num === 99999 ? '无限制' : `${calculateUsagePercentage('forwards').toFixed(1)}%`}
+                     {userInfo.num === 99999 ? tr("无限制") : `${calculateUsagePercentage('forwards').toFixed(1)}%`}
                    </p>
                  </div>
                </div>
@@ -655,7 +656,7 @@ export default function DashboardPage() {
                  <path d="M2 10a8 8 0 018-8v8h8a8 8 0 11-16 0z" />
                  <path d="M12 2.252A8.014 8.014 0 0117.748 8H12V2.252z" />
                </svg>
-               <h2 className="text-lg lg:text-xl font-semibold text-foreground">24小时流量统计</h2>
+               <h2 className="text-lg lg:text-xl font-semibold text-foreground">{tr("24小时流量统计")}</h2>
              </div>
            </CardHeader>
            <CardBody className="pt-0">
@@ -692,9 +693,9 @@ export default function DashboardPage() {
                              if (active && payload && payload.length) {
                                return (
                                  <div className="bg-white dark:bg-default-100 border border-default-200 rounded-lg shadow-lg p-3">
-                                   <p className="font-medium text-foreground">{`时间: ${label}`}</p>
+                                   <p className="font-medium text-foreground">{tr("时间: {0}", label)}</p>
                                    <p className="text-primary">
-                                     {`流量: ${formatFlow(payload[0]?.value as number || 0)}`}
+                                     {tr("流量: {0}", formatFlow(payload[0]?.value as number || 0))}
                                    </p>
                                  </div>
                                );
@@ -726,7 +727,7 @@ export default function DashboardPage() {
                <svg className="w-5 h-5 text-primary" fill="currentColor" viewBox="0 0 20 20">
                  <path fillRule="evenodd" d="M12.586 4.586a2 2 0 112.828 2.828l-3 3a2 2 0 01-2.828 0 1 1 0 00-1.414 1.414 4 4 0 005.656 0l3-3a4 4 0 00-5.656-5.656l-1.5 1.5a1 1 0 101.414 1.414l1.5-1.5zm-5 5a2 2 0 012.828 0 1 1 0 101.414-1.414 4 4 0 00-5.656 0l-3 3a4 4 0 105.656 5.656l1.5-1.5a1 1 0 10-1.414-1.414l-1.5 1.5a2 2 0 11-2.828-2.828l3-3z" clipRule="evenodd" />
                </svg>
-               <h2 className="text-lg lg:text-xl font-semibold text-foreground">隧道权限</h2>
+               <h2 className="text-lg lg:text-xl font-semibold text-foreground">{tr("隧道权限")}</h2>
                <span className="px-2 py-1 bg-default-100 dark:bg-default-50 text-default-600 rounded-full text-xs">
                  {userTunnels.length}
                </span>
@@ -746,7 +747,7 @@ export default function DashboardPage() {
                            <h3 className="font-semibold text-foreground">{tunnel.tunnelName} ID: {tunnel.id}</h3>
                            <div className="flex flex-wrap items-center gap-2 mt-1">
                              <span className={`px-2 py-1 rounded-md text-xs font-medium ${tunnel.tunnelFlow === 1 ? 'bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300' : 'bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-300'}`}>
-                               {tunnel.tunnelFlow === 1 ? '单向计费' : '双向计费'}
+                               {tunnel.tunnelFlow === 1 ? tr("单向计费") : tr("双向计费")}
                              </span>
                              <span className={`px-2 py-1 rounded-md text-xs font-medium border ${tunnelExpStatus.bg} ${tunnelExpStatus.color}`}>
                                {tunnelExpStatus.text}
@@ -762,22 +763,22 @@ export default function DashboardPage() {
                        
                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-4">
                          <div>
-                           <p className="text-sm text-default-600 mb-1">流量配额</p>
+                           <p className="text-sm text-default-600 mb-1">{tr("流量配额")}</p>
                            <p className="font-semibold text-foreground">{formatFlow(tunnel.flow, 'gb')}</p>
                          </div>
                          <div>
-                           <p className="text-sm text-default-600 mb-1">已用流量</p>
+                           <p className="text-sm text-default-600 mb-1">{tr("已用流量")}</p>
                            <p className="font-semibold text-foreground">{formatFlow(calculateTunnelUsedFlow(tunnel))}</p>
                            <div className="mt-1">
                              {renderProgressBar(calculateTunnelFlowPercentage(tunnel), 'sm', tunnel.flow === 99999)}
                            </div>
                          </div>
                          <div>
-                           <p className="text-sm text-default-600 mb-1">转发配额</p>
+                           <p className="text-sm text-default-600 mb-1">{tr("转发配额")}</p>
                            <p className="font-semibold text-foreground">{formatNumber(tunnel.num)}</p>
                          </div>
                          <div>
-                           <p className="text-sm text-default-600 mb-1">已用转发</p>
+                           <p className="text-sm text-default-600 mb-1">{tr("已用转发")}</p>
                            <p className="font-semibold text-foreground">{getTunnelUsedForwards(tunnel.tunnelId)}</p>
                            <div className="mt-1">
                              {renderProgressBar(calculateTunnelForwardPercentage(tunnel), 'sm', tunnel.num === 99999)}
@@ -800,7 +801,7 @@ export default function DashboardPage() {
                <svg className="w-5 h-5 text-primary" fill="currentColor" viewBox="0 0 20 20">
                  <path fillRule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clipRule="evenodd" />
                </svg>
-               <h2 className="text-lg lg:text-xl font-semibold text-foreground">转发配置</h2>
+               <h2 className="text-lg lg:text-xl font-semibold text-foreground">{tr("转发配置")}</h2>
                <span className="px-2 py-1 bg-default-100 dark:bg-default-50 text-default-600 rounded-full text-xs">
                  {forwardList.length}
                </span>
@@ -816,7 +817,7 @@ export default function DashboardPage() {
                      <div className="flex items-center justify-between mb-3">
                        <h3 className="font-semibold text-foreground">{group.tunnelName}</h3>
                        <span className="px-2 py-1 bg-primary-100 dark:bg-primary-500/20 text-primary-700 dark:text-primary-300 rounded-md text-sm">
-                         {group.forwards.length} 个转发
+                         {group.forwards.length} {tr("个转发")}
                        </span>
                      </div>
                      
@@ -830,7 +831,7 @@ export default function DashboardPage() {
                                 <button type="button"
                                   className={`w-full text-left disabled:cursor-text block px-2 py-1 bg-green-100 dark:bg-green-500/20 text-green-700 dark:text-green-300 rounded font-mono text-xs truncate ${hasMultipleIps(forward.inIp) ? 'cursor-pointer hover:bg-green-200 dark:hover:bg-green-500/30' : ''}`}
                                   disabled={!hasMultipleIps(forward.inIp)}
-                                  onClick={() => showAddressModal(forward.inIp, forward.inPort, '入口地址')}
+                                  onClick={() => showAddressModal(forward.inIp, forward.inPort, tr("入口地址"))}
                                   title={formatInAddress(forward.inIp, forward.inPort)}
                                 >
                                   {formatInAddress(forward.inIp, forward.inPort)}
@@ -839,7 +840,7 @@ export default function DashboardPage() {
                                 <button type="button"
                                   className={`w-full text-left disabled:cursor-text block px-2 py-1 bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 rounded font-mono text-xs truncate ${hasMultipleRemoteAddresses(forward.remoteAddr) ? 'cursor-pointer hover:bg-blue-200 dark:hover:bg-blue-500/30' : ''}`}
                                   disabled={!hasMultipleRemoteAddresses(forward.remoteAddr)}
-                                  onClick={() => showRemoteAddressModal(forward.remoteAddr, '出口地址')}
+                                  onClick={() => showRemoteAddressModal(forward.remoteAddr, tr("出口地址"))}
                                   title={formatRemoteAddress(forward.remoteAddr)}
                                 >
                                   {formatRemoteAddress(forward.remoteAddr)}
@@ -850,15 +851,15 @@ export default function DashboardPage() {
                             <div className="pt-2 border-t border-gray-200 dark:border-default-200">
                               <div className="grid grid-cols-3 gap-1 text-xs">
                                 <div className="text-center">
-                                  <div className="text-default-500 mb-1">上传</div>
+                                  <div className="text-default-500 mb-1">{tr("上传")}</div>
                                   <div className="font-medium text-green-600 dark:text-green-400 truncate">{formatFlow(forward.inFlow || 0)}</div>
                                 </div>
                                 <div className="text-center">
-                                  <div className="text-default-500 mb-1">下载</div>
+                                  <div className="text-default-500 mb-1">{tr("下载")}</div>
                                   <div className="font-medium text-orange-600 dark:text-orange-400 truncate">{formatFlow(forward.outFlow || 0)}</div>
                                 </div>
                                 <div className="text-center">
-                                  <div className="text-default-500 mb-1">计费</div>
+                                  <div className="text-default-500 mb-1">{tr("计费")}</div>
                                   <div className="font-medium text-primary truncate">{formatFlow(calculateForwardBillingFlow(forward))}</div>
                                 </div>
                               </div>
@@ -884,7 +885,7 @@ export default function DashboardPage() {
             <ModalBody className="pb-6">
               <div className="mb-4 text-right">
                 <Button size="sm" onClick={copyAllAddresses}>
-                  复制全部
+                  {tr("复制全部")}
                 </Button>
               </div>
               
@@ -898,7 +899,7 @@ export default function DashboardPage() {
                       isLoading={item.copying}
                       onClick={() => copyAddress(item)}
                     >
-                      复制
+                      {tr("复制")}
                     </Button>
                   </div>
                 ))}

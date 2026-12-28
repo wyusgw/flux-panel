@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -12,10 +13,10 @@ import { checkUsernameAvailable, register } from "@/api";
 import { getCachedConfigSync, fetchSiteConfigs } from "@/config/site";
 import { UserIcon, LockIcon, TicketIcon, EyeIcon, EyeOffIcon } from "@/components/icons";
 
-const USERNAME_TAKEN = "用戶名已被占用";
+const USERNAME_TAKEN = tr("用户名已被占用");
 
 function isUsernameTakenMessage(message: string) {
-  return [USERNAME_TAKEN, '用户名已被占用', '用户名已存在', '用户名已被其他用户使用'].includes(message);
+  return ['用戶名已被占用', '用户名已被占用', '用户名已存在', '用户名已被其他用户使用'].includes(message);
 }
 
 interface RegisterForm {
@@ -68,10 +69,10 @@ export default function RegisterPage() {
   const [checked, setChecked] = useState<{ name: string; available?: boolean } | null>(null);
   const validLength = username.length >= 3 && username.length <= 50;
   const result = checked?.name === username ? checked : null;
-  const nameError = errors.username || (username && !validLength ? '用户名长度需在3-50位之间' : '') ||
+  const nameError = errors.username || (username && !validLength ? tr("用户名长度需在3-50位之间") : '') ||
     (result?.available === false ? USERNAME_TAKEN : '');
   const mismatch = !!form.confirmPassword && form.confirmPassword !== form.password;
-  const confirmError = mismatch ? '两次密码输入不一致' : (!form.confirmPassword ? errors.confirmPassword : undefined);
+  const confirmError = mismatch ? tr("两次密码输入不一致") : (!form.confirmPassword ? errors.confirmPassword : undefined);
 
   useEffect(() => {
     setChecked(null);
@@ -95,30 +96,30 @@ export default function RegisterPage() {
     const newErrors: Partial<RegisterForm> = {};
 
     if (!form.username.trim()) {
-      newErrors.username = '请输入用户名';
+      newErrors.username = tr("请输入用户名");
     } else if (!validLength) {
-      newErrors.username = '用户名长度需在3-50位之间';
+      newErrors.username = tr("用户名长度需在3-50位之间");
     } else if (result?.available === false) {
       newErrors.username = USERNAME_TAKEN;
     }
 
     if (!form.password) {
-      newErrors.password = '请输入密码';
+      newErrors.password = tr("请输入密码");
     } else if (form.password.length < 5) {
-      newErrors.password = '密码长度至少5位';
+      newErrors.password = tr("密码长度至少5位");
     }
 
     if (!form.confirmPassword) {
-      newErrors.confirmPassword = '请再次输入密码';
+      newErrors.confirmPassword = tr("请再次输入密码");
     } else if (form.confirmPassword !== form.password) {
-      newErrors.confirmPassword = '两次输入的密码不一致';
+      newErrors.confirmPassword = tr("两次输入的密码不一致");
     }
 
     if (invitePolicy === 'required' && !form.inviteCode.trim()) {
-      newErrors.inviteCode = '请输入邀请码';
+      newErrors.inviteCode = tr("请输入邀请码");
     }
 
-    if (verifyTelegram && !form.telegramBindCode.trim()) newErrors.telegramBindCode = '请输入 Telegram 验证码';
+    if (verifyTelegram && !form.telegramBindCode.trim()) newErrors.telegramBindCode = tr("请输入 Telegram 验证码");
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -149,15 +150,15 @@ export default function RegisterPage() {
           setErrors(prev => ({ ...prev, username: USERNAME_TAKEN }));
           return;
         }
-        toast.error(response.msg || "注册失败");
+        toast.error(tr(response.msg || "注册失败"));
         return;
       }
 
-      toast.success('注册成功，请登录');
+      toast.success(tr("注册成功，请登录"));
       navigate("/");
     } catch (error) {
       console.error('注册错误:', error);
-      toast.error("网络错误，请稍后重试");
+      toast.error(tr("网络错误，请稍后重试"));
     } finally {
       setLoading(false);
     }
@@ -175,32 +176,32 @@ export default function RegisterPage() {
         <div className="w-full max-w-[400px] px-4 sm:px-0">
           <Card className="auth-card register-card w-full">
             <CardHeader className="px-6 py-4">
-              <h1 className="text-base font-bold text-foreground">注册</h1>
+              <h1 className="text-base font-bold text-foreground">{tr("注册")}</h1>
             </CardHeader>
             <Divider />
             <CardBody className="px-6 py-6">
               <div className="flex flex-col gap-6">
                 <Input autoComplete="off"
                   size="sm"
-                  placeholder="用户名"
+                  placeholder={tr("用户名")}
                   value={form.username}
                   onChange={(e) => handleInputChange('username', e.target.value)}
                   onKeyDown={handleKeyPress}
                   variant="bordered"
                   isDisabled={loading}
-                  aria-label="用户名"
+                  aria-label={tr("用户名")}
                   isInvalid={!!nameError}
                   classNames={{ errorMessage: "text-sm leading-5" }}
                   errorMessage={nameError}
-                  description={result && result.available === undefined && !nameError ? '暂时无法检查用户名，提交时将再次验证' : undefined}
-                  endContent={<FieldStatus error={nameError} success={result?.available ? '用户名可用' : undefined} />}
+                  description={result && result.available === undefined && !nameError ? tr("暂时无法检查用户名，提交时将再次验证") : undefined}
+                  endContent={<FieldStatus error={nameError} success={result?.available ? tr("用户名可用") : undefined} />}
                   startContent={<UserIcon className="w-4 h-4 text-gray-400 dark:text-gray-300 flex-shrink-0" />}
                 />
 
                 <Input autoComplete="off"
                   size="sm"
                   className={nameError === USERNAME_TAKEN ? "-mt-5" : undefined}
-                  placeholder="密码"
+                  placeholder={tr("密码")}
                   type={showPassword ? "text" : "password"}
                   value={form.password}
                   onChange={(e) => handleInputChange('password', e.target.value)}
@@ -224,14 +225,14 @@ export default function RegisterPage() {
 
                 <Input autoComplete="off"
                   size="sm"
-                  placeholder="确认密码"
+                  placeholder={tr("确认密码")}
                   type={showConfirmPassword ? "text" : "password"}
                   value={form.confirmPassword}
                   onChange={(e) => handleInputChange('confirmPassword', e.target.value)}
                   onKeyDown={handleKeyPress}
                   variant="bordered"
                   isDisabled={loading}
-                  aria-label="确认密码"
+                  aria-label={tr("确认密码")}
                   isInvalid={!!confirmError}
                   errorMessage={confirmError}
                   startContent={<LockIcon className="w-4 h-4 text-gray-400 dark:text-gray-300 flex-shrink-0" />}
@@ -245,7 +246,7 @@ export default function RegisterPage() {
                       >
                         {showConfirmPassword ? <EyeIcon className="w-4 h-4" /> : <EyeOffIcon className="w-4 h-4" />}
                       </button>
-                      <FieldStatus error={confirmError} success={form.confirmPassword && !mismatch ? '两次密码一致' : undefined} />
+                      <FieldStatus error={confirmError} success={form.confirmPassword && !mismatch ? tr("两次密码一致") : undefined} />
                     </div>
                   }
                 />
@@ -253,7 +254,7 @@ export default function RegisterPage() {
                 {invitePolicy !== 'disabled' && (
                   <Input autoComplete="off"
                     size="sm"
-                    placeholder={invitePolicy === 'required' ? '邀请码' : '邀请码(选填)'}
+                    placeholder={invitePolicy === 'required' ? tr("邀请码") : tr("邀请码(选填)")}
                     value={form.inviteCode}
                     onChange={(e) => handleInputChange('inviteCode', e.target.value)}
                     onKeyDown={handleKeyPress}
@@ -268,14 +269,14 @@ export default function RegisterPage() {
 
                 {verifyTelegram && (
                   <div className="space-y-1">
-                    <Input label="Telegram 验证码" size="sm" variant="bordered" autoComplete="one-time-code"
+                    <Input label={tr("Telegram 验证码")} size="sm" variant="bordered" autoComplete="one-time-code"
                       value={form.telegramBindCode} onValueChange={value => handleInputChange('telegramBindCode', value)}
                       onKeyDown={handleKeyPress} isRequired isDisabled={loading}
                       isInvalid={!!errors.telegramBindCode} errorMessage={errors.telegramBindCode} />
                     <div className="text-xs text-default-500">
                       {/^[a-zA-Z0-9_]+$/.test(bot)
-                        ? <a className="text-primary" href={`https://t.me/${bot}?start=invite`} target="_blank" rel="noreferrer">向 @{bot} 领取验证码</a>
-                        : '在站点 Telegram 机器人的私聊中发送 /invite 领取'}
+                        ? <a className="text-primary" href={`https://t.me/${bot}?start=invite`} target="_blank" rel="noreferrer">{tr("向 @")}{bot} {tr("领取验证码")}</a>
+                        : tr("在站点 Telegram 机器人的私聊中发送 /invite 领取")}
                     </div>
                   </div>
                 )}
@@ -289,11 +290,11 @@ export default function RegisterPage() {
                     isLoading={loading}
                     disabled={loading}
                   >
-                    {loading ? "注册中..." : "注 册"}
+                    {loading ? tr("注册中...") : tr("注 册")}
                   </Button>
 
                   <Link to="/" className="auth-link text-small">
-                    前往登录
+                    {tr("前往登录")}
                   </Link>
                 </div>
               </div>

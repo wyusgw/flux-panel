@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { getToken } from '@/utils/auth';
 import { TagsOutlined } from "@/components/ant-icons";
 import { useState, useEffect, useCallback, useRef } from "react";
@@ -49,8 +50,8 @@ const PAYMENT_TYPE_LABELS: Record<PaymentChannel['type'], string> = {
   epusdt: 'EPUSDT',
   tokenpay: 'TokenPay',
   cryptomus: 'Cryptomus',
-  alipayf2f: '支付宝当面付',
-  wechatnative: '微信支付'
+  alipayf2f: tr("支付宝当面付"),
+  wechatnative: tr("微信支付")
 };
 
 const NoPaymentIcon = () => (
@@ -138,7 +139,7 @@ export default function ShopPage() {
       if (plansRes.code === 0) {
         setPlans(plansRes.data || []);
       } else {
-        toast.error(plansRes.msg || '获取套餐失败');
+        toast.error(tr(plansRes.msg || "获取套餐失败"));
       }
 
       if (userRes.code === 0 && userRes.data?.userInfo) {
@@ -159,7 +160,7 @@ export default function ShopPage() {
       }
     } catch (error) {
       console.error('加载数据失败:', error);
-      toast.error('加载数据失败');
+      toast.error(tr("加载数据失败"));
     } finally {
       setInitialLoadComplete(true);
     }
@@ -178,18 +179,18 @@ export default function ShopPage() {
       if (res.code === 0 && res.data?.orderStatus === 1) {
         activeQrPayment.current = null;
         setQrPaid(true);
-        if (!manual) toast.success('充值成功');
+        if (!manual) toast.success(tr("充值成功"));
         void loadData();
       } else if (res.code === 0 && res.data?.orderStatus === 2) {
         activeQrPayment.current = null;
         setQrPay(null);
-        toast('充值订单已取消');
+        toast(tr("充值订单已取消"));
       } else if (manual) {
-        if (res.code === 0) toast('尚未收到付款，请完成支付后再试');
-        else toast.error(res.msg || '查询充值状态失败，请重试');
+        if (res.code === 0) toast(tr("尚未收到付款，请完成支付后再试"));
+        else toast.error(tr(res.msg || "查询充值状态失败，请重试"));
       }
     } catch {
-      if (manual && activeQrPayment.current === payment) toast.error('查询充值状态失败，请重试');
+      if (manual && activeQrPayment.current === payment) toast.error(tr("查询充值状态失败，请重试"));
     }
   }, [loadData]);
 
@@ -213,15 +214,15 @@ export default function ShopPage() {
   const handleRecharge = async (channel: PaymentChannel, replacement?: NonNullable<typeof replacementCheckout>) => {
     const amount = replacement?.amount ?? parseFloat(rechargeAmount);
     if (!amount || amount <= 0) {
-      toast.error('请输入有效的充值金额');
+      toast.error(tr("请输入有效的充值金额"));
       return;
     }
     if (amount > 99_999_999.99) {
-      toast.error('充值金额不能超过 99999999.99 元');
+      toast.error(tr("充值金额不能超过 99999999.99 元"));
       return;
     }
     if (amount < minRechargeAmount) {
-      toast.error(`充值金额不能低于最小充值金额 ${minRechargeAmount} 元`);
+      toast.error(tr("充值金额不能低于最小充值金额 {0} 元", minRechargeAmount));
       return;
     }
 
@@ -233,11 +234,11 @@ export default function ShopPage() {
         const cancelled = await cancelUnrecoverable(replacement.cancelledOrderNo, session);
         if (!mounted.current) return;
         if (cancelled.code !== 0) {
-          toast.error(cancelled.msg || '取消订单失败');
+          toast.error(tr(cancelled.msg || "取消订单失败"));
           return;
         }
         if (cancelled.data?.orderStatus !== 2) {
-          toast('订单状态已变化，请查看订单');
+          toast(tr("订单状态已变化，请查看订单"));
           void loadData();
           return;
         }
@@ -257,7 +258,7 @@ export default function ShopPage() {
       } else if (res.code === 0 && res.data?.payUrl) {
         window.location.href = res.data.payUrl;
       } else if (res.code === 0 && res.data?.orderStatus === 1) {
-        toast.success('该充值订单已支付');
+        toast.success(tr("该充值订单已支付"));
         void loadData();
       } else if (res.code === 409 && res.data?.unrecoverableOrderNo) {
         setReplacementCheckout({ channel, amount, cancelledOrderNo: res.data.unrecoverableOrderNo, needsCancellation: true });
@@ -266,10 +267,10 @@ export default function ShopPage() {
       } else if (res.code === 0 && res.data?.orderStatus === 2 && res.data?.orderNo) {
         setReplacementCheckout({ channel, amount, cancelledOrderNo: res.data.orderNo });
       } else {
-        toast.error(res.msg || '创建充值订单失败');
+        toast.error(tr(res.msg || "创建充值订单失败"));
       }
     } catch (error) {
-      toast.error('创建充值订单失败');
+      toast.error(tr("创建充值订单失败"));
     } finally {
       rechargeBusy.current = false;
       if (mounted.current) setRechargeLoadingKey(null);
@@ -278,7 +279,7 @@ export default function ShopPage() {
 
   const handleRedeem = async (code: string, previousOrderNo?: string) => {
     if (!code) {
-      toast.error('请输入兑换码');
+      toast.error(tr("请输入兑换码"));
       return;
     }
     setRedeemLoading(true);
@@ -287,22 +288,22 @@ export default function ShopPage() {
       if (res.code === 409 && res.data?.previousOrderNo) {
         setRepeatRedemption({ code, receipt: res.data });
       } else if (res.code === 0 && res.data?.pending) {
-        toast(res.msg || '订单处理中，请稍后查看');
+        toast(res.msg || tr("订单处理中，请稍后查看"));
         setRedeemInput('');
         loadData();
       } else if (res.code === 0) {
         if (res.data?.type === 'balance') {
-          toast.success(`兑换成功，已到账 ${res.data.amount} 元`);
+          toast.success(tr("兑换成功，已到账 {0} 元", res.data.amount));
         } else {
-          toast.success('兑换成功');
+          toast.success(tr("兑换成功"));
         }
         setRedeemInput('');
         loadData();
       } else {
-        toast.error(res.msg || '兑换失败');
+        toast.error(tr(res.msg || "兑换失败"));
       }
     } catch (error) {
-      toast.error('兑换失败');
+      toast.error(tr("兑换失败"));
     } finally {
       setRedeemLoading(false);
     }
@@ -310,7 +311,7 @@ export default function ShopPage() {
 
   const selectPlan = (plan: PackagePlanItem) => {
     if (!currentPackage || (currentPackage.packageId === plan.id && !currentPackage.renewalState)) {
-      toast.error('未能取得当前套餐周期，请刷新后确认');
+      toast.error(tr("未能取得当前套餐周期，请刷新后确认"));
       return;
     }
     setPlanToPurchase({ ...plan, renewalState: currentPackage.packageId === plan.id ? currentPackage.renewalState : undefined });
@@ -328,7 +329,7 @@ export default function ShopPage() {
       } else if (res.code === 0 && res.data?.pending) {
         // 订单已提交但还在队列里处理，不能当作购买成功
         setPlanToPurchase(null);
-        toast(res.msg || '订单处理中，请稍后查看');
+        toast(res.msg || tr("订单处理中，请稍后查看"));
         loadData();
       } else if (res.code === 0) {
         setPlanToPurchase(null);
@@ -336,14 +337,14 @@ export default function ShopPage() {
         setSuccessModalOpen(true);
         loadData();
       } else {
-        toast.error(res.msg || '购买失败');
+        toast.error(tr(res.msg || "购买失败"));
         if (res.code === 409) {
           setPlanToPurchase(null);
           loadData();
         }
       }
     } catch (error) {
-      toast.error('购买失败');
+      toast.error(tr("购买失败"));
     } finally {
       setPurchaseLoading(false);
     }
@@ -354,17 +355,17 @@ export default function ShopPage() {
   return (
     <div className="management-page px-4 py-5">
       <Card className="management-table-card mb-3.5">
-        <CardHeader className="px-6 py-4 border-b border-default-100"><h1 className="text-base font-semibold text-foreground">我的钱包</h1></CardHeader>
+        <CardHeader className="px-6 py-4 border-b border-default-100"><h1 className="text-base font-semibold text-foreground">{tr("我的钱包")}</h1></CardHeader>
         <CardBody className="p-6 gap-6 lg:gap-9">
-          <p className="pt-2 lg:pt-4 text-xl font-semibold text-foreground">钱包余额: {Number(walletBalance)} 元</p>
+          <p className="pt-2 lg:pt-4 text-xl font-semibold text-foreground">{tr("钱包余额:")} {Number(walletBalance)} {tr("元")}</p>
 
           <div className="rounded-lg border-1 border-default-200">
             <div className="flex h-14 items-center px-6 border-b border-default-200">
-              <h2 className="text-base font-semibold text-foreground">钱包充值</h2>
+              <h2 className="text-base font-semibold text-foreground">{tr("钱包充值")}</h2>
             </div>
             <div className="p-6">
               <div className="inline-flex h-8 max-w-full items-stretch overflow-hidden rounded-md border-1 border-default-300 text-sm">
-                <label htmlFor="recharge-amount" className="flex items-center whitespace-nowrap border-r-1 border-default-300 bg-default-100 px-2.75 text-foreground">充值金额</label>
+                <label htmlFor="recharge-amount" className="flex items-center whitespace-nowrap border-r-1 border-default-300 bg-default-100 px-2.75 text-foreground">{tr("充值金额")}</label>
                 <input
                   id="recharge-amount"
                   type="number"
@@ -375,7 +376,7 @@ export default function ShopPage() {
                 />
                 <span className="flex items-center border-l-1 border-default-300 bg-default-100 px-2.75 text-foreground">CNY</span>
               </div>
-              <p className="mt-4 text-base font-semibold text-foreground">最小充值金额: {minRechargeAmount} 元</p>
+              <p className="mt-4 text-base font-semibold text-foreground">{tr("最小充值金额:")} {minRechargeAmount} {tr("元")}</p>
 
               {paymentChannels.length > 0 ? (
                 <div className="mt-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
@@ -389,7 +390,7 @@ export default function ShopPage() {
               ) : (
                 <div className="flex flex-col items-center justify-center gap-2 pt-4">
                   <NoPaymentIcon />
-                  <p className="text-center text-sm leading-[22px] text-foreground">站点未配置任何支付方式!</p>
+                  <p className="text-center text-sm leading-[22px] text-foreground">{tr("站点未配置任何支付方式!")}</p>
                 </div>
               )}
             </div>
@@ -398,7 +399,7 @@ export default function ShopPage() {
       </Card>
 
       <Card className="management-table-card mb-3.5 w-full">
-        <CardHeader className="h-14 px-6 py-0 border-b border-default-100"><h2 className="text-base font-semibold text-foreground">购买套餐</h2></CardHeader>
+        <CardHeader className="h-14 px-6 py-0 border-b border-default-100"><h2 className="text-base font-semibold text-foreground">{tr("购买套餐")}</h2></CardHeader>
         <CardBody className="p-6">
           {plans.length > 0 ? (
             <div className="flex flex-wrap items-start gap-8 pb-4">
@@ -411,34 +412,34 @@ export default function ShopPage() {
                   <CardBody className="gap-4 p-6">
                     <dl className="space-y-4 text-sm leading-5 text-foreground">
                       <div className="flex items-baseline gap-3">
-                        <dt className="shrink-0 font-semibold">类型</dt>
+                        <dt className="shrink-0 font-semibold">{tr("类型")}</dt>
                         <dd>{planTypeLabel(plan)}</dd>
                       </div>
                       <div className="flex items-baseline gap-3">
-                        <dt className="shrink-0 font-semibold">最大规则数</dt>
+                        <dt className="shrink-0 font-semibold">{tr("最大规则数")}</dt>
                         <dd>{plan.maxRules ?? 0}</dd>
                       </div>
                       <div className="flex items-baseline gap-3">
-                        <dt className="shrink-0 font-semibold">流量</dt>
-                        <dd title={plan.traffic > 0 ? undefined : '不限流量'}>{(plan.traffic ?? 0).toFixed(2)} GiB</dd>
+                        <dt className="shrink-0 font-semibold">{tr("流量")}</dt>
+                        <dd title={plan.traffic > 0 ? undefined : tr("不限流量")}>{(plan.traffic ?? 0).toFixed(2)} GiB</dd>
                       </div>
                     </dl>
-                    <Popconfirm placement="bottom" title="购买" isOpen={planToPurchase?.id === plan.id}
-                      loading={purchaseLoading} onConfirm={confirmPurchase} confirmText={planToPurchase?.receipt ? '另购一笔' : '确定'}
+                    <Popconfirm placement="bottom" title={tr("购买")} isOpen={planToPurchase?.id === plan.id}
+                      loading={purchaseLoading} onConfirm={confirmPurchase} confirmText={planToPurchase?.receipt ? tr("另购一笔") : tr("确定")}
                       onOpenChange={open => {
                         if (open) selectPlan(plan);
                         else setPlanToPurchase(current => current?.id === plan.id ? null : current);
                       }}
                       trigger={
                         <Button size="sm" radius="sm" variant="bordered" className="mt-auto h-auto min-h-8 w-full shrink-0 whitespace-normal rounded-md border px-2 text-sm leading-5">
-                          {plan.price > 0 ? `点击购买 (${plan.price} 元)` : '免费领取'}
+                          {plan.price > 0 ? tr("点击购买 ({0} 元)", plan.price) : tr("免费领取")}
                         </Button>
                       }>
                       {planToPurchase?.receipt && <p>{formatWalletOrderReceipt(planToPurchase.receipt)}</p>}
                       <p>{plan.price > 0
-                        ? `从余额支付 ${plan.price} 元购买此套餐，请确保余额充足。`
-                        : `确认后即可免费领取「${plan.name}」。`}</p>
-                      <p className="font-medium">购买后将覆盖当前套餐</p>
+                        ? tr("从余额支付 {0} 元购买此套餐，请确保余额充足。", plan.price)
+                        : tr("确认后即可免费领取「{0}」。", plan.name)}</p>
+                      <p className="font-medium">{tr("购买后将覆盖当前套餐")}</p>
                     </Popconfirm>
                   </CardBody>
                 </Card>
@@ -451,22 +452,22 @@ export default function ShopPage() {
       </Card>
 
       <Card className="management-table-card">
-        <CardHeader className="h-14 px-6 py-0 border-b border-default-100"><h2 className="text-base font-semibold text-foreground">兑换套餐</h2></CardHeader>
+        <CardHeader className="h-14 px-6 py-0 border-b border-default-100"><h2 className="text-base font-semibold text-foreground">{tr("兑换套餐")}</h2></CardHeader>
         <CardBody className="p-6">
-          <p className="mb-4 text-sm text-default-600">如果您有兑换码，则可以免费或低价购买对应的套餐。</p>
+          <p className="mb-4 text-sm text-default-600">{tr("如果您有兑换码，则可以免费或低价购买对应的套餐。")}</p>
           <div className="dialog-form flex items-end gap-2">
             <Input
               size="sm"
               autoComplete="off"
-              aria-label="兑换码"
-              placeholder="兑换码"
+              aria-label={tr("兑换码")}
+              placeholder={tr("兑换码")}
               value={redeemInput}
               onChange={(e) => setRedeemInput(e.target.value)}
               variant="bordered"
               startContent={<TagIcon />}
               className="min-w-0 max-w-[196px] flex-1"
             />
-            <Button size="sm" color="primary" radius="sm" className="dialog-btn" onPress={() => handleRedeem(redeemInput.trim())} isLoading={redeemLoading}>兑换</Button>
+            <Button size="sm" color="primary" radius="sm" className="dialog-btn" onPress={() => handleRedeem(redeemInput.trim())} isLoading={redeemLoading}>{tr("兑换")}</Button>
           </div>
         </CardBody>
       </Card>
@@ -474,9 +475,9 @@ export default function ShopPage() {
       <ConfirmDialog
         isOpen={replacementCheckout !== null}
         onOpenChange={(open) => { if (!open) setReplacementCheckout(null); }}
-        title="确认另开充值订单"
-        message={replacementCheckout && `订单 ${replacementCheckout.cancelledOrderNo} ${replacementCheckout.needsCancellation ? "缺少付款链接，确认后将在面板取消" : "已在面板取消"}，原链接仍可能付款。如果已经付款，请先查看订单，避免再付一笔。`}
-        confirmText="另开一笔"
+        title={tr("确认另开充值订单")}
+        message={replacementCheckout && tr("订单 {0} {1}，原链接仍可能付款。如果已经付款，请先查看订单，避免再付一笔。", replacementCheckout.cancelledOrderNo, replacementCheckout.needsCancellation ? tr("缺少付款链接，确认后将在面板取消") : tr("已在面板取消"))}
+        confirmText={tr("另开一笔")}
         onConfirm={() => {
           if (!replacementCheckout) return;
           setReplacementCheckout(null);
@@ -488,9 +489,9 @@ export default function ShopPage() {
       <ConfirmDialog
         isOpen={repeatRedemption !== null}
         onOpenChange={(open) => { if (!open) setRepeatRedemption(null); }}
-        title="确认再次兑换"
+        title={tr("确认再次兑换")}
         message={repeatRedemption && formatWalletOrderReceipt(repeatRedemption.receipt)}
-        confirmText="再次兑换"
+        confirmText={tr("再次兑换")}
         onConfirm={() => {
           if (!repeatRedemption) return;
           setRepeatRedemption(null);
@@ -510,24 +511,24 @@ export default function ShopPage() {
         <ModalContent>
           {(onClose) => (
             <>
-              {qrPaid ? <NoticeHeader kind="success">充值成功</NoticeHeader>
-                : <ModalHeader>{qrPay?.wechat ? '微信扫码支付' : '支付宝扫码支付'}</ModalHeader>}
+              {qrPaid ? <NoticeHeader kind="success">{tr("充值成功")}</NoticeHeader>
+                : <ModalHeader>{qrPay?.wechat ? tr("微信扫码支付") : tr("支付宝扫码支付")}</ModalHeader>}
               <ModalBody className={qrPaid ? undefined : "items-center gap-3"}>
                 {qrPaid ? (
-                  <p>已到账，当前余额 {Number(walletBalance)} 元</p>
+                  <p>{tr("已到账，当前余额")} {Number(walletBalance)} {tr("元")}</p>
                 ) : qrPay && (
                   <>
-                    <p className="text-base font-semibold text-foreground">应付 {qrPay.payAmount.toFixed(2)} 元</p>
+                    <p className="text-base font-semibold text-foreground">{tr("应付")} {qrPay.payAmount.toFixed(2)} {tr("元")}</p>
                     <div className="rounded-medium bg-white p-3">
                       <QRCodeSVG value={qrPay.code} size={200} marginSize={0} />
                     </div>
                     <p className="text-small text-default-500 text-center">
                       {qrPay.wechat
-                        ? '请使用微信扫码付款，付款后页面会自动更新。手机上可截图后在微信中识别二维码'
-                        : '请使用支付宝扫码付款，付款后页面会自动更新'}
+                        ? tr("请使用微信扫码付款，付款后页面会自动更新。手机上可截图后在微信中识别二维码")
+                        : tr("请使用支付宝扫码付款，付款后页面会自动更新")}
                     </p>
                     {!qrPay.wechat && (
-                      <Button as="a" href={qrPay.code} size="sm" variant="bordered" className="dialog-btn sm:hidden">打开支付宝付款</Button>
+                      <Button as="a" href={qrPay.code} size="sm" variant="bordered" className="dialog-btn sm:hidden">{tr("打开支付宝付款")}</Button>
                     )}
                   </>
                 )}
@@ -535,9 +536,9 @@ export default function ShopPage() {
               <ModalFooter>
                 {!qrPaid && qrPay && (
                   <Button size="sm" variant="bordered" className="dialog-btn"
-                    onPress={() => checkQrPayment(qrPay, true)}>我已支付</Button>
+                    onPress={() => checkQrPayment(qrPay, true)}>{tr("我已支付")}</Button>
                 )}
-                <Button size="sm" color="primary" className="dialog-btn" onPress={onClose}>{qrPaid ? '知道了' : '关闭'}</Button>
+                <Button size="sm" color="primary" className="dialog-btn" onPress={onClose}>{qrPaid ? tr("知道了") : tr("关闭")}</Button>
               </ModalFooter>
             </>
           )}
@@ -549,12 +550,12 @@ export default function ShopPage() {
         <ModalContent>
           {(onClose) => (
             <>
-              <NoticeHeader kind="success">购买成功</NoticeHeader>
+              <NoticeHeader kind="success">{tr("购买成功")}</NoticeHeader>
               <ModalBody>
-                <p className="break-words">已购买「{purchasedPlanName}」。</p>
+                <p className="break-words">{tr("已购买「")}{purchasedPlanName}」。</p>
               </ModalBody>
               <ModalFooter>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={onClose}>知道了</Button>
+                <Button size="sm" color="primary" className="dialog-btn" onPress={onClose}>{tr("知道了")}</Button>
               </ModalFooter>
             </>
           )}

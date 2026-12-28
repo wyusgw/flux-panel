@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -78,13 +79,13 @@ export default function IndexPage() {
     const newErrors: Partial<LoginForm> = {};
 
     if (!form.username.trim()) {
-      newErrors.username = '请输入用户名';
+      newErrors.username = tr("请输入用户名");
     }
 
     if (!form.password.trim()) {
-      newErrors.password = '请输入密码';
+      newErrors.password = tr("请输入密码");
     } else if (form.password.length < 5) {
-      newErrors.password = '密码长度至少5位';
+      newErrors.password = tr("密码长度至少5位");
     }
 
 
@@ -163,7 +164,7 @@ export default function IndexPage() {
 
     } catch (error) {
       console.error('初始化验证码失败:', error);
-      toast.error('验证码初始化失败，请刷新页面重试');
+      toast.error(tr("验证码初始化失败，请刷新页面重试"));
       setShowCaptcha(false);
       setLoading(false);
     }
@@ -184,7 +185,7 @@ export default function IndexPage() {
       const response = await login(loginData);
       
       if (response.code !== 0) {
-        toast.error(response.msg || "登录失败");
+        toast.error(tr(response.msg || "登录失败"));
         return;
       }
 
@@ -201,12 +202,12 @@ export default function IndexPage() {
       }
 
       // 登录成功
-      toast('登录成功');
+      toast(tr("登录成功"));
       navigate("/dashboard");
 
     } catch (error) {
       console.error('登录错误:', error);
-      toast.error("网络错误，请稍后重试");
+      toast.error(tr("网络错误，请稍后重试"));
     } finally {
       setLoading(false);
     }
@@ -222,7 +223,7 @@ export default function IndexPage() {
       const checkResponse = await checkCaptcha();
       
       if (checkResponse.code !== 0) {
-        toast.error("检查验证码状态失败，请重试" + checkResponse.msg);
+        toast.error(tr("检查验证码状态失败，请重试") + checkResponse.msg);
         setLoading(false);
         return;
       }
@@ -236,7 +237,7 @@ export default function IndexPage() {
         const configs = await getCachedConfigs();
         const siteKey = (provider === 'GOOGLE' ? configs.captcha_google_site_key : configs.captcha_cloudflare_site_key) || '';
         if (!siteKey) {
-          toast.error('验证码站点密钥未配置，请联系管理员');
+          toast.error(tr("验证码站点密钥未配置，请联系管理员"));
           setLoading(false);
           return;
         }
@@ -251,7 +252,7 @@ export default function IndexPage() {
       }
     } catch (error) {
       console.error('检查验证码状态错误:', error);
-      toast.error("网络错误，请稍后重试" + error);
+      toast.error(tr("网络错误，请稍后重试") + error);
       setLoading(false);
     }
   };
@@ -269,14 +270,14 @@ export default function IndexPage() {
         <div className="w-full max-w-[400px] px-4 sm:px-0">
           <Card className="auth-card w-full" aria-busy={loading}>
             <CardHeader className="px-6 py-4">
-              <h1 className="text-base font-bold text-foreground">登录</h1>
+              <h1 className="text-base font-bold text-foreground">{tr("登录")}</h1>
             </CardHeader>
             <Divider />
             <CardBody className="px-6 py-6">
               <div className="flex flex-col gap-6">
                 <Input autoComplete="off"
                   size="sm"
-                  placeholder="用户名"
+                  placeholder={tr("用户名")}
                   value={form.username}
                   onChange={(e) => handleInputChange('username', e.target.value)}
                   onKeyDown={handleKeyPress}
@@ -289,7 +290,7 @@ export default function IndexPage() {
 
                 <Input autoComplete="off"
                   size="sm"
-                  placeholder="密码"
+                  placeholder={tr("密码")}
                   type={showPassword ? "text" : "password"}
                   value={form.password}
                   onChange={(e) => handleInputChange('password', e.target.value)}
@@ -319,14 +320,14 @@ export default function IndexPage() {
                     className="auth-submit"
                     onClick={handleLogin}
                     isDisabled={loading}
-                    aria-label={loading ? "正在登录" : undefined}
+                    aria-label={loading ? tr("正在登录") : undefined}
                   >
-                    登 录
+                    {tr("登 录")}
                   </Button>
 
                   {allowRegister && (
                     <Link to="/register" className="auth-link text-small">
-                      前往注册
+                      {tr("前往注册")}
                     </Link>
                   )}
                 </div>

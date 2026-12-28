@@ -1381,11 +1381,14 @@ export default function UserPage() {
               <div>
                 <FieldLabel>钱包余额</FieldLabel>
                 <UnitField unit="元">
-                  <Input
-                    aria-label="钱包余额" autoComplete="off" variant="bordered" type="number"
+                  <StepNumberInput
+                    aria-label="钱包余额" autoComplete="off" variant="bordered"
+                    min="-99999999.99"
+                    max="99999999.99"
+                    step="0.01"
                     classNames={{ inputWrapper: "rounded-r-none" }}
                     value={(userForm.walletBalance ?? 0).toString()}
-                    onChange={(e) => setUserForm(prev => ({ ...prev, walletBalance: parseFloat(e.target.value) || 0 }))}
+                    onValueChange={input => setUserForm(prev => ({ ...prev, walletBalance: parseFloat(input) || 0 }))}
                   />
                 </UnitField>
               </div>

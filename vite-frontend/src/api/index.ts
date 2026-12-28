@@ -1,3 +1,4 @@
+import type { CleanupSummary } from "../utils/cleanup";
 import { locale, tr } from "../i18n/index.ts";
 import Network from './network';
 import { getToken } from '@/utils/auth';
@@ -27,9 +28,9 @@ export const register = (data: { username: string; password: string; confirmPass
 // 用户CRUD操作 - 全部使用POST请求
 export const createUser = (data: any) => Network.post("/user/create", data);
 export const getInvalidUsers = () => Network.post("/cleanup/invalidUsers");
-export const cleanInvalidUsers = () => Network.post("/cleanup/cleanInvalidUsers");
+export const cleanInvalidUsers = () => Network.post<CleanupSummary>("/cleanup/cleanInvalidUsers");
 export const getInvalidForwards = () => Network.post("/cleanup/invalidForwards");
-export const cleanInvalidForwards = () => Network.post("/cleanup/cleanInvalidForwards");
+export const cleanInvalidForwards = () => Network.post<CleanupSummary>("/cleanup/cleanInvalidForwards");
 export const getMyMenuPermissions = () => Network.post("/menuPermission/mine");
 export const getUserMenuPermissions = (id: number) => Network.post("/menuPermission/get", { id });
 export const updateUserMenuPermissions = (id: number, selected: string[]) => Network.post("/menuPermission/update", { id, selected });

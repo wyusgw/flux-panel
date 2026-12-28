@@ -145,12 +145,27 @@ class InvalidCleanupFlowTest {
     }
 
     @Test
+    void deviceFailureKeepsNamesSeparateFromTranslatableReason() {
+        when(users.list()).thenReturn(List.of(user(7, "alice：香港")));
+        DeviceGroup device = group(10);
+        device.setName("台北：{0}");
+        when(groups.list(any(Wrapper.class))).thenReturn(List.of(device));
+        when(groups.deleteUserDeviceGroup(7, 10L)).thenReturn(R.err("设备组删除失败"));
+
+        Map<String, Object> result = data(service.cleanInvalidUsers());
+        assertEquals(List.of("alice：香港 的设备 台北：{0}：设备组删除失败"), result.get("failures"));
+        assertEquals(List.of(new InvalidCleanupService.CleanupFailure("alice：香港", "台北：{0}", "设备组删除失败")),
+                result.get("failureDetails"));
+    }
+
+    @Test
     void forwardDeleteFailureIsReported() {
         oneInvalidForward();
         when(forwards.deleteForward(1L)).thenReturn(R.err("x"));
         when(forwards.forceDeleteForward(1L)).thenReturn(R.err("y"));
         Map<String, Object> result = data(service.cleanInvalidForwards());
         assertEquals(0, result.get("deleted"));
-        assertEquals(1, ((List<?>) result.get("failures")).size());
+        assertEquals(List.of("r1：y"), result.get("failures"));
+        assertEquals(List.of(new InvalidCleanupService.CleanupFailure("r1", null, "y")), result.get("failureDetails"));
     }
 }

@@ -130,32 +130,32 @@ public class InvalidCleanupService {
 
     public R cleanInvalidUsers() {
         int deleted = 0;
-        List<String> failures = new ArrayList<>();
+        List<CleanupFailure> failures = new ArrayList<>();
         for (User user : findInvalidUsers()) {
             try {
                 List<DeviceGroup> owned = deviceGroupService.list(new QueryWrapper<DeviceGroup>().eq("owner_user_id", user.getId()));
                 // 设备开放给了别人，别人的规则还在用：删了会断别人的线路，这个用户先不动
                 if (usedByOthers(user, owned)) {
-                    failures.add(user.getUser() + "：设备正被其他用户的规则使用");
+                    failures.add(new CleanupFailure(user.getUser(), null, "设备正被其他用户的规则使用"));
                     continue;
                 }
                 R result = userService.deleteInvalidUser(user.getId());
                 if (result.getCode() != 0) {
-                    failures.add(user.getUser() + "：" + result.getMsg());
+                    failures.add(new CleanupFailure(user.getUser(), null, result.getMsg()));
                     continue;
                 }
                 // 删除用户时只会删规则和隧道权限，单端设备要在规则删完之后再删
                 for (DeviceGroup group : owned) {
                     R groupResult = deviceGroupService.deleteUserDeviceGroup(user.getId().intValue(), group.getId());
                     if (groupResult.getCode() != 0) {
-                        failures.add(user.getUser() + " 的设备 " + group.getName() + "：" + groupResult.getMsg());
+                        failures.add(new CleanupFailure(user.getUser(), group.getName(), groupResult.getMsg()));
                     }
                 }
                 singleTunnelGroupService.remove(new QueryWrapper<SingleTunnelGroup>().eq("owner_user_id", user.getId()));
                 deleted++;
             } catch (Exception e) {
                 log.warn("清理无效用户 {} 失败", user.getId(), e);
-                failures.add(user.getUser() + "：" + e.getMessage());
+                failures.add(new CleanupFailure(user.getUser(), null, e.getMessage()));
             }
         }
         return summary(deleted, failures);
@@ -174,7 +174,7 @@ public class InvalidCleanupService {
 
     public R cleanInvalidForwards() {
         int deleted = 0;
-        List<String> failures = new ArrayList<>();
+        List<CleanupFailure> failures = new ArrayList<>();
         for (Forward forward : findInvalidForwards()) {
             try {
                 // 先按正常流程删，能连上节点就把服务一起删掉。入口或隧道已不存在时正常流程走不通，只删记录，
@@ -186,20 +186,28 @@ public class InvalidCleanupService {
                 if (result.getCode() == 0) {
                     deleted++;
                 } else {
-                    failures.add(forward.getName() + "：" + result.getMsg());
+                    failures.add(new CleanupFailure(forward.getName(), null, result.getMsg()));
                 }
             } catch (Exception e) {
                 log.warn("清理无效规则 {} 失败", forward.getId(), e);
-                failures.add(forward.getName() + "：" + e.getMessage());
+                failures.add(new CleanupFailure(forward.getName(), null, e.getMessage()));
             }
         }
         return summary(deleted, failures);
     }
 
-    private static R summary(int deleted, List<String> failures) {
+    // Preserve the original text for older panels. New panels translate only the reason.
+    public record CleanupFailure(String name, String deviceName, String reason) {
+        String legacyText() {
+            return name + (deviceName == null ? "" : " 的设备 " + deviceName) + "：" + reason;
+        }
+    }
+
+    private static R summary(int deleted, List<CleanupFailure> failures) {
         Map<String, Object> result = new HashMap<>();
         result.put("deleted", deleted);
-        result.put("failures", failures);
+        result.put("failures", failures.stream().map(CleanupFailure::legacyText).toList());
+        result.put("failureDetails", failures);
         return R.ok(result);
     }
 }

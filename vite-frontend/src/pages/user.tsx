@@ -1,3 +1,4 @@
+import { formatCleanupFailures } from "@/utils/cleanup";
 import { locale, tr } from "../i18n/index.ts";
 import { StepNumberInput } from "@/components/step-number-input";
 import { UNLIMITED_QUOTA } from "@/utils/package-type";
@@ -546,7 +547,7 @@ export default function UserPage() {
       toast.error(tr(res.msg || "清理失败"));
       return;
     }
-    const failures: string[] = res.data?.failures || [];
+    const failures = formatCleanupFailures(res.data, tr);
     if (failures.length > 0) {
       showErrorDialog({ title: tr("已清理 {0} 项，{1} 项失败", res.data?.deleted ?? 0, failures.length), message: failures.join('\n') });
     } else {

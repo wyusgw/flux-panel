@@ -285,6 +285,37 @@ test("node diagnostic errors retain command and DNS details", {
   await checkServerMessages(t, messages, detail);
 });
 
+test("gateway details and cleanup names are preserved across languages", async t => {
+  mockBrowser(t, { languages: ["en"] });
+  const { formatCleanupFailures } = await import("../src/utils/cleanup.ts");
+  const en = await import("../src/i18n/index.ts?cleanup-en");
+  const detail = "支付失败：$&\ncode={0}";
+  const summary = {
+    deleted: 0,
+    failures: ["legacy"],
+    failureDetails: [
+      { name: "Alice：香港", deviceName: "台北：{0}", reason: "设备组删除失败" },
+      { name: "Rule：1", reason: null },
+    ],
+  };
+  assert.equal(en.tr("支付网关下单失败：未知错误"), "Could not create the order at the payment gateway: Unknown error");
+  assert.equal(en.tr("支付宝下单失败：" + detail), "Could not create the Alipay order: " + detail);
+  assert.deepEqual(formatCleanupFailures(summary, en.tr), [
+    "Device 台北：{0} owned by Alice：香港: Failed to delete device group",
+    "Rule：1: Unknown error",
+  ]);
+  assert.deepEqual(formatCleanupFailures({ deleted: 0, failures: ["Alice：设备组删除失败", "Bob：" + detail] }, en.tr),
+    ["Alice: Failed to delete device group", "Bob：" + detail]);
+  en.changeLanguage("zh-TW");
+  const tw = await import("../src/i18n/index.ts?cleanup-tw");
+  assert.equal(tw.tr("支付宝下单失败：" + detail), "支付寶建立訂單失敗：" + detail);
+  assert.deepEqual(formatCleanupFailures(summary, tw.tr), ["Alice：香港 的設備 台北：{0}：設備組刪除失敗", "Rule：1：未知錯誤"]);
+  tw.changeLanguage("zh-CN");
+  const cn = await import("../src/i18n/index.ts?cleanup-cn");
+  assert.equal(cn.tr("支付宝下单失败：" + detail), "支付宝下单失败：" + detail);
+  assert.equal(formatCleanupFailures(summary, cn.tr)[0], "Alice：香港 的设备 台北：{0}：设备组删除失败");
+});
+
 test("login, node, payment and named chain errors follow the selected language", async t => {
   mockBrowser(t, { languages: ["en"] });
   const name = "東京 $& {1}";

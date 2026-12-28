@@ -20,7 +20,7 @@ export function ResetTimeSelect({ label, value, onChange, isChanged = false }: {
         return (
           <Select
             key={unit}
-            aria-label={`${label}（${unit}）`}
+            aria-label={tr("{0}（{1}）", label, unit)}
             selectedKeys={[isHour ? hour : minute]}
             disallowEmptySelection
             isVirtualized={false}

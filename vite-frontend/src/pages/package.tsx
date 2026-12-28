@@ -405,11 +405,11 @@ export default function PackagePlanPage() {
                 {loading ? [] : plans.map(plan => (
                   <TableRow key={plan.id}>
                     <TableCell><RowReorderHandle id={plan.id} name={plan.name} /></TableCell>
-                    <TableCell className="font-medium">{plan.name}（#{plan.id}）</TableCell>
+                    <TableCell className="font-medium">{tr("{0}（#{1}）", plan.name, plan.id)}</TableCell>
                     <TableCell>{plan.type === 'monthly' && plan.durationDays > 0
                       ? tr("{0}月付", plan.durationDays)
                       : packageTypeLabel(plan.type, plan.durationDays)}</TableCell>
-                    <TableCell>{(plan.groupIds ?? [plan.groupId]).map(groupName).join("、") || tr("不分配")}</TableCell>
+                    <TableCell>{(plan.groupIds ?? [plan.groupId]).map(groupName).join(tr("、")) || tr("不分配")}</TableCell>
                     <TableCell>{plan.traffic > 0 ? `${plan.traffic} GiB` : tr("不限流量")}</TableCell>
                     <TableCell>{packageDurationLabel(plan.type, plan.durationDays)}</TableCell>
                     <TableCell>{plan.maxRules ?? 0}</TableCell>

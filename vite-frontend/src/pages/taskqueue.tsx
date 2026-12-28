@@ -79,7 +79,7 @@ export default function TaskQueuePage() {
       if (!active) return;
       setLogResult(res.code === 0 && Array.isArray(res.data)
         ? { logs: res.data }
-        : { error: res.code !== 0 && res.msg || tr("获取报错日志失败") });
+        : { error: tr((res.code !== 0 && res.msg) || "获取报错日志失败") });
     }).catch(() => {
       if (active) setLogResult({ error: tr("获取报错日志失败") });
     });
@@ -164,7 +164,7 @@ export default function TaskQueuePage() {
               <TableBody items={loading ? [] : overview} emptyContent={<EmptyState loading={loading} text={tr("暂无队列数据")} />}>
                 {(row: QueueOverviewRow) => (
                   <TableRow key={row.key}>
-                    <TableCell><span className="text-default-600">{row.label}</span></TableCell>
+                    <TableCell><span className="text-default-600">{tr(row.label)}</span></TableCell>
                     <TableCell>
                       <span className={`font-mono ${row.exhaustedCount > 0 ? 'text-danger-600' : 'text-default-500'}`} title={row.exhaustedCount > 0 ? tr("{0} 个已达重试上限", row.exhaustedCount) : undefined}>
                         {row.queuedCount + row.retryingCount + row.exhaustedCount}
@@ -210,9 +210,9 @@ export default function TaskQueuePage() {
                     <tbody>
                       {logResult.logs.map(log => (
                         <tr key={log.id}>
-                          <td className="queue-cell [overflow-wrap:anywhere]">{log.taskTypeLabel || log.taskType}</td>
+                          <td className="queue-cell [overflow-wrap:anywhere]">{tr(log.taskTypeLabel || log.taskType)}</td>
                           <td className="queue-cell tabular-nums">{formatDate(log.createdTime)}</td>
-                          <td className="queue-cell whitespace-pre-wrap [overflow-wrap:anywhere]">{log.error || '—'}</td>
+                          <td className="queue-cell whitespace-pre-wrap [overflow-wrap:anywhere]">{log.error ? tr(log.error) : '—'}</td>
                         </tr>
                       ))}
                     </tbody>

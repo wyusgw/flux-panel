@@ -167,7 +167,7 @@ const GroupMultiSelect = ({
 
   const keyword = query.trim().toLowerCase();
   const filtered = options.filter((group) => group.name.toLowerCase().includes(keyword));
-  const selectedNames = options.filter((group) => selected.includes(group.id)).map((group) => group.name).join('，');
+  const selectedNames = options.filter((group) => selected.includes(group.id)).map((group) => group.name).join(tr("，"));
 
   return (
     <div ref={containerRef} className="relative">
@@ -300,7 +300,7 @@ export default function AccountCenterPage() {
     const res = await getSubscriptionToken(session);
     if (revision !== subscriptionRevision.current || getToken() !== session ||
         version !== readSubscriptionVersion(subscriptionKey)) return;
-    if (res.code !== 0 || !res.data?.token) throw new Error(res.msg || tr("获取订阅地址失败"));
+    if (res.code !== 0 || !res.data?.token) throw new Error(tr(res.msg || "获取订阅地址失败"));
     subscriptionCache.current = { token: res.data.token, version };
     return res.data.token as string;
   }, [session, subscriptionKey]);
@@ -415,7 +415,7 @@ export default function AccountCenterPage() {
         setRepeatRenewal({ packageId, renewalState, receipt: res.data });
         return;
       } else if (res.code === 0 && res.data?.pending) {
-        toast(res.msg || tr("订单处理中，请稍后查看"));
+        toast(tr(res.msg || "订单处理中，请稍后查看"));
         loadData();
       } else if (res.code === 0) {
         toast.success(tr("续费成功"));
@@ -559,7 +559,7 @@ export default function AccountCenterPage() {
         setBotUsername(res.data.botUsername || '');
         openBind();
       } else if (res.code === 409) {
-        showInfoDialog({ title: tr("绑定 Telegram"), message: res.msg });
+        showInfoDialog({ title: tr("绑定 Telegram"), message: tr(res.msg) });
       } else {
         toast.error(tr(res.msg || "获取绑定码失败"));
       }
@@ -766,7 +766,7 @@ export default function AccountCenterPage() {
                   <p>{tr("当前套餐：")}{currentPlan.name}</p>
                   <p>{tr("当前失效时间：")}{formatExpiryTime(userInfo.expTime)}</p>
                   <p>{tr("余额支付：")}{currentPlan.price} {tr("元")}</p>
-                  <h3 className="text-base font-semibold">Tips:</h3>
+                  <h3 className="text-base font-semibold">{tr("提示")}</h3>
                   <p>{tr("续费将重新应用当前套餐的额度，并清零已用流量。")}</p>
                   <p>{tr("若当前套餐被隐藏，仍可续费。")}</p>
                   <p>{tr("若当前套餐被删除，则无法续费。")}</p>
@@ -892,7 +892,7 @@ export default function AccountCenterPage() {
                           </NotifyRow>
                           <Collapse isOpen={deviceMode === 1 || deviceMode === 2}>
                             <div className="pt-2.5">
-                              <NotifyRow label="List">
+                              <NotifyRow label={tr("名单")}>
                                 <GroupMultiSelect
                                   placeholder={tr("搜索并选择{0}设备组", lastListModeRef.current === 1 ? tr("白名单") : tr("黑名单"))}
                                   options={deviceGroups}

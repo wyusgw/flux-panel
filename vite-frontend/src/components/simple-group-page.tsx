@@ -76,7 +76,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
         const loaded: GroupItem[] = res.data || [];
         setGroups([...loaded].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.id - b.id));
       } else {
-        toast.error(res.msg || tr("获取{0}失败", label));
+        toast.error(res.msg ? tr(res.msg) : tr("获取{0}失败", label));
       }
     } catch (error) {
       console.error('加载数据失败:', error);

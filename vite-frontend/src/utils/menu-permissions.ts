@@ -111,7 +111,7 @@ export function useServerMenuPermissions() {
           state = { loaded: true, interrupted: false, permissions, visiblePages };
         } else {
           errorDetail = res.code === 0 ? tr("服务端返回的权限列表格式无效。")
-            : res.msg || tr("获取菜单权限失败（错误码 {0}）", res.code);
+            : res.msg ? tr(res.msg) : tr("获取菜单权限失败（错误码 {0}）", res.code);
         }
       } catch (error) {
         errorDetail = error instanceof Error ? error.message : typeof error === 'string' ? error : tr("权限请求失败。");

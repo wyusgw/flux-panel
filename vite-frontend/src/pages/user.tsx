@@ -682,7 +682,7 @@ export default function UserPage() {
         onUserModalClose();
         loadUsers();
       } else {
-        toast.error(response.msg || (isEdit ? tr("更新失败") : tr("创建失败")));
+        toast.error(tr(response.msg || (isEdit ? "更新失败" : "创建失败")));
       }
     } catch (error) {
       toast.error(isEdit ? tr("更新失败") : tr("创建失败"));
@@ -887,7 +887,7 @@ export default function UserPage() {
   };
 
   const membershipIds = (user: User) => user.groupIds ?? (user.groupId ? [user.groupId] : []);
-  const membershipNames = (user: User) => membershipIds(user).map(groupNameOf).join("、") || tr("未分组");
+  const membershipNames = (user: User) => membershipIds(user).map(groupNameOf).join(tr("、")) || tr("未分组");
 
   const packageNameOf = (packageId?: number | null) => {
     if (!packageId) return null;
@@ -1551,7 +1551,7 @@ export default function UserPage() {
             ) : (
               <div>
                 <p className="font-semibold">{tr("将清理 {0} {1}：", cleanupItems.length, cleanupTarget === 'users' ? tr("个用户") : tr("条规则"))}</p>
-                <p className="mt-1 max-h-32 overflow-y-auto break-words text-default-600">{cleanupItems.join('、')}</p>
+                <p className="mt-1 max-h-32 overflow-y-auto break-words text-default-600">{cleanupItems.join(tr("、"))}</p>
               </div>
             )}
           </>

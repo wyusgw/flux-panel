@@ -223,7 +223,7 @@ export default function IndexPage() {
       const checkResponse = await checkCaptcha();
       
       if (checkResponse.code !== 0) {
-        toast.error(tr("检查验证码状态失败，请重试") + checkResponse.msg);
+        toast.error(tr("检查验证码状态失败，请重试") + tr(checkResponse.msg || ""));
         setLoading(false);
         return;
       }

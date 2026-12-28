@@ -1,4 +1,4 @@
-import { tr } from "../i18n/index.ts";
+import { locale, tr } from "../i18n/index.ts";
 import { useEffect, useRef } from 'react';
 
 /**
@@ -9,7 +9,7 @@ import { useEffect, useRef } from 'react';
 export type ThirdPartyProvider = 'GOOGLE' | 'CLOUDFLARE';
 
 const SCRIPT_URLS: Record<ThirdPartyProvider, string> = {
-  GOOGLE: 'https://www.google.com/recaptcha/api.js?render=explicit',
+  GOOGLE: `https://www.google.com/recaptcha/api.js?render=explicit&hl=${locale}`,
   CLOUDFLARE: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',
 };
 
@@ -80,6 +80,7 @@ export function ThirdPartyCaptcha({ provider, siteKey, onToken, onCancel, onErro
           if (cancelled || !containerRef.current) return;
           widgetId = api.render(containerRef.current, {
             sitekey: siteKey,
+            ...(provider === 'CLOUDFLARE' ? { language: locale.toLowerCase() } : {}),
             theme: isDark ? 'dark' : 'light',
             callback: (token: string) => callbacks.current.onToken(token),
             'error-callback': () => callbacks.current.onError(tr("验证码验证失败或加载失败")),

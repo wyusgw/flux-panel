@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { getRoleIdFromToken, isTokenValid } from './jwt';
 
 /**
@@ -73,7 +74,7 @@ export function consumePasswordChangePrompt(): boolean {
  */
 export function requireAdmin<T extends (...args: any[]) => any>(
   fn: T, 
-  errorMsg: string = '权限不足，仅管理员可操作'
+  errorMsg: string = tr("权限不足，仅管理员可操作")
 ): T {
   return ((...args: Parameters<T>) => {
     if (!isAdmin()) {

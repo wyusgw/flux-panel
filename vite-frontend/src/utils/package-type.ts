@@ -1,34 +1,35 @@
+import { tr } from "../i18n/index.ts";
 // 套餐类型，与后端 PackagePlan.TYPE_* 一致；durationDays 字段作「时长倍数」：
 // 日付为天数、周付为周数、月付为月数、半年付为半年数、一年付为年数
 export type PackageType = 'traffic' | 'traffic_stack' | 'daily' | 'weekly' | 'monthly' | 'semiannual' | 'yearly';
 
 export const PACKAGE_TYPE_OPTIONS: { key: PackageType; label: string }[] = [
-  { key: 'traffic', label: '不限时流量包' },
-  { key: 'traffic_stack', label: '不限时流量包（可叠加）' },
-  { key: 'daily', label: '日付' },
-  { key: 'weekly', label: '周付' },
-  { key: 'monthly', label: '月付' },
-  { key: 'semiannual', label: '半年付' },
-  { key: 'yearly', label: '一年付' },
+  { key: 'traffic', label: tr("不限时流量包") },
+  { key: 'traffic_stack', label: tr("不限时流量包（可叠加）") },
+  { key: 'daily', label: tr("日付") },
+  { key: 'weekly', label: tr("周付") },
+  { key: 'monthly', label: tr("月付") },
+  { key: 'semiannual', label: tr("半年付") },
+  { key: 'yearly', label: tr("一年付") },
 ];
 
 // 按时长倍数顺延到期时间的类型，及时长倍数的单位
 export const DURATION_TYPE_UNITS: Partial<Record<PackageType, string>> = {
-  daily: '天',
-  weekly: '周',
-  monthly: '个月',
-  semiannual: '× 6 个月',
-  yearly: '年',
+  daily: tr("天"),
+  weekly: tr("周"),
+  monthly: tr("个月"),
+  semiannual: tr("× 6 个月"),
+  yearly: tr("年"),
 };
 export const isDurationType = (type: string | null | undefined): boolean => !!type && type in DURATION_TYPE_UNITS;
 
 // 时长倍数输入框的说明
 export const DURATION_TYPE_TIPS: Partial<Record<PackageType, string>> = {
-  daily: '购买一次顺延的天数',
-  weekly: '购买一次顺延的周数（每周 7 天）',
-  monthly: '购买一次顺延的月数，按自然月计算',
-  semiannual: '购买一次顺延几个半年（每个半年 6 个自然月）',
-  yearly: '购买一次顺延的年数，按自然月计算（每年 12 个月）',
+  daily: tr("购买一次顺延的天数"),
+  weekly: tr("购买一次顺延的周数（每周 7 天）"),
+  monthly: tr("购买一次顺延的月数，按自然月计算"),
+  semiannual: tr("购买一次顺延几个半年（每个半年 6 个自然月）"),
+  yearly: tr("购买一次顺延的年数，按自然月计算（每年 12 个月）"),
 };
 
 // 每一倍对应的自然月数（月付 / 半年付 / 一年付）和天数（日付 / 周付）
@@ -54,12 +55,12 @@ export const packageTypeLabel = (type: string | null | undefined, durationDays?:
 export const packageDurationLabel = (type: string | null | undefined, durationDays?: number | null): string => {
   const t = effectivePackageType(type, durationDays);
   const n = durationDays ?? 0;
-  if (t === 'daily') return `${n} 天`;
-  if (t === 'weekly') return `${n} 周`;
-  if (t === 'monthly') return `${n} 个月`;
-  if (t === 'semiannual') return `${n * 6} 个月`;
-  if (t === 'yearly') return `${n} 年`;
-  return '不限时';
+  if (t === 'daily') return tr("{0} 天", n);
+  if (t === 'weekly') return tr("{0} 周", n);
+  if (t === 'monthly') return tr("{0} 个月", n);
+  if (t === 'semiannual') return tr("{0} 个月", n * 6);
+  if (t === 'yearly') return tr("{0} 年", n);
+  return tr("不限时");
 };
 
 // 购买后的新到期时间，与后端 PackagePlan.computeExpTime 一致；可叠加流量包不修改到期时间，返回 null

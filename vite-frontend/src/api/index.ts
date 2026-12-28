@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import Network from './network';
 import { getToken } from '@/utils/auth';
 import { getUserIdFromToken } from '@/utils/jwt';
@@ -101,13 +102,13 @@ export const pushPackagePlanUpdate = (data: { id: number; flow: boolean; group: 
 
 // 订单相关操作 - 全部使用POST请求
 async function submitWalletOrder(path: string, details: object, checkout: Omit<WalletRequest, 'requestId'>, session: string | null) {
-  const sessionChanged = { code: 401, data: null, msg: '登录状态已改变，请重新操作' };
+  const sessionChanged = { code: 401, data: null, msg: tr("登录状态已改变，请重新操作") };
   if (!session || getToken() !== session) return sessionChanged;
   const storageKey = walletStorageKey(`wallet-order:${getUserIdFromToken(session)}:${path}:${JSON.stringify(details)}`);
   const request = await getWalletRequest(storageKey, checkout);
   const result = await Network.post(path, { ...details, ...request }, undefined, session);
   if (!result || typeof result.code !== 'number' || result.deliveryUnknown) {
-    return { code: -1, data: null, msg: '暂时无法确认订单结果，请重新提交同一操作以查询结果' };
+    return { code: -1, data: null, msg: tr("暂时无法确认订单结果，请重新提交同一操作以查询结果") };
   }
   const pendingCheckout = path === '/recharge/create' && result.code === 0 && result.data?.orderStatus === 0;
   if (!result.data?.pending && !pendingCheckout && ![401, 403, 429].includes(result.code)) {
@@ -224,7 +225,7 @@ async function diagnoseInParts(path: string, params: Record<string, number>) {
     }
     if (part.data?.probePlanVersion !== version || part.data.probeCount !== count ||
         part.data.results?.length !== 1) {
-      return { code: -1, msg: "诊断段已变更，请重新诊断", data: null };
+      return { code: -1, msg: tr("诊断段已变更，请重新诊断"), data: null };
     }
 
     results.push(...part.data.results);

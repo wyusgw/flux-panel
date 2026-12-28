@@ -1,3 +1,4 @@
+import { locale, tr } from "../i18n/index.ts";
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex } from '@noble/hashes/utils';
 
@@ -15,7 +16,7 @@ export interface WalletOrderReceipt {
 }
 
 export function formatWalletOrderReceipt(receipt: WalletOrderReceipt) {
-  return `此项目已有订单 ${receipt.previousOrderNo}，金额 ${receipt.amount} 元，完成于 ${new Date(receipt.paidTime).toLocaleString()}。`;
+  return tr("此项目已有订单 {0}，金额 {1} 元，完成于 {2}。", receipt.previousOrderNo, receipt.amount, new Date(receipt.paidTime).toLocaleString(locale));
 }
 
 const tabRequests = new Map<string, WalletRequest>();

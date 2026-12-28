@@ -1,23 +1,24 @@
+import { tr } from "../i18n/index.ts";
 import { printParseErrorCode, visit } from "jsonc-parser";
 
 const messages = {
-  InvalidSymbol: "无效的 JSON 符号",
-  InvalidNumberFormat: "数字格式错误",
-  PropertyNameExpected: "属性名需要使用双引号",
-  ValueExpected: "缺少 JSON 值",
-  ColonExpected: "属性名后缺少冒号 :",
-  CommaExpected: "缺少逗号 ,",
-  CloseBraceExpected: "缺少右花括号 }",
-  CloseBracketExpected: "缺少右方括号 ]",
-  EndOfFileExpected: "JSON 末尾存在多余内容",
-  InvalidCommentToken: "JSON 不支持注释",
-  UnexpectedEndOfComment: "注释未闭合",
-  UnexpectedEndOfString: "字符串缺少结束引号",
-  UnexpectedEndOfNumber: "数字不完整",
-  InvalidUnicode: "Unicode 转义无效",
-  InvalidEscapeCharacter: "转义字符无效",
-  InvalidCharacter: "字符串中存在无效字符",
-  "<unknown ParseErrorCode>": "JSON 语法错误",
+  InvalidSymbol: tr("无效的 JSON 符号"),
+  InvalidNumberFormat: tr("数字格式错误"),
+  PropertyNameExpected: tr("属性名需要使用双引号"),
+  ValueExpected: tr("缺少 JSON 值"),
+  ColonExpected: tr("属性名后缺少冒号 :"),
+  CommaExpected: tr("缺少逗号 ,"),
+  CloseBraceExpected: tr("缺少右花括号 }"),
+  CloseBracketExpected: tr("缺少右方括号 ]"),
+  EndOfFileExpected: tr("JSON 末尾存在多余内容"),
+  InvalidCommentToken: tr("JSON 不支持注释"),
+  UnexpectedEndOfComment: tr("注释未闭合"),
+  UnexpectedEndOfString: tr("字符串缺少结束引号"),
+  UnexpectedEndOfNumber: tr("数字不完整"),
+  InvalidUnicode: tr("Unicode 转义无效"),
+  InvalidEscapeCharacter: tr("转义字符无效"),
+  InvalidCharacter: tr("字符串中存在无效字符"),
+  "<unknown ParseErrorCode>": tr("JSON 语法错误"),
 };
 
 export interface JsonIssue {
@@ -36,7 +37,7 @@ export function checkJson(text: string): JsonIssue[] {
     visit(text, {
       onSeparator(char, offset, length, line, column) {
         if (char === ',') {
-          comma = { offset, length, line: line + 1, column: column + 1, message: "最后一项后不能有逗号" };
+          comma = { offset, length, line: line + 1, column: column + 1, message: tr("最后一项后不能有逗号") };
         }
       },
       onError(code, offset, length, line, column) {
@@ -50,7 +51,7 @@ export function checkJson(text: string): JsonIssue[] {
             return;
           }
           if (message === messages.PropertyNameExpected || message === messages.CommaExpected) {
-            message = "右括号不匹配";
+            message = tr("右括号不匹配");
           }
         }
         issues.push({ offset, length, line: line + 1, column: column + 1, message });
@@ -58,7 +59,7 @@ export function checkJson(text: string): JsonIssue[] {
     }, { disallowComments: true, allowTrailingComma: false });
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
-    return [{ offset: 0, length: 0, line: 1, column: 1, message: "嵌套层级过多，无法检查" }];
+    return [{ offset: 0, length: 0, line: 1, column: 1, message: tr("嵌套层级过多，无法检查") }];
   }
   return issues;
 }

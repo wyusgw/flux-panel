@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import axios, { AxiosResponse } from 'axios';
 import { matchPath } from 'react-router-dom';
 
@@ -52,7 +53,7 @@ function isTokenExpired(response: ApiResponse) {
 // axios 会把它当异常抛出，这里取回响应体，页面照旧读 code / msg。没有响应体（断网、超时、网关错误页）才用通用提示
 function responseFromError<T>(error: any, label: string, requestToken: string | null): ApiResponse<T> {
   const status = error?.response?.status;
-  console.error(`${label}请求失败`, typeof status === 'number' ? status : '网络错误');
+  console.error(`${label}请求失败`, typeof status === 'number' ? status : tr("网络错误"));
   const body = error?.response?.data;
   if (body && typeof body === 'object' && typeof body.code === 'number') {
     if (isTokenExpired(body)) {
@@ -63,9 +64,9 @@ function responseFromError<T>(error: any, label: string, requestToken: string | 
   // 旧版后端的 401 没有响应体也按登录失效处理
   if (error?.response?.status === 401) {
     handleTokenExpired(requestToken);
-    return { code: 401, msg: '未登录或token已过期', data: null as T };
+    return { code: 401, msg: tr("未登录或token已过期"), data: null as T };
   }
-  return { code: -1, msg: error?.message || '网络请求失败', data: null as T, deliveryUnknown: true };
+  return { code: -1, msg: error?.message || tr("网络请求失败"), data: null as T, deliveryUnknown: true };
 }
 
 const Network = {
@@ -97,7 +98,7 @@ const Network = {
     expectedToken?: string | null): Promise<ApiResponse<T>> {
     const requestToken = window.localStorage.getItem('token');
     if (expectedToken !== undefined && (!expectedToken || requestToken !== expectedToken)) {
-      return Promise.resolve({ code: 401, data: null as T, msg: '登录状态已改变，请重新操作' });
+      return Promise.resolve({ code: 401, data: null as T, msg: tr("登录状态已改变，请重新操作") });
     }
     return new Promise(function(resolve) {
       axios.post(path, data, {

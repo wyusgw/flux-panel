@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { startTransition, createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { matchRoutes, useLocation } from 'react-router-dom';
 import { getCachedConfigs } from '@/config/site';
@@ -109,11 +110,11 @@ export function useServerMenuPermissions() {
             ? pages : await legacyVisiblePages(permissions);
           state = { loaded: true, interrupted: false, permissions, visiblePages };
         } else {
-          errorDetail = res.code === 0 ? '服务端返回的权限列表格式无效。'
-            : res.msg || `获取菜单权限失败（错误码 ${res.code}）`;
+          errorDetail = res.code === 0 ? tr("服务端返回的权限列表格式无效。")
+            : res.msg || tr("获取菜单权限失败（错误码 {0}）", res.code);
         }
       } catch (error) {
-        errorDetail = error instanceof Error ? error.message : typeof error === 'string' ? error : '权限请求失败。';
+        errorDetail = error instanceof Error ? error.message : typeof error === 'string' ? error : tr("权限请求失败。");
       } finally {
         inFlight = false;
         if (active && getToken() === token) {

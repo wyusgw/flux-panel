@@ -135,6 +135,37 @@ const calculateTunnelUsedFlow = (tunnel: UserTunnel): number => {
 const USER_ROW_ACTIONS = "flex items-center gap-2 [&>button]:!border-1 [&>button]:rounded-md [&>button>svg]:size-3.5";
 const USER_DIALOG_CLASSES = { base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" };
 
+function TunnelName({ name }: { name: string }) {
+  const [display, setDisplay] = useState<"closed" | "hover" | "pinned">("closed");
+
+  return (
+    <Popover
+      placement="top"
+      showArrow
+      isNonModal
+      isOpen={display !== "closed"}
+      onOpenChange={(open) => {
+        // 悬停已打开浮层时，首次按下触发器会收到关闭请求，改为固定显示。
+        setDisplay(open || display === "hover" ? "pinned" : "closed");
+      }}
+    >
+      <PopoverTrigger>
+        <button
+          type="button"
+          className="block max-w-full truncate text-left"
+          onPointerEnter={(event) => {
+            if (event.pointerType === "mouse" && display === "closed") setDisplay("hover");
+          }}
+          onPointerLeave={() => setDisplay(current => current === "hover" ? "closed" : current)}
+        >
+          {name}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="max-w-[min(20rem,85vw)] break-all">{name}</PopoverContent>
+    </Popover>
+  );
+}
+
 interface UserPermissionDialogProps {
   title: string;
   user: User | null;
@@ -1470,7 +1501,7 @@ export default function UserPage() {
                   return (
                     <TableRow key={userTunnel.id}>
                       <TableCell>
-                        <span className="block whitespace-normal break-all">{userTunnel.tunnelName}</span>
+                        <TunnelName name={userTunnel.tunnelName} />
                         <span className="tunnel-summary mt-1 flex-wrap gap-x-2 text-xs text-default-500">
                           <span>已用 {flow}</span>
                           {status}

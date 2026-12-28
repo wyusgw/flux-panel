@@ -291,6 +291,10 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
     }
 
     private static String validateTelegramReminderSettings(Map<String, String> configMap) {
+        String language = configMap.get("telegram_notification_language");
+        if (language != null && !java.util.Set.of("zh-CN", "zh-TW", "en").contains(language)) {
+            return "不支持的通知语言";
+        }
         String hour = configMap.get("telegram_reminder_hour");
         if (StringUtils.hasText(hour) && !isIntegerInRange(hour, 0, 23)) {
             return "每日推送时间必须是 0 到 23 的整数";
@@ -404,7 +408,7 @@ public class ViteConfigServiceImpl extends ServiceImpl<ViteConfigMapper, ViteCon
         return areas.contains(com.admin.common.utils.DemoArea.PUSH.getCode()) && name != null
                 && (name.startsWith("telegram_tpl_") || name.startsWith("device_offline_")
                 || name.equals("telegram_expiry_reminder_days") || name.equals("telegram_flow_reminder_percent")
-                || name.equals("telegram_reminder_hour"));
+                || name.equals("telegram_notification_language") || name.equals("telegram_reminder_hour"));
     }
 
     @Override

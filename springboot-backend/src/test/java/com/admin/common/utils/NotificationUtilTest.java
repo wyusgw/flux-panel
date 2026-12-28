@@ -45,6 +45,8 @@ class NotificationUtilTest {
     private final TaskQueueService queue = mock(TaskQueueService.class);
     private final com.admin.service.NodeService nodeService = mock(com.admin.service.NodeService.class);
     private final NotificationUtil notification = new NotificationUtil();
+    private final ViteConfig language = new ViteConfig();
+    private final ViteConfig customTemplate = new ViteConfig();
     private final ViteConfig enabled = new ViteConfig();
 
     @BeforeEach
@@ -65,6 +67,8 @@ class NotificationUtilTest {
         when(configService.getOne(any())).thenAnswer(invocation -> {
             com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<?> wrapper = invocation.getArgument(0);
             wrapper.getSqlSegment();
+            if (wrapper.getParamNameValuePairs().containsValue("telegram_notification_language")) return language;
+            if (wrapper.getParamNameValuePairs().containsValue("telegram_tpl_payment_success")) return customTemplate;
             if (wrapper.getParamNameValuePairs().containsValue("telegram_enabled")) {
                 return enabled;
             }
@@ -73,6 +77,22 @@ class NotificationUtilTest {
         // 默认这个 Telegram 关联了多个账号，只关联一个的情况单独测试
         when(userService.count(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(2);
         when(deviceGroupService.list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(Collections.<DeviceGroup>emptyList());
+    }
+
+    @Test
+    void localizedDefaultsAndCustomTextKeepUserValues() {
+        User user = user(1, "a<b", 1, "100");
+        language.setValue("en");
+        notification.notifyPaymentSuccess(user, BigDecimal.ONE, BigDecimal.TEN);
+        language.setValue("zh-TW");
+        notification.notifyRenewFailed(user, "钱包余额不足，请先充值");
+        customTemplate.setValue("My template {amount}");
+        notification.notifyPaymentSuccess(user, BigDecimal.ONE, BigDecimal.TEN);
+        List<JSONObject> messages = sent();
+        assertEquals("<b>Top-up successful</b>\nAccounts: a&lt;b\n\nAmount: ¥1\nCurrent balance: ¥10",
+                messages.get(0).getString("text"));
+        assertTrue(messages.get(1).getString("text").contains("原因：錢包餘額不足，請先充值"));
+        assertTrue(messages.get(2).getString("text").endsWith("My template 1"));
     }
 
     @Test

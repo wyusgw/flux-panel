@@ -1,4 +1,4 @@
-import { tr } from "../i18n/index.ts";
+import { isLanguage, languages, translateIn, tr, type Language } from "../i18n/index.ts";
 import { HEADER_COLUMN_CLASS, HEADER_TABLE_CLASS_NAMES } from "@/components/table-header-filter";
 import { Collapse } from "@/components/collapse";
 import { InfoCircleFilled } from "@/components/ant-icons";
@@ -106,8 +106,8 @@ const offlineGroupsSnapshot = (overrides: Record<number, GroupOverrideForm>) =>
     return [id, o.graceEnabled, o.graceSeconds, o.retainEnabled, o.retainSeconds];
   }));
 
-const templatesSnapshot = (templates: Record<string, string>, expiryDays: string, flowPercent: string, hour: string) =>
-  JSON.stringify([TEMPLATE_META.map(t => templates[t.key]), expiryDays || '7', flowPercent || '90', hour || '9']);
+const templatesSnapshot = (templates: Record<string, string>, expiryDays: string, flowPercent: string, hour: string, language: Language) =>
+  JSON.stringify([language, TEMPLATE_META.map(t => templates[t.key]), expiryDays || '7', flowPercent || '90', hour || '9']);
 
 type SnapshotKey = 'telegram' | 'offlineGlobal' | 'offlineGroups' | 'templates';
 
@@ -135,9 +135,8 @@ export default function PushNotificationPage() {
   const [offlineSaving, setOfflineSaving] = useState(false);
 
   // 消息模板与提醒阈值/时间
-  const [templates, setTemplates] = useState<Record<string, string>>(
-    () => Object.fromEntries(TEMPLATE_META.map(t => [t.key, t.defaultValue]))
-  );
+  const [notificationLanguage, setNotificationLanguage] = useState<Language>("zh-CN");
+  const [templates, setTemplates] = useState<Record<string, string>>({});
   const [expiryReminderDays, setExpiryReminderDays] = useState('7');
   const [flowReminderPercent, setFlowReminderPercent] = useState('90');
   const [reminderHour, setReminderHour] = useState('9');
@@ -163,12 +162,14 @@ export default function PushNotificationPage() {
 
       if (configRes.code === 0) {
         const c = configRes.data || {};
-        const loadedTemplates = Object.fromEntries(TEMPLATE_META.map(t => [t.key, c[t.key] || t.defaultValue]));
+        const language = isLanguage(c.telegram_notification_language) ? c.telegram_notification_language : "zh-CN";
+        setNotificationLanguage(language);
+        const loadedTemplates = Object.fromEntries(TEMPLATE_META.map(t => [t.key, c[t.key] || '']));
         setSavedSnapshots(prev => ({
           ...prev,
           telegram: telegramSnapshot(c.telegram_enabled === 'true', c.telegram_bot_token || '', c.telegram_webhook_url || ''),
           offlineGlobal: offlineGlobalSnapshot(c.device_offline_grace_enabled === 'true', c.device_offline_grace_seconds || '20', c.device_offline_retain_enabled === 'true', c.device_offline_retain_seconds || '86400'),
-          templates: templatesSnapshot(loadedTemplates, c.telegram_expiry_reminder_days || '7', c.telegram_flow_reminder_percent || '90', c.telegram_reminder_hour || '9'),
+          templates: templatesSnapshot(loadedTemplates, c.telegram_expiry_reminder_days || '7', c.telegram_flow_reminder_percent || '90', c.telegram_reminder_hour || '9', language),
         }));
         setTelegramEnabled(c.telegram_enabled === 'true');
         setTelegramToken(c.telegram_bot_token || '');
@@ -235,7 +236,7 @@ export default function PushNotificationPage() {
     try {
       const res = await testTelegramNotify();
       if (res.code === 0) {
-        toast.success(res.msg || tr("测试消息已发送，请查看 Telegram"));
+        toast.success(tr("测试消息已发送，请查看 Telegram"));
       } else {
         toast.error(tr(res.msg || "发送失败"));
       }
@@ -250,17 +251,18 @@ export default function PushNotificationPage() {
     setGroupOverrides(prev => ({ ...prev, [id]: { ...prev[id], ...patch } }));
   };
 
-  const resetTemplate = (key: string, defaultValue: string) => {
-    setTemplates(prev => ({ ...prev, [key]: defaultValue }));
+  const resetTemplate = (key: string) => {
+    setTemplates(prev => ({ ...prev, [key]: '' }));
   };
 
-  const currentTemplatesSnapshot = templatesSnapshot(templates, expiryReminderDays, flowReminderPercent, reminderHour);
+  const currentTemplatesSnapshot = templatesSnapshot(templates, expiryReminderDays, flowReminderPercent, reminderHour, notificationLanguage);
 
   const saveTemplates = async () => {
     setTemplatesSaving(true);
     try {
       const res = await updateConfigs({
         ...templates,
+        telegram_notification_language: notificationLanguage,
         telegram_expiry_reminder_days: expiryReminderDays || '7',
         telegram_flow_reminder_percent: flowReminderPercent || '90',
         telegram_reminder_hour: reminderHour || '9',
@@ -342,7 +344,7 @@ export default function PushNotificationPage() {
             <div className="flex items-center w-full lg:pl-7"><Switch classNames={SWITCH_CLASSES} ref={switchInputRef("telegramEnabled")} aria-labelledby="telegramEnabledLabel" size="sm" isSelected={telegramEnabled} onValueChange={setTelegramEnabled} /></div>
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-x-0 items-start">
-            <label htmlFor="telegramToken" className="text-sm font-medium text-foreground pt-2">Bot Token</label>
+            <label htmlFor="telegramToken" className="text-sm font-medium text-foreground pt-2">{tr("机器人令牌")}</label>
             <Input id="telegramToken" isDisabled={!telegramEnabled} size="sm" autoComplete="off" placeholder={tr("请输入 Bot 的 Token")} value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} variant="bordered" className="w-full data-[disabled=true]:opacity-100" />
           </div>
           {(telegramEnabled || telegramUsername) && (
@@ -356,7 +358,7 @@ export default function PushNotificationPage() {
           <div>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-x-0 items-start">
               <label htmlFor="telegramWebhookUrl" className="text-sm font-medium text-foreground pt-2 inline-flex items-center gap-1 leading-none">
-                <HelpTooltip content={tr("可选。不填则使用长轮询（Poller）模式拉取消息；填写后 Telegram 会改为主动推送到此地址，保存时自动向 Telegram 注册/取消注册")}>Webhook URL</HelpTooltip>
+                <HelpTooltip content={tr("可选。不填则使用长轮询（Poller）模式拉取消息；填写后 Telegram 会改为主动推送到此地址，保存时自动向 Telegram 注册/取消注册")}>{tr("Webhook 地址")}</HelpTooltip>
               </label>
               <Input id="telegramWebhookUrl" isDisabled={!telegramEnabled}
                 classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
@@ -488,6 +490,17 @@ export default function PushNotificationPage() {
           <Button size="sm" className={ACTION_BUTTON} color={templatesChanged ? 'primary' : 'default'} isDisabled={!templatesChanged} onPress={saveTemplates} isLoading={templatesSaving}>{tr("保存模板与设置")}</Button>
         </CardHeader>
         <CardBody className="p-4 lg:p-6 space-y-3.5">
+          <div>
+            <label htmlFor="notificationLanguage" className="text-sm font-medium">{tr("全站 Telegram 通知语言")}</label>
+            <select id="notificationLanguage" className="block mt-1 rounded-lg border border-default-200 bg-content1 px-3 py-2 text-sm"
+              value={notificationLanguage} onChange={event => {
+                const value = event.target.value;
+                if (isLanguage(value)) setNotificationLanguage(value);
+              }}>
+              {Object.entries(languages).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+            </select>
+            <p className="mt-1 text-xs text-default-500">{tr("自定义模板会保留原文。留空或恢复默认后，将使用所选语言。")}</p>
+          </div>
           <div className="grid grid-cols-3 gap-3">
             <div>
               <label htmlFor="expiryReminderDays" className="text-xs font-medium text-foreground mb-1 block">{tr("到期提醒阈值（天）")}</label>
@@ -515,7 +528,7 @@ export default function PushNotificationPage() {
                   <button
                     type="button"
                     className="push-template-reset text-xs font-medium text-default-500 hover:text-foreground"
-                    onClick={() => resetTemplate(meta.key, meta.defaultValue)}
+                    onClick={() => resetTemplate(meta.key)}
                   >
                     {tr("恢复默认")}
                   </button>
@@ -525,6 +538,7 @@ export default function PushNotificationPage() {
                   size="sm"
                   variant="bordered"
                   minRows={2}
+                  placeholder={translateIn(notificationLanguage, meta.defaultValue)}
                   value={templates[meta.key] ?? ''}
                   onChange={(e) => setTemplates(prev => ({ ...prev, [meta.key]: e.target.value }))}
                 />

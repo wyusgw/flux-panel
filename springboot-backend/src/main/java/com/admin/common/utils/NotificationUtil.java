@@ -97,10 +97,11 @@ public class NotificationUtil {
             if (user.getNotifyPaymentMode() == null || user.getNotifyPaymentMode() != 1) return;
             if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return;
 
+            TelegramLanguage lang = notificationLanguage();
             Map<String, String> vars = new LinkedHashMap<>();
             vars.put("amount", escapeHtml(amount.toPlainString()));
             vars.put("balance", escapeHtml(newBalance.toPlainString()));
-            String text = buildMessage("充值成功", user, render("telegram_tpl_payment_success", DEFAULT_TPL_PAYMENT_SUCCESS, vars));
+            String text = buildMessage(lang, lang.text("充值成功"), user, render(lang, "telegram_tpl_payment_success", DEFAULT_TPL_PAYMENT_SUCCESS, vars));
             sendWithRetry(user.getId(), user.getTelegramChatId(), text, "PAYMENT_SUCCESS");
         } catch (Exception e) {
             log.warn("发送充值通知失败: {}", e.getMessage());
@@ -121,12 +122,13 @@ public class NotificationUtil {
                     .ne("notify_device_mode", 0)
                     .isNotNull("telegram_chat_id"));
 
+            TelegramLanguage lang = notificationLanguage();
             Map<String, String> vars = new LinkedHashMap<>();
             vars.put("name", escapeHtml(node.getName()));
             String tplKey = online ? "telegram_tpl_device_online" : "telegram_tpl_device_offline";
             String defaultTpl = online ? DEFAULT_TPL_DEVICE_ONLINE : DEFAULT_TPL_DEVICE_OFFLINE;
             String type = online ? "DEVICE_ONLINE" : "DEVICE_OFFLINE";
-            String body = render(tplKey, defaultTpl, vars);
+            String body = render(lang, tplKey, defaultTpl, vars);
 
             // 管理员与普通用户一样只按各自的 notify_device_mode / 设备组范围过滤，
             // 不再无条件接收全部设备上下线通知（否则白名单/黑名单对管理员不生效）。
@@ -145,7 +147,8 @@ public class NotificationUtil {
                 payload.put("nodeId", node.getId());
                 payload.put("recipientIds", users.stream().map(User::getId).collect(Collectors.toList()));
                 payload.put("body", body);
-                sendWithRetry(users.get(0).getId(), recipient.getKey(), buildDeviceMessage(online, users, body), type, payload);
+                payload.put("language", lang.code);
+                sendWithRetry(users.get(0).getId(), recipient.getKey(), buildDeviceMessage(lang, online, users, body), type, payload);
             }
         } catch (Exception e) {
             log.warn("发送设备状态通知失败: {}", e.getMessage());
@@ -179,7 +182,7 @@ public class NotificationUtil {
                             && canSeeNode(user, nodeId))
                     .collect(Collectors.toList());
             return recipients.isEmpty() ? null : new QueuedMessage(recipients.get(0).getId(),
-                    buildDeviceMessage(online, recipients, body));
+                    buildDeviceMessage(TelegramLanguage.from(payload.getString("language")), online, recipients, body));
         }
 
         Long userId = payload.getLong("userId");
@@ -263,12 +266,12 @@ public class NotificationUtil {
                 .map(DeviceGroup::getId).collect(Collectors.toList());
     }
 
-    private String buildDeviceMessage(boolean online, List<User> users, String body) {
-        String title = online ? "设备恢复在线" : "设备离线";
+    private String buildDeviceMessage(TelegramLanguage lang, boolean online, List<User> users, String body) {
+        String title = lang.text(online ? "设备恢复在线" : "设备离线");
         if (users.stream().anyMatch(user -> Integer.valueOf(0).equals(user.getRoleId()))) {
-            title = (online ? EMOJI_GREEN_CIRCLE : EMOJI_RED_CIRCLE) + " [管理员通知] " + title;
+            title = (online ? EMOJI_GREEN_CIRCLE : EMOJI_RED_CIRCLE) + " [" + lang.text("管理员通知") + "] " + title;
         }
-        return buildMessage(title, users, body);
+        return buildMessage(lang, title, users, body);
     }
 
     /**
@@ -279,9 +282,10 @@ public class NotificationUtil {
             if (user == null || isBlank(user.getTelegramChatId())) return;
             if (!isNotifyEnabled(user.getNotifyRenewMode())) return;
             if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return;
+            TelegramLanguage lang = notificationLanguage();
             Map<String, String> vars = new LinkedHashMap<>();
             vars.put("amount", escapeHtml(amount.toPlainString()));
-            String text = buildMessage("自动续费成功", user, render("telegram_tpl_renew_success", DEFAULT_TPL_RENEW_SUCCESS, vars));
+            String text = buildMessage(lang, lang.text("自动续费成功"), user, render(lang, "telegram_tpl_renew_success", DEFAULT_TPL_RENEW_SUCCESS, vars));
             sendWithRetry(user.getId(), user.getTelegramChatId(), text, "RENEW_SUCCESS");
         } catch (Exception e) {
             log.warn("发送自动续费成功通知失败: {}", e.getMessage());
@@ -296,9 +300,10 @@ public class NotificationUtil {
             if (user == null || isBlank(user.getTelegramChatId())) return;
             if (!isNotifyEnabled(user.getNotifyRenewMode())) return;
             if (!isTelegramEnabled() || isBlank(getConfigValue("telegram_bot_token"))) return;
+            TelegramLanguage lang = notificationLanguage();
             Map<String, String> vars = new LinkedHashMap<>();
-            vars.put("reason", escapeHtml(isBlank(reason) ? "未知错误" : reason));
-            String text = buildMessage("自动续费失败", user, render("telegram_tpl_renew_failed", DEFAULT_TPL_RENEW_FAILED, vars));
+            vars.put("reason", escapeHtml(lang.text(isBlank(reason) ? "未知错误" : reason)));
+            String text = buildMessage(lang, lang.text("自动续费失败"), user, render(lang, "telegram_tpl_renew_failed", DEFAULT_TPL_RENEW_FAILED, vars));
             sendWithRetry(user.getId(), user.getTelegramChatId(), text, "RENEW_FAILED");
         } catch (Exception e) {
             log.warn("发送自动续费失败通知失败: {}", e.getMessage());
@@ -336,20 +341,22 @@ public class NotificationUtil {
     }
 
     private String expiryReminderText(User user, long days) {
-        String body = render("telegram_tpl_expiry_reminder", DEFAULT_TPL_EXPIRY_REMINDER,
+        TelegramLanguage lang = notificationLanguage();
+        String body = render(lang, "telegram_tpl_expiry_reminder", DEFAULT_TPL_EXPIRY_REMINDER,
                 Map.of("days", String.valueOf(Math.max(days, 0))));
-        return buildMessage("套餐到期提醒", user, body);
+        return buildMessage(lang, lang.text("套餐到期提醒"), user, body);
     }
 
     private String flowReminderText(User user, double percent) {
-        String body = render("telegram_tpl_flow_reminder", DEFAULT_TPL_FLOW_REMINDER,
+        TelegramLanguage lang = notificationLanguage();
+        String body = render(lang, "telegram_tpl_flow_reminder", DEFAULT_TPL_FLOW_REMINDER,
                 Map.of("percent", String.format("%.0f", percent)));
         long rules = forwardMapper.selectCount(new QueryWrapper<Forward>().eq("user_id", user.getId()));
         String ruleLimit = Objects.equals(user.getNum(), User.UNLIMITED_RULES)
-                ? "不限" : Objects.toString(user.getNum(), "未知");
-        String usage = String.format(Locale.ROOT, "\n已用流量：%.2f GiB / %d GiB\n规则数：%d / %s",
-                usedFlowBytes(user) / User.BYTES_PER_GB, user.getFlow(), rules, ruleLimit);
-        return buildMessage("流量提醒", user, body + usage);
+                ? lang.text("不限") : Objects.toString(user.getNum(), lang.text("未知"));
+        String usage = String.format(Locale.ROOT, "\n%s%.2f GiB / %d GiB\n%s%d / %s",
+                lang.text("已用流量："), usedFlowBytes(user) / User.BYTES_PER_GB, user.getFlow(), lang.text("规则数："), rules, ruleLimit);
+        return buildMessage(lang, lang.text("流量提醒"), user, body + usage);
     }
 
     /**
@@ -359,7 +366,8 @@ public class NotificationUtil {
         if (user == null || isBlank(user.getTelegramChatId())) return false;
         String token = getConfigValue("telegram_bot_token");
         if (isBlank(token)) return false;
-        String text = buildMessage("测试消息", user, "这是一条测试消息，收到即代表 Telegram 通知配置正常。");
+        TelegramLanguage lang = notificationLanguage();
+        String text = buildMessage(lang, lang.text("测试消息"), user, lang.text("这是一条测试消息，收到即代表 Telegram 通知配置正常。"));
         boolean ok = TelegramBotUtil.sendMessage(token, user.getTelegramChatId(), text, PARSE_MODE_HTML);
         telegramSendLogService.record(user.getId(), user.getTelegramChatId(), "TEST", text, ok, ok ? null : "发送失败");
         return ok;
@@ -413,9 +421,9 @@ public class NotificationUtil {
      * 渲染消息正文模板：优先使用管理员在推送设置页配置的自定义模板（configKey），未配置时使用默认模板；
      * 模板占位符格式为 {key}，逐一替换为 vars 中对应的值（值需调用方自行转义）
      */
-    private String render(String configKey, String defaultTemplate, Map<String, String> vars) {
+    private String render(TelegramLanguage lang, String configKey, String defaultTemplate, Map<String, String> vars) {
         String tpl = getConfigValue(configKey);
-        if (isBlank(tpl)) tpl = defaultTemplate;
+        if (isBlank(tpl)) tpl = lang.text(defaultTemplate);
         String result = tpl;
         for (Map.Entry<String, String> entry : vars.entrySet()) {
             result = result.replace("{" + entry.getKey() + "}", entry.getValue());
@@ -428,18 +436,18 @@ public class NotificationUtil {
      * 这个 Telegram 关联了多个账号时，标题下方再加账号名，否则分不清是哪个账号的通知；只关联一个账号时不需要。
      * 账号名由代码统一添加，不依赖管理员自定义的模板
      */
-    private String buildMessage(String title, User user, String body) {
-        return buildMessage(title, Collections.singletonList(user), body);
+    private String buildMessage(TelegramLanguage lang, String title, User user, String body) {
+        return buildMessage(lang, title, Collections.singletonList(user), body);
     }
 
-    private String buildMessage(String title, List<User> users, String body) {
+    private String buildMessage(TelegramLanguage lang, String title, List<User> users, String body) {
         String heading = "<b>" + escapeHtml(title) + "</b>";
         long boundAccounts = userService.count(new QueryWrapper<User>().eq("telegram_chat_id", users.get(0).getTelegramChatId()));
         if (boundAccounts <= 1) {
             return heading + "\n\n" + body;
         }
-        String accounts = users.stream().map(user -> escapeHtml(user.getUser())).distinct().collect(Collectors.joining("、"));
-        return heading + "\n账号：" + accounts + "\n\n" + body;
+        String accounts = users.stream().map(user -> escapeHtml(user.getUser())).distinct().collect(Collectors.joining(lang.text("、")));
+        return heading + "\n" + lang.text("账号：") + accounts + "\n\n" + body;
     }
 
     /**
@@ -486,6 +494,10 @@ public class NotificationUtil {
 
     public boolean isTelegramEnabled() {
         return "true".equals(getConfigValue("telegram_enabled"));
+    }
+
+    private TelegramLanguage notificationLanguage() {
+        return TelegramLanguage.from(getConfigValue("telegram_notification_language"));
     }
 
     private String getConfigValue(String name) {

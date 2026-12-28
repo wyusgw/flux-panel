@@ -2,6 +2,7 @@ package com.admin.common.task;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import com.admin.common.utils.TelegramBotUtil;
+import com.admin.common.utils.TelegramLanguage;
 import com.admin.entity.User;
 import com.admin.entity.ViteConfig;
 import com.admin.service.UserService;
@@ -48,8 +49,9 @@ public class TelegramPollingTask {
             new String[]{"help", "查看可用指令"}
     );
 
-    /** 已成功设置菜单命令的 Bot Token，Token 变化（或面板重启）后重新设置一次 */
-    private volatile String menuCommandsToken;
+    private record MenuKey(String token, TelegramLanguage language) {}
+    private MenuKey installedMenu;
+    private MenuKey failedMenu;
     /** 上次设置失败的时间，失败后 10 分钟内不重试，避免每 3 秒刷一次告警日志 */
     private volatile long menuCommandsFailedAt;
     private static final long MENU_COMMANDS_RETRY_MS = 10 * 60 * 1000L;
@@ -64,7 +66,7 @@ public class TelegramPollingTask {
             if (token == null || token.isEmpty()) {
                 return;
             }
-            ensureMenuCommands(token);
+            ensureMenuCommands(token, language());
             String webhookUrl = getConfigValue("telegram_webhook_url");
             if (webhookUrl != null && !webhookUrl.isEmpty()) {
                 // 已配置 Webhook：Telegram 不允许同一个 Bot 同时使用 getUpdates 长轮询，跳过本次轮询
@@ -102,17 +104,35 @@ public class TelegramPollingTask {
         }
     }
 
-    /** 菜单命令在 Webhook 与长轮询模式下都需要，Token 未变时不重复请求 */
-    private void ensureMenuCommands(String token) {
-        if (token.equals(menuCommandsToken)) return;
+    private TelegramLanguage language() {
+        return TelegramLanguage.from(getConfigValue("telegram_notification_language"));
+    }
+
+    static List<String[]> menuCommands(TelegramLanguage language) {
+        return MENU_COMMANDS.stream().map(command -> new String[]{command[0], language.text(command[1])}).toList();
+    }
+
+    // Refresh both webhook and polling menus when the token or site language changes.
+    synchronized void ensureMenuCommands(String token, TelegramLanguage language) {
+        MenuKey key = new MenuKey(token, language);
+        if (key.equals(installedMenu)) return;
         long now = System.currentTimeMillis();
-        if (now - menuCommandsFailedAt < MENU_COMMANDS_RETRY_MS) return;
-        if (TelegramBotUtil.setMyCommands(token, MENU_COMMANDS)) {
-            menuCommandsToken = token;
-            menuCommandsFailedAt = 0L;
+        if (key.equals(failedMenu) && now - menuCommandsFailedAt < MENU_COMMANDS_RETRY_MS) return;
+        if (installMenu(token, menuCommands(language))) {
+            installedMenu = key;
+            failedMenu = null;
         } else {
+            failedMenu = key;
             menuCommandsFailedAt = now;
         }
+    }
+
+    boolean installMenu(String token, List<String[]> commands) {
+        return TelegramBotUtil.setMyCommands(token, commands);
+    }
+
+    boolean reply(String token, String chatId, String message) {
+        return TelegramBotUtil.sendMessage(token, chatId, message);
     }
 
     private static final String HELP_TEXT = "可用指令：\n/bind <绑定码> 绑定账号（在个人中心获取绑定码，可绑定多个账号）\n/unbind 解除这个 Telegram 绑定的全部账号\n/help 查看本帮助";
@@ -122,32 +142,33 @@ public class TelegramPollingTask {
      */
     public void handleUpdate(String token, TelegramBotUtil.TelegramUpdate update) {
         if (update.text == null) return;
+        TelegramLanguage lang = language();
         String text = normalizeCommand(update.text.trim());
 
         if (text.equals("/invite") || text.equals("/start invite")) {
             if (!update.privateChat) {
-                TelegramBotUtil.sendMessage(token, update.chatId, "请在与机器人的私聊中领取验证码");
+                reply(token, update.chatId, lang.text("请在与机器人的私聊中领取验证码"));
             } else if ("true".equals(getConfigValue("invite_require_telegram"))) {
-                inviteVerification.issue(update.chatId, code -> TelegramBotUtil.sendMessage(token, update.chatId,
-                        "邀请注册验证码（10 分钟有效，仅供本人使用）：" + code));
+                inviteVerification.issue(update.chatId, code -> reply(token, update.chatId,
+                        lang.text("邀请注册验证码（10 分钟有效，仅供本人使用）：") + code));
             } else {
-                TelegramBotUtil.sendMessage(token, update.chatId, "当前注册无需 Telegram 验证码");
+                reply(token, update.chatId, lang.text("当前注册无需 Telegram 验证码"));
             }
             return;
         }
 
         if (text.equals("/bind")) {
             // 从菜单点选 /bind 时不带绑定码，提示用法
-            TelegramBotUtil.sendMessage(token, update.chatId, "请发送 /bind <绑定码>，绑定码在个人中心获取");
+            reply(token, update.chatId, lang.text("请发送 /bind <绑定码>，绑定码在个人中心获取"));
             return;
         }
 
         if (text.equals("/unbind") || text.startsWith("/unbind ")) {
-            handleUnbind(token, update);
+            handleUnbind(token, update, lang);
             return;
         }
         if (text.equals("/help") || text.equals("/start")) {
-            TelegramBotUtil.sendMessage(token, update.chatId, HELP_TEXT);
+            reply(token, update.chatId, lang.text(HELP_TEXT));
             return;
         }
 
@@ -157,21 +178,21 @@ public class TelegramPollingTask {
         } else if (text.startsWith("/bind ")) {
             code = text.substring(6).trim();
         } else {
-            TelegramBotUtil.sendMessage(token, update.chatId, "无法识别的指令，发送 /help 查看可用指令");
+            reply(token, update.chatId, lang.text("无法识别的指令，发送 /help 查看可用指令"));
             return;
         }
         if (code.isEmpty()) {
-            TelegramBotUtil.sendMessage(token, update.chatId, HELP_TEXT);
+            reply(token, update.chatId, lang.text(HELP_TEXT));
             return;
         }
 
         User user = userService.getOne(new QueryWrapper<User>().eq("telegram_bind_code", code));
         if (user == null) {
-            TelegramBotUtil.sendMessage(token, update.chatId, "绑定码无效，请在个人中心重新获取");
+            reply(token, update.chatId, lang.text("绑定码无效，请在个人中心重新获取"));
             return;
         }
         if (user.getTelegramBindTime() == null || System.currentTimeMillis() - user.getTelegramBindTime() > BIND_CODE_TTL_MS) {
-            TelegramBotUtil.sendMessage(token, update.chatId, "绑定码已过期，请在个人中心重新获取");
+            reply(token, update.chatId, lang.text("绑定码已过期，请在个人中心重新获取"));
             return;
         }
 
@@ -184,9 +205,9 @@ public class TelegramPollingTask {
                 .set("telegram_bind_time", null)
                 .set("updated_time", System.currentTimeMillis()));
 
-        TelegramBotUtil.sendMessage(token, update.chatId, updated
-                ? "账号 " + user.getUser() + " 绑定成功！后续将通过 Telegram 接收该账号的推送通知。可以用其他账号的绑定码继续绑定。"
-                : "绑定未保存，请在个人中心重新获取绑定码");
+        reply(token, update.chatId, updated
+                ? lang.text("账号 %s 绑定成功！后续将通过 Telegram 接收该账号的推送通知。可以用其他账号的绑定码继续绑定。").formatted(user.getUser())
+                : lang.text("绑定未保存，请在个人中心重新获取绑定码"));
     }
 
     /** 去掉指令后的 @机器人用户名（如 /help@xxx_bot），群组里点选菜单命令时会带上 */
@@ -200,14 +221,14 @@ public class TelegramPollingTask {
     }
 
     /** 一个 Telegram 可以关联多个账号，/unbind 解除它关联的全部账号；只解除某一个账号在个人中心操作 */
-    private void handleUnbind(String token, TelegramBotUtil.TelegramUpdate update) {
+    private void handleUnbind(String token, TelegramBotUtil.TelegramUpdate update, TelegramLanguage lang) {
         int count = userService.getBaseMapper().update(null, new UpdateWrapper<User>()
                 .eq("telegram_chat_id", update.chatId)
                 .set("telegram_chat_id", null)
                 .set("updated_time", System.currentTimeMillis()));
-        TelegramBotUtil.sendMessage(token, update.chatId, count > 0
-                ? "已解除 " + count + " 个账号的绑定，将不再接收这些账号的推送通知"
-                : "当前未绑定任何账号");
+        reply(token, update.chatId, count > 0
+                ? lang.text("已解除 %s 个账号的绑定，将不再接收这些账号的推送通知").formatted(count)
+                : lang.text("当前未绑定任何账号"));
     }
 
     private String getConfigValue(String name) {

@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
@@ -24,7 +25,7 @@ interface NodeOption {
 }
 
 const directionLabels = {
-  inbound: "入口", outbound: "出口", both: "入口＋出口", monitor: "仅监控", chain: "链式出口",
+  inbound: tr("入口"), outbound: tr("出口"), both: tr("入口＋出口"), monitor: tr("仅监控"), chain: tr("链式出口"),
 };
 
 interface DeviceGroup {
@@ -52,7 +53,7 @@ function buildDeviceRows(groups: DeviceGroup[], nodes: NodeOption[]) {
   // 管理员还可诊断尚未分配到设备组的节点。
   for (const node of nodes) {
     if (!assigned.has(node.id)) {
-      rows.push({ key: `node-${node.id}`, name: node.name, type: "未分组", online: node.status === 1 ? [node] : [] });
+      rows.push({ key: `node-${node.id}`, name: node.name, type: tr("未分组"), online: node.status === 1 ? [node] : [] });
     }
   }
   return rows;
@@ -101,11 +102,11 @@ const parseTargets = (text: string): string[] =>
   Array.from(new Set(text.split(/[\s,;，；]+/).map(t => t.trim()).filter(Boolean)));
 
 const TARGET_PLACEHOLDERS: Record<DiagnosisType, string> = {
-  ping: 'example.com:443 或 1.2.3.4（不填端口默认 80）',
-  traceroute: 'example.com 或 1.2.3.4',
-  mtr: 'example.com 或 1.2.3.4',
+  ping: tr("example.com:443 或 1.2.3.4（不填端口默认 80）"),
+  traceroute: tr("example.com 或 1.2.3.4"),
+  mtr: tr("example.com 或 1.2.3.4"),
   dns: 'example.com',
-  icmp_ping: 'example.com 或 1.2.3.4',
+  icmp_ping: tr("example.com 或 1.2.3.4"),
 };
 
 export default function LookingGlassPage() {
@@ -153,16 +154,16 @@ export default function LookingGlassPage() {
     if (running) return;
     const nodeId = selectedNode?.id;
     if (!nodeId) {
-      toast.error('请选择发起诊断的节点');
+      toast.error(tr("请选择发起诊断的节点"));
       return;
     }
     const targets = parseTargets(target);
     if (targets.length === 0) {
-      toast.error('请输入目标地址');
+      toast.error(tr("请输入目标地址"));
       return;
     }
     if (targets.length > MAX_TARGETS) {
-      toast.error(`一次最多诊断 ${MAX_TARGETS} 个目标`);
+      toast.error(tr("一次最多诊断 {0} 个目标", MAX_TARGETS));
       return;
     }
     const version = ++runVersion.current;
@@ -186,10 +187,10 @@ export default function LookingGlassPage() {
               : undefined;
             update(i, { status: 'done', result: res.data, timing });
           } else {
-            update(i, { status: 'done', error: res.msg || '诊断失败' });
+            update(i, { status: 'done', error: res.msg || tr("诊断失败") });
           }
         } catch (error) {
-          update(i, { status: 'done', error: '诊断失败，请重试' });
+          update(i, { status: 'done', error: tr("诊断失败，请重试") });
         }
       }
     } finally {
@@ -207,7 +208,7 @@ export default function LookingGlassPage() {
           <div key={index} className={line.failed ? TERM_ERR : TERM_TEXT}>{line.text}</div>
         )) : (
           <div className={data.success ? TERM_TEXT : TERM_ERR}>
-            {data.errorMessage || (data.success ? 'TCP 连接成功' : '连接失败')}
+            {data.errorMessage || (data.success ? tr("TCP 连接成功") : tr("连接失败"))}
           </div>
         )}
       </TerminalBox>
@@ -224,28 +225,28 @@ export default function LookingGlassPage() {
 
   const renderTarget = (item: TargetRun, index: number) => {
     const data = item.result?.data;
-    const status = item.status === 'pending' ? '等待诊断'
-      : item.status === 'running' ? '诊断中…'
-      : !data?.success ? '失败'
-      : item.timing?.text ?? '成功';
+    const status = item.status === 'pending' ? tr("等待诊断")
+      : item.status === 'running' ? tr("诊断中…")
+      : !data?.success ? tr("失败")
+      : item.timing?.text ?? tr("成功");
     const line = (
       <span className={item.status !== 'done' ? 'text-default-500' : data?.success ? '' : 'text-danger'}>
-        [{index}] <span title={item.timing?.title}>{status}</span> 地址：{item.target}{item.error && `（${item.error}）`}
+        [{index}] <span title={item.timing?.title}>{status}</span> {tr("地址：")}{item.target}{item.error && `（${item.error}）`}
       </span>
     );
     if (!item.result) return <div key={item.target}>{line}</div>;
     const result = item.result;
     return (
       <details key={item.target}>
-        <summary className="cursor-pointer hover:underline" title="查看诊断明细">{line}</summary>
+        <summary className="cursor-pointer hover:underline" title={tr("查看诊断明细")}>{line}</summary>
         {result.type === 'ping' ? renderPingResult(result.data, result.target) : renderRawOutputResult(result.data, result.type)}
       </details>
     );
   };
 
-  const heading = group?.direction === 'inbound' ? '入口诊断 (Inbound)'
-    : group?.direction === 'outbound' || group?.direction === 'chain' ? '出口诊断 (Outbounds)'
-    : group?.direction === 'both' ? '入口＋出口诊断 (Inbound / Outbound)' : '节点诊断 (LookingGlass)';
+  const heading = group?.direction === 'inbound' ? tr("入口诊断 (Inbound)")
+    : group?.direction === 'outbound' || group?.direction === 'chain' ? tr("出口诊断 (Outbounds)")
+    : group?.direction === 'both' ? tr("入口＋出口诊断 (Inbound / Outbound)") : tr("节点诊断 (LookingGlass)");
 
   return (
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
@@ -255,7 +256,7 @@ export default function LookingGlassPage() {
         </CardHeader>
         <CardBody className="p-6">
           <div className="settings-table-scroll border-b border-default-100">
-            <Table removeWrapper aria-label="LookingGlass 设备列表"
+            <Table removeWrapper aria-label={tr("LookingGlass 设备列表")}
               classNames={{
                 ...HEADER_TABLE_CLASS_NAMES,
                 table: "w-full table-fixed min-w-[420px]",
@@ -263,17 +264,17 @@ export default function LookingGlassPage() {
                 td: `${HEADER_TABLE_CLASS_NAMES.td} px-4`,
               }}>
               <TableHeader>
-                <TableColumn className="w-[28.85%]">名称</TableColumn>
-                <TableColumn className="w-[28.85%]">类型</TableColumn>
-                <TableColumn>在线设备</TableColumn>
+                <TableColumn className="w-[28.85%]">{tr("名称")}</TableColumn>
+                <TableColumn className="w-[28.85%]">{tr("类型")}</TableColumn>
+                <TableColumn>{tr("在线设备")}</TableColumn>
               </TableHeader>
               <TableBody items={rows} emptyContent={nodeListStatus === 'error' ? (
                 <div className="flex items-center justify-center gap-3 py-12">
-                  <span role="alert">设备列表加载失败</span>
+                  <span role="alert">{tr("设备列表加载失败")}</span>
                   <Button size="sm" variant="bordered" onPress={() => {
                     setNodeListStatus('loading');
                     setLoadAttempt(attempt => attempt + 1);
-                  }}>重试</Button>
+                  }}>{tr("重试")}</Button>
                 </div>
               ) : <EmptyState loading={nodeListStatus === 'loading'} />}>
                 {row => (
@@ -285,8 +286,8 @@ export default function LookingGlassPage() {
                         {row.online.length === 0 && <span className="text-default-400">—</span>}
                         {row.online.map(node => (
                           <Button key={node.id} size="sm" variant="light" color="primary"
-                            className="looking-glass-device max-w-full" title={`发起诊断：${node.name}`}
-                            aria-label={`发起诊断：${node.name}`}
+                            className="looking-glass-device max-w-full" title={tr("发起诊断：{0}", node.name)}
+                            aria-label={tr("发起诊断：{0}", node.name)}
                             onPress={() => {
                               setSelection({ node, group: row.group });
                               setItems([]);
@@ -313,13 +314,13 @@ export default function LookingGlassPage() {
       }}
         size="2xl" scrollBehavior="inside" placement="center" backdrop="opaque">
         <ModalContent>
-          <ModalHeader className="break-all">发起诊断 · {selectedNode?.name}</ModalHeader>
+          <ModalHeader className="break-all">{tr("发起诊断 ·")} {selectedNode?.name}</ModalHeader>
           <ModalBody className="pb-6">
             <div className="dialog-form space-y-4">
               <Select
                 size="sm"
                 labelPlacement="outside-top"
-                label="诊断类型"
+                label={tr("诊断类型")}
                 listboxProps={{ emptyContent: <EmptyState compact /> }}
                 selectedKeys={[type]}
                 onSelectionChange={(keys) => {
@@ -336,15 +337,15 @@ export default function LookingGlassPage() {
                 <SelectItem key="ping">TCP Ping</SelectItem>
                 <SelectItem key="traceroute">Traceroute</SelectItem>
                 <SelectItem key="mtr">MTR</SelectItem>
-                <SelectItem key="dns">DNS 查询</SelectItem>
+                <SelectItem key="dns">{tr("DNS 查询")}</SelectItem>
               </Select>
 
               <Textarea
                 size="sm"
                 labelPlacement="outside-top"
                 autoComplete="off"
-                label="目标地址"
-                placeholder={`${TARGET_PLACEHOLDERS[type]}，可填多个，一行一个`}
+                label={tr("目标地址")}
+                placeholder={tr("{0}，可填多个，一行一个", TARGET_PLACEHOLDERS[type])}
                 value={target}
                 onValueChange={setTarget}
                 variant="bordered"
@@ -357,7 +358,7 @@ export default function LookingGlassPage() {
 
               <div className="flex justify-end pt-1">
                 <Button size="sm" color="primary" onPress={handleRun} isDisabled={running}>
-                  开始诊断
+                  {tr("开始诊断")}
                 </Button>
               </div>
             </div>
@@ -367,7 +368,7 @@ export default function LookingGlassPage() {
 
       <DiagnosisResultDialog
         isOpen={items.length > 0}
-        title={`诊断结果 (#${selectedNode?.id})`}
+        title={tr("诊断结果 (#{0})", selectedNode?.id)}
         onOpenChange={open => {
           if (!open) {
             runVersion.current++;
@@ -379,12 +380,12 @@ export default function LookingGlassPage() {
         <div className="space-y-5">
           <section className="text-foreground">
             <h3 className="mb-2 text-base font-semibold">{heading}</h3>
-            <DiagnosisGroup name={group?.name ?? '未分组'} groupId={group?.id} rows={[{
+            <DiagnosisGroup name={group?.name ?? tr("未分组")} groupId={group?.id} rows={[{
               key: String(selectedNode?.id),
               name: selectedNode?.name ?? '',
               details: (
                 <>
-                  <div role="status">目标地址数：{items.filter(item => item.result?.data.success).length}/{items.length}</div>
+                  <div role="status">{tr("目标地址数：")}{items.filter(item => item.result?.data.success).length}/{items.length}</div>
                   {items.map(renderTarget)}
                 </>
               ),

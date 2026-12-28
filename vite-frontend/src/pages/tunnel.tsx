@@ -1,3 +1,4 @@
+import { locale, tr } from "../i18n/index.ts";
 import { showApiFailure } from "@/components/error-dialog";
 import { StepNumberInput } from "@/components/step-number-input";
 import { TipButton } from "@/components/tip-button";
@@ -85,12 +86,12 @@ const EMPTY_OPTION_FILTERS = { type: [], entry: [], exit: [], flow: [], status: 
   'type' | 'entry' | 'exit' | 'flow' | 'status', string[]
 >;
 const TYPE_OPTIONS = [
-  { value: '1', label: '端口转发' },
-  { value: '2', label: '隧道转发' },
+  { value: '1', label: tr("端口转发") },
+  { value: '2', label: tr("隧道转发") },
 ];
 const FLOW_OPTIONS = [
-  { value: '1', label: '单向计算' },
-  { value: '2', label: '双向计算' },
+  { value: '1', label: tr("单向计算") },
+  { value: '2', label: tr("双向计算") },
 ];
 const statusStyles = {
   在线: 'text-success border-success/40 bg-success/10',
@@ -99,11 +100,11 @@ const statusStyles = {
   未知: 'text-warning border-warning/40 bg-warning/10',
 };
 type TunnelStatus = keyof typeof statusStyles;
-const STATUS_OPTIONS = Object.keys(statusStyles).map(label => ({ value: label, label }));
+const STATUS_OPTIONS = Object.keys(statusStyles).map(label => ({ value: label, label: tr(label) }));
 
 const tagBaseClass = 'inline-flex items-center h-5 px-1.5 rounded border text-xs leading-none whitespace-nowrap';
 function StatusTag({ status }: { status: TunnelStatus }) {
-  return <span className={`${tagBaseClass} ${statusStyles[status]}`}>{status}</span>;
+  return <span className={`${tagBaseClass} ${statusStyles[status]}`}>{tr(status)}</span>;
 }
 const NO_NODE = 'no-node';
 
@@ -169,7 +170,7 @@ export default function TunnelPage() {
       if (tunnelsRes.code === 0) {
         setTunnels(tunnelsRes.data || []);
       } else {
-        toast.error(tunnelsRes.msg || '获取隧道列表失败');
+        toast.error(tr(tunnelsRes.msg || "获取隧道列表失败"));
       }
       
       if (nodesRes.code === 0) {
@@ -180,7 +181,7 @@ export default function TunnelPage() {
       }
     } catch (error) {
       console.error('加载数据失败:', error);
-      toast.error('加载数据失败');
+      toast.error(tr("加载数据失败"));
     } finally {
       setLoading(false);
     }
@@ -191,45 +192,45 @@ export default function TunnelPage() {
     const newErrors: {[key: string]: string} = {};
     
     if (!form.name.trim()) {
-      newErrors.name = '请输入隧道名称';
+      newErrors.name = tr("请输入隧道名称");
     } else if (form.name.length < 2 || form.name.length > 50) {
-      newErrors.name = '隧道名称长度应在2-50个字符之间';
+      newErrors.name = tr("隧道名称长度应在2-50个字符之间");
     }
     
     if (!form.inNodeId) {
-      newErrors.inNodeId = '请选择入口节点';
+      newErrors.inNodeId = tr("请选择入口节点");
     }
     
     if (!form.tcpListenAddr.trim()) {
-      newErrors.tcpListenAddr = '请输入TCP 监听地址';
+      newErrors.tcpListenAddr = tr("请输入TCP 监听地址");
     }
     
     if (!form.udpListenAddr.trim()) {
-      newErrors.udpListenAddr = '请输入UDP 监听地址';
+      newErrors.udpListenAddr = tr("请输入UDP 监听地址");
     }
     
     const ratio = Number(form.trafficRatio);
     if (ratio < 0.1 || ratio > 100 || !Number.isInteger(ratio * 10)) {
-      newErrors.trafficRatio = '流量倍率须在 0.1 到 100 之间，最多一位小数';
+      newErrors.trafficRatio = tr("流量倍率须在 0.1 到 100 之间，最多一位小数");
     }
     
     // 隧道转发时的验证
     if (form.type === 2) {
       if (!form.outNodeId) {
-        newErrors.outNodeId = '请选择出口节点';
+        newErrors.outNodeId = tr("请选择出口节点");
       } else if (form.inNodeId === form.outNodeId) {
-        newErrors.outNodeId = '隧道转发模式下，入口和出口不能是同一个节点';
+        newErrors.outNodeId = tr("隧道转发模式下，入口和出口不能是同一个节点");
       }
       
       if (!form.protocol) {
-        newErrors.protocol = '请选择协议类型';
+        newErrors.protocol = tr("请选择协议类型");
       }
     }
     
     if (newErrors.tcpListenAddr || newErrors.udpListenAddr || newErrors.protocol) setAdvancedOpen(true);
     setErrors(newErrors);
     const firstError = Object.values(newErrors)[0];
-    if (firstError) showApiFailure(isEdit ? '编辑隧道' : '新增隧道', { code: 400, msg: firstError });
+    if (firstError) showApiFailure(isEdit ? tr("编辑隧道") : tr("新增隧道"), { code: 400, msg: firstError });
     return !firstError;
   };
 
@@ -291,16 +292,16 @@ export default function TunnelPage() {
     try {
       const response = await deleteTunnel(tunnelToDelete.id);
       if (response.code === 0) {
-        toast.success('删除成功');
+        toast.success(tr("删除成功"));
         setDeleteModalOpen(false);
         setTunnelToDelete(null);
         loadData();
       } else {
-        toast.error(response.msg || '删除失败');
+        toast.error(tr(response.msg || "删除失败"));
       }
     } catch (error) {
       console.error('删除失败:', error);
-      toast.error('删除失败');
+      toast.error(tr("删除失败"));
     } finally {
       setDeleteLoading(false);
     }
@@ -330,15 +331,15 @@ export default function TunnelPage() {
         : await createTunnel(data);
         
       if (response.code === 0) {
-        toast.success(isEdit && typeof response.data === 'string' ? response.data : isEdit ? '更新成功' : '创建成功');
+        toast.success(isEdit && typeof response.data === 'string' ? response.data : isEdit ? tr("更新成功") : tr("创建成功"));
         if (submittedDraft === draftVersion.current) setModalOpen(false);
         loadData(false);
       } else {
-        toast.error(response.msg || (isEdit ? '更新失败' : '创建失败'));
+        toast.error(response.msg || (isEdit ? tr("更新失败") : tr("创建失败")));
       }
     } catch (error) {
       console.error('提交失败:', error);
-      toast.error('网络错误，请重试');
+      toast.error(tr("网络错误，请重试"));
     } finally {
       setSubmitLoading(false);
     }
@@ -347,7 +348,7 @@ export default function TunnelPage() {
   // 诊断隧道：隧道被禁用时没有在跑，诊断没有意义，不允许发起
   const handleDiagnose = async (tunnel: Tunnel) => {
     if (tunnel.status !== 1) {
-      toast.error('隧道未处于启用状态，暂不能诊断');
+      toast.error(tr("隧道未处于启用状态，暂不能诊断"));
       return;
     }
     const requestId = ++diagnosisRequestId.current;
@@ -362,38 +363,38 @@ export default function TunnelPage() {
       if (response.code === 0) {
         setDiagnosisResult(response.data);
       } else {
-        toast.error(response.msg || '诊断失败');
+        toast.error(tr(response.msg || "诊断失败"));
         setDiagnosisResult({
           tunnelName: tunnel.name,
-          tunnelType: tunnel.type === 1 ? '端口转发' : '隧道转发',
+          tunnelType: tunnel.type === 1 ? tr("端口转发") : tr("隧道转发"),
           timestamp: Date.now(),
           results: [{
             success: false,
-            description: '诊断失败',
+            description: tr("诊断失败"),
             nodeName: '-',
             nodeId: '-',
             targetIp: '-',
             targetPort: 443,
-            message: response.msg || '诊断过程中发生错误'
+            message: response.msg || tr("诊断过程中发生错误")
           }]
         });
       }
     } catch (error) {
       if (requestId !== diagnosisRequestId.current) return;
       console.error('诊断失败:', error);
-      toast.error('网络错误，请重试');
+      toast.error(tr("网络错误，请重试"));
       setDiagnosisResult({
         tunnelName: tunnel.name,
-        tunnelType: tunnel.type === 1 ? '端口转发' : '隧道转发',
+        tunnelType: tunnel.type === 1 ? tr("端口转发") : tr("隧道转发"),
         timestamp: Date.now(),
         results: [{
           success: false,
-          description: '网络错误',
+          description: tr("网络错误"),
           nodeName: '-',
           nodeId: '-',
           targetIp: '-',
           targetPort: 443,
-          message: '无法连接到服务器'
+          message: tr("无法连接到服务器")
         }]
       });
     } finally {
@@ -410,37 +411,37 @@ export default function TunnelPage() {
     if (ips.length === 0) return '-';
     if (ips.length === 1) return ips[0];
     
-    return `${ips[0]} 等${ips.length}个`;
+    return tr("{0} 等{1}个", ips[0], ips.length);
   };
 
   // 获取节点名称
   const getNodeName = (nodeId?: number): string => {
     if (!nodeId) return '-';
     const node = nodesById.get(nodeId);
-    return node ? node.name : `节点${nodeId}`;
+    return node ? node.name : tr("节点{0}", nodeId);
   };
 
   // 获取状态显示
   const getStatusDisplay = (tunnel: Tunnel): TunnelStatus => {
-    if (tunnel.status === 0) return '禁用';
-    if (tunnel.status !== 1 || nodeList === null) return '未知';
+    if (tunnel.status === 0) return "禁用";
+    if (tunnel.status !== 1 || nodeList === null) return "未知";
 
     const entryOffline = nodesById.get(tunnel.inNodeId)?.status !== 1;
     const exitOffline = tunnel.type === 2 &&
       (tunnel.outNodeId == null || nodesById.get(tunnel.outNodeId)?.status !== 1);
-    if (entryOffline || exitOffline) return '离线';
-    return '在线';
+    if (entryOffline || exitOffline) return "离线";
+    return "在线";
   };
 
   // 获取类型显示
   const getTypeDisplay = (type: number) => {
     switch (type) {
       case 1:
-        return { text: '端口转发', color: 'primary' };
+        return { text: tr("端口转发"), color: 'primary' };
       case 2:
-        return { text: '隧道转发', color: 'secondary' };
+        return { text: tr("隧道转发"), color: 'secondary' };
       default:
-        return { text: '未知', color: 'default' };
+        return { text: tr("未知"), color: 'default' };
     }
   };
 
@@ -457,17 +458,17 @@ export default function TunnelPage() {
   const getFlowDisplay = (flow: number) => {
     switch (flow) {
       case 1:
-        return '单向计算';
+        return tr("单向计算");
       case 2:
-        return '双向计算';
+        return tr("双向计算");
       default:
-        return '未知';
+        return tr("未知");
     }
   };
 
   const nodeOptions = (ids: (number | undefined)[]) => [...new Set(ids)]
-    .map(id => ({ value: String(id ?? NO_NODE), label: id == null ? '无节点' : getNodeName(id) }))
-    .sort((a, b) => a.label.localeCompare(b.label, 'zh'));
+    .map(id => ({ value: String(id ?? NO_NODE), label: id == null ? tr("无节点") : getNodeName(id) }))
+    .sort((a, b) => a.label.localeCompare(b.label, locale));
   const entryOptions = nodeOptions(tunnels.map(tunnel => tunnel.inNodeId));
   const exitOptions = nodeOptions(tunnels.map(getExitNodeId));
   const idKeyword = textFilters.id.trim().replace(/^#/, '');
@@ -489,7 +490,7 @@ export default function TunnelPage() {
     const direction = sortDescriptor.direction === 'descending' ? -1 : 1;
     displayedTunnels.sort((a, b) => {
       switch (sortDescriptor.column) {
-        case 'name': return a.name.localeCompare(b.name, 'zh') * direction;
+        case 'name': return a.name.localeCompare(b.name, locale) * direction;
         case 'usedFlow': return ((a.usedFlow ?? 0) - (b.usedFlow ?? 0)) * direction;
         default: return (a.id - b.id) * direction;
       }
@@ -531,16 +532,16 @@ export default function TunnelPage() {
       <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
         <Card className="management-table-card max-w-[1600px] mx-auto">
         <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
-          <h1 className="text-base font-semibold text-foreground">隧道管理</h1>
+          <h1 className="text-base font-semibold text-foreground">{tr("隧道管理")}</h1>
         </CardHeader>
         <CardBody className="p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-3.5">
-          <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>新增隧道</Button>
+          <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>{tr("新增隧道")}</Button>
           {hasFilters && (
             <Button size="sm" variant="light" onPress={() => {
               setTextFilters(EMPTY_TEXT_FILTERS);
               setOptionFilters(EMPTY_OPTION_FILTERS);
-            }}>清除全部筛选</Button>
+            }}>{tr("清除全部筛选")}</Button>
           )}
         </div>
 
@@ -550,25 +551,25 @@ export default function TunnelPage() {
               <div className="settings-table-scroll">
                 <Table
                   removeWrapper
-                  aria-label="隧道列表"
+                  aria-label={tr("隧道列表")}
                   sortDescriptor={sortDescriptor}
                   onSortChange={next => setSortDescriptor(previous => nextSort(previous, next))}
                   classNames={{ ...HEADER_TABLE_CLASS_NAMES, base: "w-full", table: "w-full tunnel-table" }}
                 >
                   <TableHeader>
                     <TableColumn key="id" allowsSorting className="w-24">{textHeader('id', 'ID')}</TableColumn>
-                    <TableColumn key="name" allowsSorting>{textHeader('name', '隧道名')}</TableColumn>
-                    <TableColumn key="type">{optionHeader('type', '隧道类型', TYPE_OPTIONS)}</TableColumn>
-                    <TableColumn key="entry">{optionHeader('entry', '入口', entryOptions)}</TableColumn>
-                    <TableColumn key="exit">{optionHeader('exit', '出口', exitOptions)}</TableColumn>
-                    <TableColumn key="flow">{optionHeader('flow', '流量配置', FLOW_OPTIONS)}</TableColumn>
+                    <TableColumn key="name" allowsSorting>{textHeader('name', tr("隧道名"))}</TableColumn>
+                    <TableColumn key="type">{optionHeader('type', tr("隧道类型"), TYPE_OPTIONS)}</TableColumn>
+                    <TableColumn key="entry">{optionHeader('entry', tr("入口"), entryOptions)}</TableColumn>
+                    <TableColumn key="exit">{optionHeader('exit', tr("出口"), exitOptions)}</TableColumn>
+                    <TableColumn key="flow">{optionHeader('flow', tr("流量配置"), FLOW_OPTIONS)}</TableColumn>
                     <TableColumn key="usedFlow" allowsSorting>
-                      <HeaderCell label="已用流量">{sortIcon('usedFlow')}</HeaderCell>
+                      <HeaderCell label={tr("已用流量")}>{sortIcon('usedFlow')}</HeaderCell>
                     </TableColumn>
-                    <TableColumn key="status">{optionHeader('status', '状态', STATUS_OPTIONS)}</TableColumn>
-                    <TableColumn key="actions" align="end">操作</TableColumn>
+                    <TableColumn key="status">{optionHeader('status', tr("状态"), STATUS_OPTIONS)}</TableColumn>
+                    <TableColumn key="actions" align="end">{tr("操作")}</TableColumn>
                   </TableHeader>
-                  <TableBody items={loading ? [] : displayedTunnels} emptyContent={<EmptyState loading={loading} text="没有符合筛选条件的隧道" />}>
+                  <TableBody items={loading ? [] : displayedTunnels} emptyContent={<EmptyState loading={loading} text={tr("没有符合筛选条件的隧道")} />}>
                     {(tunnel) => {
                       const statusDisplay = getStatusDisplay(tunnel);
                       const typeDisplay = getTypeDisplay(tunnel.type);
@@ -586,11 +587,11 @@ export default function TunnelPage() {
                           <TableCell>
                             <div className="font-medium">{getNodeName(getExitNodeId(tunnel))}</div>
                             <div className="text-xs text-default-500">{tunnel.type === 1 ? getDisplayIp(tunnel.inIp) : getDisplayIp(tunnel.outIp)}</div>
-                            {tunnel.type === 1 && <div className="text-xs text-default-400">同入口</div>}
+                            {tunnel.type === 1 && <div className="text-xs text-default-400">{tr("同入口")}</div>}
                           </TableCell>
                           <TableCell>
                             <div className="text-sm text-foreground">{getFlowDisplay(tunnel.flow)}</div>
-                            <div className="text-xs text-default-500">倍率 {tunnel.trafficRatio}倍</div>
+                            <div className="text-xs text-default-500">{tr("倍率")} {tunnel.trafficRatio}{tr("倍")}</div>
                           </TableCell>
                           <TableCell>{formatFlow(tunnel.usedFlow || 0)}</TableCell>
                           <TableCell>
@@ -598,13 +599,13 @@ export default function TunnelPage() {
                           </TableCell>
                           <TableCell>
                             <div className="flex justify-end items-center gap-1">
-                              <TipButton isIconOnly size="sm" variant="flat" title={tunnel.status === 1 ? '诊断' : '仅启用状态下可诊断'} isDisabled={tunnel.status !== 1} onPress={() => handleDiagnose(tunnel)}>
+                              <TipButton isIconOnly size="sm" variant="flat" title={tunnel.status === 1 ? tr("诊断") : tr("仅启用状态下可诊断")} isDisabled={tunnel.status !== 1} onPress={() => handleDiagnose(tunnel)}>
                                 <QuestionCircleOutlined />
                               </TipButton>
-                              <TipButton isIconOnly size="sm" variant="flat" title="编辑" onPress={() => handleEdit(tunnel)}>
+                              <TipButton isIconOnly size="sm" variant="flat" title={tr("编辑")} onPress={() => handleEdit(tunnel)}>
                                 <EditOutlined />
                               </TipButton>
-                              <TipButton isIconOnly size="sm" variant="flat" color="danger" title="删除" onPress={() => handleDelete(tunnel)}>
+                              <TipButton isIconOnly size="sm" variant="flat" color="danger" title={tr("删除")} onPress={() => handleDelete(tunnel)}>
                                 <DeleteOutlined />
                               </TipButton>
                             </div>
@@ -636,20 +637,20 @@ export default function TunnelPage() {
           <ModalContent>
             {(onClose) => (
               <>
-                <ModalHeader>{isEdit ? '编辑隧道' : '新增隧道'}</ModalHeader>
+                <ModalHeader>{isEdit ? tr("编辑隧道") : tr("新增隧道")}</ModalHeader>
                 <ModalBody className="py-0">
                   <div className="dialog-form flex flex-col gap-4">
                     <div>
                       <div className="mb-1 flex items-center gap-x-8 text-sm">
-                        <label htmlFor="tunnel-name" className="font-semibold">隧道名称</label>
+                        <label htmlFor="tunnel-name" className="font-semibold">{tr("隧道名称")}</label>
                         <button
                           type="button"
                           className="inline-flex items-center gap-1 rounded-sm text-primary hover:underline focus-visible:outline-primary"
-                          aria-label={form.type === 1 ? '切换为隧道转发' : '切换为端口转发'}
+                          aria-label={form.type === 1 ? tr("切换为隧道转发") : tr("切换为端口转发")}
                           onClick={() => handleTypeChange(form.type === 1 ? 2 : 1)}
                         >
                           <SwapOutlined className="size-3.5" />
-                          {form.type === 1 ? '端口转发' : '隧道转发'}
+                          {form.type === 1 ? tr("端口转发") : tr("隧道转发")}
                         </button>
                       </div>
                       <Input id="tunnel-name"
@@ -665,8 +666,8 @@ export default function TunnelPage() {
                     <div>
                       <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                         size="sm"
-                        label="入口节点"
-                        placeholder="请选择入口节点"
+                        label={tr("入口节点")}
+                        placeholder={tr("请选择入口节点")}
                         selectedKeys={form.inNodeId ? [form.inNodeId.toString()] : []}
                         onSelectionChange={(keys) => {
                           const selectedKey = Array.from(keys)[0] as string;
@@ -682,11 +683,11 @@ export default function TunnelPage() {
                         {nodes.map((node) => (
                           <SelectItem
                             key={node.id}
-                            textValue={`${node.name} (${node.status === 1 ? '在线' : '离线'})`}
+                            textValue={`${node.name} (${node.status === 1 ? tr("在线") : tr("离线")})`}
                           >
                             <div className="flex min-w-0 items-center gap-1.5">
                               <span className="truncate">{node.name}</span>
-                              <StatusTag status={node.status === 1 ? '在线' : '离线'} />
+                              <StatusTag status={node.status === 1 ? "在线" : "离线"} />
                             </div>
                           </SelectItem>
                         ))}
@@ -694,8 +695,8 @@ export default function TunnelPage() {
                       <Collapse isOpen={form.type === 2} contentClassName="pt-4">
                         <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                           size="sm"
-                          label="出口节点"
-                          placeholder="请选择出口节点"
+                          label={tr("出口节点")}
+                          placeholder={tr("请选择出口节点")}
                           selectedKeys={form.outNodeId ? [form.outNodeId.toString()] : []}
                           onSelectionChange={(keys) => {
                             const selectedKey = Array.from(keys)[0] as string;
@@ -711,14 +712,14 @@ export default function TunnelPage() {
                           {nodes.map((node) => (
                             <SelectItem
                               key={node.id}
-                              textValue={`${node.name} (${node.status === 1 ? '在线' : '离线'})`}
+                              textValue={`${node.name} (${node.status === 1 ? tr("在线") : tr("离线")})`}
                             >
                               <div className="flex min-w-0 items-center gap-1.5">
                                 <span className="truncate">{node.name}</span>
                                 <div className="flex shrink-0 items-center gap-2">
-                                  <StatusTag status={node.status === 1 ? '在线' : '离线'} />
+                                  <StatusTag status={node.status === 1 ? "在线" : "离线"} />
                                   {form.inNodeId === node.id && (
-                                    <span className={`${tagBaseClass} text-warning border-warning/40 bg-warning/10`}>已选为入口</span>
+                                    <span className={`${tagBaseClass} text-warning border-warning/40 bg-warning/10`}>{tr("已选为入口")}</span>
                                   )}
                                 </div>
                               </div>
@@ -731,8 +732,8 @@ export default function TunnelPage() {
                     <div className="grid grid-cols-2 gap-3">
                       <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                         size="sm"
-                        label="流量计算"
-                        placeholder="请选择流量计算方式"
+                        label={tr("流量计算")}
+                        placeholder={tr("请选择流量计算方式")}
                         selectedKeys={[form.flow.toString()]}
                         onSelectionChange={(keys) => {
                           const selectedKey = Array.from(keys)[0] as string;
@@ -744,15 +745,15 @@ export default function TunnelPage() {
                         errorMessage={errors.flow}
                         variant="bordered"
                       >
-                        <SelectItem key="1">单向计算（仅上传）</SelectItem>
-                        <SelectItem key="2">双向计算（上传+下载）</SelectItem>
+                        <SelectItem key="1">{tr("单向计算（仅上传）")}</SelectItem>
+                        <SelectItem key="2">{tr("双向计算（上传+下载）")}</SelectItem>
                       </Select>
 
                       <StepNumberInput labelPlacement="outside-top"
                         size="sm" autoComplete="off"
-                        label="流量倍率"
-                        placeholder="请输入流量倍率"
-                        unit="倍"
+                        label={tr("流量倍率")}
+                        placeholder={tr("请输入流量倍率")}
+                        unit={tr("倍")}
                         min={0.1}
                         max={100}
                         step={0.1}
@@ -773,15 +774,15 @@ export default function TunnelPage() {
                         className="settings-disclosure-trigger flex min-h-[46px] w-full cursor-pointer items-center gap-2 bg-default-100 px-4 text-left text-sm font-medium focus-visible:outline-offset-[-3px]"
                       >
                         <RightOutlined aria-hidden="true" className="size-3 shrink-0" />
-                        高级选项
+                        {tr("高级选项")}
                       </button>
                       <Collapse id="tunnel-advanced-options" isOpen={advancedOpen}>
                         <div className="border-t border-default-300 bg-content1 p-4 dark:bg-[#141414]">
                           <div className="grid grid-cols-2 gap-3">
                             <Input labelPlacement="outside-top"
                               size="sm" autoComplete="off"
-                              label={<HelpTooltip content="IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。">TCP 监听地址</HelpTooltip>}
-                              placeholder="请输入TCP 监听地址"
+                              label={<HelpTooltip content={tr("IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。")}>{tr("TCP 监听地址")}</HelpTooltip>}
+                              placeholder={tr("请输入TCP 监听地址")}
                               value={form.tcpListenAddr}
                               onChange={(e) => setForm(prev => ({ ...prev, tcpListenAddr: e.target.value }))}
                               isInvalid={!!errors.tcpListenAddr}
@@ -791,8 +792,8 @@ export default function TunnelPage() {
 
                             <Input labelPlacement="outside-top"
                               size="sm" autoComplete="off"
-                              label={<HelpTooltip content="IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。">UDP 监听地址</HelpTooltip>}
-                              placeholder="请输入UDP 监听地址"
+                              label={<HelpTooltip content={tr("IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。")}>{tr("UDP 监听地址")}</HelpTooltip>}
+                              placeholder={tr("请输入UDP 监听地址")}
                               value={form.udpListenAddr}
                               onChange={(e) => setForm(prev => ({ ...prev, udpListenAddr: e.target.value }))}
                               isInvalid={!!errors.udpListenAddr}
@@ -803,8 +804,8 @@ export default function TunnelPage() {
                           <Collapse isOpen={form.type === 2} contentClassName="flex flex-col gap-4 pt-4">
                             <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                               size="sm"
-                              label="协议类型"
-                              placeholder="请选择协议类型"
+                              label={tr("协议类型")}
+                              placeholder={tr("请选择协议类型")}
                               selectedKeys={[form.protocol]}
                               onSelectionChange={(keys) => {
                                 const selectedKey = Array.from(keys)[0] as string;
@@ -825,8 +826,8 @@ export default function TunnelPage() {
                             </Select>
                             <Input labelPlacement="outside-top"
                               size="sm" autoComplete="off"
-                              label={<HelpTooltip content="多 IP 服务器可指定连接出口节点时使用的网卡或 IP，留空使用默认路由。">出口网卡名或IP</HelpTooltip>}
-                              placeholder="请输入出口网卡名或IP"
+                              label={<HelpTooltip content={tr("多 IP 服务器可指定连接出口节点时使用的网卡或 IP，留空使用默认路由。")}>{tr("出口网卡名或IP")}</HelpTooltip>}
+                              placeholder={tr("请输入出口网卡名或IP")}
                               value={form.interfaceName}
                               onChange={(e) => setForm(prev => ({ ...prev, interfaceName: e.target.value }))}
                               isInvalid={!!errors.interfaceName}
@@ -841,14 +842,14 @@ export default function TunnelPage() {
                 </ModalBody>
                 <ModalFooter>
                   <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>
-                    取消
+                    {tr("取消")}
                   </Button>
                   <Button size="sm"
                     color="primary" className="dialog-btn"
                     onPress={handleSubmit}
                     isLoading={submitLoading}
                   >
-                    {isEdit ? '保存' : '确定'}
+                    {isEdit ? tr("保存") : tr("确定")}
                   </Button>
                 </ModalFooter>
               </>
@@ -860,9 +861,9 @@ export default function TunnelPage() {
         <ConfirmDialog
           isOpen={deleteModalOpen}
           onOpenChange={setDeleteModalOpen}
-          title="删除隧道"
-          message={<>你确定要删除隧道 {tunnelToDelete?.name} (#{tunnelToDelete?.id}) 吗？</>}
-          confirmText="确定"
+          title={tr("删除隧道")}
+          message={<>{tr("你确定要删除隧道")} {tunnelToDelete?.name} (#{tunnelToDelete?.id}{tr(") 吗？")}</>}
+          confirmText={tr("确定")}
           onConfirm={confirmDelete}
           loading={deleteLoading}
         />
@@ -873,15 +874,15 @@ export default function TunnelPage() {
             if (!open) diagnosisRequestId.current++;
             setDiagnosisModalOpen(open);
           }}
-          title={`诊断结果${currentDiagnosisTunnel ? ` (#${currentDiagnosisTunnel.id})` : ''}`}
+          title={tr("诊断结果{0}", currentDiagnosisTunnel ? ` (#${currentDiagnosisTunnel.id})` : '')}
         >
           {diagnosisLoading ? (
             <EmptyState loading className="py-16" />
           ) : diagnosisResult ? (
             <div className="space-y-5">
-              <DiagnosisLeg title="入口诊断" subtitle="Inbound" results={diagnosisResult.results.filter(r => r.leg !== 'outbound')} emptyText="无数据" />
+              <DiagnosisLeg title={tr("入口诊断")} subtitle="Inbound" results={diagnosisResult.results.filter(r => r.leg !== 'outbound')} emptyText={tr("无数据")} />
               {diagnosisResult.results.filter(r => r.leg === 'outbound').length > 0 && (
-                <DiagnosisLeg title="出口诊断" subtitle="Outbounds" results={diagnosisResult.results.filter(r => r.leg === 'outbound')} />
+                <DiagnosisLeg title={tr("出口诊断")} subtitle="Outbounds" results={diagnosisResult.results.filter(r => r.leg === 'outbound')} />
               )}
               <DiagnosisPanelFeedback stats={diagnosisResult.dispatchStats} />
             </div>

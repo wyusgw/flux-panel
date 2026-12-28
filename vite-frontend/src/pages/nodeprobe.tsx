@@ -1,3 +1,4 @@
+import { locale, tr } from "../i18n/index.ts";
 import { useFixedTitle } from "@/hooks/use-fixed-title";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -110,7 +111,7 @@ const formatBytes = (value = 0) => {
 const formatSpeed = (value?: number) => value === undefined ? '' : `${formatBytes(value)}/s`;
 const formatTraffic = (value?: number) => value === undefined ? '' : formatBytes(value);
 const formatUptime = (value = 0) => {
-  if (value >= 86400) return `${Math.floor(value / 86400)} 天`;
+  if (value >= 86400) return tr("{0} 天", Math.floor(value / 86400));
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${pad(Math.floor(value / 3600))}:${pad(Math.floor(value % 3600 / 60))}:${pad(Math.floor(value % 60))}`;
 };
@@ -144,18 +145,18 @@ const buildStatusContent = (node: Node, groupMeta: DeviceGroup | undefined, effe
   return (
     <>
       <PopRow><b>{node.name} | ID: {node.id}</b></PopRow>
-      <PopRow>服务器：{node.serverIp || node.addressHint || '—'}</PopRow>
+      <PopRow>{tr("服务器：")}{node.serverIp || node.addressHint || '—'}</PopRow>
       {effectiveAdmin && !monitorOnly && (
         <>
-          <PopRow>入口：{node.ip || node.serverIp || node.addressHint || '—'}</PopRow>
-          <PopRow>端口：{node.portSta ?? '—'} - {node.portEnd ?? '—'}</PopRow>
+          <PopRow>{tr("入口：")}{node.ip || node.serverIp || node.addressHint || '—'}</PopRow>
+          <PopRow>{tr("端口：")}{node.portSta ?? '—'} - {node.portEnd ?? '—'}</PopRow>
         </>
       )}
-      {effectiveAdmin && <PopRow>可见用户组：{groupNames}</PopRow>}
-      {!monitorOnly && <PopRow>流量倍率：{groupMeta?.ratio ?? '—'}</PopRow>}
-      {effectiveAdmin && <PopRow>备注：{groupMeta?.remark}</PopRow>}
-      {(!effectiveAdmin || monitorOnly) && <PopRow>状态：{isOnline ? '在线' : '离线'}</PopRow>}
-      {!isOnline && node.retainedUntil && <PopRow>最后状态保留至：{formatRetainedUntil(node.retainedUntil)}</PopRow>}
+      {effectiveAdmin && <PopRow>{tr("可见用户组：")}{groupNames}</PopRow>}
+      {!monitorOnly && <PopRow>{tr("流量倍率：")}{groupMeta?.ratio ?? '—'}</PopRow>}
+      {effectiveAdmin && <PopRow>{tr("备注：")}{groupMeta?.remark}</PopRow>}
+      {(!effectiveAdmin || monitorOnly) && <PopRow>{tr("状态：")}{isOnline ? tr("在线") : tr("离线")}</PopRow>}
+      {!isOnline && node.retainedUntil && <PopRow>{tr("最后状态保留至：")}{formatRetainedUntil(node.retainedUntil)}</PopRow>}
     </>
   );
 };
@@ -170,50 +171,50 @@ const buildOsContent = (node: Node) => {
   const reported = node.connectionStatus === 'online' && node.liveVersion ? formatNodeVersion(node.liveVersion) : null;
   return (
     <>
-      <PopRow><b className="inline-flex items-center gap-1.5"><OsLogo name={node.systemInfo?.osName} />系统</b></PopRow>
-      <PopRow>系统：{[osDisplayName(node.systemInfo?.osName), node.systemInfo?.osVersion].filter(Boolean).join(' ') || '—'}</PopRow>
-      <PopRow>内核：{node.systemInfo?.kernelVersion || '—'}</PopRow>
-      <PopRow>架构：{node.systemInfo?.arch || '—'}</PopRow>
-      {reported && <PopRow>节点端版本：{reported.version}</PopRow>}
-      {reported?.buildTime && <PopRow>构建时间：{reported.buildTime}</PopRow>}
+      <PopRow><b className="inline-flex items-center gap-1.5"><OsLogo name={node.systemInfo?.osName} />{tr("系统")}</b></PopRow>
+      <PopRow>{tr("系统：")}{[osDisplayName(node.systemInfo?.osName), node.systemInfo?.osVersion].filter(Boolean).join(' ') || '—'}</PopRow>
+      <PopRow>{tr("内核：")}{node.systemInfo?.kernelVersion || '—'}</PopRow>
+      <PopRow>{tr("架构：")}{node.systemInfo?.arch || '—'}</PopRow>
+      {reported && <PopRow>{tr("节点端版本：")}{reported.version}</PopRow>}
+      {reported?.buildTime && <PopRow>{tr("构建时间：")}{reported.buildTime}</PopRow>}
     </>
   );
 };
 const buildCpuContent = (node: Node) => (
   <>
     <PopRow><b>CPU</b></PopRow>
-    <PopRow>型号：{node.systemInfo?.cpuModel || '暂无型号信息'}</PopRow>
-    <PopRow>使用率：{node.systemInfo?.cpuUsage !== undefined ? `${node.systemInfo.cpuUsage.toFixed(1)}%` : '—'}</PopRow>
+    <PopRow>{tr("型号：")}{node.systemInfo?.cpuModel || tr("暂无型号信息")}</PopRow>
+    <PopRow>{tr("使用率：")}{node.systemInfo?.cpuUsage !== undefined ? `${node.systemInfo.cpuUsage.toFixed(1)}%` : '—'}</PopRow>
   </>
 );
 const buildRamContent = (node: Node) => (
   <>
     <PopRow><b>RAM</b></PopRow>
-    <PopRow>已用：{formatBytes(node.systemInfo?.memoryUsed)}</PopRow>
-    <PopRow>剩余：{formatBytes(node.systemInfo?.memoryAvailable)}</PopRow>
-    <PopRow>总量：{formatBytes(node.systemInfo?.memoryTotal)}</PopRow>
+    <PopRow>{tr("已用：")}{formatBytes(node.systemInfo?.memoryUsed)}</PopRow>
+    <PopRow>{tr("剩余：")}{formatBytes(node.systemInfo?.memoryAvailable)}</PopRow>
+    <PopRow>{tr("总量：")}{formatBytes(node.systemInfo?.memoryTotal)}</PopRow>
   </>
 );
 const buildStorageContent = (node: Node) => (
   <>
-    <PopRow>已用：{formatBytes(node.systemInfo?.storageUsed)}</PopRow>
-    <PopRow>剩余：{formatBytes(node.systemInfo?.storageFree)}</PopRow>
-    <PopRow>总量：{formatBytes(node.systemInfo?.storageTotal)}</PopRow>
+    <PopRow>{tr("已用：")}{formatBytes(node.systemInfo?.storageUsed)}</PopRow>
+    <PopRow>{tr("剩余：")}{formatBytes(node.systemInfo?.storageFree)}</PopRow>
+    <PopRow>{tr("总量：")}{formatBytes(node.systemInfo?.storageTotal)}</PopRow>
   </>
 );
 // UDP 没有协议层连接状态：优先统计系统追踪的活动 UDP 流；系统不提供流表时回退为应用会话/已连接套接字数
 const buildReceiveConnContent = (node: Node) => (
   <>
-    <PopRow><b>当前入站连接数</b></PopRow>
-    <PopRow>TCP 连接：{node.systemInfo?.inboundTcpConnections ?? '—'}</PopRow>
-    <PopRow>UDP 连接数：{node.systemInfo?.inboundUdpConnections ?? '—'}</PopRow>
+    <PopRow><b>{tr("当前入站连接数")}</b></PopRow>
+    <PopRow>{tr("TCP 连接：")}{node.systemInfo?.inboundTcpConnections ?? '—'}</PopRow>
+    <PopRow>{tr("UDP 连接数：")}{node.systemInfo?.inboundUdpConnections ?? '—'}</PopRow>
   </>
 );
 const buildSendConnContent = (node: Node) => (
   <>
-    <PopRow><b>当前出站连接数</b></PopRow>
-    <PopRow>TCP 连接：{node.systemInfo?.outboundTcpConnections ?? '—'}</PopRow>
-    <PopRow>UDP 连接数：{node.systemInfo?.outboundUdpConnections ?? '—'}</PopRow>
+    <PopRow><b>{tr("当前出站连接数")}</b></PopRow>
+    <PopRow>{tr("TCP 连接：")}{node.systemInfo?.outboundTcpConnections ?? '—'}</PopRow>
+    <PopRow>{tr("UDP 连接数：")}{node.systemInfo?.outboundUdpConnections ?? '—'}</PopRow>
   </>
 );
 
@@ -239,7 +240,7 @@ const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers
   const osName = node.systemInfo?.osName;
   const liveVersion = isOnline ? node.liveVersion : undefined;
   const { cycleStart, cycleUpload, cycleDownload, uploadTraffic, downloadTraffic } = node.systemInfo ?? {};
-  const cycleLabel = cycleStart ? `周期流量，自 ${new Date(cycleStart).toLocaleString()} 起累计` : '周期流量';
+  const cycleLabel = cycleStart ? tr("周期流量，自 {0} 起累计", new Date(cycleStart).toLocaleString(locale)) : tr("周期流量");
   // 节点离线时没有实时数据，连接数/CPU/RAM/存储的详情卡片没有意义，
   // 只在在线时才可点击查看，离线时不挂载点击/悬停处理器
   const onlineOnlyHandlers = (key: string) => isOnline ? detailHandlers(key) : {};
@@ -248,7 +249,7 @@ const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers
     <tr>
       <td>
         <span className={`probe-status probe-clickable ${isOnline ? 'online' : ''}`} {...detailHandlers(`status-${node.id}`)}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-label={isOnline ? '在线' : '离线'}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-label={isOnline ? tr("在线") : tr("离线")}>
             <circle cx="12" cy="12" r="10" />
             {isOnline ? <path d="M7.8 12.3l2.9 2.9 5.5-5.7" /> : <path d="M9 9l6 6M15 9l-6 6" />}
           </svg>
@@ -258,7 +259,7 @@ const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers
         {(osName || liveVersion) && (
           <span className="probe-os probe-clickable" {...detailHandlers(`os-${node.id}`)}>
             {osName && <OsLogo name={osName} />}
-            <span className="truncate">{osName ? osDisplayName(osName) : '系统'}</span>
+            <span className="truncate">{osName ? osDisplayName(osName) : tr("系统")}</span>
           </span>
         )}
       </td>
@@ -268,10 +269,10 @@ const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers
       <td className={isOnline ? 'probe-clickable' : ''} {...onlineOnlyHandlers(`conn-recv-${node.id}`)}>{formatSpeed(node.systemInfo?.downloadSpeed)}</td>
       <td className="probe-uptime">{node.systemInfo ? formatUptime(node.systemInfo.uptime) : ''}</td>
       <td className="probe-pair">
-        <span title={cycleUpload !== undefined ? cycleLabel : uploadTraffic !== undefined ? '网卡累计发送流量' : undefined}>
+        <span title={cycleUpload !== undefined ? cycleLabel : uploadTraffic !== undefined ? tr("网卡累计发送流量") : undefined}>
           {formatTraffic(cycleUpload ?? uploadTraffic)} <UploadIcon className="w-3 h-3 inline-block align-middle" />
         </span>
-        <span title={cycleDownload !== undefined ? cycleLabel : downloadTraffic !== undefined ? '网卡累计接收流量' : undefined}>
+        <span title={cycleDownload !== undefined ? cycleLabel : downloadTraffic !== undefined ? tr("网卡累计接收流量") : undefined}>
           {formatTraffic(cycleDownload ?? downloadTraffic)} <DownloadIcon className="w-3 h-3 inline-block align-middle" />
         </span>
       </td>
@@ -318,7 +319,7 @@ const ProbeTable = memo(function ProbeTable({ members, nodes, title, regionCodes
       <div className="probe-scroll">
         <table className="probe-table">
           <thead>
-            <tr><th>状态</th><th>系统</th><th>IPv4 地区</th><th>IPv6 地区</th><th>上行</th><th>下行</th><th>开机时长</th><th>流量</th><th>CPU</th><th>RAM</th><th>存储</th></tr>
+            <tr><th>{tr("状态")}</th><th>{tr("系统")}</th><th>{tr("IPv4 地区")}</th><th>{tr("IPv6 地区")}</th><th>{tr("上行")}</th><th>{tr("下行")}</th><th>{tr("开机时长")}</th><th>{tr("流量")}</th><th>CPU</th><th>RAM</th><th>{tr("存储")}</th></tr>
           </thead>
           <tbody>
             {members.map(index => {
@@ -369,7 +370,7 @@ export default function NodeProbePage() {
   };
 
   // 浏览器标题：用户名 身份@当前访问的地址或域名
-  useFixedTitle(`${localStorage.getItem('name') || ''} ${admin ? '管理员' : '普通用户'}@${window.location.host}`);
+  useFixedTitle(`${localStorage.getItem('name') || ''} ${admin ? tr("管理员") : tr("普通用户")}@${window.location.host}`);
   // 管理员专用：临时切换成普通用户视角预览节点状态页，不影响实际权限
   const [viewAsUser, setViewAsUser] = useState(false);
   const effectiveAdmin = admin && !viewAsUser;
@@ -407,12 +408,12 @@ export default function NodeProbePage() {
     try {
       const [nodeResponse, userGroupResponse, nodeGroupResponse] = await Promise.all([getNodeList(), getUserGroupNames(), getProbeNodeGroups(), loadDeviceGroups()]);
       if (request !== nodeListRequest.current) return;
-      if (nodeResponse.code !== 0) throw new Error(nodeResponse.msg || '节点列表请求失败');
+      if (nodeResponse.code !== 0) throw new Error(nodeResponse.msg || tr("节点列表请求失败"));
       if (!Array.isArray(nodeResponse.data)) {
-        setLoadError({ message: '服务端返回了无法识别的节点状态。', detail: 'Error: 节点状态不是数组' });
+        setLoadError({ message: tr("服务端返回了无法识别的节点状态。"), detail: tr("Error: 节点状态不是数组") });
         return;
       }
-      if (nodeGroupResponse.code !== 0 || !Array.isArray(nodeGroupResponse.data)) throw new Error(nodeGroupResponse.msg || "节点分组请求失败");
+      if (nodeGroupResponse.code !== 0 || !Array.isArray(nodeGroupResponse.data)) throw new Error(nodeGroupResponse.msg || tr("节点分组请求失败"));
       setNodeGroups(nodeGroupResponse.data);
       setLoadError(null);
       const visibleNodes: Node[] = nodeResponse.data;
@@ -440,7 +441,7 @@ export default function NodeProbePage() {
       if (userGroupResponse.code === 0) setUserGroups(userGroupResponse.data || []);
     } catch (error) {
       if (request === nodeListRequest.current) {
-        setLoadError({ message: '无法获取节点状态。', detail: String(error) });
+        setLoadError({ message: tr("无法获取节点状态。"), detail: String(error) });
       }
     } finally {
       if (request === nodeListRequest.current) setLoading(false);
@@ -678,15 +679,15 @@ export default function NodeProbePage() {
       assigned.add(index);
       if (hiddenProbeNodeIds.has(group.nodeId) || (!effectiveAdmin && group.hideInProbe)) continue;
       if (group.ownerUserId != null) {
-        addVisible('仅所属用户可见', index);
+        addVisible(tr("仅所属用户可见"), index);
       } else if (!group.userGroupIds?.length) {
-        addVisible('所有用户可见', index);
+        addVisible(tr("所有用户可见"), index);
       } else {
         for (const id of group.userGroupIds) addVisible(names.get(String(id)) || `#${id}`, index);
       }
     }
     roster.forEach((_, index) => {
-      if (!assigned.has(index)) addVisible('未分组', index);
+      if (!assigned.has(index)) addVisible(tr("未分组"), index);
     });
     const membersByNode = new Map<number, number[][]>();
     const sections = nodeGroups.map(group => {
@@ -706,7 +707,7 @@ export default function NodeProbePage() {
       if (lists) lists.forEach(members => members.push(index));
       else ungrouped.push(index);
     }
-    if (ungrouped.length) sections.push({ key: 'unassigned', title: '未分组', members: ungrouped });
+    if (ungrouped.length) sections.push({ key: 'unassigned', title: tr("未分组"), members: ungrouped });
     return { sections: sections.filter(section => section.members.length > 0), titlesByNode };
   }, [roster, groups, userGroups, nodeGroups, effectiveAdmin, hiddenProbeNodeIds]);
 
@@ -733,7 +734,7 @@ export default function NodeProbePage() {
       <main className="grid min-h-[100dvh] place-items-center bg-[#141416] text-[#dedade]">
         <div role="status" className="flex items-center gap-5 text-2xl font-semibold">
           <span aria-hidden="true" className="h-12 w-12 rounded-full border-[5px] border-transparent border-r-[#cfbafa] motion-safe:animate-spin" />
-          正拉取数据
+          {tr("正拉取数据")}
         </div>
       </main>
     );
@@ -744,7 +745,7 @@ export default function NodeProbePage() {
       <header className="probe-topbar" {...(loadError ? { inert: '' } : {})}>
         <div className="probe-brand">
           {!loadError && <Button className="probe-nav-action" size="sm" variant="flat" color="default" onPress={handleReturnHome} startContent={<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h4a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1h4a1 1 0 001-1V10" /></svg>}>
-            返回主页
+            {tr("返回主页")}
           </Button>}
         </div>
         <div className="flex gap-2 items-center">
@@ -761,7 +762,7 @@ export default function NodeProbePage() {
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path strokeLinecap="round" d="M4.5 20a7.5 7.5 0 0115 0" /></svg>
               )}
             >
-              {viewAsUser ? '管理员视角' : '切换视角'}
+              {viewAsUser ? tr("管理员视角") : tr("切换视角")}
             </Button>
           )}
           <ThemeSwitch />
@@ -771,7 +772,7 @@ export default function NodeProbePage() {
       <div className="probe-content" {...(loadError ? { inert: '' } : {})}>
         {probeGroups.sections.length === 0 ? (
           <div className="probe-empty">
-            <EmptyState className="pb-3" text="暂无节点数据" />
+            <EmptyState className="pb-3" text={tr("暂无节点数据")} />
           </div>
         ) : (
           <div className="probe-groups">
@@ -786,10 +787,10 @@ export default function NodeProbePage() {
       {loadError && (
         <div className="error-blur fixed inset-0 z-50 overflow-auto pt-[10dvh]">
           <section role="alert" className="error-blur mx-auto w-[calc(100%-2rem)] rounded-lg px-4 py-7 text-center sm:w-1/2">
-            <h1 className="text-[28px] font-semibold leading-9">错误</h1>
+            <h1 className="text-[28px] font-semibold leading-9">{tr("错误")}</h1>
             <p className="mt-1 text-sm font-semibold leading-5">{loadError.message}</p>
             <p className="mt-1 break-words text-sm font-semibold leading-5">{loadError.detail}</p>
-            <Button className="mt-4" color="primary" size="sm" onPress={handleReturnHome}>返回主页</Button>
+            <Button className="mt-4" color="primary" size="sm" onPress={handleReturnHome}>{tr("返回主页")}</Button>
           </section>
         </div>
       )}

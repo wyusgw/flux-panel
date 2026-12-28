@@ -1,3 +1,4 @@
+import { locale, tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
 import { DragGripIcon, RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
@@ -196,9 +197,9 @@ const MAX_RULE_NAME_LENGTH = 50;
 const COPY_NAME_SUFFIX = ' - 副本';
 
 const ruleNameError = (name: string): string | undefined => {
-  if (!name) return '请输入转发规则名称';
+  if (!name) return tr("请输入转发规则名称");
   if (name.length < 2 || name.length > MAX_RULE_NAME_LENGTH) {
-    return `转发名称长度应在2-${MAX_RULE_NAME_LENGTH}个字符之间`;
+    return tr("转发名称长度应在2-{0}个字符之间", MAX_RULE_NAME_LENGTH);
   }
 };
 
@@ -239,8 +240,8 @@ const isExitGroup = (group: DeviceGroupOption) => group.direction === 'outbound'
 
 // 表格里入口/出口设备的状态标签：没有绑定设备显示「无设备」，绑定了则按设备当前是否在线显示「在线」或「离线」
 const deviceStatusTag = (group: DeviceGroupOption) => {
-  if (group.direction === 'chain' ? !group.chainHops?.length : !group.nodeName) return { text: '无设备', color: 'danger' as const };
-  return isDeviceGroupOnline(group) ? { text: '在线', color: 'success' as const } : { text: '离线', color: 'danger' as const };
+  if (group.direction === 'chain' ? !group.chainHops?.length : !group.nodeName) return { text: tr("无设备"), color: 'danger' as const };
+  return isDeviceGroupOnline(group) ? { text: tr("在线"), color: 'success' as const } : { text: tr("离线"), color: 'danger' as const };
 };
 
 // 规则列表里的小标签：细边框 + 浅色底（如「无设备」「倍率 0」）
@@ -431,10 +432,10 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       if (res.code === 0) {
         setDailyFlow({ today: Number(res.data?.todayFlow) || 0, yesterday: Number(res.data?.yesterdayFlow) || 0 });
       } else {
-        toast.error(res.msg || '获取统计数据失败');
+        toast.error(tr(res.msg || "获取统计数据失败"));
       }
     } catch (error) {
-      toast.error('获取统计数据失败');
+      toast.error(tr("获取统计数据失败"));
     } finally {
       setDailyFlowLoading(false);
     }
@@ -528,7 +529,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       setCreateAccess({
         owner: scopeUserId,
         groups,
-        message: noAssignment ? '暂无节点' : (res.code === 0 ? '无法读取授权节点列表' : res.msg || '加载授权节点失败')
+        message: noAssignment ? tr("暂无节点") : (res.code === 0 ? tr("无法读取授权节点列表") : res.msg || tr("加载授权节点失败"))
       });
     };
     const refreshIfVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
@@ -613,7 +614,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
 
   const handleCreateGroup = async () => {
     if (!groupNameInput.trim()) {
-      toast.error('请输入分组名称');
+      toast.error(tr("请输入分组名称"));
       return;
     }
     setGroupSubmitLoading(true);
@@ -622,15 +623,15 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         ? await updateForwardGroup({ id: groupEditingId, name: groupNameInput })
         : await createForwardGroup({ name: groupNameInput, ...(isImpersonating ? { userId: impersonateUserId } : {}) });
       if (res.code === 0) {
-        toast.success(groupEditingId ? '修改成功' : '创建成功');
+        toast.success(groupEditingId ? tr("修改成功") : tr("创建成功"));
         setGroupNameInput('');
         setGroupEditingId(null);
         loadForwardGroups();
       } else {
-        toast.error(res.msg || '操作失败');
+        toast.error(tr(res.msg || "操作失败"));
       }
     } catch (error) {
-      toast.error('操作失败');
+      toast.error(tr("操作失败"));
     } finally {
       setGroupSubmitLoading(false);
     }
@@ -645,17 +646,17 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     try {
       const res = await deleteForwardGroup(group.id);
       if (res.code === 0) {
-        toast.success('删除成功');
+        toast.success(tr("删除成功"));
         if (activeGroupFilter === group.id) {
           setActiveGroupFilter(null);
         }
         loadForwardGroups();
         loadData(false);
       } else {
-        toast.error(res.msg || '删除失败');
+        toast.error(tr(res.msg || "删除失败"));
       }
     } catch (error) {
-      toast.error('删除失败');
+      toast.error(tr("删除失败"));
     }
   };
 
@@ -685,7 +686,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         setForwards(forwardsData);
         setHasRuleList(true);
       } else {
-        toast.error(forwardsRes.msg || '获取转发列表失败');
+        toast.error(tr(forwardsRes.msg || "获取转发列表失败"));
       }
       
       if (tunnelsRes.code === 0) {
@@ -695,7 +696,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       }
     } catch (error) {
       console.error('加载数据失败:', error);
-      toast.error('加载数据失败');
+      toast.error(tr("加载数据失败"));
     } finally {
       setLoading(false);
     }
@@ -735,18 +736,18 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
 
     if (entryMode === 'tunnel') {
       if (!form.tunnelId) {
-        newErrors.tunnelId = '关联隧道不能为空';
+        newErrors.tunnelId = tr("关联隧道不能为空");
       }
     } else {
       if (!form.inDeviceGroupId) {
-        newErrors.inDeviceGroupId = '入口设备组不能为空';
+        newErrors.inDeviceGroupId = tr("入口设备组不能为空");
       } else if (entryDirectMode === 0 && !form.outDeviceGroupId) {
-        newErrors.outDeviceGroupId = '该入口不允许直接转发，请选择出口';
+        newErrors.outDeviceGroupId = tr("该入口不允许直接转发，请选择出口");
       }
     }
 
     if (!form.remoteAddr.trim()) {
-      newErrors.remoteAddr = '远程地址不能为空';
+      newErrors.remoteAddr = tr("远程地址不能为空");
     } else {
       // 验证地址格式
       const addresses = form.remoteAddr.split('\n').map(addr => addr.trim()).filter(addr => addr);
@@ -756,32 +757,32 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       for (let i = 0; i < addresses.length; i++) {
         const addr = addresses[i];
         if (!ipv4Pattern.test(addr) && !isBracketedIpv6Target(addr) && !domainPattern.test(addr)) {
-          newErrors.remoteAddr = `第${i + 1}行地址格式错误`;
+          newErrors.remoteAddr = tr("第{0}行地址格式错误", i + 1);
           break;
         }
       }
     }
     
     if (form.inPort !== null && (form.inPort < 1 || form.inPort > 65535)) {
-      newErrors.inPort = '端口号必须在1-65535之间';
+      newErrors.inPort = tr("端口号必须在1-65535之间");
     }
     
     if (selectedTunnel && selectedTunnel.inNodePortSta && selectedTunnel.inNodePortEnd && form.inPort) {
       if (form.inPort < selectedTunnel.inNodePortSta || form.inPort > selectedTunnel.inNodePortEnd) {
-        newErrors.inPort = `端口号必须在${selectedTunnel.inNodePortSta}-${selectedTunnel.inNodePortEnd}范围内`;
+        newErrors.inPort = tr("端口号必须在{0}-{1}范围内", selectedTunnel.inNodePortSta, selectedTunnel.inNodePortEnd);
       }
     }
 
-    if (form.speedLimit < 0) newErrors.speedLimit = '规则限速不能小于0';
-    if (form.ipLimit < 0) newErrors.ipLimit = 'IP 限制不能小于0';
-    if (form.connLimit < 0) newErrors.connLimit = '连接数限制不能小于0';
+    if (form.speedLimit < 0) newErrors.speedLimit = tr("规则限速不能小于0");
+    if (form.ipLimit < 0) newErrors.ipLimit = tr("IP 限制不能小于0");
+    if (form.connLimit < 0) newErrors.connLimit = tr("连接数限制不能小于0");
 
     // 校验不通过时不再把输入框标红，而是弹出失败提示框（与服务端返回失败时的样式一致），
     // 标题带 400；一次只提示表单里排在最前面的那一项，改好再提交时依次提示下一项，不把所有问题堆在同一个框里
     const messages = Object.values(newErrors);
     if (messages.length > 0) {
       setErrors({});
-      showApiFailure(isEdit ? '规则更新' : '规则创建', { code: 400, msg: messages[0] });
+      showApiFailure(isEdit ? tr("规则更新") : tr("规则创建"), { code: 400, msg: messages[0] });
       return false;
     }
     setErrors({});
@@ -884,32 +885,32 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     try {
       json = JSON.parse(text);
     } catch {
-      return { error: 'JSON 格式错误' };
+      return { error: tr("JSON 格式错误") };
     }
-    if (!json || typeof json !== 'object' || Array.isArray(json)) return { error: '应为 JSON 对象' };
+    if (!json || typeof json !== 'object' || Array.isArray(json)) return { error: tr("应为 JSON 对象") };
     const name = json.name !== undefined ? String(json.name ?? '').trim() : forward.name.trim();
     const nameError = ruleNameError(name);
     if (nameError) return { error: nameError };
     const unknown = Object.keys(json).filter(key => !ADVANCED_KEYS.includes(key));
-    if (unknown.length > 0) return { error: `不支持的字段：${unknown.join('、')}，可用字段：${ADVANCED_KEYS.join('、')}` };
+    if (unknown.length > 0) return { error: tr("不支持的字段：{0}，可用字段：{1}", unknown.join('、'), ADVANCED_KEYS.join('、')) };
 
     const dest = Array.isArray(json.dest) ? json.dest : (json.dest != null ? [json.dest] : []);
     const addresses = dest.map((addr: unknown) => String(addr).trim()).filter(Boolean);
-    if (addresses.length === 0) return { error: 'dest 至少需要一个目标地址' };
-    const nonNegativeInt = (key: string, value: unknown) => (Number.isInteger(value) && (value as number) >= 0) ? null : `${key} 应为非负整数`;
+    if (addresses.length === 0) return { error: tr("dest 至少需要一个目标地址") };
+    const nonNegativeInt = (key: string, value: unknown) => (Number.isInteger(value) && (value as number) >= 0) ? null : tr("{0} 应为非负整数", key);
     for (const key of ['listen_port', 'accept_proxy_protocol', 'send_proxy_protocol', 'ip_limit', 'conn_limit', 'speed_limit']) {
       if (json[key] !== undefined && json[key] !== null) {
         const err = nonNegativeInt(key, json[key]);
         if (err) return { error: err };
       }
     }
-    if (json.listen_port != null && (json.listen_port < 1 || json.listen_port > 65535)) return { error: 'listen_port 应在 1-65535 之间' };
+    if (json.listen_port != null && (json.listen_port < 1 || json.listen_port > 65535)) return { error: tr("listen_port 应在 1-65535 之间") };
     const strategy = json.strategy ?? 'fifo';
-    if (!ADVANCED_STRATEGIES.includes(strategy)) return { error: `strategy 只能是 ${ADVANCED_STRATEGIES.join(' / ')}` };
+    if (!ADVANCED_STRATEGIES.includes(strategy)) return { error: tr("strategy 只能是 {0}", ADVANCED_STRATEGIES.join(' / ')) };
     let weights = '';
     if (json.weights != null) {
       if (!Array.isArray(json.weights) || json.weights.some((w: unknown) => !Number.isInteger(w) || (w as number) < 1)) {
-        return { error: 'weights 应为正整数数组' };
+        return { error: tr("weights 应为正整数数组") };
       }
       weights = json.weights.join(',');
     }
@@ -945,7 +946,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     const submittedDraft = jsonDraftVersion.current;
     const { data, error } = parseAdvancedJson(jsonTarget, jsonText);
     if (error || !data) {
-      showApiFailure('规则更新', { code: 400, msg: error });
+      showApiFailure(tr("规则更新"), { code: 400, msg: error });
       return;
     }
     setJsonLoading(true);
@@ -955,15 +956,15 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         if (res.msg && res.msg.includes('离线')) {
           toast(res.msg, { icon: <ToastWarningIcon />, duration: 6000 });
         } else {
-          toast.success('修改成功');
+          toast.success(tr("修改成功"));
         }
         if (submittedDraft === jsonDraftVersion.current) setJsonTarget(null);
         loadData(false);
       } else {
-        showApiFailure('规则更新', res);
+        showApiFailure(tr("规则更新"), res);
       }
     } catch {
-      showApiFailure('规则更新', null);
+      showApiFailure(tr("规则更新"), null);
     } finally {
       setJsonLoading(false);
     }
@@ -983,23 +984,23 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     try {
       const res = await deleteForward(forwardToDelete.id);
       if (res.code === 0) {
-        toast.success('删除成功');
+        toast.success(tr("删除成功"));
         setDeleteModalOpen(false);
         loadData();
       } else {
         // 常规删除失败（如节点离线、节点端删除失败）：不再询问，直接强制删除（不验证节点端是否已删除对应的转发服务）
         const forceRes = await forceDeleteForward(forwardToDelete.id);
         if (forceRes.code === 0) {
-          toast.success('删除成功');
+          toast.success(tr("删除成功"));
           setDeleteModalOpen(false);
           loadData();
         } else {
-          showApiFailure('规则删除', forceRes);
+          showApiFailure(tr("规则删除"), forceRes);
         }
       }
     } catch (error) {
       console.error('删除失败:', error);
-      toast.error('删除失败');
+      toast.error(tr("删除失败"));
     } finally {
       setDeleteLoading(false);
     }
@@ -1083,16 +1084,16 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         if (res.msg && res.msg.includes('离线')) {
           toast(res.msg, { icon: <ToastWarningIcon />, duration: 6000 });
         } else {
-          toast.success(isEdit ? '修改成功' : '创建成功');
+          toast.success(isEdit ? tr("修改成功") : tr("创建成功"));
         }
         if (submittedDraft === draftVersion.current) setModalOpen(false);
         loadData(false);
       } else {
-        showApiFailure(isEdit ? '规则更新' : '规则创建', res);
+        showApiFailure(isEdit ? tr("规则更新") : tr("规则创建"), res);
       }
     } catch (error) {
       console.error('提交失败:', error);
-      toast.error('操作失败');
+      toast.error(tr("操作失败"));
     } finally {
       setSubmitLoading(false);
     }
@@ -1101,7 +1102,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   // 处理服务开关
   const handleServiceToggle = async (forward: Forward) => {
     if (forward.status !== 1 && forward.status !== 0) {
-      toast.error('转发状态异常，无法操作');
+      toast.error(tr("转发状态异常，无法操作"));
       return;
     }
 
@@ -1135,7 +1136,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             ? { ...f, serviceRunning: !targetState }
             : f
         ));
-        showApiFailure(targetState ? '规则启动' : '规则暂停', res);
+        showApiFailure(targetState ? tr("规则启动") : tr("规则暂停"), res);
       }
     } catch (error) {
       // 操作失败，恢复UI状态
@@ -1145,14 +1146,14 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           : f
       ));
       console.error('服务开关操作失败:', error);
-      toast.error('网络错误，操作失败');
+      toast.error(tr("网络错误，操作失败"));
     }
   };
 
   // 诊断转发：规则被暂停/异常时，转发本身没在运行，诊断没有意义，不允许发起
   const handleDiagnose = async (forward: Forward) => {
     if (forward.status !== 1) {
-      toast.error('转发规则未处于正常状态，暂不能诊断');
+      toast.error(tr("转发规则未处于正常状态，暂不能诊断"));
       return;
     }
     const requestId = ++diagnosisRequestId.current;
@@ -1168,13 +1169,13 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         setDiagnosisResult(response.data);
       } else {
         // 诊断没发出去（没有设备、节点离线等）：提示原因，弹窗里按入口 / 出口设备组显示「无数据」
-        toast.error(response.msg || '诊断失败');
+        toast.error(tr(response.msg || "诊断失败"));
         setDiagnosisResult({ forwardName: forward.name, timestamp: Date.now(), results: [] });
       }
     } catch (error) {
       if (requestId !== diagnosisRequestId.current) return;
       console.error('诊断失败:', error);
-      toast.error('网络错误，请重试');
+      toast.error(tr("网络错误，请重试"));
       setDiagnosisResult({ forwardName: forward.name, timestamp: Date.now(), results: [] });
     } finally {
       if (requestId === diagnosisRequestId.current) setDiagnosisLoading(false);
@@ -1259,21 +1260,21 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       address,
       copying: false
     })));
-    setAddressModalTitle(`${title} (${addresses.length}个)`);
+    setAddressModalTitle(tr("{0} ({1}个)", title, addresses.length));
     setAddressModalOpen(true);
   };
 
   // 复制到剪贴板
-  const copyToClipboard = async (text: string, label: string = '内容') => {
+  const copyToClipboard = async (text: string, label: string = tr("内容")) => {
     try {
       const success = await copyText(text);
       if (success) {
-        toast.success(`已复制${label}`);
+        toast.success(tr("已复制{0}", label));
       } else {
-        toast.error('复制失败');
+        toast.error(tr("复制失败"));
       }
     } catch (error) {
-      toast.error('复制失败');
+      toast.error(tr("复制失败"));
     }
   };
 
@@ -1283,9 +1284,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       setAddressList(prev => prev.map(item => 
         item.id === addressItem.id ? { ...item, copying: true } : item
       ));
-      await copyToClipboard(addressItem.address, '地址');
+      await copyToClipboard(addressItem.address, tr("地址"));
     } catch (error) {
-      toast.error('复制失败');
+      toast.error(tr("复制失败"));
     } finally {
       setAddressList(prev => prev.map(item => 
         item.id === addressItem.id ? { ...item, copying: false } : item
@@ -1297,7 +1298,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   const copyAllAddresses = async () => {
     if (addressList.length === 0) return;
     const allAddresses = addressList.map(item => item.address).join('\n');
-    await copyToClipboard(allAddresses, '所有地址');
+    await copyToClipboard(allAddresses, tr("所有地址"));
   };
 
   // 按列表顺序复制规则的可移植设置，每行一个 JSON 对象。
@@ -1305,12 +1306,12 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     const ids = new Set(getSelectedIds());
     const rules = getSortedForwards().filter(f => ids.has(f.id));
     if (rules.length === 0) {
-      toast.error('请先勾选要导出的规则');
+      toast.error(tr("请先勾选要导出的规则"));
       return;
     }
     const groupNames = new Map(forwardGroups.map(group => [group.id, group.name]));
     if (rules.some(rule => rule.groupId != null && !groupNames.has(rule.groupId))) {
-      toast.error('部分规则的分组信息缺失，请刷新页面后重新导出');
+      toast.error(tr("部分规则的分组信息缺失，请刷新页面后重新导出"));
       return;
     }
     const text = rules
@@ -1332,9 +1333,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       .join('\n');
     const success = await copyText(text).catch(() => false);
     if (success) {
-      toast.success(`已复制 ${rules.length} 条规则`);
+      toast.success(tr("已复制 {0} 条规则", rules.length));
     } else {
-      toast.error('复制失败');
+      toast.error(tr("复制失败"));
     }
   };
 
@@ -1367,7 +1368,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     for (const [alias, key] of Object.entries(aliases)) {
       if (options[alias] === undefined) continue;
       if (options[key] !== undefined && options[key] !== options[alias]) {
-        throw new Error(`${alias} 与 ${key} 的值冲突`);
+        throw new Error(tr("{0} 与 {1} 的值冲突", alias, key));
       }
       options[key] = options[alias];
       delete options[alias];
@@ -1376,7 +1377,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       const value = options[key];
       if (value == null) continue;
       if ((typeof value !== 'number' && typeof value !== 'string') || !/^\d+$/.test(String(value))
-        || Number(value) > 2147483647) throw new Error(`${key} 应为 0 至 2147483647 的整数`);
+        || Number(value) > 2147483647) throw new Error(tr("{0} 应为 0 至 2147483647 的整数", key));
       options[key] = Number(value);
     }
     return options;
@@ -1385,22 +1386,22 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   const executeImport = async () => {
     if (accessReason !== null) return;
     if (!importData.trim()) {
-      toast.error('请输入要导入的数据');
+      toast.error(tr("请输入要导入的数据"));
       return;
     }
 
     const importEntry = importDeviceGroups.find(g => g.id === importInGroupId);
     if (importMode === 'tunnel' && !selectedTunnelForImport) {
-      toast.error('请选择要导入的隧道');
+      toast.error(tr("请选择要导入的隧道"));
       return;
     }
     if (importMode === 'device') {
       if (!importInGroupId) {
-        toast.error('请选择入口');
+        toast.error(tr("请选择入口"));
         return;
       }
       if (getDirectMode(importEntry) === 0 && !importOutGroupId) {
-        toast.error('该入口不允许直接转发，请选择出口');
+        toast.error(tr("该入口不允许直接转发，请选择出口"));
         return;
       }
     }
@@ -1410,11 +1411,11 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     if (importJson.trim()) {
       try {
         const parsed = JSON.parse(importJson);
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('JSON 设置应为对象');
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(tr("JSON 设置应为对象"));
         const { remoteAddr: _ignored, ...rest } = parsed as Record<string, unknown>;
         jsonOverrides = normalizeImportOptions(rest);
       } catch (error) {
-        toast.error(error instanceof SyntaxError ? 'JSON 设置格式错误，应为 JSON 对象' : String(error));
+        toast.error(error instanceof SyntaxError ? tr("JSON 设置格式错误，应为 JSON 对象") : String(error));
         return;
       }
     }
@@ -1457,7 +1458,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             setImportResults(prev => [{
               line,
               success: false,
-              message: 'JSON 格式错误'
+              message: tr("JSON 格式错误")
             }, ...prev]);
             continue;
           }
@@ -1466,14 +1467,14 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           name = parsed.name != null ? String(parsed.name) : '';
           inPort = parsed.listen_port != null && parsed.listen_port !== '' ? String(parsed.listen_port) : undefined;
           if (parsed.paused !== undefined && typeof parsed.paused !== 'boolean') {
-            setImportResults(prev => [{ line, success: false, message: 'paused 应为布尔值' }, ...prev]);
+            setImportResults(prev => [{ line, success: false, message: tr("paused 应为布尔值") }, ...prev]);
             continue;
           }
           if (parsed.paused !== undefined) rowOptions.startPaused = parsed.paused;
           if (parsed.group !== undefined) {
             const group = forwardGroups.find(item => item.userId === scopeUserId && item.name === parsed.group);
             if (parsed.group !== null && !group && jsonOverrides.groupId === undefined) {
-              setImportResults(prev => [{ line, success: false, message: '目标账户没有同名分组，请先创建分组或在 JSON 设置中指定 groupId' }, ...prev]);
+              setImportResults(prev => [{ line, success: false, message: tr("目标账户没有同名分组，请先创建分组或在 JSON 设置中指定 groupId") }, ...prev]);
               continue;
             }
             rowOptions.groupId = parsed.group === null ? null : (group?.id ?? jsonOverrides.groupId);
@@ -1489,7 +1490,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           }
           if (parsed.weights !== undefined) {
             if (!Array.isArray(parsed.weights) || parsed.weights.some((weight: unknown) => !Number.isInteger(weight) || Number(weight) < 1)) {
-              setImportResults(prev => [{ line, success: false, message: 'weights 应为正整数数组' }, ...prev]);
+              setImportResults(prev => [{ line, success: false, message: tr("weights 应为正整数数组") }, ...prev]);
               continue;
             }
             rowOptions.weights = parsed.weights.join(',');
@@ -1500,7 +1501,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             setImportResults(prev => [{
               line,
               success: false,
-              message: '格式错误：需要至少包含目标地址和转发名称'
+              message: tr("格式错误：需要至少包含目标地址和转发名称")
             }, ...prev]);
             continue;
           }
@@ -1513,7 +1514,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           setImportResults(prev => [{
             line,
             success: false,
-            message: nameError || '目标地址不能为空'
+            message: nameError || tr("目标地址不能为空")
           }, ...prev]);
           continue;
         }
@@ -1530,7 +1531,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           setImportResults(prev => [{
             line,
             success: false,
-            message: '目标地址格式错误，应为 地址:端口 格式，IPv6 地址需加方括号，多个地址用逗号分隔'
+            message: tr("目标地址格式错误，应为 地址:端口 格式，IPv6 地址需加方括号，多个地址用逗号分隔")
           }, ...prev]);
           continue;
         }
@@ -1546,7 +1547,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
               setImportResults(prev => [{
                 line,
                 success: false,
-                message: '入口端口格式错误，应为1-65535之间的数字'
+                message: tr("入口端口格式错误，应为1-65535之间的数字")
               }, ...prev]);
               continue;
             }
@@ -1567,7 +1568,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             remoteAddr: remoteAddr.trim(),
           };
           if (payload.strategy != null && payload.strategy !== '' && ![...ADVANCED_STRATEGIES, 'rr', 'random', 'ha', 'lc'].includes(payload.strategy)) {
-            setImportResults(prev => [{ line, success: false, message: '不支持的负载均衡策略' }, ...prev]);
+            setImportResults(prev => [{ line, success: false, message: tr("不支持的负载均衡策略") }, ...prev]);
             continue;
           }
           // 同一行的请求参数不变时复用 ID，包括已提交但响应丢失的情况。
@@ -1579,8 +1580,8 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           const response = await createForward({ ...payload, importRequestId: requestId });
 
           if (response.code === 0) {
-            const message = response.data?.syncPending === true ? '已创建，等待节点同步'
-              : startPaused ? '已创建，保持暂停' : '创建成功';
+            const message = response.data?.syncPending === true ? tr("已创建，等待节点同步")
+              : startPaused ? tr("已创建，保持暂停") : tr("创建成功");
             completedImportRows.current.set(rowKey, message);
             setImportResults(prev => [{
               line,
@@ -1592,26 +1593,26 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             setImportResults(prev => [{
               line,
               success: false,
-              message: response.msg || '创建失败'
+              message: response.msg || tr("创建失败")
             }, ...prev]);
           }
         } catch (error) {
           setImportResults(prev => [{
             line,
             success: false,
-            message: '网络错误，创建失败'
+            message: tr("网络错误，创建失败")
           }, ...prev]);
         }
       }
       
       
-      toast('导入结束，请查看逐条结果');
+      toast(tr("导入结束，请查看逐条结果"));
       
       // 导入完成后刷新转发列表
       await loadData(false);
     } catch (error) {
       console.error('导入失败:', error);
-      toast.error('导入过程中发生错误');
+      toast.error(tr("导入过程中发生错误"));
     } finally {
       setImportLoading(false);
     }
@@ -1621,25 +1622,25 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   const getStatusDisplay = (key: string) => {
     switch (key) {
       case '1':
-        return { color: 'success', text: '正常' };
+        return { color: 'success', text: tr("正常") };
       case '0':
-        return { color: 'warning', text: '已暂停' };
+        return { color: 'warning', text: tr("已暂停") };
       case '-1':
-        return { color: 'danger', text: '异常' };
+        return { color: 'danger', text: tr("异常") };
       case 'queued':
-        return { color: 'default', text: '待同步' };
+        return { color: 'default', text: tr("待同步") };
       case 'syncing':
-        return { color: 'primary', text: '同步中' };
+        return { color: 'primary', text: tr("同步中") };
       case 'retry':
-        return { color: 'warning', text: '等待重试' };
+        return { color: 'warning', text: tr("等待重试") };
       case 'exhausted':
-        return { color: 'danger', text: '重试已达上限' };
+        return { color: 'danger', text: tr("重试已达上限") };
       case 'unbound':
-        return { color: 'warning', text: '等待绑定设备' };
+        return { color: 'warning', text: tr("等待绑定设备") };
       case 'offline':
-        return { color: 'warning', text: '等待设备上线' };
+        return { color: 'warning', text: tr("等待设备上线") };
       default:
-        return { color: 'default', text: '未知' };
+        return { color: 'default', text: tr("未知") };
     }
   };
 
@@ -1691,17 +1692,17 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     const weighted = strategySupportsWeights(strategy) && (weights || '').split(',').some(w => parseInt(w, 10) > 1);
     switch (strategy) {
       case 'fifo':
-        return { color: 'primary', text: '故障转移' };
+        return { color: 'primary', text: tr("故障转移") };
       case 'round':
-        return { color: 'success', text: weighted ? '加权轮询' : '轮询' };
+        return { color: 'success', text: weighted ? tr("加权轮询") : tr("轮询") };
       case 'rand':
-        return { color: 'warning', text: weighted ? '加权随机' : '随机' };
+        return { color: 'warning', text: weighted ? tr("加权随机") : tr("随机") };
       case 'hash':
         return { color: 'secondary', text: 'ip_hash' };
       case 'leastconn':
-        return { color: 'secondary', text: '最小连接数' };
+        return { color: 'secondary', text: tr("最小连接数") };
       default:
-        return { color: 'default', text: '未知' };
+        return { color: 'default', text: tr("未知") };
     }
   };
 
@@ -1749,7 +1750,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     if (forward.syncStage && forward.syncStage !== 'queued') return forward.syncStage;
     if (forward.status === 1) {
       const groups = [findDeviceGroup(forward.inDeviceGroupId), findDeviceGroup(forward.outDeviceGroupId)].filter(Boolean) as DeviceGroupOption[];
-      if (groups.some(group => deviceStatusTag(group).text === '无设备')) return 'unbound';
+      if (groups.some(group => deviceStatusTag(group).text === tr("无设备"))) return 'unbound';
       if (groups.some(group => !isDeviceGroupOnline(group))) return 'offline';
     }
     return forward.syncStage === 'queued' || forward.syncPending ? 'queued' : String(forward.status);
@@ -1774,7 +1775,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       };
       sorted = [...list].sort((a, b) => {
         const va = valueOf(a), vb = valueOf(b);
-        if (typeof va === 'string' && typeof vb === 'string') return va.localeCompare(vb, 'zh') * dir;
+        if (typeof va === 'string' && typeof vb === 'string') return va.localeCompare(vb, locale) * dir;
         return ((va as number) - (vb as number)) * dir;
       });
     }
@@ -1800,11 +1801,11 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       const res = await updateForwardOrder({ forwards: ordered.map((f, index) => ({ id: f.id, inx: index })) });
       if (res.code !== 0) {
         setForwards(previous);
-        toast.error(res.msg || '排序保存失败');
+        toast.error(tr(res.msg || "排序保存失败"));
       }
     } catch (error) {
       setForwards(previous);
-      toast.error('排序保存失败');
+      toast.error(tr("排序保存失败"));
     }
   };
 
@@ -1852,7 +1853,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     const targets = running === undefined ? rules : rules.filter(rule => rule.status !== Number(running));
     const skipped = rules.length - targets.length;
     if (targets.length === 0) {
-      toast(`已跳过 ${skipped} 条目标状态相同的规则`);
+      toast(tr("已跳过 {0} 条目标状态相同的规则", skipped));
       return;
     }
 
@@ -1870,10 +1871,10 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       }
       const completed = targets.length - failed - pending;
       const summary = [
-        completed && `${completed} 条已完成`,
-        pending && `${pending} 条等待节点同步`,
-        failed && `${failed} 条操作失败`,
-        skipped && `${skipped} 条已跳过`,
+        completed && tr("{0} 条已完成", completed),
+        pending && tr("{0} 条等待节点同步", pending),
+        failed && tr("{0} 条操作失败", failed),
+        skipped && tr("{0} 条已跳过", skipped),
       ].filter(Boolean).join('，');
       toast[failed ? 'error' : 'success'](summary);
       await loadData(false);
@@ -1899,7 +1900,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         return res.code === 0 ? res : forceDeleteForward(id);
       }));
       const failed = results.filter(r => r.code !== 0).length;
-      toast[failed > 0 ? 'error' : 'success'](failed > 0 ? `${failed} 条删除失败` : '删除成功');
+      toast[failed > 0 ? 'error' : 'success'](failed > 0 ? tr("{0} 条删除失败", failed) : tr("删除成功"));
       setBatchDeleteOpen(false);
       setSelectedKeys(new Set([]));
       await loadData(false);
@@ -1922,15 +1923,15 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     try {
       const res = await clearForwardFlow(ids);
       if (res.code === 0) {
-        toast.success('规则流量已重置');
+        toast.success(tr("规则流量已重置"));
         setClearFlowOpen(false);
         setSelectedKeys(new Set([]));
         loadData();
       } else {
-        showApiFailure('重置规则流量', res);
+        showApiFailure(tr("重置规则流量"), res);
       }
     } catch {
-      showApiFailure('重置规则流量', null);
+      showApiFailure(tr("重置规则流量"), null);
     } finally {
       setClearFlowLoading(false);
     }
@@ -1955,18 +1956,18 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
           <div className="flex items-center gap-4 flex-wrap">
             <h1 className="text-base font-semibold text-foreground">
-              {isImpersonating ? `用户转发规则${impersonateUserName ? ` ${impersonateUserName}` : ''} (UID=${impersonateUserId})` : '我的转发规则'}
+              {isImpersonating ? tr("用户转发规则{0} (UID={1})", impersonateUserName ? ` ${impersonateUserName}` : '', impersonateUserId) : tr("我的转发规则")}
             </h1>
-            <Button size="sm" variant="bordered" startContent={<IconSearch />} onPress={() => setSearchModalOpen(true)}>{activeSearchCount > 0 ? `搜索规则（${activeSearchCount}）` : '搜索规则'}</Button>
-            <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={manualRefreshing} onPress={handleRefresh}>刷新</Button>
-            <Button size="sm" variant="bordered" startContent={<IconStats />} onPress={openStats}>统计数据</Button>
+            <Button size="sm" variant="bordered" startContent={<IconSearch />} onPress={() => setSearchModalOpen(true)}>{activeSearchCount > 0 ? tr("搜索规则（{0}）", activeSearchCount) : tr("搜索规则")}</Button>
+            <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={manualRefreshing} onPress={handleRefresh}>{tr("刷新")}</Button>
+            <Button size="sm" variant="bordered" startContent={<IconStats />} onPress={openStats}>{tr("统计数据")}</Button>
           </div>
           <div className="flex items-center gap-2">
             {isImpersonating && window.opener && (
-              <Button size="sm" variant="bordered" onPress={() => window.close()}>关闭窗口</Button>
+              <Button size="sm" variant="bordered" onPress={() => window.close()}>{tr("关闭窗口")}</Button>
             )}
             {isImpersonating && !window.opener && (
-              <Button size="sm" variant="bordered" onPress={() => navigate('/user')}>← 返回用户管理</Button>
+              <Button size="sm" variant="bordered" onPress={() => navigate('/user')}>{tr("← 返回用户管理")}</Button>
             )}
           </div>
         </CardHeader>
@@ -1977,13 +1978,13 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             管理分组、按分组筛选、未分组数量在代管模式下同样可用 */}
         <div className={`flex flex-wrap items-center gap-3.5 -mt-px ${summaryReady ? '' : 'invisible'}`}>
           <span className="rounded border border-default-200 dark:border-[#424242] dark:bg-[#1d1d1d] px-[7px] py-0.5 text-xs text-foreground">
-            流量: <span className={flowExhausted ? 'text-orange-500' : ''}>{packageInfo ? `${usedGiB.toFixed(2)} GiB / ${packageInfo.flow.toFixed(2)} GiB` : '—'}</span>
+            {tr("流量:")} <span className={flowExhausted ? 'text-orange-500' : ''}>{packageInfo ? `${usedGiB.toFixed(2)} GiB / ${packageInfo.flow.toFixed(2)} GiB` : '—'}</span>
           </span>
           <span className="rounded border border-default-200 dark:border-[#424242] dark:bg-[#1d1d1d] px-[7px] py-0.5 text-xs text-foreground">
-            到期: <span className={expired || flowExhausted ? 'text-orange-500' : ''}>{packageInfo ? formatExpiryTime(packageInfo.expTime) : '—'}</span>
+            {tr("到期:")} <span className={expired || flowExhausted ? 'text-orange-500' : ''}>{packageInfo ? formatExpiryTime(packageInfo.expTime) : '—'}</span>
           </span>
-          <span className="rounded border border-default-200 dark:border-[#424242] dark:bg-[#1d1d1d] px-[7px] py-0.5 text-xs text-foreground">规则数: {hasRuleList ? myForwardsAll.length : '—'} / {packageInfo?.num ?? '—'}</span>
-          <Button size="sm" variant="bordered" className="border-dashed" startContent={<SettingOutlined />} onPress={() => setGroupManageModalOpen(true)}>管理分组</Button>
+          <span className="rounded border border-default-200 dark:border-[#424242] dark:bg-[#1d1d1d] px-[7px] py-0.5 text-xs text-foreground">{tr("规则数:")} {hasRuleList ? myForwardsAll.length : '—'} / {packageInfo?.num ?? '—'}</span>
+          <Button size="sm" variant="bordered" className="border-dashed" startContent={<SettingOutlined />} onPress={() => setGroupManageModalOpen(true)}>{tr("管理分组")}</Button>
           <Chip
             size="sm"
             variant={activeGroupFilter === null ? 'solid' : 'light'}
@@ -1991,7 +1992,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             className="-ml-0.5 cursor-pointer rounded h-[22px]"
             onClick={() => setActiveGroupFilter(null)}
           >
-            全部
+            {tr("全部")}
           </Chip>
           <Chip
             size="sm"
@@ -2000,7 +2001,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             className="-ml-2.5 cursor-pointer rounded h-[22px]"
             onClick={() => setActiveGroupFilter(-1)}
           >
-            未分组 ({hasRuleList ? myForwardsAll.filter(f => !f.groupId).length : '—'})
+            {tr("未分组 (")}{hasRuleList ? myForwardsAll.filter(f => !f.groupId).length : '—'})
           </Chip>
           {scopedForwardGroups.map(group => (
             <Chip
@@ -2018,14 +2019,14 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
 
         {/* 工具列 */}
         <div className="forward-toolbar flex flex-wrap items-center gap-3.5">
-          <Button size="sm" variant="bordered" startContent={<IconAddSingle />} onPress={handleAdd}>添加规则</Button>
-          <Button size="sm" variant="bordered" startContent={<IconImport />} onPress={handleImport}>批量导入</Button>
-          <Button size="sm" variant="bordered" startContent={<IconExport />} isDisabled={selectedIds.length === 0} onPress={handleExport}>批量导出</Button>
-          <Button size="sm" variant="bordered" startContent={<IconToggle />} isDisabled={batchActionsDisabled} onPress={() => handleBatchServiceChange()}>批量切换</Button>
-          {selectedIds.length > 0 && <Button size="sm" variant="bordered" startContent={<IconPause />} isDisabled={batchActionsDisabled} onPress={() => handleBatchServiceChange(false)}>批量暂停</Button>}
-          {selectedIds.length > 0 && <Button size="sm" variant="bordered" startContent={<IconPlay />} isDisabled={batchActionsDisabled} onPress={() => handleBatchServiceChange(true)}>批量启动</Button>}
-          <Button size="sm" variant="bordered" startContent={<IconFlow />} isDisabled={selectedIds.length === 0} onPress={handleBatchClearFlow}>清空流量</Button>
-          <Button size="sm" variant="bordered" startContent={<IconDelete />} isDisabled={batchActionsDisabled} onPress={handleBatchDelete}>删除选中</Button>
+          <Button size="sm" variant="bordered" startContent={<IconAddSingle />} onPress={handleAdd}>{tr("添加规则")}</Button>
+          <Button size="sm" variant="bordered" startContent={<IconImport />} onPress={handleImport}>{tr("批量导入")}</Button>
+          <Button size="sm" variant="bordered" startContent={<IconExport />} isDisabled={selectedIds.length === 0} onPress={handleExport}>{tr("批量导出")}</Button>
+          <Button size="sm" variant="bordered" startContent={<IconToggle />} isDisabled={batchActionsDisabled} onPress={() => handleBatchServiceChange()}>{tr("批量切换")}</Button>
+          {selectedIds.length > 0 && <Button size="sm" variant="bordered" startContent={<IconPause />} isDisabled={batchActionsDisabled} onPress={() => handleBatchServiceChange(false)}>{tr("批量暂停")}</Button>}
+          {selectedIds.length > 0 && <Button size="sm" variant="bordered" startContent={<IconPlay />} isDisabled={batchActionsDisabled} onPress={() => handleBatchServiceChange(true)}>{tr("批量启动")}</Button>}
+          <Button size="sm" variant="bordered" startContent={<IconFlow />} isDisabled={selectedIds.length === 0} onPress={handleBatchClearFlow}>{tr("清空流量")}</Button>
+          <Button size="sm" variant="bordered" startContent={<IconDelete />} isDisabled={batchActionsDisabled} onPress={handleBatchDelete}>{tr("删除选中")}</Button>
         </div>
 
         {/* 规则列表 */}
@@ -2034,7 +2035,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
               <RowReorder items={displayForwards} disabled={!canDragSort} onMove={handleForwardRowDrop}>
                 <CheckboxTable
                   removeWrapper
-                  aria-label="我的转发规则列表"
+                  aria-label={tr("我的转发规则列表")}
                   selectionMode="multiple"
                   selectedKeys={selectedKeys}
                   onSelectionChange={setSelectedKeys}
@@ -2045,22 +2046,22 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                   <TableHeader>
                     {[
                       ...(displayForwards.length ? [
-                        <TableColumn key="reorder" className="w-16">排序</TableColumn>,
+                        <TableColumn key="reorder" className="w-16">{tr("排序")}</TableColumn>,
                         <TableColumn key="id" allowsSorting><SortableHeader label="ID" columnKey="id" sort={sortDescriptor} /></TableColumn>,
                       ] : []),
-                      <TableColumn key="name" allowsSorting><SortableHeader label="规则名" columnKey="name" sort={sortDescriptor} /></TableColumn>,
-                      <TableColumn key="in" allowsSorting><SortableHeader label="入口" columnKey="in" sort={sortDescriptor} /></TableColumn>,
-                      <TableColumn key="out" allowsSorting><SortableHeader label="出口" columnKey="out" sort={sortDescriptor} /></TableColumn>,
-                      <TableColumn key="flow" allowsSorting><SortableHeader label="已用流量" columnKey="flow" sort={sortDescriptor} /></TableColumn>,
+                      <TableColumn key="name" allowsSorting><SortableHeader label={tr("规则名")} columnKey="name" sort={sortDescriptor} /></TableColumn>,
+                      <TableColumn key="in" allowsSorting><SortableHeader label={tr("入口")} columnKey="in" sort={sortDescriptor} /></TableColumn>,
+                      <TableColumn key="out" allowsSorting><SortableHeader label={tr("出口")} columnKey="out" sort={sortDescriptor} /></TableColumn>,
+                      <TableColumn key="flow" allowsSorting><SortableHeader label={tr("已用流量")} columnKey="flow" sort={sortDescriptor} /></TableColumn>,
                       <TableColumn key="status">
                         <div className="flex items-center justify-between gap-1.5">
-                          状态
+                          {tr("状态")}
                           <Popover placement="bottom-start">
                             <PopoverTrigger>
                               <button
                                 type="button"
-                                aria-label="筛选状态"
-                                title="筛选状态"
+                                aria-label={tr("筛选状态")}
+                                title={tr("筛选状态")}
                                 className={`table-filter-button inline-flex items-center justify-center rounded p-0.5 transition-colors ${statusFilter.length > 0 ? 'text-primary' : 'text-default-400 hover:text-default-600'}`}
                               >
                                 <IconFilter />
@@ -2069,25 +2070,25 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                             <PopoverContent>
                               <div className="p-2 min-w-[120px]">
                                 <CheckboxGroup
-                                  aria-label="状态筛选"
+                                  aria-label={tr("状态筛选")}
                                   size="sm"
                                   value={statusFilter}
                                   onValueChange={(values) => { setStatusFilter(values); setPage(1); }}
                                 >
-                                  <Checkbox value="1">正常</Checkbox>
-                                  <Checkbox value="0">已暂停</Checkbox>
-                                  <Checkbox value="-1">异常</Checkbox>
+                                  <Checkbox value="1">{tr("正常")}</Checkbox>
+                                  <Checkbox value="0">{tr("已暂停")}</Checkbox>
+                                  <Checkbox value="-1">{tr("异常")}</Checkbox>
                                   {['queued', 'syncing', 'unbound', 'offline', 'retry', 'exhausted'].map(key => (
                                     <Checkbox key={key} value={key}>{getStatusDisplay(key).text}</Checkbox>
                                   ))}
                                 </CheckboxGroup>
-                                <Button size="sm" variant="light" className="table-filter-button mt-2 w-full" isDisabled={statusFilter.length === 0} onPress={() => { setStatusFilter([]); setPage(1); }}>清除筛选</Button>
+                                <Button size="sm" variant="light" className="table-filter-button mt-2 w-full" isDisabled={statusFilter.length === 0} onPress={() => { setStatusFilter([]); setPage(1); }}>{tr("清除筛选")}</Button>
                               </div>
                             </PopoverContent>
                           </Popover>
                         </div>
                       </TableColumn>,
-                      <TableColumn key="actions">操作</TableColumn>,
+                      <TableColumn key="actions">{tr("操作")}</TableColumn>,
                     ]}
                   </TableHeader>
                   <TableBody items={loading ? [] : displayForwards} emptyContent={<EmptyState loading={loading} />}>
@@ -2107,20 +2108,20 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                             {/* 第一行：入口名称 + 设备状态、倍率标签；第二行：完整入口地址（地址:端口），多个地址时可点开列表 */}
                             <div className="space-y-1.5">
                               <div className="flex items-center gap-1.5 whitespace-nowrap text-sm text-foreground">
-                                <span>{inGroup ? `入口: ${inGroup.name}` : `隧道: ${forward.tunnelName || '—'}`}</span>
+                                <span>{inGroup ? tr("入口: {0}", inGroup.name) : tr("隧道: {0}", forward.tunnelName || '—')}</span>
                                 {inGroup && (
                                   <>
                                     <RuleTag color={deviceStatusTag(inGroup).color}>{deviceStatusTag(inGroup).text}</RuleTag>
-                                    <RuleTag color="success">倍率 {inGroup.ratio ?? 0}</RuleTag>
+                                    <RuleTag color="success">{tr("倍率")} {inGroup.ratio ?? 0}</RuleTag>
                                   </>
                                 )}
                               </div>
                               <button type="button"
                                 className={`w-full text-left disabled:cursor-text text-sm text-foreground break-all outline-none! focus-visible:underline ${hasMultipleAddresses(forward.inIp) ? 'cursor-pointer hover:text-primary' : ''}`}
                                 disabled={!hasMultipleAddresses(forward.inIp)}
-                                onClick={() => showAddressModal(forward.inIp, forward.inPort, '入口地址')}
+                                onClick={() => showAddressModal(forward.inIp, forward.inPort, tr("入口地址"))}
                               >
-                                {formatInAddress(forward.inIp, forward.inPort) || (forward.inPort ? `端口: ${forward.inPort}` : '—')}
+                                {formatInAddress(forward.inIp, forward.inPort) || (forward.inPort ? tr("端口: {0}", forward.inPort) : '—')}
                               </button>
                             </div>
                           </TableCell>
@@ -2128,11 +2129,11 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                             {/* 第一行：出口名称（没有出口为直连）+ 设备状态、倍率、负载策略标签；第二行：目标地址 */}
                             <div className="space-y-1.5">
                               <div className="flex items-center gap-1.5 whitespace-nowrap text-sm text-foreground">
-                                <span>{outGroup ? `出口: ${outGroup.name}` : (forward.remoteAddr ? '出口: 直连' : '—')}</span>
+                                <span>{outGroup ? tr("出口: {0}", outGroup.name) : (forward.remoteAddr ? tr("出口: 直连") : '—')}</span>
                                 {outGroup && (
                                   <>
                                     <RuleTag color={deviceStatusTag(outGroup).color}>{deviceStatusTag(outGroup).text}</RuleTag>
-                                    <RuleTag color="success">倍率 {outGroup.ratio ?? 0}</RuleTag>
+                                    <RuleTag color="success">{tr("倍率")} {outGroup.ratio ?? 0}</RuleTag>
                                   </>
                                 )}
                                 {getAddressCount(forward.remoteAddr.split(',').join('\n')) > 1 && (
@@ -2142,7 +2143,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                               <button type="button"
                                 className={`w-full text-left disabled:cursor-text text-sm text-foreground break-all outline-none! focus-visible:underline ${hasMultipleAddresses(forward.remoteAddr) ? 'cursor-pointer hover:text-primary' : ''}`}
                                 disabled={!hasMultipleAddresses(forward.remoteAddr)}
-                                onClick={() => showAddressModal(forward.remoteAddr, null, '目标地址')}
+                                onClick={() => showAddressModal(forward.remoteAddr, null, tr("目标地址"))}
                               >
                                 {formatRemoteAddress(forward.remoteAddr)}
                               </button>
@@ -2153,14 +2154,14 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                           <TableCell>
                             {/* 悬停显示规则最近更新时间（没更新过的按创建时间），提示框与操作按钮同一深色样式 */}
                             <Tooltip
-                              content={`最近更新: ${formatUpdateTime(forward.updatedTime ?? forward.createdTime)}`}
+                              content={tr("最近更新: {0}", formatUpdateTime(forward.updatedTime ?? forward.createdTime))}
                               placement="top"
                               showArrow
                               delay={100}
                               closeDelay={0}
                               offset={8}
                               classNames={{
-                                base: "before:bg-[#424242] before:dark:bg-[#424242]",
+                                base: "before:bg-[#424242]",
                                 content: "min-h-[34px] rounded-md bg-[#424242] px-2 py-1.5 text-sm text-white shadow-medium whitespace-nowrap",
                               }}
                             >
@@ -2169,14 +2170,14 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                           </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-1">
-                              <TipButton isIconOnly size="sm" variant="flat" title={forward.serviceRunning ? '暂停' : '启动'} isDisabled={forward.status !== 1 && forward.status !== 0} onPress={() => handleServiceToggle(forward)}>
+                              <TipButton isIconOnly size="sm" variant="flat" title={forward.serviceRunning ? tr("暂停") : tr("启动")} isDisabled={forward.status !== 1 && forward.status !== 0} onPress={() => handleServiceToggle(forward)}>
                                 {forward.serviceRunning ? <IconPause /> : <IconPlay />}
                               </TipButton>
-                              <TipButton isIconOnly size="sm" variant="flat" title={forward.status === 1 ? '诊断' : '仅正常状态下可诊断'} isDisabled={forward.status !== 1} onPress={() => handleDiagnose(forward)}><IconHelp /></TipButton>
-                              <TipButton isIconOnly size="sm" variant="flat" title="复制" onPress={() => handleCopyRule(forward)}><IconCopy /></TipButton>
-                              <TipButton isIconOnly size="sm" variant="flat" title="编辑" onPress={() => handleEdit(forward)}><IconEdit /></TipButton>
-                              <TipButton isIconOnly size="sm" variant="flat" title="高级编辑" aria-label="高级编辑" onPress={() => handleOpenJsonEdit(forward)}><EditFilled /></TipButton>
-                              <TipButton isIconOnly size="sm" variant="flat" color="danger" title="删除" onPress={() => handleDelete(forward)}><IconDelete /></TipButton>
+                              <TipButton isIconOnly size="sm" variant="flat" title={forward.status === 1 ? tr("诊断") : tr("仅正常状态下可诊断")} isDisabled={forward.status !== 1} onPress={() => handleDiagnose(forward)}><IconHelp /></TipButton>
+                              <TipButton isIconOnly size="sm" variant="flat" title={tr("复制")} onPress={() => handleCopyRule(forward)}><IconCopy /></TipButton>
+                              <TipButton isIconOnly size="sm" variant="flat" title={tr("编辑")} onPress={() => handleEdit(forward)}><IconEdit /></TipButton>
+                              <TipButton isIconOnly size="sm" variant="flat" title={tr("高级编辑")} aria-label={tr("高级编辑")} onPress={() => handleOpenJsonEdit(forward)}><EditFilled /></TipButton>
+                              <TipButton isIconOnly size="sm" variant="flat" color="danger" title={tr("删除")} onPress={() => handleDelete(forward)}><IconDelete /></TipButton>
                             </div>
                           </TableCell>
                         </TableRow>
@@ -2212,8 +2213,8 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
               className={railPos && railPos.x < 24 ? "rail-drag-handle rail-handle-right" : "rail-drag-handle"}
               aria-controls={railPanelId}
               aria-expanded={railExpanded}
-              aria-label={railExpanded ? '收起工具栏' : '展开工具栏'}
-              title={railExpanded ? '拖动调整位置 / 点击收起' : '拖动调整位置 / 点击展开工具栏'}
+              aria-label={railExpanded ? tr("收起工具栏") : tr("展开工具栏")}
+              title={railExpanded ? tr("拖动调整位置 / 点击收起") : tr("拖动调整位置 / 点击展开工具栏")}
               onPointerDown={handleRailDragStart}
               onPointerMove={handleRailDragMove}
               onPointerUp={handleRailDragEnd}
@@ -2226,15 +2227,15 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             </button>
             <Collapse id={railPanelId} isOpen={railExpanded}>
               <div className="rail-actions">
-                <RailButton icon={<IconGroup />} label="分组" onPress={() => setGroupManageModalOpen(true)} />
-                <RailButton icon={<IconAddSingle />} label="单条" onPress={handleAdd} />
-                <RailButton icon={<IconImport />} label="批量" onPress={handleImport} />
-                <RailButton icon={<IconExport />} label="导出" onPress={handleExport} disabled={selectedIds.length === 0} />
-                <RailButton icon={<IconToggle />} label="切换" onPress={() => handleBatchServiceChange()} disabled={batchActionsDisabled} />
-                <RailButton icon={<IconFlow />} label="流量" onPress={handleBatchClearFlow} disabled={selectedIds.length === 0} />
-                <RailButton icon={<IconPause />} label="暂停" onPress={() => handleBatchServiceChange(false)} disabled={batchActionsDisabled} />
-                <RailButton icon={<IconPlay />} label="启动" onPress={() => handleBatchServiceChange(true)} disabled={batchActionsDisabled} />
-                <RailButton icon={<IconDelete />} label="删除" onPress={handleBatchDelete} disabled={batchActionsDisabled} />
+                <RailButton icon={<IconGroup />} label={tr("分组")} onPress={() => setGroupManageModalOpen(true)} />
+                <RailButton icon={<IconAddSingle />} label={tr("单条")} onPress={handleAdd} />
+                <RailButton icon={<IconImport />} label={tr("批量")} onPress={handleImport} />
+                <RailButton icon={<IconExport />} label={tr("导出")} onPress={handleExport} disabled={selectedIds.length === 0} />
+                <RailButton icon={<IconToggle />} label={tr("切换")} onPress={() => handleBatchServiceChange()} disabled={batchActionsDisabled} />
+                <RailButton icon={<IconFlow />} label={tr("流量")} onPress={handleBatchClearFlow} disabled={selectedIds.length === 0} />
+                <RailButton icon={<IconPause />} label={tr("暂停")} onPress={() => handleBatchServiceChange(false)} disabled={batchActionsDisabled} />
+                <RailButton icon={<IconPlay />} label={tr("启动")} onPress={() => handleBatchServiceChange(true)} disabled={batchActionsDisabled} />
+                <RailButton icon={<IconDelete />} label={tr("删除")} onPress={handleBatchDelete} disabled={batchActionsDisabled} />
               </div>
             </Collapse>
           </div>
@@ -2253,21 +2254,21 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           <ModalContent>
             {(onClose) => (
               <>
-                <ModalHeader>{isEdit ? '编辑规则' : '添加规则'}</ModalHeader>
+                <ModalHeader>{isEdit ? tr("编辑规则") : tr("添加规则")}</ModalHeader>
                 <ModalBody className="py-0">
                   <div className="dialog-form flex flex-col gap-4">
                     <div>
                       <div className="mb-1 flex items-center gap-x-8 text-sm">
-                        <label htmlFor="forward-rule-name" className="font-semibold">名称</label>
+                        <label htmlFor="forward-rule-name" className="font-semibold">{tr("名称")}</label>
                         {showRuleRoute && (
                           <button
                             type="button"
                             className="inline-flex items-center gap-1 rounded-sm text-primary hover:underline focus-visible:underline outline-none! [-webkit-tap-highlight-color:transparent]"
-                            aria-label={entryMode === 'device' ? '切换为隧道转发' : '切换为入口 / 出口'}
+                            aria-label={entryMode === 'device' ? tr("切换为隧道转发") : tr("切换为入口 / 出口")}
                             onClick={() => setEntryMode(mode => mode === 'device' ? 'tunnel' : 'device')}
                           >
                             <SwapOutlined className="size-3.5" />
-                            {entryMode === 'device' ? '入口 / 出口' : '隧道转发'}
+                            {entryMode === 'device' ? tr("入口 / 出口") : tr("隧道转发")}
                           </button>
                         )}
                       </div>
@@ -2290,9 +2291,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                           <Select
                             size="sm"
                             labelPlacement="outside-top"
-                            label="入口"
-                            placeholder="请选择入口"
-                            listboxProps={{ emptyContent: <EmptyState compact text={showRuleRoute ? "暂无节点" : accessReason} /> }}
+                            label={tr("入口")}
+                            placeholder={tr("请选择入口")}
+                            listboxProps={{ emptyContent: <EmptyState compact text={showRuleRoute ? tr("暂无节点") : accessReason} /> }}
                             selectedKeys={entryGroup ? [entryGroup.id.toString()] : []}
                             onSelectionChange={(keys) => {
                               const selectedKey = Array.from(keys)[0] as string;
@@ -2315,8 +2316,8 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <span className="font-medium">{group.name}</span>
                                   <RuleTag color={deviceStatusTag(group).color}>{deviceStatusTag(group).text}</RuleTag>
-                                  <RuleTag color="success">倍率 {group.ratio ?? 0}</RuleTag>
-                                  {group.ownerUserId != null && <RuleTag color="secondary">用户自带设备</RuleTag>}
+                                  <RuleTag color="success">{tr("倍率")} {group.ratio ?? 0}</RuleTag>
+                                  {group.ownerUserId != null && <RuleTag color="secondary">{tr("用户自带设备")}</RuleTag>}
                                 </div>
                               </SelectItem>
                             ))}
@@ -2326,16 +2327,16 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                           <Collapse isOpen={Boolean(entryGroup) && entryDirectMode === 2 && form.outDeviceGroupId != null} contentClassName="pt-4">
                             <p className="flex items-center gap-1.5 text-sm text-default-600">
                               <ExclamationCircleFilled className="h-3.5 w-3.5 shrink-0 text-warning" />
-                              <span>规则同步后将从入口直出。</span>
+                              <span>{tr("规则同步后将从入口直出。")}</span>
                             </p>
                           </Collapse>
                           <Collapse isOpen={Boolean(entryGroup) && entryDirectMode !== 2} contentClassName="pt-4">
                             <Select
                               size="sm"
                               labelPlacement="outside-top"
-                              label={<HelpTooltip content="不选择出口时，流量将直接从入口转发至目标地址">出口</HelpTooltip>}
-                              listboxProps={{ emptyContent: <EmptyState compact text="暂无节点" /> }}
-                              placeholder={entryDirectMode === 0 ? '请选择出口' : '留空则为直接端口转发'}
+                              label={<HelpTooltip content={tr("不选择出口时，流量将直接从入口转发至目标地址")}>{tr("出口")}</HelpTooltip>}
+                              listboxProps={{ emptyContent: <EmptyState compact text={tr("暂无节点")} /> }}
+                              placeholder={entryDirectMode === 0 ? tr("请选择出口") : tr("留空则为直接端口转发")}
                               disallowEmptySelection={entryDirectMode === 0}
                               isInvalid={!!errors.outDeviceGroupId}
                               errorMessage={errors.outDeviceGroupId}
@@ -2353,10 +2354,10 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                                 <SelectItem key={group.id.toString()} textValue={group.name}>
                                   <div className="flex items-center gap-1.5 flex-wrap">
                                     <span className="font-medium">{group.name}</span>
-                                    {group.direction === 'chain' && <RuleTag color="primary">链式 {group.chainHops?.length ?? 0} 跳</RuleTag>}
+                                    {group.direction === 'chain' && <RuleTag color="primary">{tr("链式")} {group.chainHops?.length ?? 0} {tr("跳")}</RuleTag>}
                                     <RuleTag color={deviceStatusTag(group).color}>{deviceStatusTag(group).text}</RuleTag>
-                                    <RuleTag color="success">倍率 {group.ratio ?? 0}</RuleTag>
-                                    {group.ownerUserId != null && <RuleTag color="secondary">用户自带设备</RuleTag>}
+                                    <RuleTag color="success">{tr("倍率")} {group.ratio ?? 0}</RuleTag>
+                                    {group.ownerUserId != null && <RuleTag color="secondary">{tr("用户自带设备")}</RuleTag>}
                                   </div>
                                 </SelectItem>
                               ))}
@@ -2367,9 +2368,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                         <Select
                           size="sm"
                           labelPlacement="outside-top"
-                          label="选择隧道"
-                          listboxProps={{ emptyContent: <EmptyState compact text={showRuleRoute ? "暂无可用隧道" : accessReason} /> }}
-                          placeholder="请选择关联的隧道"
+                          label={tr("选择隧道")}
+                          listboxProps={{ emptyContent: <EmptyState compact text={showRuleRoute ? tr("暂无可用隧道") : accessReason} /> }}
+                          placeholder={tr("请选择关联的隧道")}
                           selectedKeys={showRuleRoute && form.tunnelId ? [form.tunnelId.toString()] : []}
                           onSelectionChange={(keys) => {
                             const selectedKey = Array.from(keys)[0] as string;
@@ -2393,8 +2394,8 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                     <Input autoComplete="off"
                       size="sm"
                       labelPlacement="outside-top"
-                      label="监听端口"
-                      placeholder="留空则随机"
+                      label={tr("监听端口")}
+                      placeholder={tr("留空则随机")}
                       type="number"
                       value={form.inPort?.toString() || ''}
                       onChange={(e) => setForm(prev => ({
@@ -2406,7 +2407,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                       variant="bordered"
                       description={
                         showRuleRoute && selectedTunnel && selectedTunnel.inNodePortSta && selectedTunnel.inNodePortEnd
-                          ? `允许范围: ${selectedTunnel.inNodePortSta}-${selectedTunnel.inNodePortEnd}`
+                          ? tr("允许范围: {0}-{1}", selectedTunnel.inNodePortSta, selectedTunnel.inNodePortEnd)
                           : undefined
                       }
                     />
@@ -2414,8 +2415,8 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                     <Textarea autoComplete="off"
                       size="sm"
                       labelPlacement="outside-top"
-                      label="目标地址"
-                      placeholder={"一行一个，空行会被忽略，格式如下：\n\n1.2.3.4:5678\n[2001::]:80\nexample.com:443"}
+                      label={tr("目标地址")}
+                      placeholder={tr("一行一个，空行会被忽略，格式如下：\n\n1.2.3.4:5678\n[2001::]:80\nexample.com:443")}
                       value={form.remoteAddr}
                       onChange={(e) => updateRemoteAddresses(e.target.value)}
                       isInvalid={!!errors.remoteAddr}
@@ -2438,7 +2439,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                         className="settings-disclosure-trigger flex min-h-[46px] w-full cursor-pointer items-center gap-2 bg-default-100 px-4 text-left text-sm font-medium focus-visible:outline-offset-[-3px]"
                       >
                         <RightOutlined aria-hidden="true" className="size-3 shrink-0" />
-                        高级选项
+                        {tr("高级选项")}
                       </button>
                       <Collapse id={advancedPanelId} isOpen={advancedOpen}>
                         <div className="space-y-4 border-t border-default-300 bg-content1 p-4 dark:bg-[#141414]">
@@ -2446,8 +2447,8 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                             <Select
                               size="sm"
                               labelPlacement="outside-top"
-                              label={<HelpTooltip content={"多个目标地址时，决定新连接转发到哪一个\n随机/轮询：可设权重\nip_hash：同一来源 IP 固定落到同一目标\n最小连接数：选当前连接最少的\n故障转移：优先第一个，失败才切换"}>负载均衡策略</HelpTooltip>}
-                              placeholder="请选择负载均衡策略"
+                              label={<HelpTooltip content={tr("多个目标地址时，决定新连接转发到哪一个\n随机/轮询：可设权重\nip_hash：同一来源 IP 固定落到同一目标\n最小连接数：选当前连接最少的\n故障转移：优先第一个，失败才切换")}>{tr("负载均衡策略")}</HelpTooltip>}
+                              placeholder={tr("请选择负载均衡策略")}
                               selectedKeys={[form.strategy]}
                               onSelectionChange={(keys) => {
                                 const selectedKey = Array.from(keys)[0] as string;
@@ -2458,26 +2459,26 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                               description={getAddressCount(form.remoteAddr) <= 1 ? (
                                 <span className="inline-flex items-center gap-1">
                                   <InfoCircleOutlined />
-                                  目标地址填写两个或以上时才可选择
+                                  {tr("目标地址填写两个或以上时才可选择")}
                                 </span>
                               ) : undefined}
                             >
-                              <SelectItem key="rand" textValue="随机">随机</SelectItem>
-                              <SelectItem key="round" textValue="轮询">轮询</SelectItem>
+                              <SelectItem key="rand" textValue={tr("随机")}>{tr("随机")}</SelectItem>
+                              <SelectItem key="round" textValue={tr("轮询")}>{tr("轮询")}</SelectItem>
                               <SelectItem key="hash" textValue="ip_hash">ip_hash</SelectItem>
-                              <SelectItem key="leastconn" textValue="最小连接数">最小连接数</SelectItem>
-                              <SelectItem key="fifo" textValue="故障转移">故障转移</SelectItem>
+                              <SelectItem key="leastconn" textValue={tr("最小连接数")}>{tr("最小连接数")}</SelectItem>
+                              <SelectItem key="fifo" textValue={tr("故障转移")}>{tr("故障转移")}</SelectItem>
                             </Select>
 
                             <Collapse isOpen={getAddressCount(form.remoteAddr) > 1 && strategySupportsWeights(form.strategy)} contentClassName="pt-4">
                               <div>
-                                <FieldLabel tip="按权重比例分配流量：权重越大分到的流量越多，例如 3 和 1 表示 3:1。不填或为 1 表示平均分配">目标地址权重</FieldLabel>
+                                <FieldLabel tip={tr("按权重比例分配流量：权重越大分到的流量越多，例如 3 和 1 表示 3:1。不填或为 1 表示平均分配")}>{tr("目标地址权重")}</FieldLabel>
                                 <div className="space-y-2">
                                   {form.remoteAddr.split('\n').map(addr => addr.trim()).filter(addr => addr).map((addr, index, list) => (
                                     <div key={`${addr}-${index}`} className="flex items-center gap-3">
                                       <span className="flex-1 min-w-0 truncate font-mono text-xs text-default-600" title={addr}>{addr}</span>
                                       <Input
-                                        aria-label={`${addr} 的权重`} autoComplete="off" size="sm" variant="bordered" type="number" min={1}
+                                        aria-label={tr("{0} 的权重", addr)} autoComplete="off" size="sm" variant="bordered" type="number" min={1}
                                         className="w-24 flex-shrink-0"
                                         value={String(weightAt(form.weights, index))}
                                         onChange={(e) => updateWeight(index, list.length, parseInt(e.target.value, 10))}
@@ -2494,7 +2495,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                               <Select
                                 size="sm"
                                 labelPlacement="outside-top"
-                                label={<HelpTooltip content="入口节点需为 1.2.9 或以上。开启后，TCP 客户端必须发送 Proxy 头才能连接。">接受 Proxy Protocol</HelpTooltip>}
+                                label={<HelpTooltip content={tr("入口节点需为 1.2.9 或以上。开启后，TCP 客户端必须发送 Proxy 头才能连接。")}>{tr("接受 Proxy Protocol")}</HelpTooltip>}
                                 selectedKeys={[String(form.acceptProxyProtocol)]}
                                 onSelectionChange={(keys) => {
                                   const selectedKey = Array.from(keys)[0] as string;
@@ -2502,14 +2503,14 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                                 }}
                                 variant="bordered"
                               >
-                                <SelectItem key="0">关闭</SelectItem>
-                                <SelectItem key="1">开启 (TCP)</SelectItem>
+                                <SelectItem key="0">{tr("关闭")}</SelectItem>
+                                <SelectItem key="1">{tr("开启 (TCP)")}</SelectItem>
                               </Select>
 
                               <Select
                                 size="sm"
                                 labelPlacement="outside-top"
-                                label={<HelpTooltip content="转发目标必须支持读取 Proxy 头。v2 (TCP+UDP) 还要求入口节点版本为 1.2.9 或以上。">发送 Proxy Protocol</HelpTooltip>}
+                                label={<HelpTooltip content={tr("转发目标必须支持读取 Proxy 头。v2 (TCP+UDP) 还要求入口节点版本为 1.2.9 或以上。")}>{tr("发送 Proxy Protocol")}</HelpTooltip>}
                                 selectedKeys={[String(form.sendProxyProtocol)]}
                                 onSelectionChange={(keys) => {
                                   const selectedKey = Array.from(keys)[0] as string;
@@ -2517,7 +2518,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                                 }}
                                 variant="bordered"
                               >
-                                <SelectItem key="0">关闭</SelectItem>
+                                <SelectItem key="0">{tr("关闭")}</SelectItem>
                                 <SelectItem key="1">v1 (TCP)</SelectItem>
                                 <SelectItem key="3">v2 (TCP+UDP)</SelectItem>
                                 <SelectItem key="2">v2 (TCP)</SelectItem>
@@ -2526,10 +2527,10 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                           )}
 
                           <div>
-                            <FieldLabel tip="该规则的最大速率，0 为不限速（与套餐/用户限速取较严格值，不同规则的限速可叠加）">规则限速</FieldLabel>
+                            <FieldLabel tip={tr("该规则的最大速率，0 为不限速（与套餐/用户限速取较严格值，不同规则的限速可叠加）")}>{tr("规则限速")}</FieldLabel>
                             <UnitField unit="Mbps">
                               <Input autoComplete="off"
-                                aria-label="规则限速"
+                                aria-label={tr("规则限速")}
                                 size="sm"
                                 type="number"
                                 min={0}
@@ -2544,7 +2545,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                           <Input autoComplete="off"
                             size="sm"
                             labelPlacement="outside-top"
-                            label={<HelpTooltip content="单个 IP 的最大并发连接数，0 为不限制">IP 限制</HelpTooltip>}
+                            label={<HelpTooltip content={tr("单个 IP 的最大并发连接数，0 为不限制")}>{tr("IP 限制")}</HelpTooltip>}
                             type="number"
                             min={0}
                             value={form.ipLimit.toString()}
@@ -2555,7 +2556,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                           <Input autoComplete="off"
                             size="sm"
                             labelPlacement="outside-top"
-                            label={<HelpTooltip content="该规则的总并发连接数，0 为不限制">连接数限制</HelpTooltip>}
+                            label={<HelpTooltip content={tr("该规则的总并发连接数，0 为不限制")}>{tr("连接数限制")}</HelpTooltip>}
                             type="number"
                             min={0}
                             value={form.connLimit.toString()}
@@ -2566,8 +2567,8 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                             <Input autoComplete="off"
                               size="sm"
                               labelPlacement="outside-top"
-                              label={<HelpTooltip content="用于多IP服务器指定使用那个IP请求远程地址，不懂的默认为空就行">出口网卡名或IP</HelpTooltip>}
-                              placeholder="请输入出口网卡名或IP"
+                              label={<HelpTooltip content={tr("用于多IP服务器指定使用那个IP请求远程地址，不懂的默认为空就行")}>{tr("出口网卡名或IP")}</HelpTooltip>}
+                              placeholder={tr("请输入出口网卡名或IP")}
                               value={form.interfaceName}
                               onChange={(e) => setForm(prev => ({ ...prev, interfaceName: e.target.value }))}
                               isInvalid={!!errors.interfaceName}
@@ -2579,9 +2580,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                           <Select
                             size="sm"
                             labelPlacement="outside-top"
-                            label="所属分组"
-                            placeholder="未分组"
-                            listboxProps={{ emptyContent: <EmptyState compact text="暂无所属分组" /> }}
+                            label={tr("所属分组")}
+                            placeholder={tr("未分组")}
+                            listboxProps={{ emptyContent: <EmptyState compact text={tr("暂无所属分组")} /> }}
                             selectedKeys={form.groupId ? [form.groupId.toString()] : []}
                             onSelectionChange={(keys) => {
                               const selectedKey = Array.from(keys)[0] as string;
@@ -2600,7 +2601,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                 </ModalBody>
                 <ModalFooter>
                   <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>
-                    取消
+                    {tr("取消")}
                   </Button>
                   <Button
                     size="sm"
@@ -2609,7 +2610,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                     onPress={handleSubmit}
                     isLoading={submitLoading}
                   >
-                    {isEdit ? '保存' : '确定'}
+                    {isEdit ? tr("保存") : tr("确定")}
                   </Button>
                 </ModalFooter>
               </>
@@ -2624,14 +2625,14 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
               <>
                 <ModalHeader>{jsonTarget?.name} (#{jsonTarget?.id})</ModalHeader>
                 <ModalBody className="py-0">
-                  <JsonEditor ariaLabel="规则 JSON 配置" value={jsonText} onChange={(value) => {
+                  <JsonEditor ariaLabel={tr("规则 JSON 配置")} value={jsonText} onChange={(value) => {
                     jsonDraftVersion.current++;
                     setJsonText(value);
                   }} />
                 </ModalBody>
                 <ModalFooter>
-                  <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
-                  <Button size="sm" color="primary" className="dialog-btn" isLoading={jsonLoading} onPress={submitJsonEdit}>确定</Button>
+                  <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
+                  <Button size="sm" color="primary" className="dialog-btn" isLoading={jsonLoading} onPress={submitJsonEdit}>{tr("确定")}</Button>
                 </ModalFooter>
               </>
             )}
@@ -2642,9 +2643,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         <ConfirmDialog
           isOpen={deleteModalOpen}
           onOpenChange={setDeleteModalOpen}
-          title="删除规则"
-          message={<>你确定要删除 {forwardToDelete?.name} (#{forwardToDelete?.id}) 吗？</>}
-          confirmText="确定"
+          title={tr("删除规则")}
+          message={<>{tr("你确定要删除")} {forwardToDelete?.name} (#{forwardToDelete?.id}{tr(") 吗？")}</>}
+          confirmText={tr("确定")}
           onConfirm={confirmDelete}
           loading={deleteLoading}
         />
@@ -2652,8 +2653,8 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         <ConfirmDialog
           isOpen={clearFlowOpen}
           onOpenChange={setClearFlowOpen}
-          title="重置规则流量"
-          message={<>你确定要重置选中的 <strong>{selectedIds.length} 条规则</strong> 的已用流量吗？</>}
+          title={tr("重置规则流量")}
+          message={<>{tr("你确定要重置选中的")} <strong>{selectedIds.length} {tr("条规则")}</strong> {tr("的已用流量吗？")}</>}
           onConfirm={confirmClearFlow}
           loading={clearFlowLoading}
         />
@@ -2661,9 +2662,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         <ConfirmDialog
           isOpen={batchDeleteOpen}
           onOpenChange={setBatchDeleteOpen}
-          title="删除规则"
-          message={<>你确定要删除选中的 {selectedIds.length} 条规则吗？</>}
-          confirmText="确定"
+          title={tr("删除规则")}
+          message={<>{tr("你确定要删除选中的")} {selectedIds.length} {tr("条规则吗？")}</>}
+          confirmText={tr("确定")}
           confirmDisabled={batchBusy}
           onConfirm={confirmBatchDelete}
         />
@@ -2675,7 +2676,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             <ModalBody className="pb-6">
               <div className="mb-4 text-right">
                 <Button size="sm" onClick={copyAllAddresses}>
-                  复制
+                  {tr("复制")}
                 </Button>
               </div>
               
@@ -2689,7 +2690,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                       isLoading={item.copying}
                       onClick={() => copyAddress(item)}
                     >
-                      复制
+                      {tr("复制")}
                     </Button>
                   </div>
                 ))}
@@ -2717,10 +2718,10 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
               return (
               <>
                 <ModalHeader className="flex items-center gap-1.5">
-                  批量导入
+                  {tr("批量导入")}
                   {/* 切换按钮不要悬停 / 点击时的灰色底和聚焦外框，只变图标颜色 */}
                   {accessReason === null && (
-                    <button type="button" title={importMode === 'device' ? '切换为导入到隧道' : '切换为导入到入口 / 出口'} aria-label={importMode === 'device' ? '切换为导入到隧道' : '切换为导入到入口 / 出口'}
+                    <button type="button" title={importMode === 'device' ? tr("切换为导入到隧道") : tr("切换为导入到入口 / 出口")} aria-label={importMode === 'device' ? tr("切换为导入到隧道") : tr("切换为导入到入口 / 出口")}
                       className="inline-flex items-center justify-center w-6 h-6 text-default-500 hover:text-foreground transition-colors outline-none! focus-visible:text-foreground active:bg-transparent [-webkit-tap-highlight-color:transparent]"
                       onClick={() => setImportMode(m => m === 'device' ? 'tunnel' : 'device')}>
                       <SwapOutlined className={`w-3.5 h-3.5 flex-shrink-0 transition-transform duration-300 ease-in-out motion-reduce:transition-none ${importMode === 'tunnel' ? 'rotate-180' : ''}`} />
@@ -2733,10 +2734,10 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                     <div key={visibleImportMode} className="mode-swap-in">
                       {visibleImportMode === 'device' ? (
                         <>
-                          <Select listboxProps={{ emptyContent: <EmptyState compact text={accessReason ?? "暂无节点"} /> }} labelPlacement="outside-top"
+                          <Select listboxProps={{ emptyContent: <EmptyState compact text={accessReason ?? tr("暂无节点")} /> }} labelPlacement="outside-top"
                             size="sm"
-                            label="入口"
-                            placeholder="请选择入口"
+                            label={tr("入口")}
+                            placeholder={tr("请选择入口")}
                             selectedKeys={importEntry ? [importEntry.id.toString()] : []}
                             onSelectionChange={(keys) => {
                               const selectedKey = Array.from(keys)[0] as string;
@@ -2753,10 +2754,10 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                             ))}
                           </Select>
                           <Collapse isOpen={Boolean(importEntry) && importDirectMode !== 2} contentClassName="pt-3">
-                            <Select listboxProps={{ emptyContent: <EmptyState compact text="暂无节点" /> }} labelPlacement="outside-top"
+                            <Select listboxProps={{ emptyContent: <EmptyState compact text={tr("暂无节点")} /> }} labelPlacement="outside-top"
                               size="sm"
-                              label="出口"
-                              placeholder={importDirectMode === 0 ? '请选择出口' : '留空则为直接端口转发'}
+                              label={tr("出口")}
+                              placeholder={importDirectMode === 0 ? tr("请选择出口") : tr("留空则为直接端口转发")}
                               selectedKeys={importOutGroupId ? [importOutGroupId.toString()] : []}
                               onSelectionChange={(keys) => {
                                 const selectedKey = Array.from(keys)[0] as string;
@@ -2771,9 +2772,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                           </Collapse>
                         </>
                       ) : (
-                        <Select listboxProps={{ emptyContent: <EmptyState compact text={accessReason ?? "暂无可用隧道"} /> }} labelPlacement="outside-top"
+                        <Select listboxProps={{ emptyContent: <EmptyState compact text={accessReason ?? tr("暂无可用隧道")} /> }} labelPlacement="outside-top"
                           size="sm"
-                          label="隧道"
+                          label={tr("隧道")}
                           selectedKeys={accessReason === null && selectedTunnelForImport ? [selectedTunnelForImport.toString()] : []}
                           onSelectionChange={(keys) => {
                             const selectedKey = Array.from(keys)[0] as string;
@@ -2789,8 +2790,8 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                     </div>
 
                     <Textarea labelPlacement="outside-top" size="sm" autoComplete="off" variant="bordered" disableAutosize rows={6}
-                      label="批量规则"
-                      placeholder={accessReason !== null ? "一行一条规则" : "一行一个，空行会被忽略。支持两种格式：\n{\"dest\":[\"test.com:20000\"],\"listen_port\":46267,\"name\":\"test\"}\n目标地址|规则名|入口端口\n入口端口留空自动分配，多个目标地址用逗号分隔"}
+                      label={tr("批量规则")}
+                      placeholder={accessReason !== null ? tr("一行一条规则") : tr("一行一个，空行会被忽略。支持两种格式：\n{\"dest\":[\"test.com:20000\"],\"listen_port\":46267,\"name\":\"test\"}\n目标地址|规则名|入口端口\n入口端口留空自动分配，多个目标地址用逗号分隔")}
                       value={importData}
                       onChange={(e) => setImportData(e.target.value)}
                       classNames={{
@@ -2803,13 +2804,13 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                       <button type="button" aria-expanded={importJsonOpen} aria-controls={importJsonPanelId} onClick={() => setImportJsonOpen(open => !open)}
                         className="flex w-full cursor-pointer items-center gap-2 bg-default-100 px-4 py-2.5 text-left text-sm font-semibold text-foreground focus-visible:outline-offset-[-3px]">
                         <RightOutlined aria-hidden="true" className="size-3 shrink-0" />
-                        JSON 设置
+                        {tr("JSON 设置")}
                       </button>
                       <Collapse id={importJsonPanelId} isOpen={importJsonOpen}>
                         <div className="p-4 border-t border-default-300">
                           <Textarea size="sm" autoComplete="off" variant="bordered" disableAutosize rows={6}
-                            aria-label="JSON 设置"
-                            placeholder={'用于补充每行未填写的设置。\n例如：{"strategy": "round", "speedLimit": 1}'}
+                            aria-label={tr("JSON 设置")}
+                            placeholder={tr("用于补充每行未填写的设置。\n例如：{\"strategy\": \"round\", \"speedLimit\": 1}")}
                             value={importJson}
                             onChange={(e) => setImportJson(e.target.value)}
                             classNames={{
@@ -2824,9 +2825,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                     {importResults.length > 0 && (
                       <div>
                         <div className="flex items-center justify-between mb-1">
-                          <span className="text-sm font-semibold text-foreground">导入结果</span>
+                          <span className="text-sm font-semibold text-foreground">{tr("导入结果")}</span>
                           <span className="text-xs text-default-500">
-                            已创建 {importResults.filter(r => r.success).length} / 共 {importResults.length}
+                            {tr("已创建")} {importResults.filter(r => r.success).length} {tr("/ 共")} {importResults.length}
                           </span>
                         </div>
                         <TerminalBox className="max-h-40 overflow-y-auto">
@@ -2841,10 +2842,10 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                   </div>
                 </ModalBody>
                 <ModalFooter>
-                  <Button size="sm" variant="bordered" className="dialog-btn" isDisabled={importLoading} onPress={onClose}>关闭</Button>
+                  <Button size="sm" variant="bordered" className="dialog-btn" isDisabled={importLoading} onPress={onClose}>{tr("关闭")}</Button>
                   <Button size="sm" color="primary" className="dialog-btn" isLoading={importLoading}
                     isDisabled={accessReason !== null || !importData.trim() || (importMode === 'tunnel' ? !selectedTunnelForImport : !importInGroupId)}
-                    onPress={executeImport}>{importResults.length > 0 ? '重试未完成规则' : '确定'}</Button>
+                    onPress={executeImport}>{importResults.length > 0 ? tr("重试未完成规则") : tr("确定")}</Button>
                 </ModalFooter>
               </>
               );
@@ -2858,7 +2859,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             if (!open) diagnosisRequestId.current++;
             setDiagnosisModalOpen(open);
           }}
-          title={`诊断结果${currentDiagnosisForward ? ` (#${currentDiagnosisForward.id})` : ''}`}
+          title={tr("诊断结果{0}", currentDiagnosisForward ? ` (#${currentDiagnosisForward.id})` : '')}
         >
           {diagnosisLoading ? (
             <EmptyState loading className="py-16" />
@@ -2874,9 +2875,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                 : (currentDiagnosisForward?.tunnelName ? { name: currentDiagnosisForward.tunnelName } : undefined);
               return (
                 <div className="space-y-5">
-                  <DiagnosisLeg title="入口诊断" subtitle="Inbound" results={inboundResults} emptyText="无数据" placeholder={inPlaceholder} resolveGroupName={(id) => findDeviceGroup(id)?.name} />
+                  <DiagnosisLeg title={tr("入口诊断")} subtitle="Inbound" results={inboundResults} emptyText={tr("无数据")} placeholder={inPlaceholder} resolveGroupName={(id) => findDeviceGroup(id)?.name} />
                   {(outboundResults.length > 0 || outGroup) && (
-                    <DiagnosisLeg title="出口诊断" subtitle="Outbounds" results={outboundResults} emptyText="无数据" placeholder={outGroup ? { name: outGroup.name, groupId: outGroup.id } : undefined} resolveGroupName={(id) => findDeviceGroup(id)?.name} />
+                    <DiagnosisLeg title={tr("出口诊断")} subtitle="Outbounds" results={outboundResults} emptyText={tr("无数据")} placeholder={outGroup ? { name: outGroup.name, groupId: outGroup.id } : undefined} resolveGroupName={(id) => findDeviceGroup(id)?.name} />
                   )}
                   <DiagnosisPanelFeedback stats={diagnosisResult.dispatchStats} />
                 </div>
@@ -2891,7 +2892,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         <RuleSearchModal
           isOpen={searchModalOpen}
           onOpenChange={setSearchModalOpen}
-          title="搜索规则"
+          title={tr("搜索规则")}
           filters={searchFilters}
           deviceGroups={deviceGroups}
           onConfirm={(filters) => { setSearchFilters(filters); setPage(1); setSearchModalOpen(false); }}
@@ -2914,19 +2915,19 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           <ModalContent>
             {(onClose) => (
               <>
-                <NoticeHeader>统计数据, 流量不计倍率。</NoticeHeader>
+                <NoticeHeader>{tr("统计数据, 流量不计倍率。")}</NoticeHeader>
                 <ModalBody>
                   {dailyFlowLoading ? (
                     <EmptyState loading className="h-[86px]" />
                   ) : (
                     <div className="space-y-3.5 py-3.5">
-                      <p>今日流量: {formatFlow(dailyFlow?.today)}</p>
-                      <p>昨日流量: {formatFlow(dailyFlow?.yesterday)}</p>
+                      <p>{tr("今日流量:")} {formatFlow(dailyFlow?.today)}</p>
+                      <p>{tr("昨日流量:")} {formatFlow(dailyFlow?.yesterday)}</p>
                     </div>
                   )}
                 </ModalBody>
                 <ModalFooter>
-                  <Button size="sm" color="primary" onPress={onClose}>知道了</Button>
+                  <Button size="sm" color="primary" onPress={onClose}>{tr("知道了")}</Button>
                 </ModalFooter>
               </>
             )}

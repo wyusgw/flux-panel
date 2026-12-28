@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
 import { ServerAddresses, serverAddresses, AddressTextarea } from "@/components/server-addresses";
 import { DirectForwardSelect } from "@/components/direct-forward-select";
@@ -171,7 +172,7 @@ export default function SingleTunnelPage() {
     try {
       if (orderKey) localStorage.setItem(orderKey, JSON.stringify(next.map(d => d.id)));
     } catch {
-      toast.error('无法在浏览器保存设备顺序');
+      toast.error(tr("无法在浏览器保存设备顺序"));
     }
   };
 
@@ -180,16 +181,16 @@ export default function SingleTunnelPage() {
     try {
       const res = await clearMyDeviceGroupFlow(selectedDevices.map(device => device.id));
       if (res.code === 0) {
-        toast.success('设备流量已重置');
+        toast.success(tr("设备流量已重置"));
         setClearFlowOpen(false);
         setSelectedKeys(new Set([]));
         loadData();
       } else {
-        showApiFailure('重置设备流量', res);
+        showApiFailure(tr("重置设备流量"), res);
         loadData();
       }
     } catch {
-      showApiFailure('重置设备流量', null);
+      showApiFailure(tr("重置设备流量"), null);
     } finally {
       setClearFlowLoading(false);
     }
@@ -246,13 +247,13 @@ export default function SingleTunnelPage() {
         setGroups(orderedDevices(res.data || [], orderKey));
         setSelectedKeys(new Set());
       } else {
-        toast.error(res.msg || '获取设备列表失败');
+        toast.error(tr(res.msg || "获取设备列表失败"));
       }
       if (groupRes.code === 0) {
         setSingleTunnelGroups(groupRes.data || []);
       }
     } catch (error) {
-      toast.error('获取设备列表失败');
+      toast.error(tr("获取设备列表失败"));
     } finally {
       setLoading(false);
     }
@@ -260,7 +261,7 @@ export default function SingleTunnelPage() {
 
   const handleCreateGroup = async () => {
     if (!groupNameInput.trim()) {
-      toast.error('请输入分组名称');
+      toast.error(tr("请输入分组名称"));
       return;
     }
     setGroupSubmitLoading(true);
@@ -269,15 +270,15 @@ export default function SingleTunnelPage() {
         ? await updateMySingleTunnelGroup({ id: groupEditingId, name: groupNameInput })
         : await createMySingleTunnelGroup({ name: groupNameInput });
       if (res.code === 0) {
-        toast.success(groupEditingId ? '修改成功' : '创建成功');
+        toast.success(groupEditingId ? tr("修改成功") : tr("创建成功"));
         setGroupNameInput('');
         setGroupEditingId(null);
         loadData();
       } else {
-        toast.error(res.msg || '操作失败');
+        toast.error(tr(res.msg || "操作失败"));
       }
     } catch (error) {
-      toast.error('操作失败');
+      toast.error(tr("操作失败"));
     } finally {
       setGroupSubmitLoading(false);
     }
@@ -292,16 +293,16 @@ export default function SingleTunnelPage() {
     try {
       const res = await deleteMySingleTunnelGroup(group.id);
       if (res.code === 0) {
-        toast.success('删除成功');
+        toast.success(tr("删除成功"));
         if (activeGroupFilter === group.id) {
           setActiveGroupFilter(null);
         }
         loadData();
       } else {
-        toast.error(res.msg || '删除失败');
+        toast.error(tr(res.msg || "删除失败"));
       }
     } catch (error) {
-      toast.error('删除失败');
+      toast.error(tr("删除失败"));
     }
   };
 
@@ -335,12 +336,12 @@ export default function SingleTunnelPage() {
 
   const validateForm = (): boolean => {
     const newErrors: { [key: string]: string } = {};
-    if (!form.name.trim()) newErrors.name = '请输入设备名称';
-    if (!form.direction) newErrors.direction = '请选择设备类型';
+    if (!form.name.trim()) newErrors.name = tr("请输入设备名称");
+    if (!form.direction) newErrors.direction = tr("请选择设备类型");
     if (portRangeText.trim() && !parsePortRange(portRangeText)) newErrors.portRange = PORT_RANGE_ERROR;
     setErrors(newErrors);
     const firstError = Object.values(newErrors)[0];
-    if (firstError) showApiFailure(isEdit ? '编辑设备' : '添加设备', { code: 400, msg: firstError });
+    if (firstError) showApiFailure(isEdit ? tr("编辑设备") : tr("添加设备"), { code: 400, msg: firstError });
     return !firstError;
   };
 
@@ -360,14 +361,14 @@ export default function SingleTunnelPage() {
         ? await updateUserDeviceGroup(submitData)
         : await createUserDeviceGroup(submitData);
       if (res.code === 0) {
-        toast.success(isEdit ? (res.msg || '更新成功') : '添加成功');
+        toast.success(isEdit ? (res.msg || tr("更新成功")) : tr("添加成功"));
         setModalOpen(false);
         loadData();
       } else {
-        showApiFailure(isEdit ? '编辑设备' : '添加设备', res);
+        showApiFailure(isEdit ? tr("编辑设备") : tr("添加设备"), res);
       }
     } catch {
-      showApiFailure(isEdit ? '编辑设备' : '添加设备', null);
+      showApiFailure(isEdit ? tr("编辑设备") : tr("添加设备"), null);
     } finally {
       setSubmitLoading(false);
     }
@@ -380,15 +381,15 @@ export default function SingleTunnelPage() {
     for (const device of deleteTargets) {
       try {
         const res = await deleteUserDeviceGroup(device.id);
-        if (res.code !== 0) errors.push(device.name + '：' + (res.msg || '删除失败'));
+        if (res.code !== 0) errors.push(device.name + '：' + (res.msg || tr("删除失败")));
       } catch {
-        errors.push(device.name + '：删除失败');
+        errors.push(device.name + tr("：删除失败"));
       }
     }
     if (errors.length) {
-      toast.error(`${errors.length} 台设备删除失败，${errors[0]}`);
+      toast.error(tr("{0} 台设备删除失败，{1}", errors.length, errors[0]));
     } else {
-      toast.success('删除成功');
+      toast.success(tr("删除成功"));
     }
     setDeleteTargets([]);
     setDeleteLoading(false);
@@ -406,7 +407,7 @@ export default function SingleTunnelPage() {
     try {
       const res = await resetMyDeviceGroupSecret(resetTarget.id);
       if (res.code === 0) {
-        toast.success('Token 已重置');
+        toast.success(tr("Token 已重置"));
         setResetModalOpen(false);
         // 安装命令里带有 Token，重置后旧命令已失效，清掉缓存避免复制出过期命令
         setInstallInfoCache(prev => {
@@ -415,10 +416,10 @@ export default function SingleTunnelPage() {
           return next;
         });
       } else {
-        toast.error(res.msg || '重置失败');
+        toast.error(tr(res.msg || "重置失败"));
       }
     } catch (error) {
-      toast.error('重置失败');
+      toast.error(tr("重置失败"));
     } finally {
       setResetLoading(false);
     }
@@ -453,14 +454,14 @@ export default function SingleTunnelPage() {
     setDockLoadingId(group.id);
     try {
       const res = await getMyDeviceGroupInstallCommand(group.id);
-      if (res.code !== 0) { toast.error(res.msg || '获取安装信息失败'); return; }
+      if (res.code !== 0) { toast.error(tr(res.msg || "获取安装信息失败")); return; }
       const info = res.data as InstallInfo;
       setInstallInfoCache(prev => ({ ...prev, [group.id]: info }));
       if (action === 'copy-auto') await copyDockCommand(pickAutoCommand(info), title);
       else if (action === 'copy-overseas') await copyDockCommand(info.commandOverseas, title);
       else if (action === 'offline') { setOfflineInfo(info); setOfflineTitle(title); setOfflineModalOpen(true); }
     } catch (error) {
-      toast.error('获取安装信息失败');
+      toast.error(tr("获取安装信息失败"));
     } finally {
       setDockLoadingId(null);
     }
@@ -470,17 +471,17 @@ export default function SingleTunnelPage() {
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
       <Card className="management-table-card w-full">
         <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
-          <h1 className="text-base font-semibold text-foreground"><HelpTooltip content="添加自己的设备作为转发规则的入口或出口，添加完成后在此获取对接命令，在你的设备上安装即可连接到面板。">设备组管理 (我的单端隧道)</HelpTooltip></h1>
+          <h1 className="text-base font-semibold text-foreground"><HelpTooltip content={tr("添加自己的设备作为转发规则的入口或出口，添加完成后在此获取对接命令，在你的设备上安装即可连接到面板。")}>{tr("设备组管理 (我的单端隧道)")}</HelpTooltip></h1>
         </CardHeader>
         <CardBody className="p-6 gap-3.5">
           <div className="flex flex-wrap items-center gap-3.5">
-            <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>添加设备组</Button>
+            <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>{tr("添加设备组")}</Button>
             {selectedDevices.length > 0 && (
-              <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setDeleteTargets(selectedDevices)}>批量删除</Button>
+              <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setDeleteTargets(selectedDevices)}>{tr("批量删除")}</Button>
             )}
-            <Button size="sm" variant="bordered" startContent={<FireOutlined />} isDisabled={selectedDevices.length === 0} onPress={() => setClearFlowOpen(true)}>清空流量</Button>
-            <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={loading} onPress={() => loadData()}>刷新</Button>
-            <Button size="sm" variant="bordered" className="border-dashed" startContent={<SettingOutlined />} onPress={() => setGroupManageModalOpen(true)}>管理分组</Button>
+            <Button size="sm" variant="bordered" startContent={<FireOutlined />} isDisabled={selectedDevices.length === 0} onPress={() => setClearFlowOpen(true)}>{tr("清空流量")}</Button>
+            <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={loading} onPress={() => loadData()}>{tr("刷新")}</Button>
+            <Button size="sm" variant="bordered" className="border-dashed" startContent={<SettingOutlined />} onPress={() => setGroupManageModalOpen(true)}>{tr("管理分组")}</Button>
             {(groups.length > 0 || singleTunnelGroups.length > 0 || activeGroupFilter !== null) && (
               <>
                 <Chip
@@ -490,7 +491,7 @@ export default function SingleTunnelPage() {
                   className="cursor-pointer rounded h-[22px]"
                   onClick={() => changeFilter(null)}
                 >
-                  全部
+                  {tr("全部")}
                 </Chip>
                 {ungroupedDevices.length > 0 && (
                   <Chip
@@ -500,7 +501,7 @@ export default function SingleTunnelPage() {
                     className="cursor-pointer rounded h-[22px]"
                     onClick={() => changeFilter(-1)}
                   >
-                    未分组 ({ungroupedDevices.length})
+                    {tr("未分组 (")}{ungroupedDevices.length})
                   </Chip>
                 )}
                 {singleTunnelGroups.map(group => (
@@ -521,21 +522,21 @@ export default function SingleTunnelPage() {
           <RowReorder items={visibleDevices} onMove={moveDevice}>
             <CheckboxTable
               removeWrapper
-              aria-label="单端隧道设备"
+              aria-label={tr("单端隧道设备")}
               selectionMode="multiple"
               selectedKeys={selectedKeys}
               onSelectionChange={setSelectedKeys}
               classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}
             >
               <TableHeader>
-                <TableColumn className="w-16">排序</TableColumn>
-                <TableColumn>设备 ID</TableColumn>
-                <TableColumn>名称</TableColumn>
-                <TableColumn>角色</TableColumn>
-                <TableColumn>服务器</TableColumn>
-                <TableColumn>所属分组</TableColumn>
-                <TableColumn>已用流量</TableColumn>
-                <TableColumn>操作</TableColumn>
+                <TableColumn className="w-16">{tr("排序")}</TableColumn>
+                <TableColumn>{tr("设备 ID")}</TableColumn>
+                <TableColumn>{tr("名称")}</TableColumn>
+                <TableColumn>{tr("角色")}</TableColumn>
+                <TableColumn>{tr("服务器")}</TableColumn>
+                <TableColumn>{tr("所属分组")}</TableColumn>
+                <TableColumn>{tr("已用流量")}</TableColumn>
+                <TableColumn>{tr("操作")}</TableColumn>
               </TableHeader>
               <TableBody items={loading ? [] : visibleDevices} emptyContent={<EmptyState loading={loading} />}>
                 {(group: MyDeviceGroup) => (
@@ -543,31 +544,31 @@ export default function SingleTunnelPage() {
                     <TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell>
                     <TableCell>#{group.id}</TableCell>
                     <TableCell className="font-medium">{group.name}</TableCell>
-                    <TableCell>{group.direction === 'inbound' ? '入口' : '出口'}</TableCell>
+                    <TableCell>{group.direction === 'inbound' ? tr("入口") : tr("出口")}</TableCell>
                     <TableCell className="break-all">{group.serverIp || group.addressHint || '—'}</TableCell>
-                    <TableCell>{singleTunnelGroups.find(item => item.id === group.singleTunnelGroupId)?.name || '未分组'}</TableCell>
+                    <TableCell>{singleTunnelGroups.find(item => item.id === group.singleTunnelGroupId)?.name || tr("未分组")}</TableCell>
                     <TableCell>{formatFlow(group.usedFlow)}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
                         <HoverDropdown
                           onOpen={() => prefetchInstallInfo(group.id)}
-                          trigger={<Button size="sm" variant="bordered" className="dialog-btn dock-btn" isLoading={dockLoadingId === group.id}>对接</Button>}
+                          trigger={<Button size="sm" variant="bordered" className="dialog-btn dock-btn" isLoading={dockLoadingId === group.id}>{tr("对接")}</Button>}
                         >
-                          <DropdownMenu aria-label="对接操作" className="p-0" itemClasses={{ base: 'gap-2.5 rounded-small px-3 py-1.5', title: 'text-sm font-normal' }} onAction={(key) => handleDockAction(group, key as string)}>
+                          <DropdownMenu aria-label={tr("对接操作")} className="p-0" itemClasses={{ base: 'gap-2.5 rounded-small px-3 py-1.5', title: 'text-sm font-normal' }} onAction={(key) => handleDockAction(group, key as string)}>
                             <DropdownSection title={`${group.name} (#${group.id})`} classNames={{ base: 'mb-0', heading: 'block border-b-1 border-default-200 px-3 pb-2 pt-1 mb-1 text-sm font-normal text-default-400' }}>
-                              <DropdownItem key="copy-auto" startContent={<CopyOutlined className="w-3 h-3 flex-shrink-0 text-default-500" />}>复制在线安装命令 (自动探测线路)</DropdownItem>
-                              <DropdownItem key="copy-overseas" startContent={<CopyOutlined className="w-3 h-3 flex-shrink-0 text-default-500" />}>复制在线安装命令 (海外主线路)</DropdownItem>
-                              <DropdownItem key="offline" startContent={<InboxOutlined className="w-3 h-3 flex-shrink-0 text-default-500" />}>离线部署</DropdownItem>
+                              <DropdownItem key="copy-auto" startContent={<CopyOutlined className="w-3 h-3 flex-shrink-0 text-default-500" />}>{tr("复制在线安装命令 (自动探测线路)")}</DropdownItem>
+                              <DropdownItem key="copy-overseas" startContent={<CopyOutlined className="w-3 h-3 flex-shrink-0 text-default-500" />}>{tr("复制在线安装命令 (海外主线路)")}</DropdownItem>
+                              <DropdownItem key="offline" startContent={<InboxOutlined className="w-3 h-3 flex-shrink-0 text-default-500" />}>{tr("离线部署")}</DropdownItem>
                             </DropdownSection>
                           </DropdownMenu>
                         </HoverDropdown>
-                        <TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(group)} title="重置 Token">
+                        <TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(group)} title={tr("重置 Token")}>
                           <DisconnectOutlined />
                         </TipButton>
-                        <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title="编辑">
+                        <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title={tr("编辑")}>
                           <EditIcon />
                         </TipButton>
-                        <TipButton isIconOnly size="sm" variant="flat" onPress={() => setDeleteTargets([group])} title="删除">
+                        <TipButton isIconOnly size="sm" variant="flat" onPress={() => setDeleteTargets([group])} title={tr("删除")}>
                           <DeleteIcon />
                         </TipButton>
                       </div>
@@ -585,12 +586,12 @@ export default function SingleTunnelPage() {
         <ModalContent>
           {(onClose) => (
             <>
-              <ModalHeader>{isEdit ? '编辑设备' : '添加设备'}</ModalHeader>
+              <ModalHeader>{isEdit ? tr("编辑设备") : tr("添加设备")}</ModalHeader>
               <ModalBody className="py-0">
                 <div className="dialog-form flex flex-col gap-4">
                   <Input labelPlacement="outside-top"
                     size="sm" autoComplete="off"
-                    label="名称"
+                    label={tr("名称")}
                     value={form.name}
                     onChange={(e) => setForm(prev => ({ ...prev, name: e.target.value }))}
                     isInvalid={!!errors.name}
@@ -600,8 +601,8 @@ export default function SingleTunnelPage() {
 
                   <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                     size="sm"
-                    label="所属分组"
-                    placeholder="不分组"
+                    label={tr("所属分组")}
+                    placeholder={tr("不分组")}
                     selectedKeys={[form.singleTunnelGroupId ? form.singleTunnelGroupId.toString() : 'none']}
                     onSelectionChange={(keys) => {
                       const selectedKey = Array.from(keys)[0] as string;
@@ -610,7 +611,7 @@ export default function SingleTunnelPage() {
                     variant="bordered"
                   >
                     {[
-                      <SelectItem key="none">不分组</SelectItem>,
+                      <SelectItem key="none">{tr("不分组")}</SelectItem>,
                       ...singleTunnelGroups.map(group => (
                         <SelectItem key={group.id.toString()}>{group.name || `#${group.id}`}</SelectItem>
                       ))
@@ -620,7 +621,7 @@ export default function SingleTunnelPage() {
                   <div>
                     <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                       size="sm"
-                      label={<HelpTooltip content="该设备在转发规则中充当入口或出口，创建后不可更改">类型</HelpTooltip>}
+                      label={<HelpTooltip content={tr("该设备在转发规则中充当入口或出口，创建后不可更改")}>{tr("类型")}</HelpTooltip>}
                       isDisabled={isEdit}
                       isInvalid={!!errors.direction}
                       errorMessage={errors.direction}
@@ -633,16 +634,16 @@ export default function SingleTunnelPage() {
                       }}
                       variant="bordered"
                     >
-                      <SelectItem key="inbound">入口</SelectItem>
-                      <SelectItem key="outbound">出口</SelectItem>
+                      <SelectItem key="inbound">{tr("入口")}</SelectItem>
+                      <SelectItem key="outbound">{tr("出口")}</SelectItem>
                     </Select>
 
                     <Collapse isOpen={!!form.direction} contentClassName="space-y-3 pt-3">
                       <ServerAddresses addressHint={groups.find(group => group.id === form.id)?.addressHint} value={form.serverIp} onChange={serverIp => setForm(prev => ({ ...prev, serverIp }))} error={errors.serverIp} />
 
                       <AddressTextarea
-                        label={<HelpTooltip content="用户连接使用的 IP 或域名，一行一个，数量不限；留空时默认使用服务器 IP / 域名">连接地址</HelpTooltip>}
-                        placeholder="留空默认使用服务器 IP / 域名"
+                        label={<HelpTooltip content={tr("用户连接使用的 IP 或域名，一行一个，数量不限；留空时默认使用服务器 IP / 域名")}>{tr("连接地址")}</HelpTooltip>}
+                        placeholder={tr("留空默认使用服务器 IP / 域名")}
                         value={form.entryIps.join('\n')}
                         onChange={(e) => setForm(prev => ({ ...prev, entryIps: e.target.value.split('\n') }))}
                       />
@@ -650,7 +651,7 @@ export default function SingleTunnelPage() {
                       <div>
                         <Input
                           labelPlacement="outside-top" size="sm" autoComplete="off"
-                          label={<HelpTooltip content="该设备可分配给转发规则使用的监听端口范围，用 - 连接起止端口，例如 2000-65535；留空时使用默认的 1000-65535">端口范围</HelpTooltip>}
+                          label={<HelpTooltip content={tr("该设备可分配给转发规则使用的监听端口范围，用 - 连接起止端口，例如 2000-65535；留空时使用默认的 1000-65535")}>{tr("端口范围")}</HelpTooltip>}
                           placeholder="1000-65535"
                           value={portRangeText}
                           onChange={(e) => {
@@ -675,7 +676,7 @@ export default function SingleTunnelPage() {
                         <Collapse isOpen={form.direction === 'outbound'} contentClassName="pt-3">
                           <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                             size="sm"
-                            label={<HelpTooltip content="该设备作为隧道转发出口节点时使用的传输协议">协议</HelpTooltip>}
+                            label={<HelpTooltip content={tr("该设备作为隧道转发出口节点时使用的传输协议")}>{tr("协议")}</HelpTooltip>}
                             selectedKeys={[form.protocol]}
                             onSelectionChange={(keys) => {
                               const selectedKey = Array.from(keys)[0] as string;
@@ -699,8 +700,8 @@ export default function SingleTunnelPage() {
                 </div>
               </ModalBody>
               <ModalFooter>
-                <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>{isEdit ? '保存' : '确定'}</Button>
+                <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
+                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>{isEdit ? tr("保存") : tr("确定")}</Button>
               </ModalFooter>
             </>
           )}
@@ -718,12 +719,12 @@ export default function SingleTunnelPage() {
       <ConfirmDialog
         isOpen={deleteTargets.length > 0}
         onOpenChange={open => { if (!open && !deleteLoading) setDeleteTargets([]); }}
-        title={deleteTargets.length > 1 ? "批量删除设备" : "删除设备"}
+        title={deleteTargets.length > 1 ? tr("批量删除设备") : tr("删除设备")}
         message={<>
-          <p>确定要删除以下 {deleteTargets.length} 台设备吗？</p>
+          <p>{tr("确定要删除以下")} {deleteTargets.length} {tr("台设备吗？")}</p>
           <ul>{deleteTargets.map(device => <li key={device.id}>{device.name} (#{device.id})</li>)}</ul>
         </>}
-        confirmText="确定"
+        confirmText={tr("确定")}
         onConfirm={confirmDelete}
         loading={deleteLoading}
       />
@@ -731,9 +732,9 @@ export default function SingleTunnelPage() {
       <ConfirmDialog
         isOpen={resetModalOpen}
         onOpenChange={setResetModalOpen}
-        title="重置 Token"
-        message={<>确定要重置设备 {resetTarget?.name} 的 Token 吗？重置后原有 Token 将立即失效，需要重新在设备上执行安装命令，才能恢复连接。</>}
-        confirmText="确定"
+        title={tr("重置 Token")}
+        message={<>{tr("确定要重置设备")} {resetTarget?.name} {tr("的 Token 吗？重置后原有 Token 将立即失效，需要重新在设备上执行安装命令，才能恢复连接。")}</>}
+        confirmText={tr("确定")}
         onConfirm={confirmResetSecret}
         loading={resetLoading}
       />
@@ -741,8 +742,8 @@ export default function SingleTunnelPage() {
       <ConfirmDialog
         isOpen={clearFlowOpen}
         onOpenChange={setClearFlowOpen}
-        title="重置设备流量"
-        message={<>你确定要重置选中的 <strong>{selectedDevices.length} 台设备</strong> 的已用流量吗？</>}
+        title={tr("重置设备流量")}
+        message={<>{tr("你确定要重置选中的")} <strong>{selectedDevices.length} {tr("台设备")}</strong> {tr("的已用流量吗？")}</>}
         onConfirm={confirmClearFlow}
         loading={clearFlowLoading}
       />

@@ -132,6 +132,54 @@ const calculateTunnelUsedFlow = (tunnel: UserTunnel): number => {
   return inFlow + outFlow;
 };
 
+const USER_DIALOG_CLASSES = { base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" };
+
+interface UserPermissionDialogProps {
+  title: string;
+  user: User | null;
+  isOpen: boolean;
+  onClose: () => void;
+  onSave?: () => void;
+  saving?: boolean;
+  children: React.ReactNode;
+}
+
+function UserPermissionDialog({
+  title, user, isOpen, onClose, onSave, saving, children,
+}: UserPermissionDialogProps) {
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="sm"
+      classNames={USER_DIALOG_CLASSES}
+      scrollBehavior="outside"
+      backdrop="opaque"
+      placement="center"
+      hideCloseButton
+    >
+      <ModalContent>
+        <ModalHeader className="break-all">
+          {title}{user && ` ${user.user} (UID=${user.id})`}
+        </ModalHeader>
+        <ModalBody className="dialog-form min-w-0 gap-3 py-0">
+          {children}
+        </ModalBody>
+        <ModalFooter>
+          <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>
+            {onSave ? '取消' : '关闭'}
+          </Button>
+          {onSave && (
+            <Button size="sm" color="primary" className="dialog-btn" isLoading={saving} onPress={onSave}>
+              保存
+            </Button>
+          )}
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
+  );
+}
+
 const ACCOUNT_SWITCH_CLASSES = {
   wrapper: "h-[22px] w-11 px-0.5",
   thumb: "size-[18px] group-data-[selected=true]:ms-[22px]",
@@ -1158,7 +1206,7 @@ export default function UserPage() {
       <Modal
         isOpen={isUserModalOpen}
         onClose={onUserModalClose}
-        classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}
+        classNames={USER_DIALOG_CLASSES}
         scrollBehavior="outside"
         backdrop="opaque"
         placement="center"
@@ -1479,102 +1527,96 @@ export default function UserPage() {
         onConfirm={handleConfirmCleanup}
       />
 
-      <Modal isOpen={isMenuPermissionOpen} onClose={onMenuPermissionClose} size="sm" classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }} scrollBehavior="outside" hideCloseButton backdrop="opaque" placement="center">
-        <ModalContent>
-          <ModalHeader className="break-all">权限分配{menuPermissionUser && ` ${menuPermissionUser.user} (UID=${menuPermissionUser.id})`}</ModalHeader>
-          <ModalBody className="dialog-form py-0">
-            <div>
-              <FieldLabel tip="取消勾选后，该账号看不到对应页面，也不能调用相关接口；主页和个人中心所有账号都能用。受限管理员不能操作管理员账号，也不能分配权限。修改立即生效，页面刷新后菜单更新">可使用的页面</FieldLabel>
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                {menuPermissionOptions.map(option => (
-                  <Checkbox
-                    key={option.code}
-                    size="sm"
-                    isSelected={menuPermissionSelected.includes(option.code)}
-                    onValueChange={(checked) => setMenuPermissionSelected(prev => checked ? [...prev, option.code] : prev.filter(code => code !== option.code))}
-                  >
-                    {option.label}
-                  </Checkbox>
-                ))}
-              </div>
+      <UserPermissionDialog
+        title="权限分配"
+        user={menuPermissionUser}
+        isOpen={isMenuPermissionOpen}
+        onClose={onMenuPermissionClose}
+        onSave={handleSaveMenuPermission}
+        saving={menuPermissionSaving}
+      >
+          <div>
+            <FieldLabel tip="取消勾选后，该账号看不到对应页面，也不能调用相关接口；主页和个人中心所有账号都能用。受限管理员不能操作管理员账号，也不能分配权限。修改立即生效，页面刷新后菜单更新">可使用的页面</FieldLabel>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              {menuPermissionOptions.map(option => (
+                <Checkbox
+                  key={option.code}
+                  size="sm"
+                  isSelected={menuPermissionSelected.includes(option.code)}
+                  onValueChange={(checked) => setMenuPermissionSelected(prev => checked ? [...prev, option.code] : prev.filter(code => code !== option.code))}
+                >
+                  {option.label}
+                </Checkbox>
+              ))}
             </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button size="sm" variant="bordered" className="dialog-btn" onPress={onMenuPermissionClose}>取消</Button>
-            <Button size="sm" color="primary" className="dialog-btn" isLoading={menuPermissionSaving} onPress={handleSaveMenuPermission}>保存</Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
+          </div>
+      </UserPermissionDialog>
 
-      <Modal isOpen={isPermissionOpen} onClose={onPermissionClose} size="sm" classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }} scrollBehavior="outside" hideCloseButton backdrop="opaque" placement="center">
-        <ModalContent>
-          <ModalHeader className="break-all">演示权限分配{permissionUser && ` ${permissionUser.user} (UID=${permissionUser.id})`}</ModalHeader>
-          <ModalBody className="dialog-form py-0">
-            <div className="flex flex-col gap-3">
-              <div>
-                <FieldLabel tip="勾选后该演示账号可以修改对应区域。默认都不勾选，对应功能未开启的区域不显示。无论勾选哪些：密钥和影响注册、登录的设置不能改，不能提权、不能碰管理员账号、不能改密码和余额，打码内容不会写回">可编辑区域</FieldLabel>
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  {permissionOptions.map(option => (
-                    <Checkbox
-                      key={option.code}
-                      size="sm"
-                      isSelected={permissionAreas.includes(option.code)}
-                      onValueChange={(checked) => setPermissionAreas(prev => checked ? [...prev, option.code] : prev.filter(code => code !== option.code))}
-                    >
-                      {option.label}
-                    </Checkbox>
-                  ))}
-                </div>
-                {visiblePermissionAreas.some(code => ['package', 'redeemCode', 'inviteCode', 'order'].includes(code)) && (
-                  <p className="pt-2 text-xs text-warning-600">
-                    套餐内容、兑换码、邀请码、订单的改动会影响真实用户和资金，定时恢复只能还原数据，已经发生的后果撤销不了：恢复前可能有用户按演示账号改的价格下单，访客也可以自定义兑换码和邀请码，再用普通账号兑换余额或注册。公开给访客的账号不建议勾选。
-                  </p>
-                )}
-                {visiblePermissionAreas.some(code => ['node', 'tunnel', 'forward', 'forwardGroup', 'deviceGroup', 'speedLimit', 'user'].includes(code)) && (
-                  <p className="pt-2 text-xs text-danger">
-                    节点、隧道、转发规则、转发分组、设备、限速规则、用户的改动会立即影响线上流量：访客可以把真实用户的流量转到任意地址，也可以删除规则或节点造成断线。恢复时会重新下发配置，但节点离线或下发失败时可能和面板不一致。只适合没有真实业务的演示环境，公开给访客的账号不要勾选。
-                  </p>
-                )}
-              </div>
-              <div>
-                <div className="flex items-center justify-between">
-                  <FieldLabel tip="开启后每天到这个时刻（按面板服务器时间）撤销该账号的改动，时刻之后才发生的改动等到第二天；期间被真管理员改过的内容不会被覆盖">每日自动恢复</FieldLabel>
-                  <Switch
-                    size="sm"
-                    aria-label="每日自动恢复"
-                    isSelected={permissionRestoreTime !== null}
-                    onValueChange={(checked) => setPermissionRestoreTime(checked ? '00:00' : null)}
-                  />
-                </div>
-                <Collapse isOpen={permissionRestoreTime !== null}>
-                  <div className="pt-2">
-                    <TimeWheelPicker
-                      ariaLabel="恢复时刻"
-                      value={permissionRestoreTime ?? '00:00'}
-                      onChange={value => setPermissionRestoreTime(current => current === null ? null : value)}
-                    />
-                  </div>
-                </Collapse>
-              </div>
-              <div className="text-sm text-default-600">
-                <p>待恢复的改动：{permissionPending} 项</p>
-                {permissionPending > 0 && <p>下次恢复时间：{permissionNextTime ? new Date(permissionNextTime).toLocaleString() : '不自动恢复'}</p>}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="bordered" isDisabled={permissionPending === 0 || permissionBusy} onPress={() => handlePermissionAction('restore')}>立即恢复</Button>
-                <Button size="sm" variant="bordered" isDisabled={permissionPending === 0 || permissionBusy} onPress={() => handlePermissionAction('commit')} title="保留现在的内容作为初始配置，已有改动不再恢复">设为初始配置</Button>
-              </div>
+      <UserPermissionDialog
+        title="演示权限分配"
+        user={permissionUser}
+        isOpen={isPermissionOpen}
+        onClose={onPermissionClose}
+        onSave={handleSavePermission}
+        saving={permissionBusy}
+      >
+          <div>
+            <FieldLabel tip="勾选后该演示账号可以修改对应区域。默认都不勾选，对应功能未开启的区域不显示。无论勾选哪些：密钥和影响注册、登录的设置不能改，不能提权、不能碰管理员账号、不能改密码和余额，打码内容不会写回">可编辑区域</FieldLabel>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              {permissionOptions.map(option => (
+                <Checkbox
+                  key={option.code}
+                  size="sm"
+                  isSelected={permissionAreas.includes(option.code)}
+                  onValueChange={(checked) => setPermissionAreas(prev => checked ? [...prev, option.code] : prev.filter(code => code !== option.code))}
+                >
+                  {option.label}
+                </Checkbox>
+              ))}
             </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button size="sm" variant="bordered" className="dialog-btn" onPress={onPermissionClose}>取消</Button>
-            <Button size="sm" color="primary" className="dialog-btn" isLoading={permissionBusy} onPress={handleSavePermission}>保存</Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
+            {visiblePermissionAreas.some(code => ['package', 'redeemCode', 'inviteCode', 'order'].includes(code)) && (
+              <p className="pt-2 text-xs text-warning-600">
+                套餐内容、兑换码、邀请码、订单的改动会影响真实用户和资金，定时恢复只能还原数据，已经发生的后果撤销不了：恢复前可能有用户按演示账号改的价格下单，访客也可以自定义兑换码和邀请码，再用普通账号兑换余额或注册。公开给访客的账号不建议勾选。
+              </p>
+            )}
+            {visiblePermissionAreas.some(code => ['node', 'tunnel', 'forward', 'forwardGroup', 'deviceGroup', 'speedLimit', 'user'].includes(code)) && (
+              <p className="pt-2 text-xs text-danger">
+                节点、隧道、转发规则、转发分组、设备、限速规则、用户的改动会立即影响线上流量：访客可以把真实用户的流量转到任意地址，也可以删除规则或节点造成断线。恢复时会重新下发配置，但节点离线或下发失败时可能和面板不一致。只适合没有真实业务的演示环境，公开给访客的账号不要勾选。
+              </p>
+            )}
+          </div>
+          <div>
+            <div className="flex items-center justify-between">
+              <FieldLabel tip="开启后每天到这个时刻（按面板服务器时间）撤销该账号的改动，时刻之后才发生的改动等到第二天；期间被真管理员改过的内容不会被覆盖">每日自动恢复</FieldLabel>
+              <Switch
+                size="sm"
+                aria-label="每日自动恢复"
+                isSelected={permissionRestoreTime !== null}
+                onValueChange={(checked) => setPermissionRestoreTime(checked ? '00:00' : null)}
+              />
+            </div>
+            <Collapse isOpen={permissionRestoreTime !== null}>
+              <div className="pt-2">
+                <TimeWheelPicker
+                  ariaLabel="恢复时刻"
+                  value={permissionRestoreTime ?? '00:00'}
+                  onChange={value => setPermissionRestoreTime(current => current === null ? null : value)}
+                />
+              </div>
+            </Collapse>
+          </div>
+          <div className="text-sm text-default-600">
+            <p>待恢复的改动：{permissionPending} 项</p>
+            {permissionPending > 0 && <p>下次恢复时间：{permissionNextTime ? new Date(permissionNextTime).toLocaleString() : '不自动恢复'}</p>}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="bordered" isDisabled={permissionPending === 0 || permissionBusy} onPress={() => handlePermissionAction('restore')}>立即恢复</Button>
+            <Button size="sm" variant="bordered" isDisabled={permissionPending === 0 || permissionBusy} onPress={() => handlePermissionAction('commit')} title="保留现在的内容作为初始配置，已有改动不再恢复">设为初始配置</Button>
+          </div>
+      </UserPermissionDialog>
 
       {/* 编辑用户套餐：与其它对话框一致的紧凑样式；「更新限速」把套餐限速重新下发到该用户运行中的规则 */}
-      <Modal isOpen={isPackageModalOpen} onClose={onPackageModalClose} backdrop="opaque" scrollBehavior="outside" placement="center" hideCloseButton classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}>
+      <Modal isOpen={isPackageModalOpen} onClose={onPackageModalClose} backdrop="opaque" scrollBehavior="outside" placement="center" hideCloseButton classNames={USER_DIALOG_CLASSES}>
         <ModalContent>
           <ModalHeader>编辑用户套餐{packageTarget ? ` ${packageTarget.name || packageTarget.user} (UID=${packageTarget.id})` : ''}</ModalHeader>
           <ModalBody className="py-0">

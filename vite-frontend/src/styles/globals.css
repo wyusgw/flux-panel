@@ -854,6 +854,15 @@ html.theme-transparent [role="dialog"] {
   padding-inline: 16px;
   font-size: 14px !important;
 }
+.management-page .tunnel-permissions :is(th.management-table-heading, td.management-table-cell) {
+  padding-inline: 8px;
+}
+.tunnel-permissions .tunnel-summary { display: none; }
+@container (width < 360px) {
+  .tunnel-permissions th:first-child { width: calc(100cqw - 8rem); }
+  .tunnel-permissions :is(th, td):is(:nth-child(2), :nth-child(3)) { display: none; }
+  .tunnel-permissions .tunnel-summary { display: flex; }
+}
 .management-page .settings-table-scroll td[colspan]:has(> .empty-state) {
   padding: 0;
 }

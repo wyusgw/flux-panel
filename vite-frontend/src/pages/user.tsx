@@ -5,7 +5,7 @@ import { TipButton } from "@/components/tip-button";
 import { Collapse } from "@/components/collapse";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch, RuleSearchFilters } from "@/components/rule-search-modal";
 import { getDeviceGroupList, getForwardList } from "@/api";
-import { SyncOutlined, ControlOutlined, DeleteOutlined, DisconnectOutlined, FireOutlined, PaperClipOutlined, RightOutlined, SafetyCertificateOutlined, SettingOutlined, ShoppingOutlined, UserAddOutlined } from "@/components/ant-icons";
+import { SyncOutlined, ControlOutlined, DeleteOutlined, DisconnectOutlined, FireOutlined, PaperClipOutlined, PauseCircleOutlined, PlayCircleOutlined, RightOutlined, SafetyCertificateOutlined, SettingOutlined, ShoppingOutlined, UserAddOutlined } from "@/components/ant-icons";
 import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -132,6 +132,7 @@ const calculateTunnelUsedFlow = (tunnel: UserTunnel): number => {
   return inFlow + outFlow;
 };
 
+const USER_ROW_ACTIONS = "flex items-center gap-2 [&>button]:!border-1 [&>button]:rounded-md [&>button>svg]:size-3.5";
 const USER_DIALOG_CLASSES = { base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" };
 
 interface UserPermissionDialogProps {
@@ -998,7 +999,7 @@ export default function UserPage() {
           : null;
       default:
         return (
-          <div className="flex items-center gap-2 [&>button]:!border-1">
+          <div className={USER_ROW_ACTIONS}>
             <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleManageForwards(user)} isDisabled={user.roleId === 0} title="管理转发规则">
               <PaperClipOutlined />
             </TipButton>
@@ -1404,102 +1405,100 @@ export default function UserPage() {
       </Modal>
 
       {/* 隧道权限管理模态框 */}
-      <Modal
+      <UserPermissionDialog
+        title="隧道权限管理"
+        user={currentUser}
         isOpen={isTunnelModalOpen}
         onClose={onTunnelModalClose}
-        size="2xl"
-        scrollBehavior="inside"
-        backdrop="opaque"
-        placement="center"
-        isDismissable={false}
-        hideCloseButton
       >
-        <ModalContent>
-          <ModalHeader className="break-all">
-            隧道权限管理{currentUser && ` ${currentUser.user} (UID=${currentUser.id})`}
-          </ModalHeader>
-          <ModalBody className="min-w-0 gap-4 py-0">
-            <div className="dialog-form flex items-end gap-2">
-              <Select
-                labelPlacement="outside-top"
-                label="分配新权限"
-                placeholder="选择隧道"
-                size="sm"
-                variant="bordered"
-                className="min-w-0 flex-1"
-                listboxProps={{ emptyContent: <EmptyState compact text="暂无可分配隧道" /> }}
-                selectedKeys={tunnelForm.tunnelId ? [tunnelForm.tunnelId.toString()] : []}
-                onSelectionChange={(keys) => {
-                  const value = Array.from(keys)[0] as string;
-                  setTunnelForm({ tunnelId: Number(value) || null });
+        <div>
+          <FieldLabel tip="选择隧道后点击分配权限，分配成功后立即生效">分配新权限</FieldLabel>
+          <div className="flex items-center gap-2 pt-1">
+            <Select
+              aria-label="分配新权限"
+              placeholder="选择隧道"
+              size="sm"
+              variant="bordered"
+              className="min-w-0 flex-1"
+              listboxProps={{ emptyContent: <EmptyState compact text="暂无可分配隧道" /> }}
+              selectedKeys={tunnelForm.tunnelId ? [tunnelForm.tunnelId.toString()] : []}
+              onSelectionChange={(keys) => {
+                const value = Array.from(keys)[0] as string;
+                setTunnelForm({ tunnelId: Number(value) || null });
+              }}
+            >
+              {availableTunnels.map(tunnel => (
+                <SelectItem key={tunnel.id.toString()} textValue={tunnel.name}>
+                  {tunnel.name}
+                </SelectItem>
+              ))}
+            </Select>
+            <Button
+              size="sm"
+              color="primary"
+              className="dialog-btn shrink-0 rounded-md"
+              onPress={handleAssignTunnel}
+              isDisabled={!tunnelForm.tunnelId || tunnelListLoading}
+              isLoading={assignLoading}
+            >
+              分配权限
+            </Button>
+          </div>
+        </div>
+        <div className="management-page min-w-0">
+          <FieldLabel tip="可启用或禁用权限、重置隧道流量或删除权限。重新启用后，已暂停的规则需在转发管理中手动启动">已有权限</FieldLabel>
+          <div className="settings-table-scroll tunnel-permissions mt-1">
+            <Table removeWrapper aria-label="用户隧道权限列表" classNames={{
+              ...HEADER_TABLE_CLASS_NAMES,
+              table: "table-fixed !min-w-0",
+            }}>
+              <TableHeader>
+                <TableColumn>隧道名称</TableColumn>
+                <TableColumn className="w-[90px]">已用流量</TableColumn>
+                <TableColumn className="w-[60px]">状态</TableColumn>
+                <TableColumn className="w-32">操作</TableColumn>
+              </TableHeader>
+              <TableBody
+                items={tunnelListLoading ? [] : userTunnels}
+                emptyContent={<EmptyState loading={tunnelListLoading} text="暂无隧道权限" />}
+              >
+                {(userTunnel) => {
+                  const flow = formatFlow(calculateTunnelUsedFlow(userTunnel));
+                  const status = userTunnel.status !== 1 ? <span className={STATUS_TEXT_CLASS.danger}>禁用</span>
+                    : userTunnel.unsynced ? <span className="text-default-500">未同步</span>
+                    : <span className={STATUS_TEXT_CLASS.success}>正常</span>;
+                  return (
+                    <TableRow key={userTunnel.id}>
+                      <TableCell>
+                        <span className="block whitespace-normal break-all">{userTunnel.tunnelName}</span>
+                        <span className="tunnel-summary mt-1 flex-wrap gap-x-2 text-xs text-default-500">
+                          <span>已用 {flow}</span>
+                          {status}
+                        </span>
+                      </TableCell>
+                      <TableCell className="tabular-nums"><span className="whitespace-normal">{flow}</span></TableCell>
+                      <TableCell>{status}</TableCell>
+                      <TableCell>
+                        <div className={USER_ROW_ACTIONS}>
+                          <TipButton isIconOnly size="sm" variant="bordered" title={userTunnel.status === 1 ? '禁用' : '启用'} onPress={() => handleToggleTunnelStatus(userTunnel)}>
+                            {userTunnel.status === 1 ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
+                          </TipButton>
+                          <TipButton isIconOnly size="sm" variant="bordered" title="重置隧道流量" onPress={() => handleResetTunnelFlow(userTunnel)}>
+                            <FireOutlined />
+                          </TipButton>
+                          <TipButton isIconOnly size="sm" variant="bordered" title="删除隧道权限" onPress={() => handleRemoveTunnel(userTunnel)}>
+                            <DeleteIcon />
+                          </TipButton>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
                 }}
-              >
-                {availableTunnels.map(tunnel => (
-                  <SelectItem key={tunnel.id.toString()} textValue={tunnel.name}>
-                    {tunnel.name}
-                  </SelectItem>
-                ))}
-              </Select>
-              <Button
-                size="sm"
-                color="primary"
-                className="shrink-0"
-                onPress={handleAssignTunnel}
-                isDisabled={!tunnelForm.tunnelId || tunnelListLoading}
-                isLoading={assignLoading}
-              >
-                分配权限
-              </Button>
-            </div>
-
-            <div className="min-w-0 space-y-2">
-              <h3 className="text-sm font-semibold text-foreground">已有权限</h3>
-              <div className="overflow-x-auto">
-                <Table removeWrapper aria-label="用户隧道权限列表" classNames={HEADER_TABLE_CLASS_NAMES}>
-                  <TableHeader>
-                    <TableColumn className={HEADER_COLUMN_CLASS}>隧道名称</TableColumn>
-                    <TableColumn className={HEADER_COLUMN_CLASS}>已用流量</TableColumn>
-                    <TableColumn className={HEADER_COLUMN_CLASS}>状态</TableColumn>
-                    <TableColumn className={HEADER_COLUMN_CLASS}>操作</TableColumn>
-                  </TableHeader>
-                  <TableBody
-                    items={tunnelListLoading ? [] : userTunnels}
-                    emptyContent={<EmptyState loading={tunnelListLoading} text="暂无隧道权限" />}
-                  >
-                    {(userTunnel) => (
-                      <TableRow key={userTunnel.id}>
-                        <TableCell><span className="block max-w-48 truncate" title={userTunnel.tunnelName}>{userTunnel.tunnelName}</span></TableCell>
-                        <TableCell className="whitespace-nowrap tabular-nums">{formatFlow(calculateTunnelUsedFlow(userTunnel))}</TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {userTunnel.status !== 1 ? <span className={STATUS_TEXT_CLASS.danger}>禁用</span>
-                            : userTunnel.unsynced ? <span className="text-default-500">未同步</span>
-                            : <span className={STATUS_TEXT_CLASS.success}>正常</span>}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-1.5 [&>button]:!border-1 [&>button]:!border-default-300">
-                            <Button size="sm" variant="bordered" onPress={() => handleToggleTunnelStatus(userTunnel)}>
-                              {userTunnel.status === 1 ? '禁用' : '启用'}
-                            </Button>
-                            <TipButton isIconOnly size="sm" variant="bordered" title="重置隧道流量" onPress={() => handleResetTunnelFlow(userTunnel)}>
-                              <FireOutlined />
-                            </TipButton>
-                            <TipButton isIconOnly size="sm" variant="bordered" color="danger" title="删除隧道权限" onPress={() => handleRemoveTunnel(userTunnel)}>
-                              <DeleteIcon />
-                            </TipButton>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
-            </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button size="sm" variant="bordered" className="dialog-btn" onPress={onTunnelModalClose}>关闭</Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      </UserPermissionDialog>
 
       <ConfirmDialog
         isOpen={cleanupTarget !== null}

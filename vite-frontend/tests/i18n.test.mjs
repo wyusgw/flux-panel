@@ -232,3 +232,92 @@ test("tunnel success data, dashboard labels and list separators follow the selec
   assert.equal(tw.tr("、"), "、");
   assert.equal(formatRechargeTrendLabel("12月", "zh-TW"), "12月");
 });
+
+async function checkServerMessages(t, messages, detail) {
+  mockBrowser(t, { languages: ["en"] });
+  for (const locale of ["en", "zh-TW"]) {
+    const i18n = await import(`../src/i18n/index.ts?errors=${messages.size}-${locale}`);
+    assert.equal(i18n.locale, locale);
+    for (const message of messages) {
+      const translated = i18n.tr(message);
+      assert.notEqual(translated, message, message);
+      if (message.endsWith(detail)) assert.ok(translated.endsWith(detail), translated);
+    }
+    i18n.changeLanguage("zh-TW");
+  }
+}
+
+test("gateway errors and blocked addresses follow the backend formats", {
+  skip: !existsSync(javaRoot) && "Backend sources unavailable in frontend-only checkout",
+}, async t => {
+  const utils = join(javaRoot, "com/admin/common/utils");
+  const gateway = readFileSync(join(utils, "PaymentGatewayUtil.java"), "utf8");
+  const policy = readFileSync(join(utils, "ForwardTargetPolicy.java"), "utf8");
+  const detail = "2001:db8::1";
+  const messages = new Set();
+  for (const [, text, dynamic] of gateway.matchAll(/throw new GatewayException\("([^"]+)"(\s*\+)?/g)) {
+    messages.add(text + (dynamic ? detail : ""));
+  }
+  assert.ok(messages.size >= 9);
+  for (const [, prefix] of policy.matchAll(/BLOCKED_\w+ = "([^"]+)"/g)) {
+    messages.add(prefix + detail);
+    messages.add(prefix.replace("不能转发到", "不能诊断") + detail);
+  }
+  assert.ok(messages.size >= 16);
+  await checkServerMessages(t, messages, detail);
+});
+
+const reporter = fileURLToPath(new URL("../../fluxnode/x/socket/websocket_reporter.go", import.meta.url));
+test("node diagnostic errors retain command and DNS details", {
+  skip: !existsSync(reporter) && "Node sources unavailable in frontend-only checkout",
+}, async t => {
+  const source = readFileSync(reporter, "utf8");
+  const diagnosis = source.slice(source.indexOf("func (w *WebSocketReporter) handleTcpPing("), source.indexOf("func isValidHostname("));
+  const detail = "lookup example.test: timeout";
+  const messages = new Set();
+  for (const line of diagnosis.split("\n")) {
+    if (line.includes("fmt.Printf") || line.trimStart().startsWith("//")) continue;
+    for (const [, text] of line.matchAll(/"([^"]*\p{Script=Han}[^"]*)"/gu)) {
+      messages.add(text.replace("%v", detail));
+    }
+  }
+  assert.ok(messages.size >= 22);
+  await checkServerMessages(t, messages, detail);
+});
+
+test("login, node, payment and named chain errors follow the selected language", async t => {
+  mockBrowser(t, { languages: ["en"] });
+  const name = "東京 $& {1}";
+  const group = "台北：{0}";
+  const host = "https://[2001:db8::1]:443";
+  const chain = `链式出口「${name}」`;
+  const hop = `${chain}第 2 跳`;
+  const cases = [
+    ["尝试次数过多，请 15 分钟后再试", "15"],
+    ["请填写服务器 IP 或域名", "IP"],
+    ["服务器 IP 或域名格式错误，请勿填写协议或端口：" + host, host],
+    ["支付渠道配置必须是有效的 JSON 数组", "JSON"],
+    [chain + "还没有配置任何一跳", name],
+    [chain + "最多支持 5 跳", name, "5"],
+    [hop + "的设备组不存在", name, "2"],
+    ...["不是出口设备组", "没有绑定设备", "的设备没有连接地址"]
+      .map(reason => [hop + "「" + group + "」" + reason, name, "2", group]),
+  ];
+  const en = await import("../src/i18n/index.ts?named-en");
+  en.changeLanguage("zh-TW");
+  const tw = await import("../src/i18n/index.ts?named-tw");
+  tw.changeLanguage("zh-CN");
+  const cn = await import("../src/i18n/index.ts?named-cn");
+  for (const [source, ...values] of cases) {
+    assert.equal(cn.tr(source), source);
+    for (const { tr } of [tw, en]) {
+      const result = tr(source);
+      assert.notEqual(result, source);
+      for (const value of values) assert.ok(result.includes(value), result);
+    }
+  }
+  assert.equal(tw.tr("{0}天后重置", 3), "3天後重置");
+  assert.equal(tw.tr("周付"), "週付");
+  assert.equal(tw.tr("周"), "週");
+  assert.equal(tw.tr("{0} 周", 2), "2 週");
+});

@@ -57,6 +57,27 @@ export function translateIn(language: Language, source: string): string {
   return Object.prototype.hasOwnProperty.call(catalog, source) ? catalog[source] : source;
 }
 
+// Only the prefix is panel text. Addresses and external error details may contain arbitrary punctuation.
+const serverPrefixes = [
+  "服务器 IP 或域名格式错误，请勿填写协议或端口：",
+  "支付网关下单失败：",
+  "支付宝下单失败：",
+  "微信支付下单失败：",
+  "诊断命令执行失败：",
+  "DNS解析失败: ",
+  "序列化TCP ping数据失败: ",
+  "解析TCP ping请求失败: ",
+  "序列化诊断请求数据失败: ",
+  "解析诊断请求失败: ",
+  "不能转发到回环或本机地址：",
+  "不能转发到内网地址：",
+  "不能转发到节点自身地址：",
+  "不能诊断回环或本机地址：",
+  "不能诊断内网地址：",
+  "不能诊断节点自身地址：",
+  "目标地址格式不支持：",
+];
+
 // Match only known server formats, preserving names and numbers verbatim.
 const serverFormats: [RegExp, string][] = [
   [/^隧道已保存，(\d+) 条转发已加入同步队列$/, "隧道已保存，{0} 条转发已加入同步队列"],
@@ -88,6 +109,12 @@ const serverFormats: [RegExp, string][] = [
   [/^权限已禁用，仍有转发未能删除：(.+)$/, "权限已禁用，仍有转发未能删除：{0}"],
   [/^权限已禁用，部分转发暂停失败：(.+)$/, "权限已禁用，部分转发暂停失败：{0}"],
   [/^所选套餐仍有 (\d+) 个可用兑换码，请先处理兑换码或隐藏套餐$/, "所选套餐仍有 {0} 个可用兑换码，请先处理兑换码或隐藏套餐"],
+  [/^链式出口「(.+)」还没有配置任何一跳$/, "链式出口「{0}」还没有配置任何一跳"],
+  [/^链式出口「(.+)」最多支持 (\d+) 跳$/, "链式出口「{0}」最多支持 {1} 跳"],
+  [/^链式出口「(.+)」第 (\d+) 跳的设备组不存在$/, "链式出口「{0}」第 {1} 跳的设备组不存在"],
+  [/^链式出口「(.+)」第 (\d+) 跳「(.+)」不是出口设备组$/, "链式出口「{0}」第 {1} 跳「{2}」不是出口设备组"],
+  [/^链式出口「(.+)」第 (\d+) 跳「(.+)」没有绑定设备$/, "链式出口「{0}」第 {1} 跳「{2}」没有绑定设备"],
+  [/^链式出口「(.+)」第 (\d+) 跳「(.+)」的设备没有连接地址$/, "链式出口「{0}」第 {1} 跳「{2}」的设备没有连接地址"],
   [/^链式出口最多支持 (\d+) 跳$/, "链式出口最多支持 {0} 跳"],
   [/^第 (\d+) 跳未选择出口设备组$/, "第 {0} 跳未选择出口设备组"],
   [/^第 (\d+) 跳不能选择自身$/, "第 {0} 跳不能选择自身"],
@@ -129,6 +156,12 @@ export function tr(source: string, ...values: unknown[]): string {
 }
 
 function translateServerMessage(source: string): string {
+  for (const prefix of serverPrefixes) {
+    if (!source.startsWith(prefix)) continue;
+    const detail = source.slice(prefix.length);
+    const fallback = prefix.endsWith("下单失败：") && detail === "未知错误";
+    return tr(prefix + "{0}", fallback ? tr("未知错误") : detail);
+  }
   for (const [pattern, template] of serverFormats) {
     const match = pattern.exec(source);
     if (match) return tr(template, ...match.slice(1));

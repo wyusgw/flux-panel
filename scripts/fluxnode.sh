@@ -255,12 +255,12 @@ show_menu() {
   fi
   printf '\n  %sFluxNode 节点管理脚本%s [分支 · %s]%s\n' "$green" "$version" "${NODE_BRANCH:-未指定}" "$reset"
   echo "--- https://github.com/wyusgw/flux-panel ---"
-  menu_item 1 "安装节点"
+  menu_item 1 "安装/更新"
+  menu_item 2 "更新管理脚本"
+  menu_item 3 "卸载"
+  menu_item 4 "切换节点分支"
+  echo "$divider"
   if [[ "$1" == true ]]; then
-    menu_item 2 "更新节点程序"
-    menu_item 3 "卸载"
-    menu_item 4 "更新管理脚本"
-    echo "$divider"
     menu_item 5 "编辑节点配置"
     menu_item 6 "查看节点日志"
     menu_item 7 "启动节点"
@@ -272,12 +272,6 @@ show_menu() {
     menu_item 12 "取消开机自启"
     echo "$divider"
     menu_item 13 "查看节点版本"
-    menu_item 14 "切换节点分支"
-  else
-    menu_item 2 "更新管理脚本"
-    menu_item 3 "卸载"
-    menu_item 4 "切换节点分支"
-    echo "$divider"
   fi
   menu_item 0 "退出脚本"
   echo
@@ -866,7 +860,7 @@ install_node() {
 update_node() {
   echo "开始更新 FluxNode..."
   if ! node_installed; then
-    echo "FluxNode 未安装，请先选择安装。" >&2
+    echo "FluxNode 未安装，请先选择「安装/更新」。" >&2
     return 1
   fi
   local RELEASE_TAG="${1:-$RELEASE_TAG}"
@@ -971,7 +965,7 @@ main() {
   while true; do
     if node_installed; then
       installed=true
-      choices="0-14"
+      choices="0-13"
     else
       installed=false
       choices="0-4"
@@ -984,24 +978,23 @@ main() {
     fi
 
     case $choice in
-      1) install_node ;;
-      2)
-        if [[ "$installed" == false ]]; then
-          update_menu_command
-          return $?
+      1)
+        if [[ "$installed" == true ]]; then
+          update_node
+        else
+          install_node
         fi
-        update_node
+        ;;
+      2)
+        update_menu_command
+        return $?
         ;;
       3)
         confirm_uninstall || continue
         uninstall_node
         return $?
         ;;
-      4)
-        if [[ "$installed" == false ]]; then switch_node_branch; continue; fi
-        update_menu_command
-        return $?
-        ;;
+      4) switch_node_branch; continue ;;
       5) edit_node_config ;;
       6)
         view_node_logs menu && continue
@@ -1014,7 +1007,6 @@ main() {
       11) systemctl enable fluxnode.service && echo "已启用开机自启。" ;;
       12) systemctl disable fluxnode.service && echo "已取消开机自启。" ;;
       13) show_node_version details ;;
-      14) switch_node_branch; continue ;;
       "") return 0 ;;
       0) echo "退出脚本"; return 0 ;;
       *) echo "无效选项，请输入 $choices"; continue ;;

@@ -1,3 +1,4 @@
+import { locale, tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
 import { ManualEntryButton } from "@/components/manual-entry-button";
 import { useEffect, useState } from "react";
@@ -26,11 +27,11 @@ interface InviteRecord {
   orderStatus: number;
 }
 
-const typeText = (type: string) => type === "invite_manual" ? "手动记账" : "邀请返佣";
+const typeText = (type: string) => type === "invite_manual" ? tr("手动记账") : tr("邀请返佣");
 const statuses = [
-  { status: 0, text: "待入账", color: "warning" as const },
-  { status: 1, text: "已完成", color: "success" as const },
-  { status: 2, text: "已取消", color: "danger" as const },
+  { status: 0, text: tr("待入账"), color: "warning" as const },
+  { status: 1, text: tr("已完成"), color: "success" as const },
+  { status: 2, text: tr("已取消"), color: "danger" as const },
 ];
 
 export default function InviteRecordsPage() {
@@ -56,7 +57,7 @@ export default function InviteRecordsPage() {
     try {
       const res = await getInviteRecords();
       if (res.code !== 0) {
-        toast.error(res.msg || "获取邀请记录失败");
+        toast.error(tr(res.msg || "获取邀请记录失败"));
         return;
       }
       setRecords((res.data || []).map((row: InviteRecord) => ({
@@ -75,8 +76,8 @@ export default function InviteRecordsPage() {
     setSaving(true);
     try {
       const res = await archiveInviteRecords(deleteIds);
-      if (res.code !== 0) return toast.error(res.msg || "删除失败");
-      toast.success("删除成功");
+      if (res.code !== 0) return toast.error(tr(res.msg || "删除失败"));
+      toast.success(tr("删除成功"));
       setRecords(prev => prev.filter(row => !deleteIds.includes(row.id)));
       setSelected(new Set());
       setDeleteIds([]);
@@ -89,7 +90,7 @@ export default function InviteRecordsPage() {
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
       <Card className="management-table-card w-full">
         <CardHeader className="flex-row p-4 border-b border-default-100">
-          <h1 className="text-base font-semibold text-foreground">管理邀请记录</h1>
+          <h1 className="text-base font-semibold text-foreground">{tr("管理邀请记录")}</h1>
         </CardHeader>
         <CardBody className="p-6 space-y-3.5">
           <div className="flex flex-wrap items-center gap-3.5">
@@ -98,11 +99,11 @@ export default function InviteRecordsPage() {
               return loadRecords();
             }} />
             <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />}
-              isDisabled={!selectedIds.length} onPress={() => setDeleteIds(selectedIds)}>删除选中</Button>
+              isDisabled={!selectedIds.length} onPress={() => setDeleteIds(selectedIds)}>{tr("删除选中")}</Button>
           </div>
           <div>
             <div className="settings-table-scroll border-b border-default-100">
-              <CheckboxTable removeWrapper aria-label="邀请记录" selectionMode="multiple"
+              <CheckboxTable removeWrapper aria-label={tr("邀请记录")} selectionMode="multiple"
                 selectedKeys={selected}
                 onSelectionChange={keys => setSelected(new Set(
                   keys === "all" ? rows.map(row => String(row.id)) : Array.from(keys, String)
@@ -111,30 +112,30 @@ export default function InviteRecordsPage() {
               >
                 <TableHeader>
                   <TableColumn>{headers.user}</TableColumn>
-                  <TableColumn>创建时间</TableColumn>
+                  <TableColumn>{tr("创建时间")}</TableColumn>
                   <TableColumn>{headers.info}</TableColumn>
                   <TableColumn>{headers.amount}</TableColumn>
                   <TableColumn>{headers.type}</TableColumn>
                   <TableColumn>{headers.status}</TableColumn>
-                  <TableColumn>操作</TableColumn>
+                  <TableColumn>{tr("操作")}</TableColumn>
                 </TableHeader>
                 <TableBody items={loading ? [] : rows} emptyContent={<EmptyState loading={loading} />}>
                   {row => {
                     const status = statuses.find(option => option.status === row.orderStatus);
                     return (
-                      <TableRow key={String(row.id)} textValue={`${row.userName} ${typeText(row.type)} ${row.amount} 元`}>
+                      <TableRow key={String(row.id)} textValue={tr("{0} {1} {2} 元", row.userName, typeText(row.type), row.amount)}>
                         <TableCell>{row.userName}</TableCell>
-                        <TableCell className="whitespace-nowrap">{new Date(row.createdTime).toLocaleString()}</TableCell>
+                        <TableCell className="whitespace-nowrap">{new Date(row.createdTime).toLocaleString(locale)}</TableCell>
                         <TableCell><div className="max-w-md whitespace-pre-wrap break-all">{row.info}</div></TableCell>
-                        <TableCell>{row.amount} 元</TableCell>
+                        <TableCell>{row.amount} {tr("元")}</TableCell>
                         <TableCell>{typeText(row.type)}</TableCell>
                         <TableCell>
                           {row.type === "invite_commission" && (
-                            <Chip size="sm" variant="light" color={status?.color}>{status?.text ?? "未知"}</Chip>
+                            <Chip size="sm" variant="light" color={status?.color}>{status?.text ?? tr("未知")}</Chip>
                           )}
                         </TableCell>
                         <TableCell>
-                          <Button size="sm" isIconOnly variant="bordered" className="h-8 w-8 min-w-8 px-0" aria-label="删除邀请记录"
+                          <Button size="sm" isIconOnly variant="bordered" className="h-8 w-8 min-w-8 px-0" aria-label={tr("删除邀请记录")}
                             onPress={() => setDeleteIds([row.id])}><ToolbarDeleteIcon /></Button>
                         </TableCell>
                       </TableRow>
@@ -149,7 +150,7 @@ export default function InviteRecordsPage() {
         </CardBody>
       </Card>
       <ConfirmDialog isOpen={deleteIds.length > 0} onOpenChange={open => { if (!open && !saving) setDeleteIds([]); }}
-        title="删除邀请记录" message={<>确定删除选中的 {deleteIds.length} 条邀请记录吗？记录会从订单列表一并隐藏，不影响钱包余额和返佣结算。</>}
+        title={tr("删除邀请记录")} message={<>{tr("确定删除选中的")} {deleteIds.length} {tr("条邀请记录吗？记录会从订单列表一并隐藏，不影响钱包余额和返佣结算。")}</>}
         onConfirm={confirmDelete} loading={saving} />
     </div>
   );

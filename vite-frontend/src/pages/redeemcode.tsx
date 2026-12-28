@@ -1,3 +1,4 @@
+import { locale, tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
 import { fitsMoneyColumn } from "@/utils/money";
 import { useState, useEffect, useMemo, useRef } from "react";
@@ -70,25 +71,25 @@ const DEFAULT_FORM: BatchForm = {
 };
 
 const TYPE_OPTIONS: { key: RedeemType; label: string }[] = [
-  { key: 'discount', label: '折扣兑换（按比例购买套餐）' },
-  { key: 'package', label: '兑换套餐（免费获得套餐）' },
-  { key: 'balance', label: '兑换余额（直接到账钱包）' }
+  { key: 'discount', label: tr("折扣兑换（按比例购买套餐）") },
+  { key: 'package', label: tr("兑换套餐（免费获得套餐）") },
+  { key: 'balance', label: tr("兑换余额（直接到账钱包）") }
 ];
 
 const packageLabel = (item: RedeemCodeItem) => {
-  if (item.type === 'balance') return `兑换余额 · ${item.amount ?? 0} 元`;
-  return `${item.packageName || '未知套餐'} (#${item.packageId})${item.type === 'package' ? ' · 免费' : ''}`;
+  if (item.type === 'balance') return tr("兑换余额 · {0} 元", item.amount ?? 0);
+  return `${item.packageName || tr("未知套餐")} (#${item.packageId})${item.type === 'package' ? tr(" · 免费") : ''}`;
 };
 
 const columns = [
-  { key: 'id', label: '序号' },
-  { key: 'code', label: '代码' },
-  { key: 'package', label: '套餐' },
-  { key: 'discountRatio', label: '折扣比例' },
-  { key: 'usesRemaining', label: '剩余次数' },
+  { key: 'id', label: tr("序号") },
+  { key: 'code', label: tr("代码") },
+  { key: 'package', label: tr("套餐") },
+  { key: 'discountRatio', label: tr("折扣比例") },
+  { key: 'usesRemaining', label: tr("剩余次数") },
 ];
 
-const collator = new Intl.Collator('zh-CN', { numeric: true });
+const collator = new Intl.Collator(locale, { numeric: true });
 
 const generateRedeemCode = () => {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -133,7 +134,7 @@ export default function RedeemCodePage() {
         setSelectedKeys(new Set());
         setPage(current => Math.min(current, Math.max(1, Math.ceil(items.length / pageSize))));
       } else {
-        toast.error(codesRes.msg || '获取兑换码失败');
+        toast.error(tr(codesRes.msg || "获取兑换码失败"));
       }
 
       if (plansRes.code === 0) {
@@ -141,7 +142,7 @@ export default function RedeemCodePage() {
       }
     } catch (error) {
       console.error('加载数据失败:', error);
-      toast.error('加载数据失败');
+      toast.error(tr("加载数据失败"));
     } finally {
       setLoading(false);
     }
@@ -157,21 +158,21 @@ export default function RedeemCodePage() {
   const validateForm = (): boolean => {
     const newErrors: { [key: string]: string } = {};
     if (form.type === 'discount' || form.type === 'package') {
-      if (!form.packageId) newErrors.packageId = '请选择套餐';
+      if (!form.packageId) newErrors.packageId = tr("请选择套餐");
       if (form.type === 'discount' && (form.discountRatio < 1 || form.discountRatio > 100)) {
-        newErrors.discountRatio = '折扣比例需在1-100之间';
+        newErrors.discountRatio = tr("折扣比例需在1-100之间");
       }
     } else {
       const amountNum = Number(form.amount);
       if (form.amount === '' || Number.isNaN(amountNum) || amountNum <= 0) {
-        newErrors.amount = '请填写正确的到账金额';
+        newErrors.amount = tr("请填写正确的到账金额");
       } else if (!fitsMoneyColumn(amountNum)) {
-        newErrors.amount = '到账金额最多 8 位整数、2 位小数';
+        newErrors.amount = tr("到账金额最多 8 位整数、2 位小数");
       }
     }
-    if (form.usesRemaining < 1) newErrors.usesRemaining = '可用次数至少为1';
+    if (form.usesRemaining < 1) newErrors.usesRemaining = tr("可用次数至少为1");
     const longLine = form.codesText.split('\n').findIndex(line => Array.from(line.trim()).length > 100);
-    if (longLine >= 0) newErrors.codesText = `第 ${longLine + 1} 行的代码超过 100 个字符`;
+    if (longLine >= 0) newErrors.codesText = tr("第 {0} 行的代码超过 100 个字符", longLine + 1);
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -196,7 +197,7 @@ export default function RedeemCodePage() {
         codes: codesList.length ? codesList : [generateRedeemCode()]
       });
       if (res.code === 0) {
-        toast.success('创建成功');
+        toast.success(tr("创建成功"));
         if (!codesList.length) {
           setSort(undefined);
           changePage(1);
@@ -204,10 +205,10 @@ export default function RedeemCodePage() {
         if (submittedDraft === draftVersion.current) setModalOpen(false);
         loadData(false);
       } else {
-        toast.error(res.msg || '创建失败');
+        toast.error(tr(res.msg || "创建失败"));
       }
     } catch (error) {
-      toast.error('创建失败');
+      toast.error(tr("创建失败"));
     } finally {
       setSavingDraft(null);
     }
@@ -216,9 +217,9 @@ export default function RedeemCodePage() {
   const handleCopy = async (code: string) => {
     const success = await copyText(code);
     if (success) {
-      toast.success('已复制');
+      toast.success(tr("已复制"));
     } else {
-      toast.error('复制失败');
+      toast.error(tr("复制失败"));
     }
   };
 
@@ -264,8 +265,8 @@ export default function RedeemCodePage() {
       setSelectedKeys(new Set(failed.map(item => String(item.id))));
       setPage(Math.min(page, Math.max(1, Math.ceil(remaining.length / pageSize))));
       setDeleteModalOpen(false);
-      if (failed.length) toast.error(`已删除 ${deleted.size} 个，${failed.length} 个删除失败`);
-      else toast.success('删除成功');
+      if (failed.length) toast.error(tr("已删除 {0} 个，{1} 个删除失败", deleted.size, failed.length));
+      else toast.success(tr("删除成功"));
     } finally {
       setDeleteLoading(false);
     }
@@ -275,20 +276,20 @@ export default function RedeemCodePage() {
     <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
       <Card className="management-table-card w-full">
         <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
-          <h1 className="text-base font-semibold text-foreground">兑换码管理</h1>
+          <h1 className="text-base font-semibold text-foreground">{tr("兑换码管理")}</h1>
         </CardHeader>
         <CardBody className="p-6 space-y-3.5">
           <div className="flex flex-wrap items-center gap-3.5">
-            <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>批量添加兑换码</Button>
+            <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>{tr("批量添加兑换码")}</Button>
             <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} isDisabled={!selected.length} onPress={() => setDeleteModalOpen(true)}>
-              删除选中
+              {tr("删除选中")}
             </Button>
           </div>
           <div>
             <div className="settings-table-scroll border-b border-default-100">
               <CheckboxTable
                 removeWrapper
-                aria-label="兑换码列表"
+                aria-label={tr("兑换码列表")}
                 selectionMode="multiple"
                 selectedKeys={selectedKeys}
                 onSelectionChange={keys => setSelectedKeys(new Set(
@@ -323,7 +324,7 @@ export default function RedeemCodePage() {
                         <button
                           type="button"
                           className="max-w-xs whitespace-normal break-all text-left hover:text-primary not-focus-visible:outline-none!"
-                          title="点击复制"
+                          title={tr("点击复制")}
                           onClick={() => handleCopy(item.code)}
                         >
                           {item.code}
@@ -356,7 +357,7 @@ export default function RedeemCodePage() {
           {(onClose) => (
             <>
               <ModalHeader>
-                <h2 className="text-base font-semibold">批量添加兑换码</h2>
+                <h2 className="text-base font-semibold">{tr("批量添加兑换码")}</h2>
               </ModalHeader>
               <ModalBody className="py-0">
                 <div className="dialog-form flex flex-col gap-4" ref={element => {
@@ -365,7 +366,7 @@ export default function RedeemCodePage() {
                   <div>
                     <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                       size="sm"
-                      label="兑换类型"
+                      label={tr("兑换类型")}
                       selectedKeys={[form.type]}
                       onSelectionChange={(keys) => {
                         const selectedKey = Array.from(keys)[0] as RedeemType;
@@ -382,8 +383,8 @@ export default function RedeemCodePage() {
                     <Collapse isOpen={form.type !== 'balance'} contentClassName="pt-3">
                       <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                         size="sm"
-                        label="套餐"
-                        placeholder="请选择兑换码对应的套餐"
+                        label={tr("套餐")}
+                        placeholder={tr("请选择兑换码对应的套餐")}
                         selectedKeys={form.packageId ? [form.packageId.toString()] : []}
                         onSelectionChange={(keys) => {
                           const selectedKey = Array.from(keys)[0] as string;
@@ -402,7 +403,7 @@ export default function RedeemCodePage() {
                     <Collapse isOpen={form.type === 'discount'} contentClassName="pt-3">
                       <Input labelPlacement="outside-top" autoComplete="off"
                         size="sm"
-                        label={<HelpTooltip content="兑换后按该比例支付套餐原价，如 80 表示支付原价的 80%（8折）">折扣比例</HelpTooltip>}
+                        label={<HelpTooltip content={tr("兑换后按该比例支付套餐原价，如 80 表示支付原价的 80%（8折）")}>{tr("折扣比例")}</HelpTooltip>}
                         type="number"
                         value={form.discountRatio.toString()}
                         onChange={(e) => setForm(prev => ({ ...prev, discountRatio: parseInt(e.target.value) || 0 }))}
@@ -414,27 +415,27 @@ export default function RedeemCodePage() {
                     </Collapse>
 
                     <Collapse isOpen={form.type === 'package'} contentClassName="pt-1">
-                      <p className="text-xs text-default-500">兑换后直接免费获得所选套餐，不扣减钱包余额。</p>
+                      <p className="text-xs text-default-500">{tr("兑换后直接免费获得所选套餐，不扣减钱包余额。")}</p>
                     </Collapse>
 
                     <Collapse isOpen={form.type === 'balance'} contentClassName="pt-3">
                       <Input labelPlacement="outside-top" autoComplete="off"
                         size="sm"
-                        label={<HelpTooltip content="兑换后直接为用户钱包余额加值该金额">到账金额</HelpTooltip>}
+                        label={<HelpTooltip content={tr("兑换后直接为用户钱包余额加值该金额")}>{tr("到账金额")}</HelpTooltip>}
                         type="number"
                         value={form.amount}
                         onChange={(e) => setForm(prev => ({ ...prev, amount: e.target.value }))}
                         isInvalid={!!errors.amount}
                         errorMessage={errors.amount}
                         variant="bordered"
-                        endContent={<span className="px-2 py-0.5 -mr-1 rounded-md bg-default-100 dark:bg-default-50/10 text-default-500 text-xs font-medium">元</span>}
+                        endContent={<span className="px-2 py-0.5 -mr-1 rounded-md bg-default-100 dark:bg-default-50/10 text-default-500 text-xs font-medium">{tr("元")}</span>}
                       />
                     </Collapse>
                   </div>
 
                   <Input labelPlacement="outside-top" autoComplete="off"
                     size="sm"
-                    label={<HelpTooltip content="每个兑换代码可被使用的次数">可用次数</HelpTooltip>}
+                    label={<HelpTooltip content={tr("每个兑换代码可被使用的次数")}>{tr("可用次数")}</HelpTooltip>}
                     type="number"
                     value={form.usesRemaining.toString()}
                     onChange={(e) => setForm(prev => ({ ...prev, usesRemaining: parseInt(e.target.value) || 0 }))}
@@ -445,8 +446,8 @@ export default function RedeemCodePage() {
 
                   <Textarea labelPlacement="outside-top" autoComplete="off"
                     size="sm"
-                    label="兑换代码"
-                    placeholder="留空自动生成一个兑换码，手动输入时每行一个"
+                    label={tr("兑换代码")}
+                    placeholder={tr("留空自动生成一个兑换码，手动输入时每行一个")}
                     value={form.codesText}
                     onChange={(e) => setForm(prev => ({ ...prev, codesText: e.target.value }))}
                     isInvalid={!!errors.codesText}
@@ -459,9 +460,9 @@ export default function RedeemCodePage() {
                 </div>
               </ModalBody>
               <ModalFooter>
-                <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>取消</Button>
+                <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
                 <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>
-                  创建
+                  {tr("创建")}
                 </Button>
               </ModalFooter>
             </>
@@ -472,11 +473,11 @@ export default function RedeemCodePage() {
       <ConfirmDialog
         isOpen={deleteModalOpen}
         onOpenChange={open => { if (!deleteLoading) setDeleteModalOpen(open); }}
-        title="删除兑换码"
+        title={tr("删除兑换码")}
         message={selected.length === 1
-          ? <>你确定要删除兑换码 {selected[0].code} (#{selected[0].id}) 吗？</>
-          : <>你确定要删除选中的 {selected.length} 个兑换码吗？</>}
-        confirmText="确定"
+          ? <>{tr("你确定要删除兑换码")} {selected[0].code} (#{selected[0].id}{tr(") 吗？")}</>
+          : <>{tr("你确定要删除选中的")} {selected.length} {tr("个兑换码吗？")}</>}
+        confirmText={tr("确定")}
         onConfirm={confirmDelete}
         loading={deleteLoading}
       />

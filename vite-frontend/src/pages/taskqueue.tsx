@@ -1,3 +1,4 @@
+import { locale, tr } from "../i18n/index.ts";
 import { useState, useEffect, useCallback } from "react";
 import { Modal, ModalContent, ModalHeader, ModalBody } from "@/components/draggable-modal";
 import {
@@ -47,7 +48,7 @@ interface TaskQueueHealth {
 
 const formatDate = (timestamp?: number): string => {
   if (!timestamp) return '-';
-  return new Date(timestamp).toLocaleString();
+  return new Date(timestamp).toLocaleString(locale);
 };
 
 // 占用时间：最早一条未完成作业已等待的时长，如 0s / 45s / 3m 12s / 2h 5m
@@ -78,9 +79,9 @@ export default function TaskQueuePage() {
       if (!active) return;
       setLogResult(res.code === 0 && Array.isArray(res.data)
         ? { logs: res.data }
-        : { error: res.code !== 0 && res.msg || '获取报错日志失败' });
+        : { error: res.code !== 0 && res.msg || tr("获取报错日志失败") });
     }).catch(() => {
-      if (active) setLogResult({ error: '获取报错日志失败' });
+      if (active) setLogResult({ error: tr("获取报错日志失败") });
     });
     return () => { active = false; };
   }, [errorLogsModalOpen]);
@@ -94,16 +95,16 @@ export default function TaskQueuePage() {
       if (overviewRes.code === 0) {
         setOverview(overviewRes.data || []);
       } else {
-        toast.error(overviewRes.msg || '获取队列概览失败');
+        toast.error(tr(overviewRes.msg || "获取队列概览失败"));
       }
       if (healthRes.code === 0) {
         setHealth(healthRes.data || null);
       } else {
-        toast.error(healthRes.msg || '获取队列状态失败');
+        toast.error(tr(healthRes.msg || "获取队列状态失败"));
       }
     } catch (error) {
       console.error('加载数据失败:', error);
-      toast.error('加载数据失败');
+      toast.error(tr("加载数据失败"));
     } finally {
       setLoading(false);
     }
@@ -116,16 +117,16 @@ export default function TaskQueuePage() {
   const pendingCount = (health?.queuedCount ?? 0) + (health?.retryingCount ?? 0) + (health?.exhaustedCount ?? 0);
 
   const metrics = [
-    { label: '当前作业量', value: health ? pendingCount : '—' },
-    { label: '近一小时处理量', value: health?.successLastHour ?? '—' },
-    { label: health ? `${health.errorLogRetentionDays}日内报错数量` : '报错数量', value: health?.errorLogCount ?? '—', action: openErrorLogs },
-    { label: '状态', value: health ? (health.running ? '执行中' : '异常') : '—', running: health?.running },
+    { label: tr("当前作业量"), value: health ? pendingCount : '—' },
+    { label: tr("近一小时处理量"), value: health?.successLastHour ?? '—' },
+    { label: health ? tr("{0}日内报错数量", health.errorLogRetentionDays) : tr("报错数量"), value: health?.errorLogCount ?? '—', action: openErrorLogs },
+    { label: tr("状态"), value: health ? (health.running ? tr("执行中") : tr("异常")) : '—', running: health?.running },
   ];
 
   return (
     <div className="space-y-5 px-4 py-5 lg:px-6 lg:py-6">
       <section className="queue-panel" aria-labelledby="queue-overview">
-        <h2 id="queue-overview" className="queue-heading">队列总览</h2>
+        <h2 id="queue-overview" className="queue-heading">{tr("队列总览")}</h2>
         <div className="queue-metrics">
           {metrics.map(metric => {
             const Cell = metric.action ? 'button' : 'div';
@@ -147,25 +148,25 @@ export default function TaskQueuePage() {
       </section>
 
       <section className="queue-panel" aria-labelledby="queue-details">
-        <h2 id="queue-details" className="queue-heading">当前作业详情</h2>
+        <h2 id="queue-details" className="queue-heading">{tr("当前作业详情")}</h2>
         <div className="overflow-x-auto">
             <Table
               removeWrapper
-              aria-label="当前作业详情"
+              aria-label={tr("当前作业详情")}
               classNames={{ table: "queue-table w-full table-fixed", th: "queue-column", td: "queue-cell" }}
             >
               <TableHeader>
-                <TableColumn>队列名称</TableColumn>
-                <TableColumn>作业量</TableColumn>
-                <TableColumn>任务量</TableColumn>
-                <TableColumn align="end">占用时间</TableColumn>
+                <TableColumn>{tr("队列名称")}</TableColumn>
+                <TableColumn>{tr("作业量")}</TableColumn>
+                <TableColumn>{tr("任务量")}</TableColumn>
+                <TableColumn align="end">{tr("占用时间")}</TableColumn>
               </TableHeader>
-              <TableBody items={loading ? [] : overview} emptyContent={<EmptyState loading={loading} text="暂无队列数据" />}>
+              <TableBody items={loading ? [] : overview} emptyContent={<EmptyState loading={loading} text={tr("暂无队列数据")} />}>
                 {(row: QueueOverviewRow) => (
                   <TableRow key={row.key}>
                     <TableCell><span className="text-default-600">{row.label}</span></TableCell>
                     <TableCell>
-                      <span className={`font-mono ${row.exhaustedCount > 0 ? 'text-danger-600' : 'text-default-500'}`} title={row.exhaustedCount > 0 ? `${row.exhaustedCount} 个已达重试上限` : undefined}>
+                      <span className={`font-mono ${row.exhaustedCount > 0 ? 'text-danger-600' : 'text-default-500'}`} title={row.exhaustedCount > 0 ? tr("{0} 个已达重试上限", row.exhaustedCount) : undefined}>
                         {row.queuedCount + row.retryingCount + row.exhaustedCount}
                       </span>
                     </TableCell>
@@ -183,10 +184,10 @@ export default function TaskQueuePage() {
           {() => (
             <>
               <ModalHeader className="queue-heading flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h2 className="text-lg font-normal">{health ? `${health.errorLogRetentionDays}日内报错详情` : '报错详情'}</h2>
+                <h2 className="text-lg font-normal">{health ? tr("{0}日内报错详情", health.errorLogRetentionDays) : tr("报错详情")}</h2>
                 {logResult && 'logs' in logResult && (
                   <span className="text-small text-default-500 font-normal">
-                    {logResult.logs.length >= 200 ? '显示最近 200 条' : `共 ${logResult.logs.length} 条`}
+                    {logResult.logs.length >= 200 ? tr("显示最近 200 条") : tr("共 {0} 条", logResult.logs.length)}
                   </span>
                 )}
               </ModalHeader>
@@ -196,14 +197,14 @@ export default function TaskQueuePage() {
                 ) : 'error' in logResult ? (
                   <div role="alert" className="px-4 py-7 text-center text-sm text-danger">{logResult.error}</div>
                 ) : logResult.logs.length === 0 ? (
-                  <EmptyState text="暂无报错记录，一切正常" className="py-8" />
+                  <EmptyState text={tr("暂无报错记录，一切正常")} className="py-8" />
                 ) : (
-                  <table className="queue-table w-full table-fixed text-left" aria-label="报错详情">
+                  <table className="queue-table w-full table-fixed text-left" aria-label={tr("报错详情")}>
                     <thead>
                       <tr>
-                        <th scope="col" className="queue-column w-1/4">任务类型</th>
-                        <th scope="col" className="queue-column w-1/4">报错时间</th>
-                        <th scope="col" className="queue-column">错误详情</th>
+                        <th scope="col" className="queue-column w-1/4">{tr("任务类型")}</th>
+                        <th scope="col" className="queue-column w-1/4">{tr("报错时间")}</th>
+                        <th scope="col" className="queue-column">{tr("错误详情")}</th>
                       </tr>
                     </thead>
                     <tbody>

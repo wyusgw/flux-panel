@@ -1,3 +1,4 @@
+import { tr } from "../i18n/index.ts";
 import { TipButton } from "@/components/tip-button";
 import { BarChartOutlined, FilterFilled, TableOutlined } from "@/components/ant-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -66,7 +67,7 @@ function RankTable({ title, rows: allRows, kind }: { title: string; rows: { name
   const [view, setView] = useState<'table' | 'chart'>('table');
   const [keyword, setKeyword] = useState('');
   const [sortDescriptor, setSortDescriptor] = useState<SortDescriptor | undefined>(undefined);
-  const noun = kind === 'node' ? '节点' : '用户';
+  const noun = kind === 'node' ? tr("节点") : tr("用户");
   const trimmed = keyword.trim().toLowerCase();
   const ranked = useMemo(() => allRows.map((row, index) => ({ ...row, rank: index + 1 })), [allRows]);
   const rows = useMemo(() => {
@@ -82,15 +83,15 @@ function RankTable({ title, rows: allRows, kind }: { title: string; rows: { name
       <CardHeader className="flex min-h-14 items-center justify-between border-b border-default-200 px-4 py-2 sm:px-6">
         <h2 className="text-base font-semibold">{title}</h2>
         {allRows.length > 0 && <div className="flex items-center gap-1">
-          <TipButton isIconOnly size="sm" variant={view === 'table' ? 'flat' : 'light'} color="default" onPress={() => setView('table')} title="表格视图"><TableIcon /></TipButton>
-          <TipButton isIconOnly size="sm" variant={view === 'chart' ? 'flat' : 'light'} color="default" onPress={() => setView('chart')} title="图表视图"><ChartIcon /></TipButton>
+          <TipButton isIconOnly size="sm" variant={view === 'table' ? 'flat' : 'light'} color="default" onPress={() => setView('table')} title={tr("表格视图")}><TableIcon /></TipButton>
+          <TipButton isIconOnly size="sm" variant={view === 'chart' ? 'flat' : 'light'} color="default" onPress={() => setView('chart')} title={tr("图表视图")}><ChartIcon /></TipButton>
         </div>}
       </CardHeader>
       <CardBody className="min-h-[27px] p-0">
         {allRows.length === 0 ? null : view === 'table' ? (
           <Table removeWrapper aria-label={title} sortDescriptor={sortDescriptor} onSortChange={(next) => setSortDescriptor(nextSort(sortDescriptor, next))} classNames={{ th: "management-table-heading", td: "management-table-cell", sortIcon: "hidden" }}>
             <TableHeader>
-              <TableColumn key="rank" allowsSorting><SortableHeader label="排名" columnKey="rank" sort={sortDescriptor} /></TableColumn>
+              <TableColumn key="rank" allowsSorting><SortableHeader label={tr("排名")} columnKey="rank" sort={sortDescriptor} /></TableColumn>
               <TableColumn key="name">
                 <div className="flex items-center gap-1.5">
                   {noun}
@@ -98,8 +99,8 @@ function RankTable({ title, rows: allRows, kind }: { title: string; rows: { name
                     <PopoverTrigger>
                       <button
                         type="button"
-                        aria-label={`筛选${noun}`}
-                        title={`筛选${noun}`}
+                        aria-label={tr("筛选{0}", noun)}
+                        title={tr("筛选{0}", noun)}
                         className={`table-filter-button inline-flex items-center justify-center rounded p-0.5 transition-colors ${filtering ? 'text-primary' : 'text-default-400 hover:text-default-600'}`}
                       >
                         <IconFilter />
@@ -108,8 +109,8 @@ function RankTable({ title, rows: allRows, kind }: { title: string; rows: { name
                     <PopoverContent>
                       <div className="p-2 w-48">
                         <Input
-                          aria-label={`筛选${noun}`} size="sm" variant="bordered" autoComplete="off" isClearable
-                          placeholder={`输入${noun}名称`}
+                          aria-label={tr("筛选{0}", noun)} size="sm" variant="bordered" autoComplete="off" isClearable
+                          placeholder={tr("输入{0}名称", noun)}
                           value={keyword} onValueChange={setKeyword}
                         />
                       </div>
@@ -117,14 +118,14 @@ function RankTable({ title, rows: allRows, kind }: { title: string; rows: { name
                   </Popover>
                 </div>
               </TableColumn>
-              <TableColumn key="value" allowsSorting><SortableHeader label="总流量" columnKey="value" sort={sortDescriptor} /></TableColumn>
+              <TableColumn key="value" allowsSorting><SortableHeader label={tr("总流量")} columnKey="value" sort={sortDescriptor} /></TableColumn>
             </TableHeader>
-            <TableBody emptyContent={<EmptyState text="没有符合条件的数据" />}>
+            <TableBody emptyContent={<EmptyState text={tr("没有符合条件的数据")} />}>
               {rows.map((row) => <TableRow key={`${row.name}-${row.rank}`}><TableCell>{row.rank}</TableCell><TableCell>{row.name}</TableCell><TableCell>{formatFlow(row.value)}</TableCell></TableRow>)}
             </TableBody>
           </Table>
         ) : rows.length === 0 ? (
-          <EmptyState text="没有符合条件的数据" />
+          <EmptyState text={tr("没有符合条件的数据")} />
         ) : (
           <div className="p-4" style={{ height: Math.max(160, rows.length * 36) }}>
             <ResponsiveContainer width="100%" height="100%">
@@ -176,28 +177,28 @@ export default function AdminDashboardPage() {
 
   return <div className="dashboard-home grid w-full min-w-0 gap-3.5 p-3.5">
     <section className="dashboard-panel overflow-hidden">
-      <div className="flex min-h-14 items-center border-b border-default-200 px-4 sm:px-6"><h2 className="text-base font-semibold">数据一览</h2></div>
+      <div className="flex min-h-14 items-center border-b border-default-200 px-4 sm:px-6"><h2 className="text-base font-semibold">{tr("数据一览")}</h2></div>
       <div className="grid grid-cols-2 sm:px-4 sm:py-[15px] sm:[&>*]:min-h-32 sm:[&>*]:px-8 sm:[&>*]:py-4 [&_p:first-child]:text-sm">
-        <StatCell label="今日充值" value={rechargeStats ? currency(rechargeStats.today) : '—'} chart={rechargeStats && <RechargeTrend data={rechargeStats.dailyTrend} />} />
-        <StatCell label="昨日充值" value={rechargeStats ? currency(rechargeStats.yesterday) : '—'} />
-        <StatCell label="本月充值" value={rechargeStats ? currency(rechargeStats.thisMonth) : '—'} chart={rechargeStats && <RechargeTrend data={rechargeStats.monthlyTrend} />} />
-        <StatCell label="上月充值" value={rechargeStats ? currency(rechargeStats.lastMonth) : '—'} />
-        <StatCell label="今日总流量" value={formatFlow(flowStats.todayTotal)} />
-        <StatCell label="昨日总流量" value={formatFlow(flowStats.yesterdayTotal)} />
-        <StatCell label="总用户" value={String(users.length)} />
+        <StatCell label={tr("今日充值")} value={rechargeStats ? currency(rechargeStats.today) : '—'} chart={rechargeStats && <RechargeTrend data={rechargeStats.dailyTrend} />} />
+        <StatCell label={tr("昨日充值")} value={rechargeStats ? currency(rechargeStats.yesterday) : '—'} />
+        <StatCell label={tr("本月充值")} value={rechargeStats ? currency(rechargeStats.thisMonth) : '—'} chart={rechargeStats && <RechargeTrend data={rechargeStats.monthlyTrend} />} />
+        <StatCell label={tr("上月充值")} value={rechargeStats ? currency(rechargeStats.lastMonth) : '—'} />
+        <StatCell label={tr("今日总流量")} value={formatFlow(flowStats.todayTotal)} />
+        <StatCell label={tr("昨日总流量")} value={formatFlow(flowStats.yesterdayTotal)} />
+        <StatCell label={tr("总用户")} value={String(users.length)} />
         <StatCell
-          label="队列情况"
-          value={queueHealth ? <span title="T：未完成任务数；S：近一小时成功任务数">T: {queuePending}, S: {queueHealth.successLastHour}</span> : '—'}
-          hint={queueHealth?.running === false ? '队列异常' : undefined}
+          label={tr("队列情况")}
+          value={queueHealth ? <span title={tr("T：未完成任务数；S：近一小时成功任务数")}>T: {queuePending}, S: {queueHealth.successLastHour}</span> : '—'}
+          hint={queueHealth?.running === false ? tr("队列异常") : undefined}
           hintTone="danger"
         />
       </div>
     </section>
     <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <RankTable title="今日用户流量排行" rows={flowStats.todayUserRanking} kind="flow" />
-      <RankTable title="昨日用户流量排行" rows={flowStats.yesterdayUserRanking} kind="flow" />
-      <RankTable title="今日节点流量排行" rows={flowStats.todayNodeRanking} kind="node" />
-      <RankTable title="昨日节点流量排行" rows={flowStats.yesterdayNodeRanking} kind="node" />
+      <RankTable title={tr("今日用户流量排行")} rows={flowStats.todayUserRanking} kind="flow" />
+      <RankTable title={tr("昨日用户流量排行")} rows={flowStats.yesterdayUserRanking} kind="flow" />
+      <RankTable title={tr("今日节点流量排行")} rows={flowStats.todayNodeRanking} kind="node" />
+      <RankTable title={tr("昨日节点流量排行")} rows={flowStats.yesterdayNodeRanking} kind="node" />
     </section>
   </div>;
 }

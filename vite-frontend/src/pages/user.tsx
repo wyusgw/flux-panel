@@ -1,3 +1,4 @@
+import { locale, tr } from "../i18n/index.ts";
 import { StepNumberInput } from "@/components/step-number-input";
 import { UNLIMITED_QUOTA } from "@/utils/package-type";
 import { formatFlow } from "@/utils/format-flow";
@@ -83,13 +84,13 @@ import { daysInMonth, isTimeConfigured, formatExpiryTime } from "@/utils/time";
 const getExpireStatus = (expTime: number) => {
   const now = Date.now();
   if (expTime < now) {
-    return { color: 'danger' as const, text: '已过期' };
+    return { color: 'danger' as const, text: tr("已过期") };
   }
   const diffDays = Math.ceil((expTime - now) / (1000 * 60 * 60 * 24));
   if (diffDays <= 7) {
-    return { color: 'warning' as const, text: `${diffDays}天后过期` };
+    return { color: 'warning' as const, text: tr("{0}天后过期", diffDays) };
   }
-  return { color: 'success' as const, text: '正常' };
+  return { color: 'success' as const, text: tr("正常") };
 };
 
 // 用户列表的列定义：sortable 表头可点击排序；filter 表头带漏斗筛选（text 输入搜索，options 勾选）；
@@ -97,15 +98,15 @@ const getExpireStatus = (expTime: number) => {
 type UserColumn = { key: string; label: string; sortable: boolean; filter?: 'text' | 'options' };
 const USER_COLUMNS: UserColumn[] = [
   { key: 'id', label: 'UID', sortable: true, filter: 'text' },
-  { key: 'user', label: '用户名', sortable: true, filter: 'text' },
-  { key: 'expTime', label: '过期时间', sortable: true },
-  { key: 'flow', label: '流量', sortable: true },
-  { key: 'package', label: '套餐', sortable: false, filter: 'options' },
-  { key: 'group', label: '用户组', sortable: false, filter: 'options' },
-  { key: 'num', label: '最大规则数', sortable: true },
-  { key: 'wallet', label: '钱包余额', sortable: true },
-  { key: 'actions', label: '操作', sortable: false },
-  { key: 'remark', label: '备注', sortable: false },
+  { key: 'user', label: tr("用户名"), sortable: true, filter: 'text' },
+  { key: 'expTime', label: tr("过期时间"), sortable: true },
+  { key: 'flow', label: tr("流量"), sortable: true },
+  { key: 'package', label: tr("套餐"), sortable: false, filter: 'options' },
+  { key: 'group', label: tr("用户组"), sortable: false, filter: 'options' },
+  { key: 'num', label: tr("最大规则数"), sortable: true },
+  { key: 'wallet', label: tr("钱包余额"), sortable: true },
+  { key: 'actions', label: tr("操作"), sortable: false },
+  { key: 'remark', label: tr("备注"), sortable: false },
 ];
 const USER_COLUMNS_STORAGE_KEY = 'user_table_visible_columns_v3';
 // 筛选里表示「没有套餐 / 没有用户组」的选项值
@@ -199,11 +200,11 @@ function UserPermissionDialog({
         </ModalBody>
         <ModalFooter>
           <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>
-            {onSave ? '取消' : '关闭'}
+            {onSave ? tr("取消") : tr("关闭")}
           </Button>
           {onSave && (
             <Button size="sm" color="primary" className="dialog-btn" isLoading={saving} onPress={onSave}>
-              保存
+              {tr("保存")}
             </Button>
           )}
         </ModalFooter>
@@ -378,10 +379,10 @@ export default function UserPage() {
         const data = response.data || {};
         setUsers(data || []);
       } else {
-        toast.error(response.msg || '获取用户列表失败');
+        toast.error(tr(response.msg || "获取用户列表失败"));
       }
     } catch (error) {
-      toast.error('获取用户列表失败');
+      toast.error(tr("获取用户列表失败"));
     } finally {
       setLoading(false);
     }
@@ -427,10 +428,10 @@ export default function UserPage() {
       if (response.code === 0) {
         setUserTunnels(response.data || []);
       } else {
-        toast.error(response.msg || '获取隧道权限列表失败');
+        toast.error(tr(response.msg || "获取隧道权限列表失败"));
       }
     } catch (error) {
-      toast.error('获取隧道权限列表失败');
+      toast.error(tr("获取隧道权限列表失败"));
     } finally {
       setTunnelListLoading(false);
     }
@@ -471,7 +472,7 @@ export default function UserPage() {
     if (!packageTarget) return;
     const plan = packagePlans.find(p => String(p.id) === packageSelection);
     if (!plan) {
-      showApiFailure('用户套餐更新', { code: 400, msg: '请选择套餐' });
+      showApiFailure(tr("用户套餐更新"), { code: 400, msg: tr("请选择套餐") });
       return;
     }
     setPackageSaving(true);
@@ -487,14 +488,14 @@ export default function UserPage() {
         limits: applyLimits && plan.id === packageTarget.packageId,
       });
       if (response.code === 0) {
-        toast.success('套餐已更新');
+        toast.success(tr("套餐已更新"));
         onPackageModalClose();
         loadUsers(false);
       } else {
-        showApiFailure('用户套餐更新', response);
+        showApiFailure(tr("用户套餐更新"), response);
       }
     } catch (error) {
-      showApiFailure('用户套餐更新', null);
+      showApiFailure(tr("用户套餐更新"), null);
     } finally {
       setPackageSaving(false);
     }
@@ -530,7 +531,7 @@ export default function UserPage() {
   const handleOpenCleanup = async (target: 'users' | 'forwards') => {
     const res = target === 'users' ? await getInvalidUsers() : await getInvalidForwards();
     if (res.code !== 0) {
-      toast.error(res.msg || '获取清理内容失败');
+      toast.error(tr(res.msg || "获取清理内容失败"));
       return;
     }
     setCleanupItems((res.data || []).map((item: { user?: string; name?: string; id: number }) => item.user ?? item.name ?? `#${item.id}`));
@@ -542,14 +543,14 @@ export default function UserPage() {
     const res = cleanupTarget === 'users' ? await cleanInvalidUsers() : await cleanInvalidForwards();
     setCleanupLoading(false);
     if (res.code !== 0) {
-      toast.error(res.msg || '清理失败');
+      toast.error(tr(res.msg || "清理失败"));
       return;
     }
     const failures: string[] = res.data?.failures || [];
     if (failures.length > 0) {
-      showErrorDialog({ title: `已清理 ${res.data?.deleted ?? 0} 项，${failures.length} 项失败`, message: failures.join('\n') });
+      showErrorDialog({ title: tr("已清理 {0} 项，{1} 项失败", res.data?.deleted ?? 0, failures.length), message: failures.join('\n') });
     } else {
-      toast.success(`已清理 ${res.data?.deleted ?? 0} 项`);
+      toast.success(tr("已清理 {0} 项", res.data?.deleted ?? 0));
     }
     setCleanupTarget(null);
     loadUsers(false);
@@ -558,7 +559,7 @@ export default function UserPage() {
   const handleOpenMenuPermission = async (target: User) => {
     const res = await getUserMenuPermissions(target.id);
     if (res.code !== 0) {
-      toast.error(res.msg || '获取权限分配失败');
+      toast.error(tr(res.msg || "获取权限分配失败"));
       return;
     }
     setMenuPermissionUser(target);
@@ -573,17 +574,17 @@ export default function UserPage() {
     const res = await updateUserMenuPermissions(menuPermissionUser.id, menuPermissionSelected);
     setMenuPermissionSaving(false);
     if (res.code === 0) {
-      toast.success('权限分配已保存');
+      toast.success(tr("权限分配已保存"));
       onMenuPermissionClose();
     } else {
-      toast.error(res.msg || '保存失败');
+      toast.error(tr(res.msg || "保存失败"));
     }
   };
 
   const loadPermission = async (target: User) => {
     const res = await getDemoPermission(target.id);
     if (res.code !== 0) {
-      toast.error(res.msg || '获取演示权限分配失败');
+      toast.error(tr(res.msg || "获取演示权限分配失败"));
       return false;
     }
     setPermissionOptions(res.data.options || []);
@@ -605,10 +606,10 @@ export default function UserPage() {
     const res = await updateDemoPermission({ id: permissionUser.id, areas: permissionAreas, restoreTime: permissionRestoreTime });
     setPermissionBusy(false);
     if (res.code === 0) {
-      toast.success('演示权限分配已保存');
+      toast.success(tr("演示权限分配已保存"));
       onPermissionClose();
     } else {
-      toast.error(res.msg || '保存失败');
+      toast.error(tr(res.msg || "保存失败"));
     }
   };
 
@@ -617,10 +618,10 @@ export default function UserPage() {
     setPermissionBusy(true);
     const res = action === 'restore' ? await restoreDemoChanges(permissionUser.id) : await commitDemoChanges(permissionUser.id);
     if (res.code === 0) {
-      toast.success(action === 'restore' ? '已恢复' : '已设为初始配置');
+      toast.success(action === 'restore' ? tr("已恢复") : tr("已设为初始配置"));
       await loadPermission(permissionUser);
     } else {
-      toast.error(res.msg || '操作失败');
+      toast.error(tr(res.msg || "操作失败"));
     }
     setPermissionBusy(false);
   };
@@ -637,25 +638,25 @@ export default function UserPage() {
       const response = await deleteUser(userToDelete.id);
       loadUsers();
       if (response.code === 0) {
-        toast.success('删除成功');
+        toast.success(tr("删除成功"));
         onDeleteModalClose();
         setUserToDelete(null);
       } else {
-        toast.error(response.msg || '删除失败');
+        toast.error(tr(response.msg || "删除失败"));
       }
     } catch (error) {
-      toast.error('删除失败');
+      toast.error(tr("删除失败"));
     }
   };
 
   const handleSubmitUser = async () => {
     if (invalidExpiry) return;
     if (!userForm.user || (!userForm.pwd && !isEdit)) {
-      toast.error('请填写完整信息');
+      toast.error(tr("请填写完整信息"));
       return;
     }
     if (!Number.isSafeInteger(userForm.flow) || userForm.flow < 0) {
-      toast.error('可用流量必须是有效的非负整数');
+      toast.error(tr("可用流量必须是有效的非负整数"));
       return;
     }
 
@@ -677,14 +678,14 @@ export default function UserPage() {
       const response = isEdit ? await updateUser(submitData) : await createUser(submitData);
       
       if (response.code === 0) {
-        toast.success(isEdit ? '更新成功' : '创建成功');
+        toast.success(isEdit ? tr("更新成功") : tr("创建成功"));
         onUserModalClose();
         loadUsers();
       } else {
-        toast.error(response.msg || (isEdit ? '更新失败' : '创建失败'));
+        toast.error(response.msg || (isEdit ? tr("更新失败") : tr("创建失败")));
       }
     } catch (error) {
-      toast.error(isEdit ? '更新失败' : '创建失败');
+      toast.error(isEdit ? tr("更新失败") : tr("创建失败"));
     } finally {
       setUserFormLoading(false);
     }
@@ -714,14 +715,14 @@ export default function UserPage() {
     setRuleSearchLoading(true);
     try {
       const res = await getForwardList();
-      if (res.code !== 0) { toast.error(res.msg || '搜索规则失败'); return; }
+      if (res.code !== 0) { toast.error(tr(res.msg || "搜索规则失败")); return; }
       const rules: Array<Parameters<typeof matchRuleSearch>[0] & { userId?: number }> = res.data || [];
       setRuleFilters(filters);
       setRuleMatchedUserIds(new Set(rules.filter(rule => matchRuleSearch(rule, filters)).map(rule => Number(rule.userId))));
       setPage(1);
       setSearchModalOpen(false);
     } catch (error) {
-      toast.error('搜索规则失败');
+      toast.error(tr("搜索规则失败"));
     } finally {
       setRuleSearchLoading(false);
     }
@@ -741,7 +742,7 @@ export default function UserPage() {
 
   const handleAssignTunnel = async () => {
     if (!tunnelForm.tunnelId || !currentUser) {
-      toast.error('请选择隧道');
+      toast.error(tr("请选择隧道"));
       return;
     }
 
@@ -753,14 +754,14 @@ export default function UserPage() {
       });
 
       if (response.code === 0) {
-        toast.success('分配成功');
+        toast.success(tr("分配成功"));
         setTunnelForm({ tunnelId: null });
         loadUserTunnels(currentUser.id);
       } else {
-        toast.error(response.msg || '分配失败');
+        toast.error(tr(response.msg || "分配失败"));
       }
     } catch (error) {
-      toast.error('分配失败');
+      toast.error(tr("分配失败"));
     } finally {
       setAssignLoading(false);
     }
@@ -774,15 +775,15 @@ export default function UserPage() {
       });
 
       if (response.code === 0) {
-        toast.success(userTunnel.status === 1 ? '已禁用' : '已启用隧道权限，已暂停的规则可在转发管理中手动启动');
+        toast.success(userTunnel.status === 1 ? tr("已禁用") : tr("已启用隧道权限，已暂停的规则可在转发管理中手动启动"));
         if (currentUser) {
           loadUserTunnels(currentUser.id);
         }
       } else {
-        toast.error(response.msg || '更新失败');
+        toast.error(tr(response.msg || "更新失败"));
       }
     } catch (error) {
-      toast.error('更新失败');
+      toast.error(tr("更新失败"));
     }
   };
 
@@ -800,14 +801,14 @@ export default function UserPage() {
         loadUserTunnels(currentUser.id);
       }
       if (response.code === 0) {
-        toast.success('删除成功');
+        toast.success(tr("删除成功"));
         onDeleteTunnelModalClose();
         setTunnelToDelete(null);
       } else {
-        toast.error(response.msg || '删除失败');
+        toast.error(tr(response.msg || "删除失败"));
       }
     } catch (error) {
-      toast.error('删除失败');
+      toast.error(tr("删除失败"));
     }
   };
 
@@ -828,15 +829,15 @@ export default function UserPage() {
       });
       
       if (response.code === 0) {
-        toast.success('账号流量已重置');
+        toast.success(tr("账号流量已重置"));
         onResetFlowModalClose();
         setUserToReset(null);
         loadUsers(); // 重新加载用户列表
       } else {
-        showApiFailure('重置账号流量', response);
+        showApiFailure(tr("重置账号流量"), response);
       }
     } catch {
-      showApiFailure('重置账号流量', null);
+      showApiFailure(tr("重置账号流量"), null);
     } finally {
       setResetFlowLoading(false);
     }
@@ -859,17 +860,17 @@ export default function UserPage() {
       });
       
       if (response.code === 0) {
-        toast.success('隧道流量已重置');
+        toast.success(tr("隧道流量已重置"));
         onResetTunnelFlowModalClose();
         setTunnelToReset(null);
         if (currentUser) {
           loadUserTunnels(currentUser.id); // 重新加载隧道权限列表
         }
       } else {
-        showApiFailure('重置隧道流量', response);
+        showApiFailure(tr("重置隧道流量"), response);
       }
     } catch {
-      showApiFailure('重置隧道流量', null);
+      showApiFailure(tr("重置隧道流量"), null);
     } finally {
       setResetTunnelFlowLoading(false);
     }
@@ -881,12 +882,12 @@ export default function UserPage() {
   );
 
   const groupNameOf = (groupId?: number | null) => {
-    if (!groupId) return '未分组';
+    if (!groupId) return tr("未分组");
     return userGroups.find(g => g.id === groupId)?.name || `#${groupId}`;
   };
 
   const membershipIds = (user: User) => user.groupIds ?? (user.groupId ? [user.groupId] : []);
-  const membershipNames = (user: User) => membershipIds(user).map(groupNameOf).join("、") || "未分组";
+  const membershipNames = (user: User) => membershipIds(user).map(groupNameOf).join("、") || tr("未分组");
 
   const packageNameOf = (packageId?: number | null) => {
     if (!packageId) return null;
@@ -919,7 +920,7 @@ export default function UserPage() {
     const dir = sortDescriptor?.direction === 'descending' ? -1 : 1;
     return [...headerFiltered].sort((x, y) => {
       const vx = valueOf(x), vy = valueOf(y);
-      if (typeof vx === 'string' && typeof vy === 'string') return vx.localeCompare(vy, 'zh') * dir;
+      if (typeof vx === 'string' && typeof vy === 'string') return vx.localeCompare(vy, locale) * dir;
       return ((vx as number) - (vy as number)) * dir;
     });
   }, [users, ruleMatchedUserIds, textFilters, optionFilters, sortDescriptor, userGroups, packagePlans]);
@@ -961,8 +962,8 @@ export default function UserPage() {
       );
     }
     const options = column.key === 'package'
-      ? [{ value: FILTER_NONE, label: '无套餐' }, ...packagePlans.map(plan => ({ value: String(plan.id), label: plan.name }))]
-      : [{ value: FILTER_NONE, label: '未分组' }, ...userGroups.map(group => ({ value: String(group.id), label: group.name || `#${group.id}` }))];
+      ? [{ value: FILTER_NONE, label: tr("无套餐") }, ...packagePlans.map(plan => ({ value: String(plan.id), label: plan.name }))]
+      : [{ value: FILTER_NONE, label: tr("未分组") }, ...userGroups.map(group => ({ value: String(group.id), label: group.name || `#${group.id}` }))];
     return (
       <TableHeaderFilter
         type="options"
@@ -989,7 +990,7 @@ export default function UserPage() {
           <div className="min-w-24">
             <p className="text-foreground">
               {user.name || user.user}
-              {user.demoMode === 1 && <span className="ml-1.5 text-xs font-normal text-warning-600">演示</span>}
+              {user.demoMode === 1 && <span className="ml-1.5 text-xs font-normal text-warning-600">{tr("演示")}</span>}
             </p>
             {user.name && <p className="mt-0.5 text-xs text-default-500">@{user.user}</p>}
           </div>
@@ -997,7 +998,7 @@ export default function UserPage() {
       case 'expTime':
         return isTimeConfigured(user.expTime) ? (
           <div className="min-w-30">
-            <p className={`text-sm whitespace-nowrap ${(expStatus && expStatus.color !== 'success') || flowWarning ? 'text-warning-600' : ''}`}>{new Date(user.expTime).toLocaleString('zh-CN', { hour12: true })}</p>
+            <p className={`text-sm whitespace-nowrap ${(expStatus && expStatus.color !== 'success') || flowWarning ? 'text-warning-600' : ''}`}>{new Date(user.expTime).toLocaleString(locale, { hour12: true })}</p>
             {/* 已过期的不再写「已过期」，日期本身已是橙色；流量用完时日期同样橙色（与个人中心一致）；快到期的仍提示「N天后过期」 */}
             {expStatus && expStatus.color === 'warning' && <p className="mt-0.5 text-xs text-warning-600">{expStatus.text}</p>}
           </div>
@@ -1010,7 +1011,7 @@ export default function UserPage() {
           <div className="min-w-32">
             <p
               className={`whitespace-nowrap ${flowWarning ? 'text-orange-500' : ''}`}
-              title={user.flowResetTime ? `每月 ${user.flowResetTime} 日${user.flowResetClock && user.flowResetClock !== '00:00' ? ` ${user.flowResetClock}` : ''}重置` : '不重置'}
+              title={user.flowResetTime ? tr("每月 {0} 日{1}重置", user.flowResetTime, user.flowResetClock && user.flowResetClock !== '00:00' ? ` ${user.flowResetClock}` : '') : tr("不重置")}
             >
               {(usedFlow / (1024 * 1024 * 1024)).toFixed(2)} GiB / {Number(user.flow).toFixed(2)} GiB
             </p>
@@ -1023,7 +1024,7 @@ export default function UserPage() {
       case 'num':
         return user.num;
       case 'wallet':
-        return <span className="whitespace-nowrap">{Number(user.walletBalance ?? 0)} 元</span>;
+        return <span className="whitespace-nowrap">{Number(user.walletBalance ?? 0)} {tr("元")}</span>;
       case 'remark':
         return user.remark
           ? <span className="block max-w-48 truncate" title={user.remark}>{user.remark}</span>
@@ -1031,32 +1032,32 @@ export default function UserPage() {
       default:
         return (
           <div className={USER_ROW_ACTIONS}>
-            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleManageForwards(user)} isDisabled={user.roleId === 0} title="管理转发规则">
+            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleManageForwards(user)} isDisabled={user.roleId === 0} title={tr("管理转发规则")}>
               <PaperClipOutlined />
             </TipButton>
-            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleManageTunnels(user)} title="隧道权限" aria-label="隧道权限">
+            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleManageTunnels(user)} title={tr("隧道权限")} aria-label={tr("隧道权限")}>
               <DisconnectOutlined />
             </TipButton>
-            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleEdit(user)} title="编辑">
+            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleEdit(user)} title={tr("编辑")}>
               <EditIcon />
             </TipButton>
             {myMenuPermissions === null && (
-              <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleOpenMenuPermission(user)} title="权限分配" aria-label="权限分配">
+              <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleOpenMenuPermission(user)} title={tr("权限分配")} aria-label={tr("权限分配")}>
                 <ControlOutlined />
               </TipButton>
             )}
             {user.demoMode === 1 && user.roleId === 0 && (
-              <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleOpenPermission(user)} title="演示权限分配" aria-label="演示权限分配">
+              <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleOpenPermission(user)} title={tr("演示权限分配")} aria-label={tr("演示权限分配")}>
                 <SafetyCertificateOutlined />
               </TipButton>
             )}
-            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleEditPackage(user)} isDisabled={user.roleId === 0} title="编辑用户套餐">
+            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleEditPackage(user)} isDisabled={user.roleId === 0} title={tr("编辑用户套餐")}>
               <ShoppingOutlined />
             </TipButton>
-            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleResetFlow(user)} title="重置账号流量">
+            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleResetFlow(user)} title={tr("重置账号流量")}>
               <FireOutlined />
             </TipButton>
-            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleDelete(user)} isDisabled={user.roleId === 0 && user.demoMode !== 1} title="删除">
+            <TipButton isIconOnly size="sm" variant="bordered" onPress={() => handleDelete(user)} isDisabled={user.roleId === 0 && user.demoMode !== 1} title={tr("删除")}>
               <DeleteIcon />
             </TipButton>
           </div>
@@ -1069,9 +1070,9 @@ export default function UserPage() {
   const packageSettings = (
     <div className="space-y-4">
       <div>
-        <FieldLabel>套餐</FieldLabel>
+        <FieldLabel>{tr("套餐")}</FieldLabel>
         <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
-          aria-label="套餐" variant="bordered" placeholder="无套餐"
+          aria-label={tr("套餐")} variant="bordered" placeholder={tr("无套餐")}
           selectedKeys={userForm.packageId ? [userForm.packageId.toString()] : []}
           onSelectionChange={(keys) => {
             const value = Array.from(keys)[0] as string;
@@ -1086,9 +1087,9 @@ export default function UserPage() {
         </Select>
       </div>
       <div>
-        <FieldLabel>流量重置日期</FieldLabel>
+        <FieldLabel>{tr("流量重置日期")}</FieldLabel>
         <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
-          aria-label="流量重置日期" variant="bordered"
+          aria-label={tr("流量重置日期")} variant="bordered"
           selectedKeys={[showCustomReset ? 'custom' : userForm.flowResetTime.toString()]}
           onSelectionChange={(keys) => {
             const value = Array.from(keys)[0] as string;
@@ -1105,24 +1106,24 @@ export default function UserPage() {
           }}
         >
           {[
-            { key: '0', label: '不重置' },
-            { key: 'custom', label: '自定义' },
-            ...Array.from({ length: lastResetDay }, (_, i) => ({ key: String(i + 1), label: `每月${i + 1}号` })),
+            { key: '0', label: tr("不重置") },
+            { key: 'custom', label: tr("自定义") },
+            ...Array.from({ length: lastResetDay }, (_, i) => ({ key: String(i + 1), label: tr("每月{0}号", i + 1) })),
           ].map(option => <SelectItem key={option.key}>{option.label}</SelectItem>)}
         </Select>
         <Collapse isOpen={showCustomReset}>
           <div className="space-y-4 pt-4">
             <div>
-              <FieldLabel>自定义重置日期</FieldLabel>
+              <FieldLabel>{tr("自定义重置日期")}</FieldLabel>
               <DayOfMonthPicker
                 value={String(userForm.flowResetTime)}
                 onChange={(value) => setUserForm(prev => ({ ...prev, flowResetTime: Number(value) }))}
               />
             </div>
             <div>
-              <FieldLabel>自定义重置时刻</FieldLabel>
+              <FieldLabel>{tr("自定义重置时刻")}</FieldLabel>
               <Input
-                aria-label="自定义重置时刻" variant="bordered" type="time"
+                aria-label={tr("自定义重置时刻")} variant="bordered" type="time"
                 value={userForm.flowResetClock}
                 onChange={(e) => setUserForm(prev => ({ ...prev, flowResetClock: e.target.value || '00:00' }))}
               />
@@ -1138,10 +1139,10 @@ export default function UserPage() {
       <div className="management-page px-4 lg:px-6 py-5 lg:py-6">
         <Card className="management-table-card w-full">
           <CardHeader className="flex-row items-center justify-between gap-4 p-4 border-b border-default-100">
-            <h1 className="text-base font-semibold text-foreground">用户管理</h1>
+            <h1 className="text-base font-semibold text-foreground">{tr("用户管理")}</h1>
             <Popover placement="bottom-end">
               <PopoverTrigger>
-                <Button size="sm" variant="bordered" className="border-1 border-dashed border-default-300 h-7 font-normal text-sm" startContent={<SettingOutlined />}>显示列</Button>
+                <Button size="sm" variant="bordered" className="border-1 border-dashed border-default-300 h-7 font-normal text-sm" startContent={<SettingOutlined />}>{tr("显示列")}</Button>
               </PopoverTrigger>
               <PopoverContent>
                 <div className="p-2 flex flex-col gap-2">
@@ -1161,17 +1162,17 @@ export default function UserPage() {
           </CardHeader>
           <CardBody className="p-6 gap-3.5">
             <div className="flex flex-wrap items-center gap-3.5 [&>*]:shrink-0 [&>button]:!border-1 [&>button]:!font-normal [&>button]:!text-sm">
-              <Button size="sm" variant="bordered" onPress={handleAdd} startContent={<UserAddOutlined />}>添加用户</Button>
+              <Button size="sm" variant="bordered" onPress={handleAdd} startContent={<UserAddOutlined />}>{tr("添加用户")}</Button>
               <Button size="sm" variant="bordered" onPress={openRuleSearch} startContent={<SearchIcon />}>
-                {countRuleSearch(ruleFilters) > 0 ? `搜索规则（${countRuleSearch(ruleFilters)}）` : '搜索规则'}
+                {countRuleSearch(ruleFilters) > 0 ? tr("搜索规则（{0}）", countRuleSearch(ruleFilters)) : tr("搜索规则")}
               </Button>
-              <Button size="sm" variant="bordered" onPress={() => handleOpenCleanup('users')} startContent={<DeleteOutlined />}>清理无效用户</Button>
-              <Button size="sm" variant="bordered" onPress={() => handleOpenCleanup('forwards')} startContent={<DeleteOutlined />}>清理无效规则</Button>
-              <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={loading} onPress={() => loadUsers()}>刷新</Button>
+              <Button size="sm" variant="bordered" onPress={() => handleOpenCleanup('users')} startContent={<DeleteOutlined />}>{tr("清理无效用户")}</Button>
+              <Button size="sm" variant="bordered" onPress={() => handleOpenCleanup('forwards')} startContent={<DeleteOutlined />}>{tr("清理无效规则")}</Button>
+              <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={loading} onPress={() => loadUsers()}>{tr("刷新")}</Button>
             </div>
             <div className="settings-table-scroll">
             <Table
-              aria-label="用户列表"
+              aria-label={tr("用户列表")}
               removeWrapper
               sortDescriptor={sortDescriptor}
               onSortChange={(d) => {
@@ -1226,7 +1227,7 @@ export default function UserPage() {
         <RuleSearchModal
           isOpen={searchModalOpen}
           onOpenChange={setSearchModalOpen}
-          title="搜索用户规则"
+          title={tr("搜索用户规则")}
           filters={ruleFilters}
           deviceGroups={ruleSearchGroups}
           loading={ruleSearchLoading}
@@ -1247,17 +1248,17 @@ export default function UserPage() {
         <ModalContent>
           <ModalHeader>
             <h2 className="text-base font-semibold">
-              {isEdit ? `编辑用户 ${userForm.name || userForm.user} (UID=${userForm.id})` : '新增用户'}
+              {isEdit ? tr("编辑用户 {0} (UID={1})", userForm.name || userForm.user, userForm.id) : tr("新增用户")}
             </h2>
           </ModalHeader>
           <ModalBody className="dialog-form user-account-form py-0">
             <div className="flex flex-col gap-4">
               <div className="flex items-center justify-between">
-                <FieldLabel tip="封禁后该用户无法登录与使用转发功能">封禁</FieldLabel>
+                <FieldLabel tip={tr("封禁后该用户无法登录与使用转发功能")}>{tr("封禁")}</FieldLabel>
                 <Switch
                   classNames={ACCOUNT_SWITCH_CLASSES}
                   size="sm"
-                  aria-label="封禁"
+                  aria-label={tr("封禁")}
                   isSelected={userForm.status === 0}
                   onValueChange={(checked) => setUserForm(prev => ({ ...prev, status: checked ? 0 : 1 }))}
                 />
@@ -1265,22 +1266,22 @@ export default function UserPage() {
 
               <div>
                 <div className="flex items-center justify-between">
-                  <FieldLabel tip="开启后该账号可以进入后台，拥有和其他管理员相同的全部权限，包括查看密钥、修改配置、编辑其他管理员。开启后可以再打开演示模式，成为只读的演示管理员。开启后需要重新登录；取消后旧登录立即失效，演示模式也一起关闭。不能取消自己的管理员权限，至少要保留一名可用的管理员">管理员</FieldLabel>
+                  <FieldLabel tip={tr("开启后该账号可以进入后台，拥有和其他管理员相同的全部权限，包括查看密钥、修改配置、编辑其他管理员。开启后可以再打开演示模式，成为只读的演示管理员。开启后需要重新登录；取消后旧登录立即失效，演示模式也一起关闭。不能取消自己的管理员权限，至少要保留一名可用的管理员")}>{tr("管理员")}</FieldLabel>
                   <Switch
                     classNames={ACCOUNT_SWITCH_CLASSES}
                     size="sm"
-                    aria-label="管理员"
+                    aria-label={tr("管理员")}
                     isSelected={userForm.admin === true}
                     onValueChange={(checked) => setUserForm(prev => ({ ...prev, admin: checked, demoMode: checked ? prev.demoMode : 0 }))}
                   />
                 </div>
                 <Collapse isOpen={userForm.admin === true}>
                   <div className="flex items-center justify-between pt-4">
-                    <FieldLabel tip="开启后该账号是演示管理员：能看到完整后台，但只读，修改时提示禁止编辑，密钥、IP、用户名等敏感信息会被隐藏，可在演示权限分配里开放部分配置。需要重新登录才生效。注意：关闭演示模式时如果管理员开关开着，该账号会成为拥有全部权限的真管理员">演示模式</FieldLabel>
+                    <FieldLabel tip={tr("开启后该账号是演示管理员：能看到完整后台，但只读，修改时提示禁止编辑，密钥、IP、用户名等敏感信息会被隐藏，可在演示权限分配里开放部分配置。需要重新登录才生效。注意：关闭演示模式时如果管理员开关开着，该账号会成为拥有全部权限的真管理员")}>{tr("演示模式")}</FieldLabel>
                     <Switch
                       classNames={ACCOUNT_SWITCH_CLASSES}
                       size="sm"
-                      aria-label="演示模式"
+                      aria-label={tr("演示模式")}
                       isSelected={userForm.demoMode === 1}
                       onValueChange={(checked) => setUserForm(prev => ({ ...prev, demoMode: checked ? 1 : 0 }))}
                     />
@@ -1289,29 +1290,29 @@ export default function UserPage() {
               </div>
 
               <div>
-                <FieldLabel>用户名</FieldLabel>
+                <FieldLabel>{tr("用户名")}</FieldLabel>
                 <Input
-                  aria-label="用户名" aria-required="true" autoComplete="off" variant="bordered"
+                  aria-label={tr("用户名")} aria-required="true" autoComplete="off" variant="bordered"
                   value={userForm.user}
                   onChange={(e) => setUserForm(prev => ({ ...prev, user: e.target.value }))}
                 />
               </div>
               <div>
-                <FieldLabel>密码</FieldLabel>
+                <FieldLabel>{tr("密码")}</FieldLabel>
                 <Input
-                  aria-label="密码" aria-required={!isEdit} autoComplete="off" variant="bordered" type="password"
+                  aria-label={tr("密码")} aria-required={!isEdit} autoComplete="off" variant="bordered" type="password"
                   value={userForm.pwd}
                   onChange={(e) => setUserForm(prev => ({ ...prev, pwd: e.target.value }))}
-                  placeholder={isEdit ? '留空则不修改密码' : '请输入密码'}
+                  placeholder={isEdit ? tr("留空则不修改密码") : tr("请输入密码")}
                 />
               </div>
 
               {!isEdit && packageSettings}
 
               <div>
-                <FieldLabel>用户组</FieldLabel>
+                <FieldLabel>{tr("用户组")}</FieldLabel>
                 <Select listboxProps={{ emptyContent: <EmptyState compact /> }}
-                  aria-label="用户组" variant="bordered" placeholder="未分组"
+                  aria-label={tr("用户组")} variant="bordered" placeholder={tr("未分组")}
                   selectedKeys={userForm.groupId ? [userForm.groupId.toString()] : []}
                   onSelectionChange={(keys) => {
                     const value = Array.from(keys)[0] as string;
@@ -1328,10 +1329,10 @@ export default function UserPage() {
 
               {editingUser && (
                 <div>
-                  <FieldLabel>已用流量</FieldLabel>
+                  <FieldLabel>{tr("已用流量")}</FieldLabel>
                   <UnitField unit="GiB">
                     <Input
-                      aria-label="已用流量" variant="bordered" isReadOnly
+                      aria-label={tr("已用流量")} variant="bordered" isReadOnly
                       value={(calculateUserTotalUsedFlow(editingUser) / 1024 ** 3).toFixed(2)}
                     />
                   </UnitField>
@@ -1339,10 +1340,10 @@ export default function UserPage() {
               )}
 
               <div>
-                <FieldLabel tip="0 为无配额，99999 表示不限流量。其他数值按 GiB 计。">可用流量</FieldLabel>
+                <FieldLabel tip={tr("0 为无配额，99999 表示不限流量。其他数值按 GiB 计。")}>{tr("可用流量")}</FieldLabel>
                 <UnitField unit="GiB">
                   <StepNumberInput
-                    aria-label="可用流量" autoComplete="off" variant="bordered"
+                    aria-label={tr("可用流量")} autoComplete="off" variant="bordered"
                     value={userForm.flow.toString()}
                     onValueChange={input => {
                       setUserForm(prev => ({ ...prev, flow: Number(input) }));
@@ -1354,9 +1355,9 @@ export default function UserPage() {
               </div>
 
               <div>
-                <FieldLabel tip="留空表示永不过期">过期时间</FieldLabel>
+                <FieldLabel tip={tr("留空表示永不过期")}>{tr("过期时间")}</FieldLabel>
                 <DateTimePicker
-                  ariaLabel="过期时间"
+                  ariaLabel={tr("过期时间")}
                   onInvalidChange={setInvalidExpiry}
                   value={userForm.expTime}
                   onChange={(date) => setUserForm(prev => ({ ...prev, expTime: date }))}
@@ -1364,9 +1365,9 @@ export default function UserPage() {
               </div>
 
               <div>
-                <FieldLabel tip="留空保存后回填 0，此时可继续添加规则。手动输入 0 表示无配额。">最大规则数</FieldLabel>
+                <FieldLabel tip={tr("留空保存后回填 0，此时可继续添加规则。手动输入 0 表示无配额。")}>{tr("最大规则数")}</FieldLabel>
                 <StepNumberInput
-                  aria-label="最大规则数" autoComplete="off" variant="bordered"
+                  aria-label={tr("最大规则数")} autoComplete="off" variant="bordered"
                   placeholder="0"
                   value={userForm.num === UNLIMITED_QUOTA ? '0' : userForm.num?.toString() ?? ''}
                   onValueChange={input => {
@@ -1379,10 +1380,10 @@ export default function UserPage() {
               </div>
 
               <div>
-                <FieldLabel>钱包余额</FieldLabel>
-                <UnitField unit="元">
+                <FieldLabel>{tr("钱包余额")}</FieldLabel>
+                <UnitField unit={tr("元")}>
                   <StepNumberInput
-                    aria-label="钱包余额" autoComplete="off" variant="bordered"
+                    aria-label={tr("钱包余额")} autoComplete="off" variant="bordered"
                     min="-99999999.99"
                     max="99999999.99"
                     step="0.01"
@@ -1394,9 +1395,9 @@ export default function UserPage() {
               </div>
 
               <div>
-                <FieldLabel>备注（仅管理员可见）</FieldLabel>
+                <FieldLabel>{tr("备注（仅管理员可见）")}</FieldLabel>
                 <textarea
-                  aria-label="备注" autoComplete="off" rows={2} maxLength={500}
+                  aria-label={tr("备注")} autoComplete="off" rows={2} maxLength={500}
                   className="block h-[54px] min-h-8 w-full resize-y overflow-auto rounded-md border border-default-300 bg-content1 px-3 py-[5px] text-sm text-foreground focus:border-primary dark:bg-[#141414]"
                   value={userForm.remark ?? ''}
                   onChange={(e) => setUserForm(prev => ({ ...prev, remark: e.target.value }))}
@@ -1413,7 +1414,7 @@ export default function UserPage() {
                     className="settings-disclosure-trigger flex w-full cursor-pointer items-center gap-2 rounded text-left text-sm font-semibold focus-visible:outline-offset-2"
                   >
                     <RightOutlined aria-hidden="true" className="size-3 shrink-0" />
-                    套餐设置
+                    {tr("套餐设置")}
                   </button>
                   <Collapse id={packageSettingsId} isOpen={packageSettingsOpen}>
                     <div className="pt-4">{packageSettings}</div>
@@ -1424,7 +1425,7 @@ export default function UserPage() {
           </ModalBody>
           <ModalFooter>
             <Button size="sm" variant="bordered" className="dialog-btn" onPress={onUserModalClose}>
-              取消
+              {tr("取消")}
             </Button>
             <Button size="sm"
               color="primary" className="dialog-btn"
@@ -1432,7 +1433,7 @@ export default function UserPage() {
               onPress={handleSubmitUser}
               isLoading={userFormLoading}
             >
-              {isEdit ? '保存' : '确定'}
+              {isEdit ? tr("保存") : tr("确定")}
             </Button>
           </ModalFooter>
         </ModalContent>
@@ -1440,21 +1441,21 @@ export default function UserPage() {
 
       {/* 隧道权限管理模态框 */}
       <UserPermissionDialog
-        title="隧道权限管理"
+        title={tr("隧道权限管理")}
         user={currentUser}
         isOpen={isTunnelModalOpen}
         onClose={onTunnelModalClose}
       >
         <div>
-          <FieldLabel tip="选择隧道后点击分配权限，分配成功后立即生效">分配新权限</FieldLabel>
+          <FieldLabel tip={tr("选择隧道后点击分配权限，分配成功后立即生效")}>{tr("分配新权限")}</FieldLabel>
           <div className="flex items-center gap-2 pt-1">
             <Select
-              aria-label="分配新权限"
-              placeholder="选择隧道"
+              aria-label={tr("分配新权限")}
+              placeholder={tr("选择隧道")}
               size="sm"
               variant="bordered"
               className="min-w-0 flex-1"
-              listboxProps={{ emptyContent: <EmptyState compact text="暂无可分配隧道" /> }}
+              listboxProps={{ emptyContent: <EmptyState compact text={tr("暂无可分配隧道")} /> }}
               selectedKeys={tunnelForm.tunnelId ? [tunnelForm.tunnelId.toString()] : []}
               onSelectionChange={(keys) => {
                 const value = Array.from(keys)[0] as string;
@@ -1475,38 +1476,38 @@ export default function UserPage() {
               isDisabled={!tunnelForm.tunnelId || tunnelListLoading}
               isLoading={assignLoading}
             >
-              分配权限
+              {tr("分配权限")}
             </Button>
           </div>
         </div>
         <div className="management-page min-w-0">
-          <FieldLabel tip="可启用或禁用权限、重置隧道流量或删除权限。重新启用后，已暂停的规则需在转发管理中手动启动">已有权限</FieldLabel>
+          <FieldLabel tip={tr("可启用或禁用权限、重置隧道流量或删除权限。重新启用后，已暂停的规则需在转发管理中手动启动")}>{tr("已有权限")}</FieldLabel>
           <div className="settings-table-scroll tunnel-permissions mt-1">
-            <Table removeWrapper aria-label="用户隧道权限列表" classNames={{
+            <Table removeWrapper aria-label={tr("用户隧道权限列表")} classNames={{
               ...HEADER_TABLE_CLASS_NAMES,
               table: "table-fixed !min-w-0",
             }}>
               <TableHeader>
-                <TableColumn>隧道名称</TableColumn>
-                <TableColumn className="w-[90px]">已用流量</TableColumn>
-                <TableColumn className="w-[60px]">状态</TableColumn>
-                <TableColumn className="w-32">操作</TableColumn>
+                <TableColumn>{tr("隧道名称")}</TableColumn>
+                <TableColumn className="w-[90px]">{tr("已用流量")}</TableColumn>
+                <TableColumn className="w-[60px]">{tr("状态")}</TableColumn>
+                <TableColumn className="w-32">{tr("操作")}</TableColumn>
               </TableHeader>
               <TableBody
                 items={tunnelListLoading ? [] : userTunnels}
-                emptyContent={<EmptyState loading={tunnelListLoading} text="暂无隧道权限" />}
+                emptyContent={<EmptyState loading={tunnelListLoading} text={tr("暂无隧道权限")} />}
               >
                 {(userTunnel) => {
                   const flow = formatFlow(calculateTunnelUsedFlow(userTunnel));
-                  const status = userTunnel.status !== 1 ? <span className={STATUS_TEXT_CLASS.danger}>禁用</span>
-                    : userTunnel.unsynced ? <span className="text-default-500">未同步</span>
-                    : <span className={STATUS_TEXT_CLASS.success}>正常</span>;
+                  const status = userTunnel.status !== 1 ? <span className={STATUS_TEXT_CLASS.danger}>{tr("禁用")}</span>
+                    : userTunnel.unsynced ? <span className="text-default-500">{tr("未同步")}</span>
+                    : <span className={STATUS_TEXT_CLASS.success}>{tr("正常")}</span>;
                   return (
                     <TableRow key={userTunnel.id}>
                       <TableCell>
                         <TunnelName name={userTunnel.tunnelName} />
                         <span className="tunnel-summary mt-1 flex-wrap gap-x-2 text-xs text-default-500">
-                          <span>已用 {flow}</span>
+                          <span>{tr("已用")} {flow}</span>
                           {status}
                         </span>
                       </TableCell>
@@ -1514,13 +1515,13 @@ export default function UserPage() {
                       <TableCell>{status}</TableCell>
                       <TableCell>
                         <div className={USER_ROW_ACTIONS}>
-                          <TipButton isIconOnly size="sm" variant="bordered" title={userTunnel.status === 1 ? '禁用' : '启用'} onPress={() => handleToggleTunnelStatus(userTunnel)}>
+                          <TipButton isIconOnly size="sm" variant="bordered" title={userTunnel.status === 1 ? tr("禁用") : tr("启用")} onPress={() => handleToggleTunnelStatus(userTunnel)}>
                             {userTunnel.status === 1 ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
                           </TipButton>
-                          <TipButton isIconOnly size="sm" variant="bordered" title="重置隧道流量" onPress={() => handleResetTunnelFlow(userTunnel)}>
+                          <TipButton isIconOnly size="sm" variant="bordered" title={tr("重置隧道流量")} onPress={() => handleResetTunnelFlow(userTunnel)}>
                             <FireOutlined />
                           </TipButton>
-                          <TipButton isIconOnly size="sm" variant="bordered" title="删除隧道权限" onPress={() => handleRemoveTunnel(userTunnel)}>
+                          <TipButton isIconOnly size="sm" variant="bordered" title={tr("删除隧道权限")} onPress={() => handleRemoveTunnel(userTunnel)}>
                             <DeleteIcon />
                           </TipButton>
                         </div>
@@ -1537,19 +1538,19 @@ export default function UserPage() {
       <ConfirmDialog
         isOpen={cleanupTarget !== null}
         onOpenChange={(open) => { if (!open) setCleanupTarget(null); }}
-        title={cleanupTarget === 'users' ? '清理无效用户' : '清理无效规则'}
+        title={cleanupTarget === 'users' ? tr("清理无效用户") : tr("清理无效规则")}
         message={(
           <>
             <p>
               {cleanupTarget === 'users'
-                ? '用户组与余额均为 0 的用户，即从未付费的用户，将被删除，且不可恢复。同时这些用户的规则、单端设备等将被删除。绑定了套餐或有已支付订单的用户，以及管理员，不会被清理。'
-                : '清理用户或入口或出口已被删除的规则。'}
+                ? tr("用户组与余额均为 0 的用户，即从未付费的用户，将被删除，且不可恢复。同时这些用户的规则、单端设备等将被删除。绑定了套餐或有已支付订单的用户，以及管理员，不会被清理。")
+                : tr("清理用户或入口或出口已被删除的规则。")}
             </p>
             {cleanupItems.length === 0 ? (
-              <p className="font-semibold">{cleanupTarget === 'users' ? '没有发现需要清理的用户。' : '没有发现需要清理的规则。'}</p>
+              <p className="font-semibold">{cleanupTarget === 'users' ? tr("没有发现需要清理的用户。") : tr("没有发现需要清理的规则。")}</p>
             ) : (
               <div>
-                <p className="font-semibold">{`将清理 ${cleanupItems.length} ${cleanupTarget === 'users' ? '个用户' : '条规则'}：`}</p>
+                <p className="font-semibold">{tr("将清理 {0} {1}：", cleanupItems.length, cleanupTarget === 'users' ? tr("个用户") : tr("条规则"))}</p>
                 <p className="mt-1 max-h-32 overflow-y-auto break-words text-default-600">{cleanupItems.join('、')}</p>
               </div>
             )}
@@ -1561,7 +1562,7 @@ export default function UserPage() {
       />
 
       <UserPermissionDialog
-        title="权限分配"
+        title={tr("权限分配")}
         user={menuPermissionUser}
         isOpen={isMenuPermissionOpen}
         onClose={onMenuPermissionClose}
@@ -1569,7 +1570,7 @@ export default function UserPage() {
         saving={menuPermissionSaving}
       >
           <div>
-            <FieldLabel tip="取消勾选后，该账号看不到对应页面，也不能调用相关接口；主页和个人中心所有账号都能用。受限管理员不能操作管理员账号，也不能分配权限。修改立即生效，页面刷新后菜单更新">可使用的页面</FieldLabel>
+            <FieldLabel tip={tr("取消勾选后，该账号看不到对应页面，也不能调用相关接口；主页和个人中心所有账号都能用。受限管理员不能操作管理员账号，也不能分配权限。修改立即生效，页面刷新后菜单更新")}>{tr("可使用的页面")}</FieldLabel>
             <div className="grid grid-cols-2 gap-2 pt-1">
               {menuPermissionOptions.map(option => (
                 <Checkbox
@@ -1578,7 +1579,7 @@ export default function UserPage() {
                   isSelected={menuPermissionSelected.includes(option.code)}
                   onValueChange={(checked) => setMenuPermissionSelected(prev => checked ? [...prev, option.code] : prev.filter(code => code !== option.code))}
                 >
-                  {option.label}
+                  {tr(option.label)}
                 </Checkbox>
               ))}
             </div>
@@ -1586,7 +1587,7 @@ export default function UserPage() {
       </UserPermissionDialog>
 
       <UserPermissionDialog
-        title="演示权限分配"
+        title={tr("演示权限分配")}
         user={permissionUser}
         isOpen={isPermissionOpen}
         onClose={onPermissionClose}
@@ -1594,7 +1595,7 @@ export default function UserPage() {
         saving={permissionBusy}
       >
           <div>
-            <FieldLabel tip="勾选后该演示账号可以修改对应区域。默认都不勾选，对应功能未开启的区域不显示。无论勾选哪些：密钥和影响注册、登录的设置不能改，不能提权、不能碰管理员账号、不能改密码和余额，打码内容不会写回">可编辑区域</FieldLabel>
+            <FieldLabel tip={tr("勾选后该演示账号可以修改对应区域。默认都不勾选，对应功能未开启的区域不显示。无论勾选哪些：密钥和影响注册、登录的设置不能改，不能提权、不能碰管理员账号、不能改密码和余额，打码内容不会写回")}>{tr("可编辑区域")}</FieldLabel>
             <div className="grid grid-cols-2 gap-2 pt-1">
               {permissionOptions.map(option => (
                 <Checkbox
@@ -1603,27 +1604,27 @@ export default function UserPage() {
                   isSelected={permissionAreas.includes(option.code)}
                   onValueChange={(checked) => setPermissionAreas(prev => checked ? [...prev, option.code] : prev.filter(code => code !== option.code))}
                 >
-                  {option.label}
+                  {tr(option.label)}
                 </Checkbox>
               ))}
             </div>
             {visiblePermissionAreas.some(code => ['package', 'redeemCode', 'inviteCode', 'order'].includes(code)) && (
               <p className="pt-2 text-xs text-warning-600">
-                套餐内容、兑换码、邀请码、订单的改动会影响真实用户和资金，定时恢复只能还原数据，已经发生的后果撤销不了：恢复前可能有用户按演示账号改的价格下单，访客也可以自定义兑换码和邀请码，再用普通账号兑换余额或注册。公开给访客的账号不建议勾选。
+                {tr("套餐内容、兑换码、邀请码、订单的改动会影响真实用户和资金，定时恢复只能还原数据，已经发生的后果撤销不了：恢复前可能有用户按演示账号改的价格下单，访客也可以自定义兑换码和邀请码，再用普通账号兑换余额或注册。公开给访客的账号不建议勾选。")}
               </p>
             )}
             {visiblePermissionAreas.some(code => ['node', 'tunnel', 'forward', 'forwardGroup', 'deviceGroup', 'speedLimit', 'user'].includes(code)) && (
               <p className="pt-2 text-xs text-danger">
-                节点、隧道、转发规则、转发分组、设备、限速规则、用户的改动会立即影响线上流量：访客可以把真实用户的流量转到任意地址，也可以删除规则或节点造成断线。恢复时会重新下发配置，但节点离线或下发失败时可能和面板不一致。只适合没有真实业务的演示环境，公开给访客的账号不要勾选。
+                {tr("节点、隧道、转发规则、转发分组、设备、限速规则、用户的改动会立即影响线上流量：访客可以把真实用户的流量转到任意地址，也可以删除规则或节点造成断线。恢复时会重新下发配置，但节点离线或下发失败时可能和面板不一致。只适合没有真实业务的演示环境，公开给访客的账号不要勾选。")}
               </p>
             )}
           </div>
           <div>
             <div className="flex items-center justify-between">
-              <FieldLabel tip="开启后每天到这个时刻（按面板服务器时间）撤销该账号的改动，时刻之后才发生的改动等到第二天；期间被真管理员改过的内容不会被覆盖">每日自动恢复</FieldLabel>
+              <FieldLabel tip={tr("开启后每天到这个时刻（按面板服务器时间）撤销该账号的改动，时刻之后才发生的改动等到第二天；期间被真管理员改过的内容不会被覆盖")}>{tr("每日自动恢复")}</FieldLabel>
               <Switch
                 size="sm"
-                aria-label="每日自动恢复"
+                aria-label={tr("每日自动恢复")}
                 isSelected={permissionRestoreTime !== null}
                 onValueChange={(checked) => setPermissionRestoreTime(checked ? '00:00' : null)}
               />
@@ -1631,7 +1632,7 @@ export default function UserPage() {
             <Collapse isOpen={permissionRestoreTime !== null}>
               <div className="pt-2">
                 <TimeWheelPicker
-                  ariaLabel="恢复时刻"
+                  ariaLabel={tr("恢复时刻")}
                   value={permissionRestoreTime ?? '00:00'}
                   onChange={value => setPermissionRestoreTime(current => current === null ? null : value)}
                 />
@@ -1639,24 +1640,24 @@ export default function UserPage() {
             </Collapse>
           </div>
           <div className="text-sm text-default-600">
-            <p>待恢复的改动：{permissionPending} 项</p>
-            {permissionPending > 0 && <p>下次恢复时间：{permissionNextTime ? new Date(permissionNextTime).toLocaleString() : '不自动恢复'}</p>}
+            <p>{tr("待恢复的改动：")}{permissionPending} {tr("项")}</p>
+            {permissionPending > 0 && <p>{tr("下次恢复时间：")}{permissionNextTime ? new Date(permissionNextTime).toLocaleString(locale) : tr("不自动恢复")}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="bordered" isDisabled={permissionPending === 0 || permissionBusy} onPress={() => handlePermissionAction('restore')}>立即恢复</Button>
-            <Button size="sm" variant="bordered" isDisabled={permissionPending === 0 || permissionBusy} onPress={() => handlePermissionAction('commit')} title="保留现在的内容作为初始配置，已有改动不再恢复">设为初始配置</Button>
+            <Button size="sm" variant="bordered" isDisabled={permissionPending === 0 || permissionBusy} onPress={() => handlePermissionAction('restore')}>{tr("立即恢复")}</Button>
+            <Button size="sm" variant="bordered" isDisabled={permissionPending === 0 || permissionBusy} onPress={() => handlePermissionAction('commit')} title={tr("保留现在的内容作为初始配置，已有改动不再恢复")}>{tr("设为初始配置")}</Button>
           </div>
       </UserPermissionDialog>
 
       {/* 编辑用户套餐：与其它对话框一致的紧凑样式；「更新限速」把套餐限速重新下发到该用户运行中的规则 */}
       <Modal isOpen={isPackageModalOpen} onClose={onPackageModalClose} backdrop="opaque" scrollBehavior="outside" placement="center" hideCloseButton classNames={USER_DIALOG_CLASSES}>
         <ModalContent>
-          <ModalHeader>编辑用户套餐{packageTarget ? ` ${packageTarget.name || packageTarget.user} (UID=${packageTarget.id})` : ''}</ModalHeader>
+          <ModalHeader>{tr("编辑用户套餐")}{packageTarget ? ` ${packageTarget.name || packageTarget.user} (UID=${packageTarget.id})` : ''}</ModalHeader>
           <ModalBody className="py-0">
             <div className="dialog-form flex flex-col gap-4">
               <Select
                 listboxProps={{ emptyContent: <EmptyState compact /> }}
-                labelPlacement="outside-top" size="sm" label="套餐" variant="bordered"
+                labelPlacement="outside-top" size="sm" label={tr("套餐")} variant="bordered"
                 selectedKeys={packageSelection ? [packageSelection] : []}
                 onSelectionChange={(keys) => {
                   const value = Array.from(keys)[0] as string;
@@ -1668,26 +1669,26 @@ export default function UserPage() {
                 ))}
               </Select>
               <div className="flex flex-col gap-3 pt-1">
-                <Checkbox size="sm" isSelected={applyFlow} onValueChange={setApplyFlow}>更新流量</Checkbox>
-                <Checkbox size="sm" isSelected={applyGroup} onValueChange={setApplyGroup}>更新用户组</Checkbox>
+                <Checkbox size="sm" isSelected={applyFlow} onValueChange={setApplyFlow}>{tr("更新流量")}</Checkbox>
+                <Checkbox size="sm" isSelected={applyGroup} onValueChange={setApplyGroup}>{tr("更新用户组")}</Checkbox>
                 <div>
-                  <Checkbox size="sm" isSelected={applyRules} onValueChange={setApplyRules}>更新最大规则数</Checkbox>
+                  <Checkbox size="sm" isSelected={applyRules} onValueChange={setApplyRules}>{tr("更新最大规则数")}</Checkbox>
                   <Collapse isOpen={currentPackageSelected}>
                     <div className="pt-3">
-                      <Checkbox size="sm" isSelected={applyLimits} onValueChange={setApplyLimits}>重新下发当前套餐限速</Checkbox>
+                      <Checkbox size="sm" isSelected={applyLimits} onValueChange={setApplyLimits}>{tr("重新下发当前套餐限速")}</Checkbox>
                     </div>
                   </Collapse>
                   <Collapse isOpen={packageSelection !== '' && !currentPackageSelected}>
-                    <p className="pt-3 text-xs text-default-500">更换套餐后会自动下发新套餐的限速。</p>
+                    <p className="pt-3 text-xs text-default-500">{tr("更换套餐后会自动下发新套餐的限速。")}</p>
                   </Collapse>
                 </div>
-                <Checkbox size="sm" isSelected={applyExpire} onValueChange={setApplyExpire}>更新到期时间</Checkbox>
+                <Checkbox size="sm" isSelected={applyExpire} onValueChange={setApplyExpire}>{tr("更新到期时间")}</Checkbox>
               </div>
             </div>
           </ModalBody>
           <ModalFooter>
-            <Button size="sm" variant="bordered" className="dialog-btn" onPress={onPackageModalClose}>取消</Button>
-            <Button size="sm" color="primary" className="dialog-btn" onPress={handleSavePackage} isLoading={packageSaving}>保存</Button>
+            <Button size="sm" variant="bordered" className="dialog-btn" onPress={onPackageModalClose}>{tr("取消")}</Button>
+            <Button size="sm" color="primary" className="dialog-btn" onPress={handleSavePackage} isLoading={packageSaving}>{tr("保存")}</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>
@@ -1695,9 +1696,9 @@ export default function UserPage() {
       <ConfirmDialog
         isOpen={isDeleteModalOpen}
         onOpenChange={(open) => !open && onDeleteModalClose()}
-        title="删除用户"
-        message={<>你确定要删除用户 {userToDelete?.user} (#{userToDelete?.id}) 吗？</>}
-        confirmText="确定"
+        title={tr("删除用户")}
+        message={<>{tr("你确定要删除用户")} {userToDelete?.user} (#{userToDelete?.id}{tr(") 吗？")}</>}
+        confirmText={tr("确定")}
         onConfirm={handleConfirmDelete}
       />
 
@@ -1705,25 +1706,25 @@ export default function UserPage() {
       <ConfirmDialog
         isOpen={isDeleteTunnelModalOpen}
         onOpenChange={(open) => !open && onDeleteTunnelModalClose()}
-        title="删除隧道权限"
-        message={<>你确定要删除用户 {currentUser?.user} 对隧道 {tunnelToDelete?.tunnelName} 的权限吗？</>}
-        confirmText="确定"
+        title={tr("删除隧道权限")}
+        message={tr("你确定要删除用户 {0} 对隧道 {1} 的权限吗？", currentUser?.user, tunnelToDelete?.tunnelName)}
+        confirmText={tr("确定")}
         onConfirm={handleConfirmRemoveTunnel}
       />
 
       <ConfirmDialog
-        title="重置账号流量"
+        title={tr("重置账号流量")}
         isOpen={isResetFlowModalOpen}
         onOpenChange={(open) => { if (!open) onResetFlowModalClose(); }}
-        message={<>你确定要重置用户 <strong>{userToReset?.user}</strong> 的账号已用流量吗？</>}
+        message={<>{tr("你确定要重置用户")} <strong>{userToReset?.user}</strong> {tr("的账号已用流量吗？")}</>}
         onConfirm={handleConfirmResetFlow}
         loading={resetFlowLoading}
       />
       <ConfirmDialog
-        title="重置隧道流量"
+        title={tr("重置隧道流量")}
         isOpen={isResetTunnelFlowModalOpen}
         onOpenChange={(open) => { if (!open) onResetTunnelFlowModalClose(); }}
-        message={<>你确定要重置用户 <strong>{currentUser?.user}</strong> 在隧道 <strong>{tunnelToReset?.tunnelName}</strong> 的已用流量吗？</>}
+        message={<>{tr("你确定要重置用户")} <strong>{currentUser?.user}</strong> {tr("在隧道")} <strong>{tunnelToReset?.tunnelName}</strong> {tr("的已用流量吗？")}</>}
         onConfirm={handleConfirmResetTunnelFlow}
         loading={resetTunnelFlowLoading}
       />

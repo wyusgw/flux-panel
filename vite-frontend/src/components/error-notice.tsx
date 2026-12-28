@@ -1,5 +1,6 @@
 import { tr } from "../i18n/index.ts";
-import { useDialogDrag } from './draggable-modal';
+import { NoticeHeading, useDialogDrag } from './draggable-modal';
+import { Button } from '@heroui/button';
 import { ToastErrorIcon } from './toast-icons';
 import { useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -28,8 +29,9 @@ export function ErrorNotice({ message, detail, actionLabel, onAction, dismissibl
 
   // 避开底层表单的 aria-hidden 区域，让 React Aria 忽略提示框内的外部点击判定。
   return createPortal(
-    <dialog ref={ref} data-react-aria-top-layer="" aria-labelledby={titleId} aria-describedby={messageId}
-      className={`notice-dialog error-notice m-auto rounded-lg border-0 p-0 text-left ${blurBackground ? 'error-blur text-foreground' : 'bg-[#212121] text-[#e5e5e5] shadow-xl'}`}
+    <dialog ref={ref} role="alertdialog" data-react-aria-top-layer="" aria-labelledby={titleId} aria-describedby={messageId}
+      className="notice-dialog error-notice m-auto rounded-lg border-0 bg-content1 p-0 text-left text-foreground shadow-small"
+      data-blur-background={blurBackground || undefined}
       onCancel={event => { event.preventDefault(); if (dismissible) onAction(); }}
       onClick={event => {
         if (!dismissible || event.target !== event.currentTarget) return;
@@ -38,18 +40,33 @@ export function ErrorNotice({ message, detail, actionLabel, onAction, dismissibl
             event.clientY < bounds.top || event.clientY > bounds.bottom) onAction();
       }}>
       <header {...dragProps} className="flex touch-none cursor-move select-none items-start gap-2.5 focus-visible:underline">
-        <ToastErrorIcon />
-        <h2 id={titleId} className="min-w-0 font-semibold">{message}</h2>
+        <NoticeHeading kind="error" id={titleId}>{message}</NoticeHeading>
       </header>
       <p id={messageId} className="notice-body whitespace-pre-wrap">
         {detail?.trim().replace(/^error\s*[:：]\s*/i, '') || tr("未提供详细错误信息。")}
       </p>
       <footer>
-        <button type="button"
-          className="error-notice-action rounded-md bg-[#1668dc] font-medium text-white hover:bg-[#2879e8] active:bg-[#1258b8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          onClick={onAction}>{actionLabel}</button>
+        <Button size="sm" color="primary" onPress={onAction}>{actionLabel}</Button>
       </footer>
     </dialog>,
     document.body
+  );
+}
+
+interface InlineErrorProps {
+  message: string;
+  onRetry?: () => void;
+  retryLabel?: string;
+}
+
+export function InlineError({ message, onRetry, retryLabel = tr("重试") }: InlineErrorProps) {
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-sm text-foreground">
+      <div role="alert" className="flex min-w-0 items-start gap-2 text-left leading-[22px]">
+        <span className="mt-[3px] shrink-0"><ToastErrorIcon compact /></span>
+        <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{message}</span>
+      </div>
+      {onRetry && <Button size="sm" variant="bordered" className="dialog-btn" onPress={onRetry}>{retryLabel}</Button>}
+    </div>
   );
 }

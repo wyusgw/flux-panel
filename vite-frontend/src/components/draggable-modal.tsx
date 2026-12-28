@@ -1,6 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { InfoCircleFilled, ExclamationCircleFilled } from "./ant-icons";
-import { ToastSuccessIcon } from "./toast-icons";
+import { ToastErrorIcon, ToastSuccessIcon } from "./toast-icons";
 import { ModalHeader as HeroHeader, useModalContext } from "@heroui/modal";
 
 export { Modal, ModalContent, ModalBody, ModalFooter, useDisclosure } from "@heroui/modal";
@@ -98,18 +98,26 @@ export function ModalHeader({ children, className = "" }: { children: ReactNode;
   );
 }
 
-export function NoticeHeader({ children, kind = "info" }: {
-  children: ReactNode;
-  kind?: "info" | "confirm" | "success";
-}) {
+type NoticeKind = "info" | "confirm" | "success" | "error";
+
+// Native error dialogs can sit above an open form without joining its modal context.
+export function NoticeHeading({ children, kind, id }: { children: ReactNode; kind: NoticeKind; id?: string }) {
   return (
-    <ModalHeader className="flex items-start gap-2.5">
-      <span className="grid size-6 shrink-0 place-items-center">
-        {kind === "success" ? <ToastSuccessIcon /> : kind === "confirm"
+    <>
+      <span className="grid size-6 shrink-0 place-items-center" aria-hidden="true">
+        {kind === "error" ? <ToastErrorIcon /> : kind === "success" ? <ToastSuccessIcon /> : kind === "confirm"
           ? <ExclamationCircleFilled className="size-[22px] text-[#d89614]" />
           : <InfoCircleFilled className="size-[22px] text-[#6f9bff] dark:text-[#1768dc]" />}
       </span>
-      <h2 className="min-w-0 font-semibold">{children}</h2>
+      <h2 id={id} className="min-w-0 font-semibold">{children}</h2>
+    </>
+  );
+}
+
+export function NoticeHeader({ children, kind = "info" }: { children: ReactNode; kind?: NoticeKind }) {
+  return (
+    <ModalHeader className="flex items-start gap-2.5">
+      <NoticeHeading kind={kind}>{children}</NoticeHeading>
     </ModalHeader>
   );
 }

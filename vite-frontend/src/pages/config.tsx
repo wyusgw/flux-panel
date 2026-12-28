@@ -1,3 +1,4 @@
+import { InlineError } from "@/components/error-notice";
 import { tr } from "../i18n/index.ts";
 import { inviteRegistrationPolicy } from "@/utils/invite-registration";
 import { daysInMonth } from "@/utils/time";
@@ -905,8 +906,7 @@ export default function ConfigPage() {
   if (loadFailed) {
     return (
       <div className="flex min-h-[400px] flex-col items-center justify-center gap-3 p-4">
-        <p role="alert" className="text-sm text-foreground">{tr("无法加载站点设置，请重新加载后再编辑。")}</p>
-        <Button size="sm" variant="bordered" onPress={loadConfigs}>{tr("重新加载")}</Button>
+        <InlineError message={tr("无法加载站点设置，请重新加载后再编辑。")} retryLabel={tr("重新加载")} onRetry={loadConfigs} />
       </div>
     );
   }

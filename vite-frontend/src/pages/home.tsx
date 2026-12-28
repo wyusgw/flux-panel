@@ -1,3 +1,4 @@
+import { InlineError } from "@/components/error-notice";
 import { tr } from "../i18n/index.ts";
 import { EmptyState } from "@/components/empty-state";
 import { AnnouncementContent } from "@/components/announcement-content";
@@ -92,7 +93,7 @@ export default function HomePage() {
           </CardHeader>
           <CardBody className={`px-6 py-6 ${emptyAnnouncement ? "[.h5-main_&]:min-h-7 [.h5-main_&]:p-0" : ""}`}>
             {announcementStatus === 'loading' ? null : announcementStatus === 'error' ? (
-              <p role="alert">{tr("站点公告加载失败。")}<button className="text-primary" onClick={loadAnnouncement}>{tr("重试")}</button></p>
+              <InlineError message={tr("站点公告加载失败。")} onRetry={loadAnnouncement} />
             ) : !emptyAnnouncement ? (
               <AnnouncementContent value={announcement} className="text-lg leading-7 text-foreground" />
             ) : (
@@ -119,7 +120,7 @@ export default function HomePage() {
           </AccordionItem>
           <AccordionItem key="backend-info" title={tr("后端信息")}>
             {backendError ? (
-              <p role="alert">{tr("后端信息加载失败。")}<button className="text-primary" onClick={loadBackendInfo}>{tr("重试")}</button></p>
+              <InlineError message={tr("后端信息加载失败。")} onRetry={loadBackendInfo} />
             ) : (
               <pre className="text-xs font-mono text-default-600 bg-default-100 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-all">
                 {backendInfo ? JSON.stringify(backendInfo, null, 2) : null}

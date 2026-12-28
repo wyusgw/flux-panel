@@ -776,12 +776,12 @@ html.theme-transparent .probe-page {
 }
 
 /* 顶栏、侧栏、卡片：半透明 + 背景模糊 */
-html.theme-transparent header:not(.error-blur > header),
+html.theme-transparent header:not(.notice-dialog > header),
 html.theme-transparent aside,
 html.theme-transparent .management-table-card,
 html.theme-transparent .settings-panel,
 html.theme-transparent .dashboard-panel,
-html.theme-transparent .bg-content1:not([role="dialog"]) {
+html.theme-transparent .bg-content1:not([role="dialog"], .notice-dialog) {
   background: var(--surface-glass) !important;
   border-color: var(--surface-glass-border) !important;
   -webkit-backdrop-filter: blur(14px) saturate(1.15);
@@ -794,7 +794,7 @@ html.theme-transparent .management-table-heading {
 }
 
 /* 弹窗与下拉浮层保持较高的不透明度 */
-html.theme-transparent [role="dialog"] {
+html.theme-transparent :is([role="dialog"], dialog.error-notice) {
   background: var(--surface-glass-strong) !important;
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
@@ -1179,22 +1179,22 @@ dialog.notice-dialog > header {
   transition: background-color 150ms, border-color 150ms, color 150ms;
 }
 html.dark:not(.theme-transparent) section.notice-dialog[role="dialog"],
-html.dark:not(.theme-transparent) dialog.error-notice:not(.error-blur) {
+html.dark:not(.theme-transparent) dialog.error-notice {
   background: #202020;
   color: #e1e1e1;
   box-shadow: none;
 }
-html.dark:not(.theme-transparent) .notice-dialog > footer :is(.bg-primary, .error-notice-action) {
+html.dark:not(.theme-transparent) .notice-dialog > footer .bg-primary {
   background-color: #1768dc;
   color: white;
 }
 @media (hover: hover) {
-  html.dark:not(.theme-transparent) .notice-dialog > footer :is(.bg-primary, .error-notice-action):enabled:hover {
+  html.dark:not(.theme-transparent) .notice-dialog > footer .bg-primary:enabled:hover {
     background-color: #2879e8;
     opacity: 1;
   }
 }
-html.dark:not(.theme-transparent) .notice-dialog > footer :is(.bg-primary, .error-notice-action):enabled:active {
+html.dark:not(.theme-transparent) .notice-dialog > footer .bg-primary:enabled:active {
   background-color: #1258b8;
 }
 html.dark:not(.theme-transparent) .notice-dialog > footer button.border-medium {
@@ -1202,9 +1202,19 @@ html.dark:not(.theme-transparent) .notice-dialog > footer button.border-medium {
   border-color: #424242;
   color: #e1e1e1;
 }
-.error-notice {
-  max-height: 85dvh;
+dialog.error-notice[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: min(85dvh, calc(100dvh - 2rem));
   overflow: auto;
+}
+.error-notice > .notice-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.error-notice > :is(header, footer) {
+  flex: none;
 }
 .notice-dialog > header .toast-icon {
   width: 24px;
@@ -1213,9 +1223,11 @@ html.dark:not(.theme-transparent) .notice-dialog > footer button.border-medium {
 .error-notice::backdrop {
   background: rgb(0 0 0 / 50%);
 }
-.error-blur,
-.error-notice.error-blur::backdrop {
+.probe-page .error-blur {
   background: transparent;
+}
+.probe-page .error-blur,
+.error-notice[data-blur-background]::backdrop {
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
 }
@@ -1254,7 +1266,7 @@ html.dark:not(.theme-transparent) section.group-manage-drawer[role="dialog"] {
   }
 
   @layer utilities {
-    button:not([data-slot="trigger"], [role="switch"], .theme-toggle, .error-notice-action, .settings-disclosure-trigger, .push-mode, .push-template-reset, .diagnosis-resize-handle, .rail-drag-handle, .table-filter-button, .queue-metric, :where(.notice-dialog > footer button, .offline-deployment-dialog *, .group-row-actions > button)):hover,
+    button:not([data-slot="trigger"], [role="switch"], .theme-toggle, .settings-disclosure-trigger, .push-mode, .push-template-reset, .diagnosis-resize-handle, .rail-drag-handle, .table-filter-button, .queue-metric, :where(.notice-dialog > footer button, .offline-deployment-dialog *, .group-row-actions > button)):hover,
     [role="button"]:not(button):hover {
       outline: 1px solid hsl(var(--heroui-primary));
       outline-offset: -1px;

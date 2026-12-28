@@ -1,3 +1,4 @@
+import { InlineError } from "@/components/error-notice";
 import { locale, tr } from "../i18n/index.ts";
 import { useState, useEffect, useCallback } from "react";
 import { Modal, ModalContent, ModalHeader, ModalBody } from "@/components/draggable-modal";
@@ -195,7 +196,7 @@ export default function TaskQueuePage() {
                 {!logResult ? (
                   <EmptyState loading className="py-8" />
                 ) : 'error' in logResult ? (
-                  <div role="alert" className="px-4 py-7 text-center text-sm text-danger">{logResult.error}</div>
+                  <div className="px-4 py-7"><InlineError message={logResult.error} /></div>
                 ) : logResult.logs.length === 0 ? (
                   <EmptyState text={tr("暂无报错记录，一切正常")} className="py-8" />
                 ) : (

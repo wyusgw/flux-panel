@@ -1,3 +1,4 @@
+import { InlineError } from "@/components/error-notice";
 import { tr } from "../i18n/index.ts";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -269,12 +270,11 @@ export default function LookingGlassPage() {
                 <TableColumn>{tr("在线设备")}</TableColumn>
               </TableHeader>
               <TableBody items={rows} emptyContent={nodeListStatus === 'error' ? (
-                <div className="flex items-center justify-center gap-3 py-12">
-                  <span role="alert">{tr("设备列表加载失败")}</span>
-                  <Button size="sm" variant="bordered" onPress={() => {
+                <div className="py-12">
+                  <InlineError message={tr("设备列表加载失败")} onRetry={() => {
                     setNodeListStatus('loading');
                     setLoadAttempt(attempt => attempt + 1);
-                  }}>{tr("重试")}</Button>
+                  }} />
                 </div>
               ) : <EmptyState loading={nodeListStatus === 'loading'} />}>
                 {row => (

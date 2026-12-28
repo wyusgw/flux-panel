@@ -12,6 +12,7 @@ import { Modal, ModalContent, ModalHeader, ModalBody } from "@/components/dragga
 import { getDeviceGroupList, getNodeList, runLookingGlass } from "@/api";
 import { EmptyState } from "@/components/empty-state";
 import { TerminalBox, TERM_TEXT, TERM_DIM, TERM_ERR } from "@/components/terminal-box";
+import { lookingGlassTime } from "@/utils/diagnosis-time";
 import { formatIcmpPing } from "@/utils/icmp-ping";
 import { DiagnosisGroup, DiagnosisPanelFeedback, type PingAttempt } from "@/components/tcp-ping-diagnosis";
 import { formatTcpPing } from "@/utils/tcp-ping";
@@ -88,6 +89,7 @@ interface TargetRun {
   target: string;
   status: 'pending' | 'running' | 'done';
   result?: LookingGlassResult;
+  timing?: ReturnType<typeof lookingGlassTime>;
   error?: string;
 }
 
@@ -176,9 +178,13 @@ export default function LookingGlassPage() {
       for (let i = 0; i < targets.length && version === runVersion.current; i++) {
         update(i, { status: 'running' });
         try {
+          const startedAt = performance.now();
           const res = await runLookingGlass({ nodeId, type, target: targets[i] });
           if (res.code === 0 && res.data?.data) {
-            update(i, { status: 'done', result: res.data });
+            const timing = res.data.data.success
+              ? lookingGlassTime(type, res.data.data, performance.now() - startedAt)
+              : undefined;
+            update(i, { status: 'done', result: res.data, timing });
           } else {
             update(i, { status: 'done', error: res.msg || '诊断失败' });
           }
@@ -218,14 +224,13 @@ export default function LookingGlassPage() {
 
   const renderTarget = (item: TargetRun, index: number) => {
     const data = item.result?.data;
-    const time = data?.averageTime;
     const status = item.status === 'pending' ? '等待诊断'
       : item.status === 'running' ? '诊断中…'
       : !data?.success ? '失败'
-      : time != null && Number.isFinite(time) && time >= 0 ? `用时 ${Number(time.toFixed(2))} ms` : '成功';
+      : item.timing?.text ?? '成功';
     const line = (
       <span className={item.status !== 'done' ? 'text-default-500' : data?.success ? '' : 'text-danger'}>
-        [{index}] {status} 地址：{item.target}{item.error && `（${item.error}）`}
+        [{index}] <span title={item.timing?.title}>{status}</span> 地址：{item.target}{item.error && `（${item.error}）`}
       </span>
     );
     if (!item.result) return <div key={item.target}>{line}</div>;

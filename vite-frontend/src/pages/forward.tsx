@@ -305,6 +305,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   const scopeUserId = isImpersonating ? impersonateUserId : JwtUtil.getUserIdFromToken();
 
   const [loading, setLoading] = useState(true);
+  const [manualRefreshing, setManualRefreshing] = useState(false);
   const [forwards, setForwards] = useState<Forward[]>([]);
   const [tunnels, setTunnels] = useState<Tunnel[]>([]);
   
@@ -697,6 +698,15 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       toast.error('加载数据失败');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleRefresh = async () => {
+    setManualRefreshing(true);
+    try {
+      await loadData();
+    } finally {
+      setManualRefreshing(false);
     }
   };
 
@@ -1948,7 +1958,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
               {isImpersonating ? `用户转发规则${impersonateUserName ? ` ${impersonateUserName}` : ''} (UID=${impersonateUserId})` : '我的转发规则'}
             </h1>
             <Button size="sm" variant="bordered" startContent={<IconSearch />} onPress={() => setSearchModalOpen(true)}>{activeSearchCount > 0 ? `搜索规则（${activeSearchCount}）` : '搜索规则'}</Button>
-            <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={loading} onPress={() => loadData()}>刷新</Button>
+            <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={manualRefreshing} onPress={handleRefresh}>刷新</Button>
             <Button size="sm" variant="bordered" startContent={<IconStats />} onPress={openStats}>统计数据</Button>
           </div>
           <div className="flex items-center gap-2">

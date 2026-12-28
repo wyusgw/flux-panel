@@ -21,7 +21,7 @@ export function TerminalBox({ children, className = '', resizeFromHeight }: {
   if (resizeFromHeight !== undefined) {
     return (
       <div data-resize-target style={style} className={`group/diagnosis-output relative flex w-full min-w-0 min-h-10 overflow-hidden rounded-md bg-[#0d1117] ${className}`}>
-        <div className="w-full min-w-0 overflow-auto px-3 py-2 pr-6 font-mono text-xs leading-relaxed whitespace-pre">
+        <div tabIndex={0} className="hide-scrollbar w-full min-w-0 overflow-auto px-3 py-2 pr-6 font-mono text-xs leading-relaxed whitespace-pre">
           {children}
         </div>
         <div className="text-slate-300">

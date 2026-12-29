@@ -2266,7 +2266,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                 <ModalBody className="py-0">
                   <div className="dialog-form rule-editor-form flex flex-col gap-4">
                     <div>
-                      <div className="mb-1 flex flex-wrap items-center gap-x-[58px] text-sm">
+                      <div className="relative -top-0.5 mb-1 flex flex-wrap items-center gap-x-[58px] text-sm">
                         <label htmlFor="forward-rule-name" className="font-semibold">{tr("名称")}</label>
                         {showRuleRoute && (
                           <button

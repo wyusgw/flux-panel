@@ -170,6 +170,8 @@ public class User extends UserGroupMembership {
      */
     private String telegramChatId;
 
+    private String panelLanguage;
+
     /**
      * 待验证的 Telegram 绑定码（绑定成功后清空）
      */

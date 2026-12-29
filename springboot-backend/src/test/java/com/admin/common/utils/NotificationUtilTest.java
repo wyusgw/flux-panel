@@ -45,7 +45,6 @@ class NotificationUtilTest {
     private final TaskQueueService queue = mock(TaskQueueService.class);
     private final com.admin.service.NodeService nodeService = mock(com.admin.service.NodeService.class);
     private final NotificationUtil notification = new NotificationUtil();
-    private final ViteConfig language = new ViteConfig();
     private final ViteConfig customTemplate = new ViteConfig();
     private final ViteConfig enabled = new ViteConfig();
 
@@ -67,7 +66,6 @@ class NotificationUtilTest {
         when(configService.getOne(any())).thenAnswer(invocation -> {
             com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<?> wrapper = invocation.getArgument(0);
             wrapper.getSqlSegment();
-            if (wrapper.getParamNameValuePairs().containsValue("telegram_notification_language")) return language;
             if (wrapper.getParamNameValuePairs().containsValue("telegram_tpl_payment_success")
                     || wrapper.getParamNameValuePairs().containsValue("telegram_tpl_expiry_reminder")) return customTemplate;
             if (wrapper.getParamNameValuePairs().containsValue("telegram_enabled")) {
@@ -83,9 +81,9 @@ class NotificationUtilTest {
     @Test
     void localizedDefaultsAndCustomTextKeepUserValues() {
         User user = user(1, "a<b", 1, "100");
-        language.setValue("en");
+        user.setPanelLanguage("en");
         notification.notifyPaymentSuccess(user, BigDecimal.ONE, BigDecimal.TEN);
-        language.setValue("zh-TW");
+        user.setPanelLanguage("zh-TW");
         notification.notifyRenewFailed(user, "钱包余额不足，请先充值");
         customTemplate.setValue("My template {amount}");
         notification.notifyPaymentSuccess(user, BigDecimal.ONE, BigDecimal.TEN);
@@ -99,7 +97,7 @@ class NotificationUtilTest {
     @Test
     void expiryReminderUsesCurrentDayCountAndPreservesCustomWording() {
         User alice = user(1, "alice", 1, "100");
-        language.setValue("en");
+        alice.setPanelLanguage("en");
         notification.notifyExpiryReminder(alice, 1);
         notification.notifyExpiryReminder(alice, 2);
         List<JSONObject> messages = sent();
@@ -110,9 +108,9 @@ class NotificationUtilTest {
         when(userService.getById(1L)).thenReturn(alice);
         JSONObject queued = messages.get(1);
         assertTrue(notification.prepareQueuedMessage(queued).text().contains("expires in 1 day."));
-        language.setValue("zh-TW");
+        alice.setPanelLanguage("zh-TW");
         assertTrue(notification.prepareQueuedMessage(queued).text().contains("1 天後到期"));
-        language.setValue("en");
+        alice.setPanelLanguage("en");
         customTemplate.setValue("Days remaining: {days}");
         assertTrue(notification.prepareQueuedMessage(queued).text().endsWith("Days remaining: 1"));
     }
@@ -237,6 +235,19 @@ class NotificationUtilTest {
         assertEquals("100", messages.get(0).getString("chatId"));
         assertTrue(messages.get(0).getString("text").contains("账号：alice、bob"));
         assertTrue(messages.get(0).getString("text").contains("HK-1"));
+    }
+
+    @Test
+    void deviceMessagesUseEachChatsFirstEligibleAccountLanguage() {
+        User alice = user(1, "alice", 1, "100");
+        User bob = user(2, "bob", 1, "200");
+        alice.setPanelLanguage("zh-TW");
+        bob.setPanelLanguage("en");
+        deviceOffline(alice, bob, user(3, "carol", 1, "100"));
+        List<JSONObject> messages = sent();
+        assertEquals(2, messages.size());
+        assertTrue(messages.get(0).getString("text").contains("設備「HK-1」已離線"));
+        assertTrue(messages.get(1).getString("text").contains("Device “HK-1” is offline"));
     }
 
     @Test

@@ -94,10 +94,10 @@ class TelegramPollingTaskTest {
     @Test
     void commandRepliesUseCurrentLanguageAndKeepNamesIntact() {
         FakeBot bot = new FakeBot();
-        bot.viteConfigService = mock(ViteConfigService.class);
-        ViteConfig setting = new ViteConfig();
-        setting.setValue("en");
-        when(bot.viteConfigService.getOne(any())).thenReturn(setting);
+        bot.userService = mock(UserService.class);
+        User user = new User();
+        user.setPanelLanguage("en");
+        when(bot.userService.getOne(any())).thenReturn(user);
         var update = new TelegramBotUtil.TelegramUpdate();
         update.chatId = "100";
         update.text = "/help";
@@ -107,15 +107,12 @@ class TelegramPollingTaskTest {
         update.privateChat = false;
         bot.handleUpdate("bot", update);
         assertTrue(bot.messages.get(1).contains("private chat"));
-        setting.setValue("zh-TW");
+        user.setPanelLanguage("zh-TW");
         update.text = "/bind";
         bot.handleUpdate("bot", update);
         assertTrue(bot.messages.get(2).contains("綁定碼"));
-        bot.userService = mock(UserService.class);
-        User user = new User();
         user.setUser("香港%s$1");
         user.setTelegramBindTime(System.currentTimeMillis());
-        when(bot.userService.getOne(any())).thenReturn(user);
         when(bot.userService.update(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(true);
         update.text = "/bind ABC";
         bot.handleUpdate("bot", update);
@@ -133,6 +130,10 @@ class TelegramPollingTaskTest {
             config.setValue(wrapper.getParamNameValuePairs().containsValue("invite_require_telegram") ? "true" : "en");
             return config;
         });
+        bot.userService = mock(UserService.class);
+        User account = new User();
+        account.setPanelLanguage("en");
+        when(bot.userService.getOne(any())).thenReturn(account);
         bot.inviteVerification = mock(com.admin.service.InviteTelegramVerification.class);
         org.mockito.Mockito.doAnswer(invocation -> {
             java.util.function.Predicate<String> send = invocation.getArgument(1);

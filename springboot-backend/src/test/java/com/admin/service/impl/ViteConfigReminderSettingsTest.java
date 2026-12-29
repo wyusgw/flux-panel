@@ -31,7 +31,6 @@ class ViteConfigReminderSettingsTest {
         for (Map<String, String> invalid : List.of(
                 Map.of("telegram_reminder_hour", "24", "telegram_tpl_device_online", "new template"),
                 Map.of("telegram_reminder_hour", "9.5"),
-                Map.of("telegram_notification_language", "invalid"),
                 Map.of("telegram_expiry_reminder_days", "0"),
                 Map.of("telegram_flow_reminder_percent", "101"),
                 Map.of("telegram_flow_reminder_percent", "NaN"))) {

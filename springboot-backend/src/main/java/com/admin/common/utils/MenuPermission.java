@@ -79,7 +79,7 @@ public final class MenuPermission {
     private static final Set<String> NOTIFICATION_CONFIG_KEYS = Set.of(
             "device_offline_grace_enabled", "device_offline_grace_seconds", "device_offline_retain_enabled",
             "device_offline_retain_seconds", "telegram_enabled", "telegram_bot_token", "telegram_bot_username",
-            "telegram_webhook_url", "telegram_expiry_reminder_days", "telegram_flow_reminder_percent", "telegram_reminder_hour", "telegram_notification_language",
+            "telegram_webhook_url", "telegram_expiry_reminder_days", "telegram_flow_reminder_percent", "telegram_reminder_hour",
             "telegram_tpl_device_offline", "telegram_tpl_device_online", "telegram_tpl_expiry_reminder",
             "telegram_tpl_flow_reminder", "telegram_tpl_payment_success", "telegram_tpl_renew_failed", "telegram_tpl_renew_success");
 

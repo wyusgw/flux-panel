@@ -5,6 +5,9 @@ import com.admin.common.aop.LogAnnotation;
 import com.admin.common.annotation.RequireRole;
 import com.admin.common.dto.*;
 import com.admin.common.lang.R;
+import com.admin.common.utils.JwtUtil;
+import com.admin.entity.User;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -123,6 +126,19 @@ public class UserController extends BaseController {
     @PostMapping("/resetPassword")
     public R resetPassword(@Validated @RequestBody ResetPasswordDto resetPasswordDto) {
         return userService.resetPassword(resetPasswordDto);
+    }
+
+    @PostMapping("/language")
+    public R syncLanguage(@RequestBody Map<String, String> params) {
+        String language = params.get("language");
+        if (language == null || !java.util.Set.of("zh-CN", "zh-TW", "en").contains(language)) {
+            return R.err("不支持的通知语言");
+        }
+        userService.update(new UpdateWrapper<User>()
+                .eq("id", JwtUtil.getUserIdFromToken())
+                .and(q -> q.isNull("panel_language").or().ne("panel_language", language))
+                .set("panel_language", language));
+        return R.ok();
     }
 
     @LogAnnotation

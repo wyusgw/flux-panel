@@ -214,6 +214,7 @@ CREATE TABLE `user` (
   `wallet_balance` decimal(20,2) NOT NULL DEFAULT '0.00',
   `auto_renew` int(10) NOT NULL DEFAULT '0',
   `telegram_chat_id` varchar(64) DEFAULT NULL,
+  `panel_language` varchar(8) DEFAULT NULL,
   `telegram_bind_code` varchar(16) DEFAULT NULL,
   `telegram_bind_time` bigint(20) DEFAULT NULL,
   `notify_payment_mode` tinyint(4) NOT NULL DEFAULT '0',

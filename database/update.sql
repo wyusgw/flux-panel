@@ -1591,6 +1591,22 @@ SET @sql = (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE()
               AND table_name = 'user'
+              AND column_name = 'panel_language'
+        ),
+        'ALTER TABLE `user` ADD COLUMN `panel_language` varchar(8) DEFAULT NULL;',
+        'SELECT "Column `panel_language` already exists in `user`";'
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (
+    SELECT IF(
+        NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = DATABASE()
+              AND table_name = 'user'
               AND column_name = 'telegram_bind_code'
         ),
         'ALTER TABLE `user` ADD COLUMN `telegram_bind_code` varchar(16) DEFAULT NULL;',

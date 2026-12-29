@@ -66,7 +66,7 @@ public class TelegramPollingTask {
             if (token == null || token.isEmpty()) {
                 return;
             }
-            ensureMenuCommands(token, language());
+            ensureMenuCommands(token, TelegramLanguage.SIMPLIFIED);
             String webhookUrl = getConfigValue("telegram_webhook_url");
             if (webhookUrl != null && !webhookUrl.isEmpty()) {
                 // 已配置 Webhook：Telegram 不允许同一个 Bot 同时使用 getUpdates 长轮询，跳过本次轮询
@@ -104,15 +104,17 @@ public class TelegramPollingTask {
         }
     }
 
-    private TelegramLanguage language() {
-        return TelegramLanguage.from(getConfigValue("telegram_notification_language"));
+    private TelegramLanguage language(String chatId) {
+        User account = userService.getOne(new QueryWrapper<User>().select("panel_language")
+                .eq("telegram_chat_id", chatId).orderByAsc("id").last("LIMIT 1"));
+        return TelegramLanguage.from(account == null ? null : account.getPanelLanguage());
     }
 
     static List<String[]> menuCommands(TelegramLanguage language) {
         return MENU_COMMANDS.stream().map(command -> new String[]{command[0], language.text(command[1])}).toList();
     }
 
-    // Refresh both webhook and polling menus when the token or site language changes.
+    // Refresh both webhook and polling menus when the token changes.
     synchronized void ensureMenuCommands(String token, TelegramLanguage language) {
         MenuKey key = new MenuKey(token, language);
         if (key.equals(installedMenu)) return;
@@ -142,7 +144,7 @@ public class TelegramPollingTask {
      */
     public void handleUpdate(String token, TelegramBotUtil.TelegramUpdate update) {
         if (update.text == null) return;
-        TelegramLanguage lang = language();
+        TelegramLanguage lang = language(update.chatId);
         String text = normalizeCommand(update.text.trim());
 
         if (text.equals("/invite") || text.equals("/start invite")) {
@@ -191,8 +193,9 @@ public class TelegramPollingTask {
             reply(token, update.chatId, lang.text("绑定码无效，请在个人中心重新获取"));
             return;
         }
+        TelegramLanguage bindLanguage = TelegramLanguage.from(user.getPanelLanguage());
         if (user.getTelegramBindTime() == null || System.currentTimeMillis() - user.getTelegramBindTime() > BIND_CODE_TTL_MS) {
-            reply(token, update.chatId, lang.text("绑定码已过期，请在个人中心重新获取"));
+            reply(token, update.chatId, bindLanguage.text("绑定码已过期，请在个人中心重新获取"));
             return;
         }
 
@@ -206,8 +209,8 @@ public class TelegramPollingTask {
                 .set("updated_time", System.currentTimeMillis()));
 
         reply(token, update.chatId, updated
-                ? lang.text("账号 %s 绑定成功！后续将通过 Telegram 接收该账号的推送通知。可以用其他账号的绑定码继续绑定。").formatted(user.getUser())
-                : lang.text("绑定未保存，请在个人中心重新获取绑定码"));
+                ? bindLanguage.text("账号 %s 绑定成功！后续将通过 Telegram 接收该账号的推送通知。可以用其他账号的绑定码继续绑定。").formatted(user.getUser())
+                : bindLanguage.text("绑定未保存，请在个人中心重新获取绑定码"));
     }
 
     /** 去掉指令后的 @机器人用户名（如 /help@xxx_bot），群组里点选菜单命令时会带上 */

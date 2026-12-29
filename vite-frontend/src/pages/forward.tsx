@@ -66,12 +66,11 @@ import { isTimeConfigured, formatExpiryTime } from "@/utils/time";
 const ruleDialogStyles = {
   base: "rule-editor-dialog my-auto max-w-[416px] sm:my-auto",
   header: "leading-6 !pb-4",
-  backdrop: "dark:bg-black/40",
   wrapper: "hide-scrollbar",
 };
 const ruleSelectStyles = { selectorIcon: <DownOutlined />, classNames: { selectorIcon: "h-3 w-3" } };
-const ruleCancelClass = "dialog-btn rounded-md shadow-sm dark:!border-[#424242] dark:bg-[#141414]";
-const ruleConfirmClass = "dialog-btn rounded-md dark:bg-[#1668dc]";
+const ruleCancelClass = "dialog-btn rounded-md shadow-sm dark:!border-[#424242] dark:bg-[#141414] dark:shadow-[0_2px_0_rgb(255_255_255_/_5%)]";
+const ruleConfirmClass = "dialog-btn rounded-md dark:bg-[#1768dc]";
 
 // ========== 图标（转发规则页专用的一批简单线性小图标） ==========
 const IconSearch = () => <SearchOutlined />;

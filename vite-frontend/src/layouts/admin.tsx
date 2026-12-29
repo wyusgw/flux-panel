@@ -135,8 +135,8 @@ export default function AdminLayout({
 
       <aside className={`z-50 flex flex-col shrink-0 bg-white dark:bg-[#141414] ${isMobile
         ? `fixed top-0 left-0 h-dvh w-[200px] max-w-full transition-transform duration-300 ${mobileMenuVisible ? 'translate-x-0' : '-translate-x-full'}`
-        : 'sticky top-3.5 w-[200px] max-h-[calc(100dvh-4.75rem)] mt-3.5 ml-3.5'}`}>
         <PanelNavigation isAdmin={isAdmin} onNavigate={handleMenuClick} />
+        : 'self-start w-[200px] min-h-[calc(100dvh-5.75rem)] my-3.5 ml-3.5'}`}>
       </aside>
 
       {/* 主内容区域 */}

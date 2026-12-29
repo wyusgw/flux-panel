@@ -2195,5 +2195,11 @@
   "监听地址格式不正确，请填写主机地址，不要附加端口": "Invalid listen address. Enter the host address without a port.",
   "无法保存配置项 {0}": "Could not save setting {0}",
   "转发 {0}：{1}": "Forwarding rule {0}: {1}",
-  "节点 {0} 暂停失败：{1}": "Failed to pause on node {0}: {1}"
+  "节点 {0} 暂停失败：{1}": "Failed to pause on node {0}: {1}",
+  "拖动滑块完成拼图": "Slide to solve the puzzle",
+  "拖动滑块旋转图片": "Slide to rotate the image",
+  "请依次点击:": "Click in order:",
+  "验证成功,耗时{0}秒": "Verified in {0} s",
+  "验证失败，请重新尝试!": "Verification failed. Try again.",
+  "验证码被黑洞吸走了！": "CAPTCHA unavailable. Refresh to retry."
 }

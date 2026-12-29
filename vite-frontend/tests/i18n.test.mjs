@@ -418,6 +418,48 @@ test("nested system errors translate without interpreting provider text or user 
   assert.equal(cn.tr("链式出口第 1 跳：chain 上海 not found"), "链式出口第 1 跳：找不到转发链 上海");
 });
 
+test("TAC instructions and results update on refresh and stop on dismissal", async t => {
+  mockBrowser(t, { languages: ["en"] });
+  const { localizeCaptcha } = await import("../src/utils/localize-captcha.ts");
+  const en = await import("../src/i18n/index.ts?captcha-en");
+  let refresh;
+  const previous = globalThis.MutationObserver;
+  globalThis.MutationObserver = class {
+    constructor(update) { refresh = update; }
+    observe() {}
+    disconnect() { refresh = null; }
+  };
+  t.after(() => {
+    if (previous) globalThis.MutationObserver = previous;
+    else delete globalThis.MutationObserver;
+  });
+  const tips = { textContent: "" };
+  const slider = { textContent: "拖动滑块完成拼图", closest: () => null };
+  const elements = { "#tianai-captcha-slider-move-track-font": slider, "#tianai-captcha-tips": tips };
+  const container = { querySelector: id => elements[id] };
+  const stop = localizeCaptcha(container, en.tr);
+  assert.equal(slider.textContent, "Slide to solve the puzzle");
+  slider.closest = selector => selector === ".tianai-captcha-rotate";
+  tips.textContent = "验证成功,耗时0.52秒";
+  refresh();
+  assert.equal(slider.textContent, "Slide to rotate the image");
+  assert.equal(tips.textContent, "Verified in 0.52 s");
+  stop();
+  assert.equal(refresh, null);
+  en.changeLanguage("zh-TW");
+  const tw = await import("../src/i18n/index.ts?captcha-tw");
+  const click = { textContent: "请依次点击:" };
+  elements["#tianai-captcha-click-track-font"] = click;
+  tips.textContent = "验证失败，请重新尝试!";
+  const close = localizeCaptcha(container, tw.tr);
+  assert.equal(click.textContent, "請依序點擊：");
+  assert.equal(tips.textContent, "驗證失敗，請再試一次！");
+  tips.textContent = "provider detail";
+  refresh();
+  assert.equal(tips.textContent, "provider detail");
+  close();
+});
+
 test("forwarding transaction errors and tunnel validation follow the backend wording", {
   skip: !existsSync(javaRoot) && "Backend sources unavailable in frontend-only checkout",
 }, async t => {

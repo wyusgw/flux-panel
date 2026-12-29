@@ -12,6 +12,7 @@ import { login, LoginData, checkCaptcha } from "@/api";
 import { ThirdPartyCaptcha, type ThirdPartyProvider } from "@/components/third-party-captcha";
 import { getCachedConfigSync, getCachedConfigs } from "@/config/site";
 import { UserIcon, LockIcon, EyeIcon, EyeOffIcon } from "@/components/icons";
+import { localizeCaptcha } from "@/utils/localize-captcha";
 import "@/utils/tac.css";
 import "@/utils/tac.min.js";
 import bgImage from "@/images/bg.jpg";
@@ -59,6 +60,12 @@ export default function IndexPage() {
   const navigate = useNavigate();
   const tacInstanceRef = useRef<any>(null);
   const captchaContainerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (showCaptcha && captchaContainerRef.current) {
+      return localizeCaptcha(captchaContainerRef.current, tr);
+    }
+  }, [showCaptcha]);
+
   // 清理验证码实例
   useEffect(() => {
     return () => {

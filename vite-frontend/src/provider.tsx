@@ -1,3 +1,4 @@
+import { localizeHeroUIControls } from "@/utils/localize-heroui";
 import { locale } from "@/i18n";
 import type { NavigateOptions } from "react-router-dom";
 import * as React from "react";
@@ -23,6 +24,7 @@ export interface ProvidersProps {
 
 export function Provider({ children }: ProvidersProps) {
   const navigate = useNavigate();
+  React.useLayoutEffect(localizeHeroUIControls, []);
 
   return (
     <I18nProvider locale={locale}>

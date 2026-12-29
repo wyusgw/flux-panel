@@ -79,7 +79,7 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
         {(onClose) => (
           <>
             <ModalHeader className="flex items-center gap-3.5 h-[57px] shrink-0 !pl-[26px] !pr-6 !py-4 border-b border-default-200 dark:border-[#424242]">
-              <button type="button" aria-label={tr("关闭")} onClick={onClose} className="inline-flex size-6 items-center justify-center text-default-500 hover:text-foreground transition-colors">
+              <button type="button" aria-label={tr("关闭")} onClick={onClose} className="dialog-close inline-flex size-6 items-center justify-center text-default-500 hover:text-foreground transition-colors">
                 <CloseOutlined className="w-4 h-4" />
               </button>
               <h2 className="text-base font-semibold">{tr("分组管理")}</h2>

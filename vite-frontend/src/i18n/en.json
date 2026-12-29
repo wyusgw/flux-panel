@@ -44,6 +44,8 @@
   "可选直接转发": "Optional",
   "强制直接转发": "Required",
   "暂无数据": "No data",
+  "清除输入": "Clear input",
+  "清除选择": "Clear selection",
   "加载中…": "Loading…",
   "{0}失败{1}": "{0} failed{1}",
   "未知错误，请稍后重试": "Unknown error. Try again later.",

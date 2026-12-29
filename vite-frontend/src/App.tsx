@@ -5,6 +5,7 @@ import toast from "react-hot-toast";
 import { canAccessPath, MenuPermissionContext, useMenuPermissions, useServerMenuPermissions } from "@/utils/menu-permissions";
 import { lazy, Suspense, useEffect, useState } from "react";
 
+import { syncPanelLanguage } from "@/api";
 import { getToken, isLoggedIn } from "@/utils/auth";
 
 const IndexPage = lazy(() => import("@/pages/index"));
@@ -344,8 +345,15 @@ export default function App() {
   }, []);
 
   const { location, permissions } = useServerMenuPermissions();
+  const token = getToken();
+  useEffect(() => {
+    // Switching languages reloads the app. Sync once per login or reload for scheduled notifications.
+    if (token && isLoggedIn()) {
+      void syncPanelLanguage().catch(error => console.warn("Language sync failed", error));
+    }
+  }, [token]);
   return (
-    <MenuPermissionContext.Provider key={getToken()} value={permissions}>
+    <MenuPermissionContext.Provider key={token} value={permissions}>
       <Suspense fallback={null}><AppRoutes location={location} /></Suspense>
     </MenuPermissionContext.Provider>
   );

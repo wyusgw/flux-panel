@@ -63,6 +63,7 @@ export interface NotifySettingsPayload {
 export const updateNotifySettings = (data: NotifySettingsPayload) => Network.post("/user/notifySettings", data);
 export const getTelegramBindCode = (session = getToken()) => Network.post("/user/telegram/bindCode", {}, undefined, session);
 export const unbindTelegram = (session = getToken()) => Network.post("/user/telegram/unbind", {}, undefined, session);
+export const syncPanelLanguage = () => Network.post("/user/language", { language: locale });
 export const testTelegramNotify = () => Network.post("/user/telegram/test");
 
 // 用户组CRUD操作 - 全部使用POST请求

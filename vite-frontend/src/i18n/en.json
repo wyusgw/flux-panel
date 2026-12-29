@@ -1970,8 +1970,6 @@
   "TCP连接失败": "TCP connection failed",
   "节点无响应": "Node did not respond",
   "不支持的通知语言": "Unsupported notification language",
-  "全站 Telegram 通知语言": "Site-wide Telegram notification language",
-  "自定义模板会保留原文。留空或恢复默认后，将使用所选语言。": "Custom templates keep their original text. Leave blank or reset to use the selected language.",
   "支付渠道配置格式有误": "Invalid payment channel settings format",
   "支付渠道 ID 不能重复": "Payment channel IDs must be unique",
   "每个易支付渠道只能设置一种付款方式": "Each Epay channel supports one payment method",

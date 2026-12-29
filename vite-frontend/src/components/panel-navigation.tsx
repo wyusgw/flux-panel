@@ -6,11 +6,12 @@ import { managementNavItems, primaryNavItems, type NavItem } from "@/config/nav-
 import { canAccessPath, useMenuPermissions } from "@/utils/menu-permissions";
 
 interface PanelNavigationProps {
+  drawer: boolean;
   isAdmin: boolean;
   onNavigate: (path: string) => void;
 }
 
-export function PanelNavigation({ isAdmin, onNavigate }: PanelNavigationProps) {
+export function PanelNavigation({ drawer, isAdmin, onNavigate }: PanelNavigationProps) {
   const { pathname } = useLocation();
   const { visiblePages } = useMenuPermissions();
   const [expanded, setExpanded] = useState(true);
@@ -27,7 +28,7 @@ export function PanelNavigation({ isAdmin, onNavigate }: PanelNavigationProps) {
 
   useEffect(() => {
     const nav = navRef.current;
-    if (!nav) return;
+    if (!drawer || !nav) return;
     const reveal = () => {
       const active = nav.querySelector<HTMLElement>('[aria-current="page"]');
       if (!active || (!expanded && active.closest(".nav-collapse"))) return;
@@ -40,7 +41,7 @@ export function PanelNavigation({ isAdmin, onNavigate }: PanelNavigationProps) {
     observer.observe(nav);
     if (nav.firstElementChild) observer.observe(nav.firstElementChild);
     return () => observer.disconnect();
-  }, [pathname, expanded, primary.length, management.length]);
+  }, [drawer, pathname, primary.length, management.length]);
 
   const renderItem = (item: NavItem) => (
     <li key={item.path}>
@@ -54,7 +55,7 @@ export function PanelNavigation({ isAdmin, onNavigate }: PanelNavigationProps) {
   );
 
   return (
-    <nav ref={navRef} aria-label={tr("主导航")} className="flex-1 min-h-0 overflow-y-auto hide-scrollbar p-1">
+    <nav ref={navRef} aria-label={tr("主导航")} className={drawer ? "flex-1 min-h-0 overflow-y-auto hide-scrollbar p-1" : "p-1"}>
       <ul className="grid gap-1">
         {primary.map(renderItem)}
         {management.length > 0 && (

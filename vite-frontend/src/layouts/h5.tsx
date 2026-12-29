@@ -112,7 +112,7 @@ export default function H5Layout({
         <div
           className={`absolute top-0 left-0 bottom-0 w-[200px] max-w-full bg-white dark:bg-[#141414] shadow-xl safe-top flex flex-col transition-transform duration-200 ${menuOpen ? 'translate-x-0' : '-translate-x-full'}`}
         >
-          <PanelNavigation isAdmin={isAdmin} onNavigate={handleMenuNavigate} />
+          <PanelNavigation drawer isAdmin={isAdmin} onNavigate={handleMenuNavigate} />
         </div>
       </div>
 

@@ -1952,6 +1952,8 @@
   "重置密码时发生错误：{0}": "Error resetting password: {0}",
   "付款方式值不能超过 {0} 个字符": "Payment method value cannot exceed {0} characters",
   "下发转发配置失败：{0}": "Failed to send forwarding settings: {0}",
+  "无法解析目标地址: {0}": "Cannot parse the target address: {0}",
+  "链式出口的路径与已部署的不一致，请重新保存": "The chained exit path differs from the deployed path. Save the rule again.",
   "链式出口第 {0} 跳的节点不存在": "Node for chained exit hop {0} not found",
   "节点 {0} 不在线，请等相关节点上线后再切换转发路径": "Node {0} is offline. Wait for the nodes to reconnect before switching paths.",
   "{0}，已排入旧路径恢复任务": "{0}. Recovery of the previous path has been queued.",

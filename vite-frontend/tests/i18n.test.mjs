@@ -460,6 +460,24 @@ test("TAC instructions and results update on refresh and stop on dismissal", asy
   close();
 });
 
+test("forwarding errors preserve target addresses and translate nested path mismatches", async t => {
+  mockBrowser(t, { languages: ["en"] });
+  const address = "[2001:db8::1]:bad";
+  const diagnostic = "无法解析目标地址: " + address;
+  const mismatch = "链式出口的路径与已部署的不一致，请重新保存";
+  const en = await import("../src/i18n/index.ts?forward-path-en");
+  assert.equal(en.tr(diagnostic), "Cannot parse the target address: " + address);
+  assert.equal(en.tr("处理异常: " + mismatch), "Processing error: The chained exit path differs from the deployed path. Save the rule again.");
+  en.changeLanguage("zh-TW");
+  const tw = await import("../src/i18n/index.ts?forward-path-tw");
+  assert.equal(tw.tr(diagnostic), "無法解析目標位址：" + address);
+  assert.equal(tw.tr("处理异常: " + mismatch), "處理異常: 鏈式出口路徑與已部署的路徑不一致，請重新儲存規則。");
+  tw.changeLanguage("zh-CN");
+  const cn = await import("../src/i18n/index.ts?forward-path-cn");
+  assert.equal(cn.tr(diagnostic), diagnostic);
+  assert.equal(cn.tr(mismatch), mismatch);
+});
+
 test("forwarding transaction errors and tunnel validation follow the backend wording", {
   skip: !existsSync(javaRoot) && "Backend sources unavailable in frontend-only checkout",
 }, async t => {

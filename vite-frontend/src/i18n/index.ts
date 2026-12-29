@@ -60,6 +60,7 @@ export function translateIn(language: Language, source: string): string {
 
 // Only the prefix is panel text. Addresses and external error details may contain arbitrary punctuation.
 const serverPrefixes = [
+  "无法解析目标地址: ",
   "无法保存配置项 ",
   "未知命令类型: ",
   "无法保存节点配置: ",

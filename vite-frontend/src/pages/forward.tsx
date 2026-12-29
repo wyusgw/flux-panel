@@ -274,6 +274,7 @@ const renderImportGroup = (group: DeviceGroupOption) => {
       <span className="flex min-w-0 items-center gap-1.5">
         <span className="truncate font-medium">{group.name}</span>
         <RuleTag color={status.color}>{status.text}</RuleTag>
+        <RuleTag color="success">{tr("倍率")} {group.ratio ?? 0}</RuleTag>
       </span>
     </SelectItem>
   );

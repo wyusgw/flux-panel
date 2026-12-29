@@ -2744,6 +2744,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                             size="sm"
                             label={tr("入口")}
                             placeholder={tr("请选择入口")}
+                            renderValue={items => items[0]?.rendered}
                             selectedKeys={importEntry ? [importEntry.id.toString()] : []}
                             onSelectionChange={(keys) => {
                               const selectedKey = Array.from(keys)[0] as string;
@@ -2762,6 +2763,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                               size="sm"
                               label={tr("出口")}
                               placeholder={importDirectMode === 0 ? tr("请选择出口") : tr("留空则为直接端口转发")}
+                              renderValue={items => items[0]?.rendered}
                               selectedKeys={importOutGroupId ? [importOutGroupId.toString()] : []}
                               onSelectionChange={(keys) => {
                                 const selectedKey = Array.from(keys)[0] as string;

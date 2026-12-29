@@ -681,6 +681,7 @@ tr:has(.row-reorder-handle[data-drop-edge="bottom"]) > td { box-shadow: inset 0 
   box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
   transition: width var(--rail-motion), padding var(--rail-motion), border-radius var(--rail-motion);
 }
+html.dark:not(.theme-transparent) .forward-page .management-table-card { background: #101010; }
 .dark .forward-rail { background: #202020; border-color: #202020; box-shadow: 0 8px 24px rgb(0 0 0 / 45%); }
 .forward-rail.forward-rail-collapsed { width: 40px; padding: 0; border-radius: 50%; }
 .rail-drag-handle {
@@ -701,6 +702,7 @@ tr:has(.row-reorder-handle[data-drop-edge="bottom"]) > td { box-shadow: inset 0 
 .dark .forward-rail-collapsed .rail-drag-handle { color: #a1a1aa; }
 /* 桌面展开时把手贴在侧边，保留九个操作的完整点击区域。 */
 @media (hover: hover) and (pointer: fine) {
+  .forward-rail { right: 9px; bottom: min(48px, 6vh); }
   .forward-rail:not(.forward-rail-collapsed) {
     overflow: visible;
     border: 0;
@@ -1103,11 +1105,18 @@ section[role="dialog"] > footer { padding: 12px 24px 20px; gap: 8px; }
 .dialog-form [data-slot="input-wrapper"]:not(:has(textarea)), .dialog-form button[data-slot="trigger"]:has([data-slot="selectorIcon"]) { height: 32px; min-height: 32px; }
 .dialog-form [data-slot="input-wrapper"]:has(textarea) { height: auto; }
 .payment-channel-form [data-slot="label"] { padding-bottom: 0; }
-.rule-editor-form [data-slot="label"] { padding-bottom: 4px; }
+.rule-editor-dialog .dialog-btn { font-weight: 500; }
+.rule-editor-form [data-slot="label"] { padding-block: 2px; }
+html.dark:not(.theme-transparent) .rule-editor-dialog {
+  --heroui-foreground: 0 0% 90%;
+  color: hsl(var(--heroui-foreground));
+}
 html.dark:not(.theme-transparent) .rule-editor-form :is([data-slot="input-wrapper"], button[data-slot="trigger"]):not(:hover, :focus-within, [data-open="true"]) {
   border-color: #424242;
 }
-html.dark:not(.theme-transparent) .rule-editor-form [data-slot="input"]::placeholder { color: #858585; }
+html.dark:not(.theme-transparent) .rule-editor-form [data-slot="input"]::placeholder,
+html.dark:not(.theme-transparent) .rule-editor-form [data-slot="base"]:not([data-has-value="true"]) [data-slot="value"],
+html.dark:not(.theme-transparent) .rule-editor-form [data-slot="selectorIcon"] { color: #696969; }
 .payment-channel-form [data-required="true"] [data-slot="label"]::after { display: none; }
 :is(.user-account-form, .payment-channel-form) [data-field-label] { margin-bottom: 0; }
 :is(.user-account-form, .payment-channel-form) [data-unit-field] [data-slot="input-wrapper"] { border-radius: 6px 0 0 6px; }

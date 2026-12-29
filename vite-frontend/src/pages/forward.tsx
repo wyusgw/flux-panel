@@ -5,7 +5,7 @@ import { TipButton } from "@/components/tip-button";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch } from "@/components/rule-search-modal";
 import { SettingsDisclosure } from "@/components/settings-disclosure";
 import { Collapse } from "@/components/collapse";
-import { SyncOutlined, QuestionCircleOutlined, BarChartOutlined, CheckSquareOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExclamationCircleFilled, FileAddOutlined, FilterFilled, FireOutlined, FolderAddOutlined, InfoCircleOutlined, PauseCircleOutlined, PlayCircleOutlined, SearchOutlined, SettingOutlined, SwapOutlined, EditFilled } from "@/components/ant-icons";
+import { DownOutlined, SyncOutlined, QuestionCircleOutlined, BarChartOutlined, CheckSquareOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExclamationCircleFilled, FileAddOutlined, FilterFilled, FireOutlined, FolderAddOutlined, InfoCircleOutlined, PauseCircleOutlined, PlayCircleOutlined, SearchOutlined, SettingOutlined, SwapOutlined, EditFilled } from "@/components/ant-icons";
 import { useState, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -62,6 +62,16 @@ import {
 import { JwtUtil } from "@/utils/jwt";
 import { isAdmin } from "@/utils/auth";
 import { isTimeConfigured, formatExpiryTime } from "@/utils/time";
+
+const ruleDialogStyles = {
+  base: "rule-editor-dialog my-auto max-w-[416px] sm:my-auto",
+  header: "leading-6 !pb-4",
+  backdrop: "dark:bg-black/40",
+  wrapper: "hide-scrollbar",
+};
+const ruleSelectStyles = { selectorIcon: <DownOutlined />, classNames: { selectorIcon: "h-3 w-3" } };
+const ruleCancelClass = "dialog-btn rounded-md shadow-sm dark:!border-[#424242] dark:bg-[#141414]";
+const ruleConfirmClass = "dialog-btn rounded-md dark:bg-[#1668dc]";
 
 // ========== 图标（转发规则页专用的一批简单线性小图标） ==========
 const IconSearch = () => <SearchOutlined />;
@@ -2244,7 +2254,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         <Modal
           isOpen={modalOpen}
           onOpenChange={setModalOpen}
-          classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}
+          classNames={ruleDialogStyles}
           scrollBehavior="outside"
           backdrop="opaque"
           placement="center"
@@ -2257,7 +2267,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                 <ModalBody className="py-0">
                   <div className="dialog-form rule-editor-form flex flex-col gap-4">
                     <div>
-                      <div className="mb-1 flex items-center gap-x-14 text-sm">
+                      <div className="mb-1 flex flex-wrap items-center gap-x-14 text-sm">
                         <label htmlFor="forward-rule-name" className="font-semibold">{tr("名称")}</label>
                         {showRuleRoute && (
                           <button
@@ -2287,7 +2297,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                     <div key={visibleEntryMode} className="mode-swap-in">
                       {visibleEntryMode === 'device' ? (
                         <>
-                          <Select
+                          <Select {...ruleSelectStyles}
                             size="sm"
                             labelPlacement="outside-top"
                             label={tr("入口")}
@@ -2329,7 +2339,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                             </p>
                           </Collapse>
                           <Collapse isOpen={Boolean(entryGroup) && entryDirectMode !== 2} contentClassName="pt-4">
-                            <Select
+                            <Select {...ruleSelectStyles}
                               size="sm"
                               labelPlacement="outside-top"
                               label={<HelpTooltip content={tr("不选择出口时，流量将直接从入口转发至目标地址")}>{tr("出口")}</HelpTooltip>}
@@ -2363,7 +2373,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                           </Collapse>
                         </>
                       ) : (
-                        <Select
+                        <Select {...ruleSelectStyles}
                           size="sm"
                           labelPlacement="outside-top"
                           label={tr("选择隧道")}
@@ -2426,13 +2436,13 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                       classNames={{
                         base: "mt-3.5 -mb-0.5",
                         inputWrapper: "p-0",
-                        input: "h-[118px] min-h-[calc(2rem-2px)] resize-y px-3 py-1 text-sm leading-[22px]",
+                        input: "h-[118px] min-h-[calc(2rem-2px)] !resize-y px-3 py-1 text-sm leading-[22px]",
                       }}
                     />
 
                     <SettingsDisclosure title={tr("高级选项")} isOpen={advancedOpen} onOpenChange={setAdvancedOpen}>
                       <div>
-                        <Select
+                        <Select {...ruleSelectStyles}
                           size="sm"
                           labelPlacement="outside-top"
                           label={<HelpTooltip content={tr("多个目标地址时，决定新连接转发到哪一个\n随机/轮询：可设权重\nip_hash：同一来源 IP 固定落到同一目标\n最小连接数：选当前连接最少的\n故障转移：优先第一个，失败才切换")}>{tr("负载均衡策略")}</HelpTooltip>}
@@ -2480,7 +2490,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
 
                       {showRuleRoute && (
                         <>
-                          <Select
+                          <Select {...ruleSelectStyles}
                             size="sm"
                             labelPlacement="outside-top"
                             label={<HelpTooltip content={tr("入口节点需为 1.2.9 或以上。开启后，TCP 客户端必须发送 Proxy 头才能连接。")}>{tr("接受 Proxy Protocol")}</HelpTooltip>}
@@ -2495,7 +2505,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                             <SelectItem key="1">{tr("开启 (TCP)")}</SelectItem>
                           </Select>
 
-                          <Select
+                          <Select {...ruleSelectStyles}
                             size="sm"
                             labelPlacement="outside-top"
                             label={<HelpTooltip content={tr("转发目标必须支持读取 Proxy 头。v2 (TCP+UDP) 还要求入口节点版本为 1.2.9 或以上。")}>{tr("发送 Proxy Protocol")}</HelpTooltip>}
@@ -2565,7 +2575,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                         />
                       )}
 
-                      <Select
+                      <Select {...ruleSelectStyles}
                         size="sm"
                         labelPlacement="outside-top"
                         label={tr("所属分组")}
@@ -2586,12 +2596,12 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                   </div>
                 </ModalBody>
                 <ModalFooter>
-                  <Button size="sm" variant="bordered" className="dialog-btn rounded-md shadow-sm dark:border-[#424242] dark:bg-[#141414]" onPress={onClose}>
+                  <Button size="sm" variant="bordered" className={ruleCancelClass} onPress={onClose}>
                     {tr("取消")}
                   </Button>
                   <Button
                     size="sm"
-                    color="primary" className="dialog-btn rounded-md dark:bg-[#1668dc]"
+                    color="primary" className={ruleConfirmClass}
                     isDisabled={!showRuleRoute}
                     onPress={handleSubmit}
                     isLoading={submitLoading}
@@ -2695,7 +2705,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           backdrop="opaque"
           placement="center"
           hideCloseButton
-          classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}
+          classNames={ruleDialogStyles}
         >
           <ModalContent>
             {(onClose) => {
@@ -2708,19 +2718,19 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                   {/* 切换按钮不要悬停 / 点击时的灰色底和聚焦外框，只变图标颜色 */}
                   {accessReason === null && (
                     <button type="button" title={importMode === 'device' ? tr("切换为导入到隧道") : tr("切换为导入到入口 / 出口")} aria-label={importMode === 'device' ? tr("切换为导入到隧道") : tr("切换为导入到入口 / 出口")}
-                      className="inline-flex items-center justify-center w-6 h-6 text-default-500 hover:text-foreground transition-colors outline-none! focus-visible:text-foreground active:bg-transparent [-webkit-tap-highlight-color:transparent]"
+                      className="inline-flex items-center justify-center w-6 h-6 text-default-500 hover:text-foreground transition-colors !outline-none focus-visible:text-foreground active:bg-transparent [-webkit-tap-highlight-color:transparent]"
                       onClick={() => setImportMode(m => m === 'device' ? 'tunnel' : 'device')}>
                       <SwapOutlined className={`w-3.5 h-3.5 flex-shrink-0 transition-transform duration-300 ease-in-out motion-reduce:transition-none ${importMode === 'tunnel' ? 'rotate-180' : ''}`} />
                     </button>
                   )}
                 </ModalHeader>
                 <ModalBody className="py-0">
-                  <div className="dialog-form flex flex-col gap-4">
+                  <div className="dialog-form rule-editor-form flex flex-col gap-4">
                     {/* 切换转发方式时，按 key 重新挂载，播放淡入 + 轻微上移的过渡 */}
                     <div key={visibleImportMode} className="mode-swap-in">
                       {visibleImportMode === 'device' ? (
                         <>
-                          <Select listboxProps={{ emptyContent: <EmptyState compact text={accessReason ?? tr("暂无节点")} /> }} labelPlacement="outside-top"
+                          <Select {...ruleSelectStyles} listboxProps={{ emptyContent: <EmptyState compact text={accessReason ?? tr("暂无节点")} /> }} labelPlacement="outside-top"
                             size="sm"
                             label={tr("入口")}
                             placeholder={tr("请选择入口")}
@@ -2740,7 +2750,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                             ))}
                           </Select>
                           <Collapse isOpen={Boolean(importEntry) && importDirectMode !== 2} contentClassName="pt-3">
-                            <Select listboxProps={{ emptyContent: <EmptyState compact text={tr("暂无节点")} /> }} labelPlacement="outside-top"
+                            <Select {...ruleSelectStyles} listboxProps={{ emptyContent: <EmptyState compact text={tr("暂无节点")} /> }} labelPlacement="outside-top"
                               size="sm"
                               label={tr("出口")}
                               placeholder={importDirectMode === 0 ? tr("请选择出口") : tr("留空则为直接端口转发")}
@@ -2758,7 +2768,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                           </Collapse>
                         </>
                       ) : (
-                        <Select listboxProps={{ emptyContent: <EmptyState compact text={accessReason ?? tr("暂无可用隧道")} /> }} labelPlacement="outside-top"
+                        <Select {...ruleSelectStyles} listboxProps={{ emptyContent: <EmptyState compact text={accessReason ?? tr("暂无可用隧道")} /> }} labelPlacement="outside-top"
                           size="sm"
                           label={tr("隧道")}
                           selectedKeys={accessReason === null && selectedTunnelForImport ? [selectedTunnelForImport.toString()] : []}
@@ -2782,7 +2792,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                       onChange={(e) => setImportData(e.target.value)}
                       classNames={{
                         inputWrapper: "p-0",
-                        input: "h-[120px] min-h-[calc(2rem-2px)] resize-y px-2 py-1 font-mono text-xs placeholder:font-sans",
+                        input: "h-[168px] min-h-[calc(2rem-2px)] !resize-y px-3 py-1 font-mono text-xs placeholder:font-sans placeholder:text-sm",
                       }}
                     />
 
@@ -2794,7 +2804,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                         onChange={(e) => setImportJson(e.target.value)}
                         classNames={{
                           inputWrapper: "p-0",
-                          input: "h-[136px] min-h-[calc(2rem-2px)] resize-y px-2 py-1 font-mono text-xs placeholder:font-sans",
+                          input: "h-[136px] min-h-[calc(2rem-2px)] !resize-y px-3 py-1 font-mono text-xs placeholder:font-sans placeholder:text-sm",
                         }}
                       />
                     </SettingsDisclosure>
@@ -2819,8 +2829,8 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                   </div>
                 </ModalBody>
                 <ModalFooter>
-                  <Button size="sm" variant="bordered" className="dialog-btn" isDisabled={importLoading} onPress={onClose}>{tr("关闭")}</Button>
-                  <Button size="sm" color="primary" className="dialog-btn" isLoading={importLoading}
+                  <Button size="sm" variant="bordered" className={ruleCancelClass} isDisabled={importLoading} onPress={onClose}>{tr("关闭")}</Button>
+                  <Button size="sm" color="primary" className={ruleConfirmClass} isLoading={importLoading}
                     isDisabled={accessReason !== null || !importData.trim() || (importMode === 'tunnel' ? !selectedTunnelForImport : !importInGroupId)}
                     onPress={executeImport}>{importResults.length > 0 ? tr("重试未完成规则") : tr("确定")}</Button>
                 </ModalFooter>

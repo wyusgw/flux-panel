@@ -46,7 +46,7 @@ function OfflineDuration({ id, label, enabled, seconds, min, onToggle, onSeconds
         isDisabled={!enabled} value={seconds} onValueChange={onSecondsChange}
         variant="bordered" size="sm"
         classNames={{
-          base: 'min-w-0 max-w-[215px] data-[disabled=true]:opacity-100 data-[disabled=true]:pointer-events-auto data-[disabled=true]:cursor-not-allowed',
+          base: `min-w-0 ${id ? 'max-w-[215px]' : 'max-w-[220px]'} data-[disabled=true]:opacity-100 data-[disabled=true]:pointer-events-auto data-[disabled=true]:cursor-not-allowed`,
           mainWrapper: enabled ? undefined : 'pointer-events-none',
           inputWrapper: `overflow-hidden py-0 pr-0 ${enabled ? '' : '!bg-default-100 dark:!bg-[#2a2a2a]'}`,
           input: 'text-sm disabled:!text-default-400',
@@ -442,9 +442,9 @@ export default function PushNotificationPage() {
             <h2 className="border-b border-default-200 px-3 py-2 text-sm font-semibold text-foreground">{tr("设备组覆盖设置")}</h2>
             <div className="management-page p-3">
               <div className="settings-table-scroll">
-                <Table removeWrapper aria-label={tr("设备组离线通知覆盖设置")} classNames={{ ...HEADER_TABLE_CLASS_NAMES, table: "min-w-[640px] w-full table-fixed" }}>
+                <Table removeWrapper aria-label={tr("设备组离线通知覆盖设置")} classNames={{ ...HEADER_TABLE_CLASS_NAMES, table: "!min-w-[868px] w-full table-fixed" }}>
                   <TableHeader>
-                    <TableColumn className={`${HEADER_COLUMN_CLASS} w-[16.4%]`}>{tr("设备组")}</TableColumn>
+                    <TableColumn className={`${HEADER_COLUMN_CLASS} w-[260px]`}>{tr("设备组")}</TableColumn>
                     <TableColumn className={HEADER_COLUMN_CLASS}>{tr("自定义设备离线宽限期")}</TableColumn>
                     <TableColumn className={HEADER_COLUMN_CLASS}>{tr("自定义设备离线保留期")}</TableColumn>
                   </TableHeader>
@@ -453,7 +453,7 @@ export default function PushNotificationPage() {
                       const o = groupOverrides[group.id] || { graceEnabled: false, graceSeconds: '', retainEnabled: false, retainSeconds: '' };
                       return (
                         <TableRow key={group.id}>
-                          <TableCell className="font-medium">{group.name} (#{group.id})</TableCell>
+                          <TableCell className="break-words font-medium">{group.name} (#{group.id})</TableCell>
                           <TableCell>
                             <OfflineDuration label={tr("{0} 自定义设备离线宽限期", group.name)} min={3}
                               enabled={o.graceEnabled} seconds={o.graceSeconds}

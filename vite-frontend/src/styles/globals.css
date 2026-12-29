@@ -892,7 +892,7 @@ html.theme-transparent :is([role="dialog"], dialog.error-notice) {
   padding-inline: 7px;
   border-radius: 4px;
 }
-.management-page .settings-table-scroll :is(th, td) label:has(input[type="checkbox"]) > span[aria-hidden="true"] {
+.management-page .settings-table-scroll :is(th, td) label:has(input[type="checkbox"]) > span[aria-hidden="true"]:not(.settings-switch-track) {
   width: 16px;
   height: 16px;
   border-radius: 4px;

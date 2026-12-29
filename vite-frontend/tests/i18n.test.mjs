@@ -3,13 +3,14 @@ import test from "node:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import singular from "../src/i18n/en-singular.json" with { type: "json" };
 import english from "../src/i18n/en.json" with { type: "json" };
 import simplified from "../src/i18n/zh-CN.json" with { type: "json" };
 import traditional from "../src/i18n/zh-TW.json" with { type: "json" };
 
 test("translations preserve all interpolation slots", () => {
   const slots = text => (text.match(/\{\w+\}/g) ?? []).sort();
-  for (const catalog of [english, simplified, traditional]) {
+  for (const catalog of [english, singular, simplified, traditional]) {
     for (const [source, translation] of Object.entries(catalog)) {
       assert.ok(translation.trim(), source);
       assert.deepEqual(slots(translation), slots(source), source);
@@ -241,7 +242,7 @@ async function checkServerMessages(t, messages, detail) {
     for (const message of messages) {
       const translated = i18n.tr(message);
       assert.notEqual(translated, message, message);
-      if (message.endsWith(detail)) assert.ok(translated.endsWith(detail), translated);
+      if (detail && message.endsWith(detail)) assert.ok(translated.endsWith(detail), translated);
     }
     i18n.changeLanguage("zh-TW");
   }
@@ -351,4 +352,150 @@ test("login, node, payment and named chain errors follow the selected language",
   assert.equal(tw.tr("周付"), "週付");
   assert.equal(tw.tr("周"), "週");
   assert.equal(tw.tr("{0} 周", 2), "2 週");
+});
+
+test("node commands and proxy settings preserve names and external details", {
+  skip: !existsSync(reporter) && "Node sources unavailable in frontend-only checkout",
+}, async t => {
+  mockBrowser(t, { languages: ["en"] });
+  const source = readFileSync(reporter, "utf8");
+  const commands = source.slice(source.indexOf('Message: "节点正在处理其他诊断'), source.indexOf("// handleCall"));
+  const files = ["../internal/util/panelproxy/panelproxy.go", "service.go"];
+  const go = [commands, ...files.map(file => readFileSync(join(reporter, "..", file), "utf8"))].join("\n");
+  const detail = "dial [2001:db8::1]:443 $& {0}";
+  const messages = new Set(["节点未确认恢复设置", "无响应消息", "节点未返回设置同步结果", "发送消息失败: " + detail]);
+  for (const [, template] of go.matchAll(/(?:fmt\.Errorf\(|Message: )"([^"\n]*\p{Script=Han}[^"\n]*)"/gu)) {
+    messages.add(template.replace("%s", "http").replace(/%[wv]/g, () => detail));
+  }
+  assert.ok(messages.size >= 38);
+  for (const language of ["en", "zh-TW"]) {
+    const { tr, changeLanguage } = await import(`../src/i18n/index.ts?node-command=${language}`);
+    for (const message of messages) {
+      const result = tr(message);
+      assert.notEqual(result, message, message);
+      if (message.includes(detail)) assert.ok(result.includes(detail), result);
+      if (message.includes("http")) assert.ok(result.includes("http"), result);
+    }
+    changeLanguage("zh-TW");
+  }
+});
+
+test("both Chinese locales translate FluxNode service, chain and limiter errors", async t => {
+  mockBrowser(t, { languages: ["zh-CN"] });
+  const name = "東京 $& {0}";
+  const reason = "listen tcp [::]:8080: address already in use";
+  const templates = Object.keys(simplified).filter(key => /\b(?:services?|chain|climiter|limiter)\b/.test(key));
+  assert.equal(templates.length, 34);
+  for (const language of ["zh-CN", "zh-TW"]) {
+    const { tr, changeLanguage } = await import(`../src/i18n/index.ts?node-service=${language}`);
+    const catalog = language === "zh-CN" ? simplified : traditional;
+    for (const template of templates) {
+      const fill = text => text.replaceAll("{0}", () => name).replaceAll("{1}", () => reason);
+      assert.equal(tr(fill(template)), fill(catalog[template]), template);
+    }
+    const failures = ["save services failed: " + reason, "restore service " + name + " failed: " + reason];
+    assert.equal(tr(failures.join("\n")), failures.map(line => tr(line)).join("\n"));
+    assert.equal(tr("service status unavailable"), "service status unavailable");
+    changeLanguage("zh-TW");
+  }
+});
+
+test("nested system errors translate without interpreting provider text or user names", async t => {
+  mockBrowser(t, { languages: ["en"] });
+  const en = await import("../src/i18n/index.ts?wrapped-en");
+  assert.equal(en.tr("更新限速器失败：节点不在线"), "Failed to update rate limiter: Node offline");
+  assert.equal(en.tr("节点连接已断开，已排入旧路径恢复任务"), "Node disconnected. Recovery of the previous path has been queued.");
+  assert.equal(en.tr("处理异常: 余额更新失败"), "Processing error: Failed to update balance");
+  assert.equal(en.tr("补记失败: 用户流量统计写入失败"), "Backfill failed: Failed to save user traffic statistics");
+  assert.equal(en.tr("支付网关下单失败：节点不在线"), "Could not create the order at the payment gateway: 节点不在线");
+  assert.equal(en.tr("已购买「{0}」。", "节点不在线"), "Purchased “节点不在线”.");
+  assert.equal(en.tr("的状态改为「{0}」？", "Paid"), "to “Paid”?");
+  en.changeLanguage("zh-TW");
+  const tw = await import("../src/i18n/index.ts?wrapped-tw");
+  assert.equal(tw.tr("处理异常: 更新限速器失败：limiter 香港 already exists"), "處理異常: 更新限速器失敗：限流器 香港 已存在");
+  tw.changeLanguage("zh-CN");
+  const cn = await import("../src/i18n/index.ts?wrapped-cn");
+  assert.equal(cn.tr("链式出口第 1 跳：chain 上海 not found"), "链式出口第 1 跳：找不到转发链 上海");
+});
+
+test("forwarding transaction errors and tunnel validation follow the backend wording", {
+  skip: !existsSync(javaRoot) && "Backend sources unavailable in frontend-only checkout",
+}, async t => {
+  const read = file => readFileSync(join(javaRoot, "com/admin", file), "utf8");
+  const service = read("service/impl/ForwardServiceImpl.java");
+  const messages = new Set(Array.from(service.matchAll(/writeForwardTransaction\(\w+, "([^"]+)"/g), m => m[1]));
+  assert.ok(messages.size >= 10);
+  messages.add("应用入口策略失败");
+  const validation = read("common/utils/FluxNodeUtil.java").match(/throw new IllegalArgumentException\("(监听地址[^"]+)"\)/);
+  assert.ok(validation);
+  messages.add(validation[1]);
+  await checkServerMessages(t, messages);
+});
+
+test("user and grant failures translate the nested forwarding reason in both locales", async t => {
+  mockBrowser(t, { languages: ["en"] });
+  const en = await import("../src/i18n/index.ts?grant-en");
+  en.changeLanguage("zh-TW");
+  const tw = await import("../src/i18n/index.ts?grant-tw");
+  for (const { tr } of [en, tw]) {
+    for (const [prefix, detail] of [
+      ["权限已禁用，仍有转发未能删除：", "隧道不存在"],
+      ["权限已禁用，部分转发暂停失败：", "保存状态同步任务失败"],
+      ["账号已停用，仍有转发未能删除：", "转发记录删除失败"],
+      ["用户信息已保存，部分转发暂停失败：", "更新状态失败"],
+    ]) {
+      assert.equal(tr(prefix + detail), tr(prefix + "{0}", tr(detail)));
+    }
+  }
+  const multi = "转发 12：节点 42 暂停失败：节点不在线，节点 43 暂停失败：节点连接已断开";
+  assert.equal(en.tr(multi), "Forwarding rule 12: Failed to pause on node 42: Node offline, Failed to pause on node 43: Node disconnected");
+  assert.equal(tw.tr(multi), "轉發規則 12：節點 42 暫停失敗：節點離線，節點 43 暫停失敗：節點連接已斷開");
+  assert.equal(en.tr("节点 42 暂停失败：external，$& {0}"), "Failed to pause on node 42: external，$& {0}");
+  assert.equal(tw.tr("配置更新失败: 无法保存配置项 app_name"), "設定更新失敗: 無法儲存設定項目 app_name");
+  assert.equal(en.tr("配置更新失败: 无法保存配置项 app_name"), "Failed to update settings: Could not save setting app_name");
+});
+
+test("network and sign-in messages retain timeout and status details in both Chinese locales", async t => {
+  mockBrowser(t, { languages: ["zh-CN"] });
+  const cn = await import("../src/i18n/index.ts?network-cn");
+  cn.changeLanguage("zh-TW");
+  const tw = await import("../src/i18n/index.ts?network-tw");
+  tw.changeLanguage("en");
+  const en = await import("../src/i18n/index.ts?network-en");
+  for (const [source, simplifiedText, traditionalText] of [
+    ["timeout of 30000ms exceeded", "请求超时（30000 毫秒）", "請求逾時（30000 毫秒）"],
+    ["timeout exceeded", "请求超时", "請求逾時"],
+    ["Request failed with status code 502", "请求失败（HTTP 502）", "請求失敗（HTTP 502）"],
+    ["Request aborted", "请求已中止", "請求已中止"],
+    ["Not logged in", "未登录", "未登入"],
+  ]) {
+    assert.equal(cn.tr(source), simplifiedText);
+    assert.equal(tw.tr(source), traditionalText);
+    assert.equal(en.tr(source), source);
+  }
+  assert.equal(tw.tr("timeout of 850ms exceeded"), "請求逾時（850 毫秒）");
+  assert.equal(tw.tr("Request failed with status code 503: upstream"), "Request failed with status code 503: upstream");
+  assert.equal(tw.tr("{0}天后过期", 2), "2天後過期");
+  assert.equal(cn.tr("{0}天后过期", 2), "2天后过期");
+});
+
+test("English counts use singular only for one, including captured server counts", async t => {
+  mockBrowser(t, { languages: ["en"] });
+  const { tr } = await import("../src/i18n/index.ts?english-counts");
+  for (const [source, one] of Object.entries(singular)) {
+    assert.ok(Object.hasOwn(english, source), source);
+    for (const count of [0, 1, "1", 2, "12"]) {
+      const template = String(count) === "1" ? one : english[source];
+      const expected = template.replaceAll("{0}", String(count)).replaceAll("{1}", "detail").replaceAll("{2}", "10");
+      assert.equal(tr(source, count, "detail", 10), expected, source);
+    }
+  }
+  assert.equal(tr("已复制 {0} 条规则", 1), "Copied 1 rule");
+  assert.equal(tr("已清理 {0} 项，{1} 项失败", 2, 1), "Removed 2 items, 1 failed");
+  assert.equal(tr("已推送给 {0} 个用户", 0), "Applied to 0 users");
+  assert.equal(tr("该节点还有 1 个隧道作为入口节点在使用，请先删除相关隧道"), "Delete the 1 tunnel using this entry node first");
+  assert.equal(tr("该隧道还有 2 个转发在使用，请先删除相关转发"), "Delete the 2 forwarding rules using this tunnel first");
+  assert.equal(tr("条", 1), "item");
+  assert.equal(tr("个设备吗？", 1), "device?");
+  assert.equal(tr("跳链路", 2), "hops");
 });

@@ -66,7 +66,7 @@ function responseFromError<T>(error: any, label: string, requestToken: string | 
     handleTokenExpired(requestToken);
     return { code: 401, msg: tr("未登录或token已过期"), data: null as T };
   }
-  return { code: -1, msg: error?.message || tr("网络请求失败"), data: null as T, deliveryUnknown: true };
+  return { code: -1, msg: tr(error?.message || "网络请求失败"), data: null as T, deliveryUnknown: true };
 }
 
 const Network = {

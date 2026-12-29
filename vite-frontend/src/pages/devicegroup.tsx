@@ -20,7 +20,8 @@ import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Textarea } from "@heroui/input";
 import { Select, SelectItem } from "@/components/select";
-import { showApiFailure } from "@/components/error-dialog";
+import { deviceDeletionWarning } from "@/utils/cleanup";
+import { showApiFailure, showErrorDialog } from "@/components/error-dialog";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
 import { DropdownMenu, DropdownItem, DropdownSection } from "@heroui/dropdown";
@@ -934,7 +935,9 @@ export default function DeviceGroupPage() {
     try {
       const res = await batchDeleteDeviceGroups(selectedGroupIds);
       if (res.code === 0) {
-        toast.success(tr("删除成功"));
+        const warning = deviceDeletionWarning(res.data, tr);
+        if (warning) showErrorDialog(warning);
+        else toast.success(tr("删除成功"));
         setBatchDeleteModalOpen(false);
         setSelectedKeys(new Set([]));
         loadData();

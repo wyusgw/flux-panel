@@ -497,6 +497,28 @@ test("user and grant failures translate the nested forwarding reason in both loc
   assert.equal(en.tr("配置更新失败: 无法保存配置项 app_name"), "Failed to update settings: Could not save setting app_name");
 });
 
+test("partial device deletion reports counts and the last reason without a success-only notice", async t => {
+  mockBrowser(t, { languages: ["en"] });
+  const { deviceDeletionWarning } = await import("../src/utils/cleanup.ts");
+  const en = await import("../src/i18n/index.ts?device-delete-en");
+  const partial = "成功删除 2 / 3 个设备，其余未能删除：设备组删除失败";
+  assert.equal(deviceDeletionWarning("设备组删除成功", en.tr), null);
+  assert.equal(deviceDeletionWarning(null, en.tr), null);
+  assert.deepEqual(deviceDeletionWarning(partial, en.tr), {
+    title: "Devices deleted: 2 of 3",
+    message: "The remaining devices could not be deleted. Last error: Failed to delete device group",
+  });
+  en.changeLanguage("zh-TW");
+  const tw = await import("../src/i18n/index.ts?device-delete-tw");
+  assert.deepEqual(deviceDeletionWarning(partial, tw.tr), {
+    title: "已刪除 2 / 3 個設備",
+    message: "其餘設備刪除失敗，最後一筆錯誤：設備組刪除失敗",
+  });
+  tw.changeLanguage("zh-CN");
+  const cn = await import("../src/i18n/index.ts?device-delete-cn");
+  assert.equal(deviceDeletionWarning(partial, cn.tr).message, "其余设备删除失败，最后一条错误：设备组删除失败");
+});
+
 test("network and sign-in messages retain timeout and status details in both Chinese locales", async t => {
   mockBrowser(t, { languages: ["zh-CN"] });
   const cn = await import("../src/i18n/index.ts?network-cn");

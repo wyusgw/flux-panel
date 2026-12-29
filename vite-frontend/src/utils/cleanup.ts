@@ -30,3 +30,16 @@ export function formatCleanupFailures(summary: CleanupSummary | null, translate:
     return format({ name: parts[0], deviceName: parts[1], reason: match[2] });
   });
 }
+
+// batchDeleteDeviceGroup returns code 0 for both complete and partial success.
+// Only the partial result includes a count and the last failure reason in data.
+export function deviceDeletionWarning(data: unknown, translate: typeof tr) {
+  if (typeof data !== "string") return null;
+  const match = /^成功删除 (\d+) \/ (\d+) 个设备，其余未能删除：(.*)$/s.exec(data);
+  if (!match) return null;
+  const [, deleted, total, reason] = match;
+  return {
+    title: translate("已删除 {0} / {1} 个设备", deleted, total),
+    message: translate("其余设备删除失败，最后一条错误：{0}", translate(!reason || reason === "null" ? "未知错误" : reason)),
+  };
+}

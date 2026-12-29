@@ -1011,7 +1011,7 @@ export default function ConfigPage() {
                                 <TableCell><RowReorderHandle id={channel.id} name={channel.name} /></TableCell>
                                 <TableCell>{PAYMENT_TYPES.some(type => type.value === channel.type) ? channel.type : tr("{0}（暂不支持）", channel.type)}</TableCell>
                                 <TableCell className="max-w-60 truncate" title={channel.name}>{channel.name || tr("未命名渠道")}</TableCell>
-                                <TableCell>{channel.enabled ? 'True' : 'False'}</TableCell>
+                                <TableCell>{channel.enabled ? tr("是") : tr("否")}</TableCell>
                                 <TableCell>
                                   <div className="flex items-center gap-2">
                                     <Button isIconOnly size="sm" variant="bordered" aria-label={tr("编辑 {0}", channel.name)} title={tr("编辑")} onPress={() => openChannelConfig(channel)}><EditOutlined /></Button>

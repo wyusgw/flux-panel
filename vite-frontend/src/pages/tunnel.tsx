@@ -2,8 +2,9 @@ import { locale, tr } from "../i18n/index.ts";
 import { showApiFailure } from "@/components/error-dialog";
 import { StepNumberInput } from "@/components/step-number-input";
 import { TipButton } from "@/components/tip-button";
+import { SettingsDisclosure } from "@/components/settings-disclosure";
 import { Collapse } from "@/components/collapse";
-import { RightOutlined, SwapOutlined, QuestionCircleOutlined, DeleteOutlined, EditOutlined } from "@/components/ant-icons";
+import { SwapOutlined, QuestionCircleOutlined, DeleteOutlined, EditOutlined } from "@/components/ant-icons";
 import { useState, useEffect, useRef } from "react";
 import { ToolbarAddIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -765,79 +766,65 @@ export default function TunnelPage() {
                       />
                     </div>
 
-                    <div className="overflow-hidden rounded-lg border border-default-300">
-                      <button
-                        type="button"
-                        aria-expanded={advancedOpen}
-                        aria-controls="tunnel-advanced-options"
-                        onClick={() => setAdvancedOpen(open => !open)}
-                        className="settings-disclosure-trigger flex min-h-[46px] w-full cursor-pointer items-center gap-2 bg-default-100 px-4 text-left text-sm font-medium focus-visible:outline-offset-[-3px]"
-                      >
-                        <RightOutlined aria-hidden="true" className="size-3 shrink-0" />
-                        {tr("高级选项")}
-                      </button>
-                      <Collapse id="tunnel-advanced-options" isOpen={advancedOpen}>
-                        <div className="border-t border-default-300 bg-content1 p-4 dark:bg-[#141414]">
-                          <div className="grid grid-cols-2 gap-3">
-                            <Input labelPlacement="outside-top"
-                              size="sm" autoComplete="off"
-                              label={<HelpTooltip content={tr("IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。")}>{tr("TCP 监听地址")}</HelpTooltip>}
-                              placeholder={tr("请输入TCP 监听地址")}
-                              value={form.tcpListenAddr}
-                              onChange={(e) => setForm(prev => ({ ...prev, tcpListenAddr: e.target.value }))}
-                              isInvalid={!!errors.tcpListenAddr}
-                              errorMessage={errors.tcpListenAddr}
-                              variant="bordered"
-                            />
+                    <SettingsDisclosure title={tr("高级选项")} isOpen={advancedOpen} onOpenChange={setAdvancedOpen}>
+                      <div className="grid grid-cols-2 gap-3">
+                        <Input labelPlacement="outside-top"
+                          size="sm" autoComplete="off"
+                          label={<HelpTooltip content={tr("IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。")}>{tr("TCP 监听地址")}</HelpTooltip>}
+                          placeholder={tr("请输入TCP 监听地址")}
+                          value={form.tcpListenAddr}
+                          onChange={(e) => setForm(prev => ({ ...prev, tcpListenAddr: e.target.value }))}
+                          isInvalid={!!errors.tcpListenAddr}
+                          errorMessage={errors.tcpListenAddr}
+                          variant="bordered"
+                        />
 
-                            <Input labelPlacement="outside-top"
-                              size="sm" autoComplete="off"
-                              label={<HelpTooltip content={tr("IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。")}>{tr("UDP 监听地址")}</HelpTooltip>}
-                              placeholder={tr("请输入UDP 监听地址")}
-                              value={form.udpListenAddr}
-                              onChange={(e) => setForm(prev => ({ ...prev, udpListenAddr: e.target.value }))}
-                              isInvalid={!!errors.udpListenAddr}
-                              errorMessage={errors.udpListenAddr}
-                              variant="bordered"
-                            />
-                          </div>
-                          <Collapse isOpen={form.type === 2} contentClassName="flex flex-col gap-4 pt-4">
-                            <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
-                              size="sm"
-                              label={tr("协议类型")}
-                              placeholder={tr("请选择协议类型")}
-                              selectedKeys={[form.protocol]}
-                              onSelectionChange={(keys) => {
-                                const selectedKey = Array.from(keys)[0] as string;
-                                if (selectedKey) {
-                                  setForm(prev => ({ ...prev, protocol: selectedKey }));
-                                }
-                              }}
-                              isInvalid={!!errors.protocol}
-                              errorMessage={errors.protocol}
-                              variant="bordered"
-                            >
-                              <SelectItem key="tls">TLS</SelectItem>
-                              <SelectItem key="wss">WSS</SelectItem>
-                              <SelectItem key="tcp">TCP</SelectItem>
-                              <SelectItem key="mtls">MTLS</SelectItem>
-                              <SelectItem key="mwss">MWSS</SelectItem>
-                              <SelectItem key="mtcp">MTCP</SelectItem>
-                            </Select>
-                            <Input labelPlacement="outside-top"
-                              size="sm" autoComplete="off"
-                              label={<HelpTooltip content={tr("多 IP 服务器可指定连接出口节点时使用的网卡或 IP，留空使用默认路由。")}>{tr("出口网卡名或IP")}</HelpTooltip>}
-                              placeholder={tr("请输入出口网卡名或IP")}
-                              value={form.interfaceName}
-                              onChange={(e) => setForm(prev => ({ ...prev, interfaceName: e.target.value }))}
-                              isInvalid={!!errors.interfaceName}
-                              errorMessage={errors.interfaceName}
-                              variant="bordered"
-                            />
-                          </Collapse>
-                        </div>
+                        <Input labelPlacement="outside-top"
+                          size="sm" autoComplete="off"
+                          label={<HelpTooltip content={tr("IPv6 或双栈填写 :: 或 [::]，IPv4 填写 0.0.0.0。地址不附加端口。")}>{tr("UDP 监听地址")}</HelpTooltip>}
+                          placeholder={tr("请输入UDP 监听地址")}
+                          value={form.udpListenAddr}
+                          onChange={(e) => setForm(prev => ({ ...prev, udpListenAddr: e.target.value }))}
+                          isInvalid={!!errors.udpListenAddr}
+                          errorMessage={errors.udpListenAddr}
+                          variant="bordered"
+                        />
+                      </div>
+                      <Collapse isOpen={form.type === 2} contentClassName="flex flex-col gap-4 pt-4">
+                        <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
+                          size="sm"
+                          label={tr("协议类型")}
+                          placeholder={tr("请选择协议类型")}
+                          selectedKeys={[form.protocol]}
+                          onSelectionChange={(keys) => {
+                            const selectedKey = Array.from(keys)[0] as string;
+                            if (selectedKey) {
+                              setForm(prev => ({ ...prev, protocol: selectedKey }));
+                            }
+                          }}
+                          isInvalid={!!errors.protocol}
+                          errorMessage={errors.protocol}
+                          variant="bordered"
+                        >
+                          <SelectItem key="tls">TLS</SelectItem>
+                          <SelectItem key="wss">WSS</SelectItem>
+                          <SelectItem key="tcp">TCP</SelectItem>
+                          <SelectItem key="mtls">MTLS</SelectItem>
+                          <SelectItem key="mwss">MWSS</SelectItem>
+                          <SelectItem key="mtcp">MTCP</SelectItem>
+                        </Select>
+                        <Input labelPlacement="outside-top"
+                          size="sm" autoComplete="off"
+                          label={<HelpTooltip content={tr("多 IP 服务器可指定连接出口节点时使用的网卡或 IP，留空使用默认路由。")}>{tr("出口网卡名或IP")}</HelpTooltip>}
+                          placeholder={tr("请输入出口网卡名或IP")}
+                          value={form.interfaceName}
+                          onChange={(e) => setForm(prev => ({ ...prev, interfaceName: e.target.value }))}
+                          isInvalid={!!errors.interfaceName}
+                          errorMessage={errors.interfaceName}
+                          variant="bordered"
+                        />
                       </Collapse>
-                    </div>
+                    </SettingsDisclosure>
                   </div>
                 </ModalBody>
                 <ModalFooter>

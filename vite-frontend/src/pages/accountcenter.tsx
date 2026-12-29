@@ -1,7 +1,7 @@
 import { tr } from "../i18n/index.ts";
 import { getToken } from '@/utils/auth';
 import { getUserIdFromToken } from '@/utils/jwt';
-import { CheckOutlined, CopyOutlined, DisconnectOutlined, DownOutlined, LinkOutlined, LockOutlined, PlusCircleOutlined, RightOutlined, SearchOutlined, SettingOutlined, SyncOutlined, UserOutlined } from "@/components/ant-icons";
+import { CheckOutlined, CopyOutlined, DisconnectOutlined, DownOutlined, LinkOutlined, LockOutlined, PlusCircleOutlined, SearchOutlined, SettingOutlined, SyncOutlined, UserOutlined } from "@/components/ant-icons";
 import { useState, useEffect, useRef, useCallback, ReactNode } from 'react';
 import { canAccessPath, useMenuPermissions } from '@/utils/menu-permissions';
 import { useNavigate } from 'react-router-dom';
@@ -15,6 +15,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import toast from 'react-hot-toast';
 
 import { menuVariants } from '@/components/menu-motion';
+import { SettingsDisclosure } from "@/components/settings-disclosure";
 import { Collapse } from '@/components/collapse';
 import { EmptyState } from '@/components/empty-state';
 import { showInfoDialog } from '@/components/error-dialog';
@@ -860,73 +861,59 @@ export default function AccountCenterPage() {
         <ModalContent>
           <ModalHeader className="!px-4 sm:!px-6 !pb-2 leading-6">{tr("推送设置")}</ModalHeader>
           <ModalBody className="px-4 sm:px-6 py-0">
-            <div className="rounded-lg border border-default-200 dark:border-[#424242]">
-              <button
-                type="button"
-                aria-expanded={pushChannelOpen}
-                onClick={() => setPushChannelOpen((open) => !open)}
-                // 分隔线放在展开内容里跟着一起过渡；下圆角展开时立即去掉，收起时等高度收完再恢复
-                className={`settings-disclosure-trigger flex w-full items-center min-h-[46px] gap-2.5 rounded-t-[7px] bg-default-100 dark:bg-[#2b2b2b] px-4 py-3 text-left text-sm text-foreground outline-none focus-visible:underline transition-[border-radius] duration-0 ${pushChannelOpen ? 'rounded-b-none' : 'rounded-b-[7px] delay-300'}`}
-              >
-                <RightOutlined className={`size-3.5 shrink-0 transition-transform duration-300 motion-reduce:transition-none ${pushChannelOpen ? 'rotate-90' : ''}`} />
-                <span>{tr("通道: Telegram")}</span>
-              </button>
-              <Collapse isOpen={pushChannelOpen}>
-                <div className="rounded-b-[7px] bg-background dark:bg-[#141414] p-3 sm:p-4 space-y-3.5 border-t border-default-200 dark:border-[#424242]">
-                  {isAdminUser ? (
-                    <>
-                      <NotifyCard title={tr("收款信息")}>
-                        <NotifyRow label={tr("模式")}>
-                          <ModePicker value={paymentMode} options={RECEIVE_OPTIONS} onChange={setPaymentMode} />
-                        </NotifyRow>
-                      </NotifyCard>
-                      <NotifyCard title={<HelpTooltip content={tr("接收全部设备组的通知；白名单只接收勾选的设备组；黑名单接收除勾选之外的所有设备组")}>{tr("设备离线与恢复")}</HelpTooltip>}>
-                        {/* 包一层，避免卡片的 space-y 在设备组一行收起后还留着间距；间距改由展开内容的 pt-2.5 提供 */}
-                        <div>
-                          <NotifyRow label={tr("模式")}>
-                            <ModePicker
-                              value={deviceMode}
-                              options={[{ value: 0, label: tr("不接收") }, { value: 3, label: tr("接收") }, { value: 1, label: tr("白名单") }, { value: 2, label: tr("黑名单") }]}
-                              onChange={setDeviceMode}
+            <SettingsDisclosure title={tr("通道: Telegram")} isOpen={pushChannelOpen} onOpenChange={setPushChannelOpen}>
+              {isAdminUser ? (
+                <>
+                  <NotifyCard title={tr("收款信息")}>
+                    <NotifyRow label={tr("模式")}>
+                      <ModePicker value={paymentMode} options={RECEIVE_OPTIONS} onChange={setPaymentMode} />
+                    </NotifyRow>
+                  </NotifyCard>
+                  <NotifyCard title={<HelpTooltip content={tr("接收全部设备组的通知；白名单只接收勾选的设备组；黑名单接收除勾选之外的所有设备组")}>{tr("设备离线与恢复")}</HelpTooltip>}>
+                    {/* 包一层，避免卡片的 space-y 在设备组一行收起后还留着间距；间距改由展开内容的 pt-2.5 提供 */}
+                    <div>
+                      <NotifyRow label={tr("模式")}>
+                        <ModePicker
+                          value={deviceMode}
+                          options={[{ value: 0, label: tr("不接收") }, { value: 3, label: tr("接收") }, { value: 1, label: tr("白名单") }, { value: 2, label: tr("黑名单") }]}
+                          onChange={setDeviceMode}
+                        />
+                      </NotifyRow>
+                      <Collapse isOpen={deviceMode === 1 || deviceMode === 2}>
+                        <div className="pt-2.5">
+                          <NotifyRow label={tr("名单")}>
+                            <GroupMultiSelect
+                              placeholder={tr("搜索并选择{0}设备组", lastListModeRef.current === 1 ? tr("白名单") : tr("黑名单"))}
+                              options={deviceGroups}
+                              selected={selectedGroupIds}
+                              onToggle={toggleGroupSelected}
                             />
                           </NotifyRow>
-                          <Collapse isOpen={deviceMode === 1 || deviceMode === 2}>
-                            <div className="pt-2.5">
-                              <NotifyRow label={tr("名单")}>
-                                <GroupMultiSelect
-                                  placeholder={tr("搜索并选择{0}设备组", lastListModeRef.current === 1 ? tr("白名单") : tr("黑名单"))}
-                                  options={deviceGroups}
-                                  selected={selectedGroupIds}
-                                  onToggle={toggleGroupSelected}
-                                />
-                              </NotifyRow>
-                            </div>
-                          </Collapse>
                         </div>
-                      </NotifyCard>
-                    </>
-                  ) : (
-                    <>
-                      <NotifyCard title={<HelpTooltip content={tr("套餐即将到期时通过 Telegram 提醒您续费")}>{tr("套餐到期提醒")}</HelpTooltip>}>
-                        <NotifyRow label={tr("模式")}>
-                          <ModePicker value={expiryMode} options={RECEIVE_OPTIONS} onChange={setExpiryMode} />
-                        </NotifyRow>
-                      </NotifyCard>
-                      <NotifyCard title={<HelpTooltip content={tr("套餐流量用量达到阈值时提醒您")}>{tr("流量即将用尽提醒")}</HelpTooltip>}>
-                        <NotifyRow label={tr("模式")}>
-                          <ModePicker value={flowMode} options={RECEIVE_OPTIONS} onChange={setFlowMode} />
-                        </NotifyRow>
-                      </NotifyCard>
-                      <NotifyCard title={<HelpTooltip content={tr("自动续费成功或失败时通知您")}>{tr("自动续费结果")}</HelpTooltip>}>
-                        <NotifyRow label={tr("模式")}>
-                          <ModePicker value={renewMode} options={RECEIVE_OPTIONS} onChange={setRenewMode} />
-                        </NotifyRow>
-                      </NotifyCard>
-                    </>
-                  )}
-                </div>
-              </Collapse>
-            </div>
+                      </Collapse>
+                    </div>
+                  </NotifyCard>
+                </>
+              ) : (
+                <>
+                  <NotifyCard title={<HelpTooltip content={tr("套餐即将到期时通过 Telegram 提醒您续费")}>{tr("套餐到期提醒")}</HelpTooltip>}>
+                    <NotifyRow label={tr("模式")}>
+                      <ModePicker value={expiryMode} options={RECEIVE_OPTIONS} onChange={setExpiryMode} />
+                    </NotifyRow>
+                  </NotifyCard>
+                  <NotifyCard title={<HelpTooltip content={tr("套餐流量用量达到阈值时提醒您")}>{tr("流量即将用尽提醒")}</HelpTooltip>}>
+                    <NotifyRow label={tr("模式")}>
+                      <ModePicker value={flowMode} options={RECEIVE_OPTIONS} onChange={setFlowMode} />
+                    </NotifyRow>
+                  </NotifyCard>
+                  <NotifyCard title={<HelpTooltip content={tr("自动续费成功或失败时通知您")}>{tr("自动续费结果")}</HelpTooltip>}>
+                    <NotifyRow label={tr("模式")}>
+                      <ModePicker value={renewMode} options={RECEIVE_OPTIONS} onChange={setRenewMode} />
+                    </NotifyRow>
+                  </NotifyCard>
+                </>
+              )}
+            </SettingsDisclosure>
           </ModalBody>
           <ModalFooter className="!px-4 sm:!px-6 pt-3">
             <Button size="sm" variant="bordered" className="dialog-btn rounded-md dark:bg-[#141414] dark:!border-[#424242] shadow-sm" onPress={() => onPushOpenChange()}>{tr("取消")}</Button>

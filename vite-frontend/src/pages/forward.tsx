@@ -3,8 +3,9 @@ import { CheckboxTable } from "@/components/checkbox-table";
 import { DragGripIcon, RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch } from "@/components/rule-search-modal";
+import { SettingsDisclosure } from "@/components/settings-disclosure";
 import { Collapse } from "@/components/collapse";
-import { SyncOutlined, QuestionCircleOutlined, BarChartOutlined, CheckSquareOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExclamationCircleFilled, FileAddOutlined, FilterFilled, FireOutlined, FolderAddOutlined, InfoCircleOutlined, PauseCircleOutlined, PlayCircleOutlined, SearchOutlined, SettingOutlined, SwapOutlined, RightOutlined, EditFilled } from "@/components/ant-icons";
+import { SyncOutlined, QuestionCircleOutlined, BarChartOutlined, CheckSquareOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExclamationCircleFilled, FileAddOutlined, FilterFilled, FireOutlined, FolderAddOutlined, InfoCircleOutlined, PauseCircleOutlined, PlayCircleOutlined, SearchOutlined, SettingOutlined, SwapOutlined, EditFilled } from "@/components/ant-icons";
 import { useState, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -450,7 +451,6 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   const [modalOpen, setModalOpen] = useState(false);
   const draftVersion = useRef(0);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const advancedPanelId = useId();
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [addressModalOpen, setAddressModalOpen] = useState(false);
   const [diagnosisModalOpen, setDiagnosisModalOpen] = useState(false);
@@ -477,7 +477,6 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   // JSON 设置用于提供每行未填写的默认配置。
   const [importJson, setImportJson] = useState('');
   const [importJsonOpen, setImportJsonOpen] = useState(false); // 默认收起
-  const importJsonPanelId = useId();
   const [importResults, setImportResults] = useState<Array<{
     line: string;
     success: boolean;
@@ -2256,14 +2255,14 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
               <>
                 <ModalHeader>{isEdit ? tr("编辑规则") : tr("添加规则")}</ModalHeader>
                 <ModalBody className="py-0">
-                  <div className="dialog-form flex flex-col gap-4">
+                  <div className="dialog-form rule-editor-form flex flex-col gap-4">
                     <div>
-                      <div className="mb-1 flex items-center gap-x-8 text-sm">
+                      <div className="mb-1 flex items-center gap-x-14 text-sm">
                         <label htmlFor="forward-rule-name" className="font-semibold">{tr("名称")}</label>
                         {showRuleRoute && (
                           <button
                             type="button"
-                            className="inline-flex items-center gap-1 rounded-sm text-primary hover:underline focus-visible:underline outline-none! [-webkit-tap-highlight-color:transparent]"
+                            className="inline-flex items-center gap-1 rounded-sm text-primary hover:underline focus-visible:underline !outline-none [-webkit-tap-highlight-color:transparent]"
                             aria-label={entryMode === 'device' ? tr("切换为隧道转发") : tr("切换为入口 / 出口")}
                             onClick={() => setEntryMode(mode => mode === 'device' ? 'tunnel' : 'device')}
                           >
@@ -2292,7 +2291,6 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                             size="sm"
                             labelPlacement="outside-top"
                             label={tr("入口")}
-                            placeholder={tr("请选择入口")}
                             listboxProps={{ emptyContent: <EmptyState compact text={showRuleRoute ? tr("暂无节点") : accessReason} /> }}
                             selectedKeys={entryGroup ? [entryGroup.id.toString()] : []}
                             onSelectionChange={(keys) => {
@@ -2395,6 +2393,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                       size="sm"
                       labelPlacement="outside-top"
                       label={tr("监听端口")}
+                      classNames={{ inputWrapper: "px-3", base: "w-[calc(100%-14px)]" }}
                       placeholder={tr("留空则随机")}
                       type="number"
                       value={form.inPort?.toString() || ''}
@@ -2425,187 +2424,174 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                       disableAutosize
                       rows={5}
                       classNames={{
+                        base: "mt-3.5 -mb-0.5",
                         inputWrapper: "p-0",
                         input: "h-[118px] min-h-[calc(2rem-2px)] resize-y px-3 py-1 text-sm leading-[22px]",
                       }}
                     />
 
-                    <div className="overflow-hidden rounded-lg border border-default-300">
-                      <button
-                        type="button"
-                        aria-expanded={advancedOpen}
-                        aria-controls={advancedPanelId}
-                        onClick={() => setAdvancedOpen(open => !open)}
-                        className="settings-disclosure-trigger flex min-h-[46px] w-full cursor-pointer items-center gap-2 bg-default-100 px-4 text-left text-sm font-medium focus-visible:outline-offset-[-3px]"
-                      >
-                        <RightOutlined aria-hidden="true" className="size-3 shrink-0" />
-                        {tr("高级选项")}
-                      </button>
-                      <Collapse id={advancedPanelId} isOpen={advancedOpen}>
-                        <div className="space-y-4 border-t border-default-300 bg-content1 p-4 dark:bg-[#141414]">
-                          <div>
-                            <Select
-                              size="sm"
-                              labelPlacement="outside-top"
-                              label={<HelpTooltip content={tr("多个目标地址时，决定新连接转发到哪一个\n随机/轮询：可设权重\nip_hash：同一来源 IP 固定落到同一目标\n最小连接数：选当前连接最少的\n故障转移：优先第一个，失败才切换")}>{tr("负载均衡策略")}</HelpTooltip>}
-                              placeholder={tr("请选择负载均衡策略")}
-                              selectedKeys={[form.strategy]}
-                              onSelectionChange={(keys) => {
-                                const selectedKey = Array.from(keys)[0] as string;
-                                setForm(prev => ({ ...prev, strategy: selectedKey }));
-                              }}
-                              variant="bordered"
-                              isDisabled={getAddressCount(form.remoteAddr) <= 1}
-                              description={getAddressCount(form.remoteAddr) <= 1 ? (
-                                <span className="inline-flex items-center gap-1">
-                                  <InfoCircleOutlined />
-                                  {tr("目标地址填写两个或以上时才可选择")}
-                                </span>
-                              ) : undefined}
-                            >
-                              <SelectItem key="rand" textValue={tr("随机")}>{tr("随机")}</SelectItem>
-                              <SelectItem key="round" textValue={tr("轮询")}>{tr("轮询")}</SelectItem>
-                              <SelectItem key="hash" textValue="ip_hash">ip_hash</SelectItem>
-                              <SelectItem key="leastconn" textValue={tr("最小连接数")}>{tr("最小连接数")}</SelectItem>
-                              <SelectItem key="fifo" textValue={tr("故障转移")}>{tr("故障转移")}</SelectItem>
-                            </Select>
+                    <SettingsDisclosure title={tr("高级选项")} isOpen={advancedOpen} onOpenChange={setAdvancedOpen}>
+                      <div>
+                        <Select
+                          size="sm"
+                          labelPlacement="outside-top"
+                          label={<HelpTooltip content={tr("多个目标地址时，决定新连接转发到哪一个\n随机/轮询：可设权重\nip_hash：同一来源 IP 固定落到同一目标\n最小连接数：选当前连接最少的\n故障转移：优先第一个，失败才切换")}>{tr("负载均衡策略")}</HelpTooltip>}
+                          placeholder={tr("请选择负载均衡策略")}
+                          selectedKeys={[form.strategy]}
+                          onSelectionChange={(keys) => {
+                            const selectedKey = Array.from(keys)[0] as string;
+                            setForm(prev => ({ ...prev, strategy: selectedKey }));
+                          }}
+                          variant="bordered"
+                          isDisabled={getAddressCount(form.remoteAddr) <= 1}
+                          description={getAddressCount(form.remoteAddr) <= 1 ? (
+                            <span className="inline-flex items-center gap-1">
+                              <InfoCircleOutlined />
+                              {tr("目标地址填写两个或以上时才可选择")}
+                            </span>
+                          ) : undefined}
+                        >
+                          <SelectItem key="rand" textValue={tr("随机")}>{tr("随机")}</SelectItem>
+                          <SelectItem key="round" textValue={tr("轮询")}>{tr("轮询")}</SelectItem>
+                          <SelectItem key="hash" textValue="ip_hash">ip_hash</SelectItem>
+                          <SelectItem key="leastconn" textValue={tr("最小连接数")}>{tr("最小连接数")}</SelectItem>
+                          <SelectItem key="fifo" textValue={tr("故障转移")}>{tr("故障转移")}</SelectItem>
+                        </Select>
 
-                            <Collapse isOpen={getAddressCount(form.remoteAddr) > 1 && strategySupportsWeights(form.strategy)} contentClassName="pt-4">
-                              <div>
-                                <FieldLabel tip={tr("按权重比例分配流量：权重越大分到的流量越多，例如 3 和 1 表示 3:1。不填或为 1 表示平均分配")}>{tr("目标地址权重")}</FieldLabel>
-                                <div className="space-y-2">
-                                  {form.remoteAddr.split('\n').map(addr => addr.trim()).filter(addr => addr).map((addr, index, list) => (
-                                    <div key={`${addr}-${index}`} className="flex items-center gap-3">
-                                      <span className="flex-1 min-w-0 truncate font-mono text-xs text-default-600" title={addr}>{addr}</span>
-                                      <Input
-                                        aria-label={tr("{0} 的权重", addr)} autoComplete="off" size="sm" variant="bordered" type="number" min={1}
-                                        className="w-24 flex-shrink-0"
-                                        value={String(weightAt(form.weights, index))}
-                                        onChange={(e) => updateWeight(index, list.length, parseInt(e.target.value, 10))}
-                                      />
-                                    </div>
-                                  ))}
+                        <Collapse isOpen={getAddressCount(form.remoteAddr) > 1 && strategySupportsWeights(form.strategy)} contentClassName="pt-4">
+                          <div>
+                            <FieldLabel tip={tr("按权重比例分配流量：权重越大分到的流量越多，例如 3 和 1 表示 3:1。不填或为 1 表示平均分配")}>{tr("目标地址权重")}</FieldLabel>
+                            <div className="space-y-2">
+                              {form.remoteAddr.split('\n').map(addr => addr.trim()).filter(addr => addr).map((addr, index, list) => (
+                                <div key={`${addr}-${index}`} className="flex items-center gap-3">
+                                  <span className="flex-1 min-w-0 truncate font-mono text-xs text-default-600" title={addr}>{addr}</span>
+                                  <Input
+                                    aria-label={tr("{0} 的权重", addr)} autoComplete="off" size="sm" variant="bordered" type="number" min={1}
+                                    className="w-24 flex-shrink-0"
+                                    value={String(weightAt(form.weights, index))}
+                                    onChange={(e) => updateWeight(index, list.length, parseInt(e.target.value, 10))}
+                                  />
                                 </div>
-                              </div>
-                            </Collapse>
+                              ))}
+                            </div>
                           </div>
+                        </Collapse>
+                      </div>
 
-                          {showRuleRoute && (
-                            <>
-                              <Select
-                                size="sm"
-                                labelPlacement="outside-top"
-                                label={<HelpTooltip content={tr("入口节点需为 1.2.9 或以上。开启后，TCP 客户端必须发送 Proxy 头才能连接。")}>{tr("接受 Proxy Protocol")}</HelpTooltip>}
-                                selectedKeys={[String(form.acceptProxyProtocol)]}
-                                onSelectionChange={(keys) => {
-                                  const selectedKey = Array.from(keys)[0] as string;
-                                  setForm(prev => ({ ...prev, acceptProxyProtocol: parseInt(selectedKey) }));
-                                }}
-                                variant="bordered"
-                              >
-                                <SelectItem key="0">{tr("关闭")}</SelectItem>
-                                <SelectItem key="1">{tr("开启 (TCP)")}</SelectItem>
-                              </Select>
-
-                              <Select
-                                size="sm"
-                                labelPlacement="outside-top"
-                                label={<HelpTooltip content={tr("转发目标必须支持读取 Proxy 头。v2 (TCP+UDP) 还要求入口节点版本为 1.2.9 或以上。")}>{tr("发送 Proxy Protocol")}</HelpTooltip>}
-                                selectedKeys={[String(form.sendProxyProtocol)]}
-                                onSelectionChange={(keys) => {
-                                  const selectedKey = Array.from(keys)[0] as string;
-                                  setForm(prev => ({ ...prev, sendProxyProtocol: parseInt(selectedKey) }));
-                                }}
-                                variant="bordered"
-                              >
-                                <SelectItem key="0">{tr("关闭")}</SelectItem>
-                                <SelectItem key="1">v1 (TCP)</SelectItem>
-                                <SelectItem key="3">v2 (TCP+UDP)</SelectItem>
-                                <SelectItem key="2">v2 (TCP)</SelectItem>
-                              </Select>
-                            </>
-                          )}
-
-                          <div>
-                            <FieldLabel tip={tr("该规则的最大速率，0 为不限速（与套餐/用户限速取较严格值，不同规则的限速可叠加）")}>{tr("规则限速")}</FieldLabel>
-                            <UnitField unit="Mbps">
-                              <Input autoComplete="off"
-                                aria-label={tr("规则限速")}
-                                size="sm"
-                                type="number"
-                                min={0}
-                                value={form.speedLimit.toString()}
-                                onChange={(e) => setForm(prev => ({ ...prev, speedLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
-                                variant="bordered"
-                                classNames={{ inputWrapper: "rounded-r-none" }}
-                              />
-                            </UnitField>
-                          </div>
-
-                          <Input autoComplete="off"
+                      {showRuleRoute && (
+                        <>
+                          <Select
                             size="sm"
                             labelPlacement="outside-top"
-                            label={<HelpTooltip content={tr("单个 IP 的最大并发连接数，0 为不限制")}>{tr("IP 限制")}</HelpTooltip>}
-                            type="number"
-                            min={0}
-                            value={form.ipLimit.toString()}
-                            onChange={(e) => setForm(prev => ({ ...prev, ipLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
+                            label={<HelpTooltip content={tr("入口节点需为 1.2.9 或以上。开启后，TCP 客户端必须发送 Proxy 头才能连接。")}>{tr("接受 Proxy Protocol")}</HelpTooltip>}
+                            selectedKeys={[String(form.acceptProxyProtocol)]}
+                            onSelectionChange={(keys) => {
+                              const selectedKey = Array.from(keys)[0] as string;
+                              setForm(prev => ({ ...prev, acceptProxyProtocol: parseInt(selectedKey) }));
+                            }}
                             variant="bordered"
-                          />
-
-                          <Input autoComplete="off"
-                            size="sm"
-                            labelPlacement="outside-top"
-                            label={<HelpTooltip content={tr("该规则的总并发连接数，0 为不限制")}>{tr("连接数限制")}</HelpTooltip>}
-                            type="number"
-                            min={0}
-                            value={form.connLimit.toString()}
-                            onChange={(e) => setForm(prev => ({ ...prev, connLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
-                            variant="bordered"
-                          />
-                          {showRuleRoute && (
-                            <Input autoComplete="off"
-                              size="sm"
-                              labelPlacement="outside-top"
-                              label={<HelpTooltip content={tr("用于多IP服务器指定使用那个IP请求远程地址，不懂的默认为空就行")}>{tr("出口网卡名或IP")}</HelpTooltip>}
-                              placeholder={tr("请输入出口网卡名或IP")}
-                              value={form.interfaceName}
-                              onChange={(e) => setForm(prev => ({ ...prev, interfaceName: e.target.value }))}
-                              isInvalid={!!errors.interfaceName}
-                              errorMessage={errors.interfaceName}
-                              variant="bordered"
-                            />
-                          )}
+                          >
+                            <SelectItem key="0">{tr("关闭")}</SelectItem>
+                            <SelectItem key="1">{tr("开启 (TCP)")}</SelectItem>
+                          </Select>
 
                           <Select
                             size="sm"
                             labelPlacement="outside-top"
-                            label={tr("所属分组")}
-                            placeholder={tr("未分组")}
-                            listboxProps={{ emptyContent: <EmptyState compact text={tr("暂无所属分组")} /> }}
-                            selectedKeys={form.groupId ? [form.groupId.toString()] : []}
+                            label={<HelpTooltip content={tr("转发目标必须支持读取 Proxy 头。v2 (TCP+UDP) 还要求入口节点版本为 1.2.9 或以上。")}>{tr("发送 Proxy Protocol")}</HelpTooltip>}
+                            selectedKeys={[String(form.sendProxyProtocol)]}
                             onSelectionChange={(keys) => {
                               const selectedKey = Array.from(keys)[0] as string;
-                              setForm(prev => ({ ...prev, groupId: selectedKey ? parseInt(selectedKey) : null }));
+                              setForm(prev => ({ ...prev, sendProxyProtocol: parseInt(selectedKey) }));
                             }}
                             variant="bordered"
                           >
-                            {scopedForwardGroups.map(group => (
-                              <SelectItem key={group.id.toString()}>{group.name}</SelectItem>
-                            ))}
+                            <SelectItem key="0">{tr("关闭")}</SelectItem>
+                            <SelectItem key="1">v1 (TCP)</SelectItem>
+                            <SelectItem key="3">v2 (TCP+UDP)</SelectItem>
+                            <SelectItem key="2">v2 (TCP)</SelectItem>
                           </Select>
-                        </div>
-                      </Collapse>
-                    </div>
+                        </>
+                      )}
+
+                      <div>
+                        <FieldLabel tip={tr("该规则的最大速率，0 为不限速（与套餐/用户限速取较严格值，不同规则的限速可叠加）")}>{tr("规则限速")}</FieldLabel>
+                        <UnitField unit="Mbps">
+                          <Input autoComplete="off"
+                            aria-label={tr("规则限速")}
+                            size="sm"
+                            type="number"
+                            min={0}
+                            value={form.speedLimit.toString()}
+                            onChange={(e) => setForm(prev => ({ ...prev, speedLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
+                            variant="bordered"
+                            classNames={{ inputWrapper: "rounded-r-none" }}
+                          />
+                        </UnitField>
+                      </div>
+
+                      <Input autoComplete="off"
+                        size="sm"
+                        labelPlacement="outside-top"
+                        label={<HelpTooltip content={tr("单个 IP 的最大并发连接数，0 为不限制")}>{tr("IP 限制")}</HelpTooltip>}
+                        type="number"
+                        min={0}
+                        value={form.ipLimit.toString()}
+                        onChange={(e) => setForm(prev => ({ ...prev, ipLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
+                        variant="bordered"
+                      />
+
+                      <Input autoComplete="off"
+                        size="sm"
+                        labelPlacement="outside-top"
+                        label={<HelpTooltip content={tr("该规则的总并发连接数，0 为不限制")}>{tr("连接数限制")}</HelpTooltip>}
+                        type="number"
+                        min={0}
+                        value={form.connLimit.toString()}
+                        onChange={(e) => setForm(prev => ({ ...prev, connLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
+                        variant="bordered"
+                      />
+                      {showRuleRoute && (
+                        <Input autoComplete="off"
+                          size="sm"
+                          labelPlacement="outside-top"
+                          label={<HelpTooltip content={tr("用于多IP服务器指定使用那个IP请求远程地址，不懂的默认为空就行")}>{tr("出口网卡名或IP")}</HelpTooltip>}
+                          placeholder={tr("请输入出口网卡名或IP")}
+                          value={form.interfaceName}
+                          onChange={(e) => setForm(prev => ({ ...prev, interfaceName: e.target.value }))}
+                          isInvalid={!!errors.interfaceName}
+                          errorMessage={errors.interfaceName}
+                          variant="bordered"
+                        />
+                      )}
+
+                      <Select
+                        size="sm"
+                        labelPlacement="outside-top"
+                        label={tr("所属分组")}
+                        placeholder={tr("未分组")}
+                        listboxProps={{ emptyContent: <EmptyState compact text={tr("暂无所属分组")} /> }}
+                        selectedKeys={form.groupId ? [form.groupId.toString()] : []}
+                        onSelectionChange={(keys) => {
+                          const selectedKey = Array.from(keys)[0] as string;
+                          setForm(prev => ({ ...prev, groupId: selectedKey ? parseInt(selectedKey) : null }));
+                        }}
+                        variant="bordered"
+                      >
+                        {scopedForwardGroups.map(group => (
+                          <SelectItem key={group.id.toString()}>{group.name}</SelectItem>
+                        ))}
+                      </Select>
+                    </SettingsDisclosure>
                   </div>
                 </ModalBody>
                 <ModalFooter>
-                  <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>
+                  <Button size="sm" variant="bordered" className="dialog-btn rounded-md shadow-sm dark:border-[#424242] dark:bg-[#141414]" onPress={onClose}>
                     {tr("取消")}
                   </Button>
                   <Button
                     size="sm"
-                    color="primary" className="dialog-btn"
+                    color="primary" className="dialog-btn rounded-md dark:bg-[#1668dc]"
                     isDisabled={!showRuleRoute}
                     onPress={handleSubmit}
                     isLoading={submitLoading}
@@ -2800,27 +2786,18 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                       }}
                     />
 
-                    <div className="rounded-md border border-default-300 overflow-hidden">
-                      <button type="button" aria-expanded={importJsonOpen} aria-controls={importJsonPanelId} onClick={() => setImportJsonOpen(open => !open)}
-                        className="flex w-full cursor-pointer items-center gap-2 bg-default-100 px-4 py-2.5 text-left text-sm font-semibold text-foreground focus-visible:outline-offset-[-3px]">
-                        <RightOutlined aria-hidden="true" className="size-3 shrink-0" />
-                        {tr("JSON 设置")}
-                      </button>
-                      <Collapse id={importJsonPanelId} isOpen={importJsonOpen}>
-                        <div className="p-4 border-t border-default-300">
-                          <Textarea size="sm" autoComplete="off" variant="bordered" disableAutosize rows={6}
-                            aria-label={tr("JSON 设置")}
-                            placeholder={tr("用于补充每行未填写的设置。\n例如：{\"strategy\": \"round\", \"speedLimit\": 1}")}
-                            value={importJson}
-                            onChange={(e) => setImportJson(e.target.value)}
-                            classNames={{
-                              inputWrapper: "p-0",
-                              input: "h-[136px] min-h-[calc(2rem-2px)] resize-y px-2 py-1 font-mono text-xs placeholder:font-sans",
-                            }}
-                          />
-                        </div>
-                      </Collapse>
-                    </div>
+                    <SettingsDisclosure title={tr("JSON 设置")} isOpen={importJsonOpen} onOpenChange={setImportJsonOpen}>
+                      <Textarea size="sm" autoComplete="off" variant="bordered" disableAutosize rows={6}
+                        aria-label={tr("JSON 设置")}
+                        placeholder={tr("用于补充每行未填写的设置。\n例如：{\"strategy\": \"round\", \"speedLimit\": 1}")}
+                        value={importJson}
+                        onChange={(e) => setImportJson(e.target.value)}
+                        classNames={{
+                          inputWrapper: "p-0",
+                          input: "h-[136px] min-h-[calc(2rem-2px)] resize-y px-2 py-1 font-mono text-xs placeholder:font-sans",
+                        }}
+                      />
+                    </SettingsDisclosure>
 
                     {importResults.length > 0 && (
                       <div>

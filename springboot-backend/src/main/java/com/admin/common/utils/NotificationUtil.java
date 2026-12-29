@@ -342,7 +342,10 @@ public class NotificationUtil {
 
     private String expiryReminderText(User user, long days) {
         TelegramLanguage lang = notificationLanguage();
-        String body = render(lang, "telegram_tpl_expiry_reminder", DEFAULT_TPL_EXPIRY_REMINDER,
+        String defaultTemplate = lang == TelegramLanguage.ENGLISH && days == 1
+                ? "Your plan expires in {days} day. Please renew before it expires."
+                : DEFAULT_TPL_EXPIRY_REMINDER;
+        String body = render(lang, "telegram_tpl_expiry_reminder", defaultTemplate,
                 Map.of("days", String.valueOf(Math.max(days, 0))));
         return buildMessage(lang, lang.text("套餐到期提醒"), user, body);
     }

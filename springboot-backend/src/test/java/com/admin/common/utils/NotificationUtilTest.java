@@ -68,7 +68,8 @@ class NotificationUtilTest {
             com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<?> wrapper = invocation.getArgument(0);
             wrapper.getSqlSegment();
             if (wrapper.getParamNameValuePairs().containsValue("telegram_notification_language")) return language;
-            if (wrapper.getParamNameValuePairs().containsValue("telegram_tpl_payment_success")) return customTemplate;
+            if (wrapper.getParamNameValuePairs().containsValue("telegram_tpl_payment_success")
+                    || wrapper.getParamNameValuePairs().containsValue("telegram_tpl_expiry_reminder")) return customTemplate;
             if (wrapper.getParamNameValuePairs().containsValue("telegram_enabled")) {
                 return enabled;
             }
@@ -93,6 +94,27 @@ class NotificationUtilTest {
                 messages.get(0).getString("text"));
         assertTrue(messages.get(1).getString("text").contains("原因：錢包餘額不足，請先充值"));
         assertTrue(messages.get(2).getString("text").endsWith("My template 1"));
+    }
+
+    @Test
+    void expiryReminderUsesCurrentDayCountAndPreservesCustomWording() {
+        User alice = user(1, "alice", 1, "100");
+        language.setValue("en");
+        notification.notifyExpiryReminder(alice, 1);
+        notification.notifyExpiryReminder(alice, 2);
+        List<JSONObject> messages = sent();
+        assertTrue(messages.get(0).getString("text").endsWith("Your plan expires in 1 day. Please renew before it expires."));
+        assertTrue(messages.get(1).getString("text").contains("expires in 2 days."));
+
+        alice.setExpTime(System.currentTimeMillis() + 3600000L);
+        when(userService.getById(1L)).thenReturn(alice);
+        JSONObject queued = messages.get(1);
+        assertTrue(notification.prepareQueuedMessage(queued).text().contains("expires in 1 day."));
+        language.setValue("zh-TW");
+        assertTrue(notification.prepareQueuedMessage(queued).text().contains("1 天後到期"));
+        language.setValue("en");
+        customTemplate.setValue("Days remaining: {days}");
+        assertTrue(notification.prepareQueuedMessage(queued).text().endsWith("Days remaining: 1"));
     }
 
     @Test

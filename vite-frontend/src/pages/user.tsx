@@ -4,11 +4,12 @@ import { StepNumberInput } from "@/components/step-number-input";
 import { UNLIMITED_QUOTA } from "@/utils/package-type";
 import { formatFlow } from "@/utils/format-flow";
 import { TipButton } from "@/components/tip-button";
+import { SettingsDisclosure } from "@/components/settings-disclosure";
 import { Collapse } from "@/components/collapse";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch, RuleSearchFilters } from "@/components/rule-search-modal";
 import { getDeviceGroupList, getForwardList } from "@/api";
-import { SyncOutlined, ControlOutlined, DeleteOutlined, DisconnectOutlined, FireOutlined, PaperClipOutlined, PauseCircleOutlined, PlayCircleOutlined, RightOutlined, SafetyCertificateOutlined, SettingOutlined, ShoppingOutlined, UserAddOutlined } from "@/components/ant-icons";
-import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
+import { SyncOutlined, ControlOutlined, DeleteOutlined, DisconnectOutlined, FireOutlined, PaperClipOutlined, PauseCircleOutlined, PlayCircleOutlined, SafetyCertificateOutlined, SettingOutlined, ShoppingOutlined, UserAddOutlined } from "@/components/ant-icons";
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Input } from "@heroui/input";
@@ -261,7 +262,6 @@ export default function UserPage() {
   const { isOpen: isUserModalOpen, onOpen: onUserModalOpen, onClose: onUserModalClose } = useDisclosure();
   const [isEdit, setIsEdit] = useState(false);
   const [packageSettingsOpen, setPackageSettingsOpen] = useState(false);
-  const packageSettingsId = useId();
   const originalWallet = useRef<number | null>(null);
   // 流量重置日期是否选了「自定义」（仅界面状态：自定义时额外显示重置日期与重置时刻输入）
   const [customReset, setCustomReset] = useState(false);
@@ -1406,21 +1406,9 @@ export default function UserPage() {
               </div>
 
               {isEdit && (
-                <div>
-                  <button
-                    type="button"
-                    aria-expanded={packageSettingsOpen}
-                    aria-controls={packageSettingsId}
-                    onClick={() => setPackageSettingsOpen(open => !open)}
-                    className="settings-disclosure-trigger flex w-full cursor-pointer items-center gap-2 rounded text-left text-sm font-semibold focus-visible:outline-offset-2"
-                  >
-                    <RightOutlined aria-hidden="true" className="size-3 shrink-0" />
-                    {tr("套餐设置")}
-                  </button>
-                  <Collapse id={packageSettingsId} isOpen={packageSettingsOpen}>
-                    <div className="pt-4">{packageSettings}</div>
-                  </Collapse>
-                </div>
+                <SettingsDisclosure title={tr("套餐设置")} isOpen={packageSettingsOpen} onOpenChange={setPackageSettingsOpen}>
+                  {packageSettings}
+                </SettingsDisclosure>
               )}
             </div>
           </ModalBody>

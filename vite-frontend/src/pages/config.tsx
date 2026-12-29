@@ -3,13 +3,14 @@ import { tr } from "../i18n/index.ts";
 import { inviteRegistrationPolicy } from "@/utils/invite-registration";
 import { daysInMonth } from "@/utils/time";
 import { resetDayOptions, ResetTimeSelect } from "@/components/reset-schedule-select";
-import { DeleteOutlined, EditOutlined, FileAddOutlined, RightOutlined } from "@/components/ant-icons";
+import { DeleteOutlined, EditOutlined, FileAddOutlined } from "@/components/ant-icons";
+import { SettingsDisclosure } from "@/components/settings-disclosure";
 import { Collapse } from "@/components/collapse";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { StepNumberInput } from "@/components/step-number-input";
 import { arrayMove } from '@dnd-kit/sortable';
-import { useState, useEffect, useCallback, useId, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -175,42 +176,29 @@ function EPayPaymentOptions({ selection, onChange, customValue, onCustomChange }
   onCustomChange: (value: string) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const panelId = useId();
 
   return (
-    <div className="rounded-md border border-default-200 bg-default-100/30">
-      <div className="relative flex min-h-9 items-center justify-between rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-default-100 motion-reduce:transition-none [&_.help-trigger]:relative">
-        <HelpTooltip content={tr("选择支付服务商已开通的方式")}>
-          <button type="button" aria-expanded={isOpen} aria-controls={panelId}
-            onClick={() => setIsOpen(open => !open)}
-            className="settings-disclosure-trigger cursor-pointer outline-0 before:absolute before:inset-0 focus-visible:underline">
-            {tr("付款方式")}
-          </button>
-        </HelpTooltip>
-        <RightOutlined className="pointer-events-none size-3 shrink-0 text-default-500" />
-      </div>
-      <Collapse id={panelId} isOpen={isOpen} contentClassName="px-3 pb-3 pt-1 space-y-2">
-        <Select aria-label={tr("选择付款方式")} size="sm" variant="bordered"
-          placeholder={tr("留空則為默認")}
-          selectionMode="single"
-          isClearable
-          popoverProps={{ placement: 'top' }}
-          selectedKeys={selection ? [selection] : []}
-          onSelectionChange={(keys) => {
-            if (keys !== 'all') {
-              onChange(keys.values().next().value as string | undefined);
-            }
-          }}>
-          {[...EPAY_PAY_TYPES, { value: CUSTOM_EPAY_PAY_TYPE, label: tr("自定義") }]
-            .map(type => <SelectItem key={type.value}>{type.label}</SelectItem>)}
-        </Select>
-        {selection === CUSTOM_EPAY_PAY_TYPE && (
-          <Input label={<HelpTooltip content={tr("輸入易支付服務商提供的 type 值，最多 {0} 個字符", MAX_PAY_TYPE_LENGTH)}>{tr("付款方式值")}</HelpTooltip>}
-            labelPlacement="outside-top" size="sm" variant="bordered"
-            autoComplete="off" value={customValue} onValueChange={onCustomChange} />
-        )}
-      </Collapse>
-    </div>
+    <SettingsDisclosure title={tr("付款方式")} help={tr("选择支付服务商已开通的方式")} isOpen={isOpen} onOpenChange={setIsOpen}>
+      <Select aria-label={tr("选择付款方式")} size="sm" variant="bordered"
+        placeholder={tr("留空則為默認")}
+        selectionMode="single"
+        isClearable
+        popoverProps={{ placement: 'top' }}
+        selectedKeys={selection ? [selection] : []}
+        onSelectionChange={(keys) => {
+          if (keys !== 'all') {
+            onChange(keys.values().next().value as string | undefined);
+          }
+        }}>
+        {[...EPAY_PAY_TYPES, { value: CUSTOM_EPAY_PAY_TYPE, label: tr("自定義") }]
+          .map(type => <SelectItem key={type.value}>{type.label}</SelectItem>)}
+      </Select>
+      {selection === CUSTOM_EPAY_PAY_TYPE && (
+        <Input label={<HelpTooltip content={tr("輸入易支付服務商提供的 type 值，最多 {0} 個字符", MAX_PAY_TYPE_LENGTH)}>{tr("付款方式值")}</HelpTooltip>}
+          labelPlacement="outside-top" size="sm" variant="bordered"
+          autoComplete="off" value={customValue} onValueChange={onCustomChange} />
+      )}
+    </SettingsDisclosure>
   );
 }
 

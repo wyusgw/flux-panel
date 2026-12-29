@@ -2267,16 +2267,15 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                 <ModalBody className="py-0">
                   <div className="dialog-form rule-editor-form flex flex-col gap-4">
                     <div>
-                      <div className="mb-1 flex flex-wrap items-center gap-x-14 text-sm">
+                      <div className="mb-1 flex flex-wrap items-center gap-x-[58px] text-sm">
                         <label htmlFor="forward-rule-name" className="font-semibold">{tr("名称")}</label>
                         {showRuleRoute && (
                           <button
                             type="button"
-                            className="inline-flex items-center gap-1 rounded-sm text-primary hover:underline focus-visible:underline !outline-none [-webkit-tap-highlight-color:transparent]"
+                            className="cursor-pointer rounded-sm text-primary dark:text-[#1677ff] hover:underline focus-visible:underline !outline-none [-webkit-tap-highlight-color:transparent]"
                             aria-label={entryMode === 'device' ? tr("切换为隧道转发") : tr("切换为入口 / 出口")}
                             onClick={() => setEntryMode(mode => mode === 'device' ? 'tunnel' : 'device')}
                           >
-                            <SwapOutlined className="size-3.5" />
                             {entryMode === 'device' ? tr("入口 / 出口") : tr("隧道转发")}
                           </button>
                         )}

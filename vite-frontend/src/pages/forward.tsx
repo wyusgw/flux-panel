@@ -267,6 +267,18 @@ const RuleTag = ({ color = 'default', children }: { color?: string; children: Re
   <span className={`inline-flex items-center h-5 px-1.5 rounded border text-xs leading-none whitespace-nowrap ${TAG_STYLES[color] || TAG_STYLES.default}`}>{children}</span>
 );
 
+const renderImportGroup = (group: DeviceGroupOption) => {
+  const status = deviceStatusTag(group);
+  return (
+    <SelectItem key={group.id.toString()} textValue={group.name}>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate font-medium">{group.name}</span>
+        <RuleTag color={status.color}>{status.text}</RuleTag>
+      </span>
+    </SelectItem>
+  );
+};
+
 // 状态列悬停提示的「最近更新」时间：YYYY-MM-DD HH:mm:ss + 时区（东八区显示 CST，其它显示 UTC±N）
 const formatUpdateTime = (value?: number | string | null): string => {
   if (value == null || value === '') return '—';
@@ -2743,9 +2755,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                             }}
                             variant="bordered"
                           >
-                            {importDeviceGroups.filter(g => (g.direction || 'inbound') === 'inbound' || g.direction === 'both').map((group) => (
-                              <SelectItem key={group.id.toString()} textValue={group.name}>{group.name}</SelectItem>
-                            ))}
+                            {importDeviceGroups.filter(g => (g.direction || 'inbound') === 'inbound' || g.direction === 'both').map(renderImportGroup)}
                           </Select>
                           <Collapse isOpen={Boolean(importEntry) && importDirectMode !== 2} contentClassName="pt-3">
                             <Select {...ruleSelectStyles} listboxProps={{ emptyContent: <EmptyState compact text={tr("暂无节点")} /> }} labelPlacement="outside-top"
@@ -2759,9 +2769,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                               }}
                               variant="bordered"
                             >
-                              {importDeviceGroups.filter(g => isExitGroup(g) && isPairAllowed(importEntry, g)).map((group) => (
-                                <SelectItem key={group.id.toString()} textValue={group.name}>{group.name}</SelectItem>
-                              ))}
+                              {importDeviceGroups.filter(g => isExitGroup(g) && isPairAllowed(importEntry, g)).map(renderImportGroup)}
                             </Select>
                           </Collapse>
                         </>

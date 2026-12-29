@@ -1395,6 +1395,8 @@
   "自定义重置日期": "Custom reset date",
   "自定义重置时刻": "Custom reset time",
   "显示列": "Columns",
+  "添加用户成功": "User added",
+  "用户创建成功，随机密码：": "User created. Random password: ",
   "添加用户": "Add user",
   "清理无效用户": "Clean up inactive users",
   "清理无效规则": "Clean up invalid rules",

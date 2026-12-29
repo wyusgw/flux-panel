@@ -8,7 +8,7 @@ import { SettingsDisclosure } from "@/components/settings-disclosure";
 import { Collapse } from "@/components/collapse";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch, RuleSearchFilters } from "@/components/rule-search-modal";
 import { getDeviceGroupList, getForwardList } from "@/api";
-import { SyncOutlined, ControlOutlined, DeleteOutlined, DisconnectOutlined, FireOutlined, PaperClipOutlined, PauseCircleOutlined, PlayCircleOutlined, SafetyCertificateOutlined, SettingOutlined, ShoppingOutlined, UserAddOutlined } from "@/components/ant-icons";
+import { SyncOutlined, ControlOutlined, DeleteOutlined, DisconnectOutlined, FireOutlined, PaperClipOutlined, PauseCircleOutlined, PlayCircleOutlined, SafetyCertificateOutlined, SettingOutlined, ShoppingOutlined, UserOutlined, UserAddOutlined } from "@/components/ant-icons";
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -25,7 +25,8 @@ import type { SortDescriptor } from "@heroui/table";
 import { 
   Modal, 
   ModalContent, 
-  ModalHeader, 
+  ModalHeader,
+  NoticeHeader,
   ModalBody, 
   ModalFooter,
   useDisclosure 
@@ -137,6 +138,98 @@ const calculateTunnelUsedFlow = (tunnel: UserTunnel): number => {
 
 const USER_ROW_ACTIONS = "flex items-center gap-2 [&>button]:!border-1 [&>button]:rounded-md [&>button>svg]:size-3.5";
 const USER_DIALOG_CLASSES = { base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" };
+
+// randomUUID requires a secure context. getRandomValues also works on HTTP panels.
+function generateUserPassword() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function AddUserDialog({ isOpen, onClose, onCreated }: {
+  isOpen: boolean;
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const [username, setUsername] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [password, setPassword] = useState('');
+  const close = () => {
+    if (saving) return;
+    setUsername('');
+    setPassword('');
+    onClose();
+  };
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving || password) return;
+    const user = username.trim();
+    if (!user) {
+      toast.error(tr("用户名不能为空"));
+      return;
+    }
+    setSaving(true);
+    try {
+      const pwd = generateUserPassword();
+      const response = await createUser({
+        user, pwd, status: 1, flow: 0, num: UNLIMITED_QUOTA,
+        flowResetTime: 0, flowResetClock: '00:00', walletBalance: 0
+      });
+      if (response.code !== 0) {
+        toast.error(tr(response.msg || "创建失败"));
+        return;
+      }
+      setPassword(pwd);
+      onCreated();
+    } catch {
+      toast.error(tr("创建失败"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal isOpen={isOpen} onClose={close} placement="center" backdrop="opaque" hideCloseButton
+      isDismissable={!saving && !password} isKeyboardDismissDisabled={saving || !!password}
+      classNames={{
+        base: password ? "notice-dialog" : USER_DIALOG_CLASSES.base,
+        header: "leading-6 !pb-2",
+        body: password ? "notice-body" : "dialog-form py-0",
+        backdrop: "dark:bg-black/40",
+      }}>
+      <ModalContent>
+        {password ? (
+          <>
+            <NoticeHeader>{tr("添加用户成功")}</NoticeHeader>
+            <ModalBody>
+              <p>{tr("用户创建成功，随机密码：")}<span className="select-all">{password}</span></p>
+            </ModalBody>
+            <ModalFooter>
+              <Button autoFocus size="sm" color="primary" onPress={close}>{tr("知道了")}</Button>
+            </ModalFooter>
+          </>
+        ) : (
+          <>
+            <ModalHeader>{tr("添加用户")}</ModalHeader>
+            <ModalBody>
+              <form id="add-user-form" onSubmit={submit}>
+                <Input autoComplete="off" size="sm" variant="bordered"
+                  aria-label={tr("用户名")} placeholder={tr("用户名")} startContent={<UserOutlined />}
+                  value={username} onValueChange={setUsername} isReadOnly={saving}
+                  classNames={{ inputWrapper: "px-3 dark:!border-[#424242]", input: "text-sm dark:placeholder:text-[#696969]" }} />
+              </form>
+            </ModalBody>
+            <ModalFooter>
+              <Button size="sm" variant="bordered" className="dialog-btn rounded-md shadow-sm dark:!border-[#424242] dark:bg-[#141414]" isDisabled={saving} onPress={close}>{tr("取消")}</Button>
+              <Button size="sm" color="primary" className="dialog-btn rounded-md dark:bg-[#1668dc]" type="submit" form="add-user-form" isLoading={saving}>{tr("确定")}</Button>
+            </ModalFooter>
+          </>
+        )}
+      </ModalContent>
+    </Modal>
+  );
+}
 
 function TunnelName({ name }: { name: string }) {
   const [display, setDisplay] = useState<"closed" | "hover" | "pinned">("closed");
@@ -260,7 +353,7 @@ export default function UserPage() {
 
   // 用户表单相关状态
   const { isOpen: isUserModalOpen, onOpen: onUserModalOpen, onClose: onUserModalClose } = useDisclosure();
-  const [isEdit, setIsEdit] = useState(false);
+  const addUser = useDisclosure();
   const [packageSettingsOpen, setPackageSettingsOpen] = useState(false);
   const originalWallet = useRef<number | null>(null);
   // 流量重置日期是否选了「自定义」（仅界面状态：自定义时额外显示重置日期与重置时刻输入）
@@ -439,29 +532,6 @@ export default function UserPage() {
   };
 
   // 用户管理操作
-  const handleAdd = () => {
-    setInvalidExpiry(false);
-    setIsEdit(false);
-    setUserForm({
-      user: '',
-      pwd: '',
-      status: 1,
-      flow: 0,
-      num: null,
-      expTime: null,
-      flowResetTime: 0,
-      flowResetClock: '00:00',
-      groupId: null,
-      packageId: null,
-      walletBalance: 0,
-      demoMode: 0,
-      admin: false,
-      remark: ''
-    });
-    setCustomReset(false);
-    onUserModalOpen();
-  };
-
   const handleEditPackage = (user: User) => {
     setPackageTarget(user);
     setPackageSelection(user.packageId ? String(user.packageId) : '');
@@ -505,7 +575,6 @@ export default function UserPage() {
   const handleEdit = (user: User) => {
     originalWallet.current = user.walletBalance ?? 0;
     setInvalidExpiry(false);
-    setIsEdit(true);
     setPackageSettingsOpen(false);
     setUserForm({
       id: user.id,
@@ -652,7 +721,7 @@ export default function UserPage() {
 
   const handleSubmitUser = async () => {
     if (invalidExpiry) return;
-    if (!userForm.user || (!userForm.pwd && !isEdit)) {
+    if (!userForm.user) {
       toast.error(tr("请填写完整信息"));
       return;
     }
@@ -669,24 +738,24 @@ export default function UserPage() {
         expTime: userForm.expTime ? userForm.expTime.getTime() : null
       };
 
-      if (isEdit && submitData.walletBalance === originalWallet.current) {
+      if (submitData.walletBalance === originalWallet.current) {
         delete submitData.walletBalance;
       }
-      if (isEdit && !submitData.pwd) {
+      if (!submitData.pwd) {
         delete submitData.pwd;
       }
 
-      const response = isEdit ? await updateUser(submitData) : await createUser(submitData);
+      const response = await updateUser(submitData);
       
       if (response.code === 0) {
-        toast.success(isEdit ? tr("更新成功") : tr("创建成功"));
+        toast.success(tr("更新成功"));
         onUserModalClose();
         loadUsers();
       } else {
-        toast.error(tr(response.msg || (isEdit ? "更新失败" : "创建失败")));
+        toast.error(tr(response.msg || "更新失败"));
       }
     } catch (error) {
-      toast.error(isEdit ? tr("更新失败") : tr("创建失败"));
+      toast.error(tr("更新失败"));
     } finally {
       setUserFormLoading(false);
     }
@@ -1066,7 +1135,7 @@ export default function UserPage() {
     }
   };
 
-  const editingUser = isEdit ? users.find(user => user.id === userForm.id) : undefined;
+  const editingUser = users.find(user => user.id === userForm.id);
 
   const packageSettings = (
     <div className="space-y-4">
@@ -1163,7 +1232,7 @@ export default function UserPage() {
           </CardHeader>
           <CardBody className="p-6 gap-3.5">
             <div className="flex flex-wrap items-center gap-3.5 [&>*]:shrink-0 [&>button]:!border-1 [&>button]:!font-normal [&>button]:!text-sm">
-              <Button size="sm" variant="bordered" onPress={handleAdd} startContent={<UserAddOutlined />}>{tr("添加用户")}</Button>
+              <Button size="sm" variant="bordered" onPress={addUser.onOpen} startContent={<UserAddOutlined />}>{tr("添加用户")}</Button>
               <Button size="sm" variant="bordered" onPress={openRuleSearch} startContent={<SearchIcon />}>
                 {countRuleSearch(ruleFilters) > 0 ? tr("搜索规则（{0}）", countRuleSearch(ruleFilters)) : tr("搜索规则")}
               </Button>
@@ -1236,7 +1305,9 @@ export default function UserPage() {
         />
 
 
-      {/* 用户表单模态框 */}
+      <AddUserDialog isOpen={addUser.isOpen} onClose={addUser.onClose} onCreated={() => loadUsers(false)} />
+
+      {/* 编辑用户 */}
       <Modal
         isOpen={isUserModalOpen}
         onClose={onUserModalClose}
@@ -1249,7 +1320,7 @@ export default function UserPage() {
         <ModalContent>
           <ModalHeader>
             <h2 className="text-base font-semibold">
-              {isEdit ? tr("编辑用户 {0} (UID={1})", userForm.name || userForm.user, userForm.id) : tr("新增用户")}
+              {tr("编辑用户 {0} (UID={1})", userForm.name || userForm.user, userForm.id)}
             </h2>
           </ModalHeader>
           <ModalBody className="dialog-form user-account-form py-0">
@@ -1301,14 +1372,12 @@ export default function UserPage() {
               <div>
                 <FieldLabel>{tr("密码")}</FieldLabel>
                 <Input
-                  aria-label={tr("密码")} aria-required={!isEdit} autoComplete="off" variant="bordered" type="password"
+                  aria-label={tr("密码")} autoComplete="off" variant="bordered" type="password"
                   value={userForm.pwd}
                   onChange={(e) => setUserForm(prev => ({ ...prev, pwd: e.target.value }))}
-                  placeholder={isEdit ? tr("留空则不修改密码") : tr("请输入密码")}
+                  placeholder={tr("留空则不修改密码")}
                 />
               </div>
-
-              {!isEdit && packageSettings}
 
               <div>
                 <FieldLabel>{tr("用户组")}</FieldLabel>
@@ -1405,11 +1474,9 @@ export default function UserPage() {
                 />
               </div>
 
-              {isEdit && (
-                <SettingsDisclosure title={tr("套餐设置")} isOpen={packageSettingsOpen} onOpenChange={setPackageSettingsOpen}>
-                  {packageSettings}
-                </SettingsDisclosure>
-              )}
+              <SettingsDisclosure title={tr("套餐设置")} isOpen={packageSettingsOpen} onOpenChange={setPackageSettingsOpen}>
+                {packageSettings}
+              </SettingsDisclosure>
             </div>
           </ModalBody>
           <ModalFooter>
@@ -1422,7 +1489,7 @@ export default function UserPage() {
               onPress={handleSubmitUser}
               isLoading={userFormLoading}
             >
-              {isEdit ? tr("保存") : tr("确定")}
+              {tr("保存")}
             </Button>
           </ModalFooter>
         </ModalContent>

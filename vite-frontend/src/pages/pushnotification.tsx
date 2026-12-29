@@ -290,6 +290,11 @@ export default function PushNotificationPage() {
         return;
       }
 
+      if (!groupsChanged) {
+        toast.success(tr("离线通知配置已保存"));
+        loadAll();
+        return;
+      }
       const groupPayload = groups.map(g => {
         const o = groupOverrides[g.id] || { graceEnabled: false, graceSeconds: '', retainEnabled: false, retainSeconds: '' };
         return {
@@ -317,8 +322,9 @@ export default function PushNotificationPage() {
   const isChanged = (key: SnapshotKey, current: string) =>
     savedSnapshots[key] !== undefined && savedSnapshots[key] !== current;
   const telegramChanged = isChanged('telegram', telegramSnapshot(telegramEnabled, telegramToken, telegramWebhookUrl));
+  const groupsChanged = isChanged('offlineGroups', offlineGroupsSnapshot(groupOverrides));
   const offlineChanged = isChanged('offlineGlobal', offlineGlobalSnapshot(graceEnabled, graceSeconds, retainEnabled, retainSeconds))
-    || isChanged('offlineGroups', offlineGroupsSnapshot(groupOverrides));
+    || groupsChanged;
   const templatesChanged = isChanged('templates', currentTemplatesSnapshot);
 
   if (loading) return null;

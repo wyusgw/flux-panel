@@ -151,7 +151,7 @@ export default function InviteRecordsPage() {
         </CardBody>
       </Card>
       <ConfirmDialog isOpen={deleteIds.length > 0} onOpenChange={open => { if (!open && !saving) setDeleteIds([]); }}
-        title={tr("删除邀请记录")} message={<>{tr("确定删除选中的")} {deleteIds.length} {tr("条邀请记录吗？记录会从订单列表一并隐藏，不影响钱包余额和返佣结算。")}</>}
+        title={tr("删除邀请记录")} message={<>{tr("确定删除选中的")} {deleteIds.length} {tr("条邀请记录吗？记录会从订单列表一并隐藏，不影响钱包余额和返佣结算。", deleteIds.length)}</>}
         onConfirm={confirmDelete} loading={saving} />
     </div>
   );

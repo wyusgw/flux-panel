@@ -880,9 +880,9 @@ export default function TunnelPage() {
             <EmptyState loading className="py-16" />
           ) : diagnosisResult ? (
             <div className="space-y-5">
-              <DiagnosisLeg title={tr("入口诊断")} subtitle="Inbound" results={diagnosisResult.results.filter(r => r.leg !== 'outbound')} emptyText={tr("无数据")} />
+              <DiagnosisLeg title={tr("入口诊断 (Inbound)")} results={diagnosisResult.results.filter(r => r.leg !== 'outbound')} emptyText={tr("无数据")} />
               {diagnosisResult.results.filter(r => r.leg === 'outbound').length > 0 && (
-                <DiagnosisLeg title={tr("出口诊断")} subtitle="Outbounds" results={diagnosisResult.results.filter(r => r.leg === 'outbound')} />
+                <DiagnosisLeg title={tr("出口诊断 (Outbounds)")} results={diagnosisResult.results.filter(r => r.leg === 'outbound')} />
               )}
               <DiagnosisPanelFeedback stats={diagnosisResult.dispatchStats} />
             </div>

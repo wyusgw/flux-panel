@@ -29,7 +29,7 @@ export const TablePagination = ({
 
   return (
     <div className={`flex items-center justify-end gap-3 text-sm text-default-500 flex-wrap ${className}`}>
-      <span>{tr("共")} {total} {tr("条")}</span>
+      <span>{tr("共")} {total} {tr("条", total)}</span>
       <div className="flex items-center gap-1">
         <Button
           isIconOnly

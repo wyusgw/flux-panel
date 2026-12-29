@@ -817,7 +817,7 @@ export default function DashboardPage() {
                      <div className="flex items-center justify-between mb-3">
                        <h3 className="font-semibold text-foreground">{group.tunnelName}</h3>
                        <span className="px-2 py-1 bg-primary-100 dark:bg-primary-500/20 text-primary-700 dark:text-primary-300 rounded-md text-sm">
-                         {group.forwards.length} {tr("个转发")}
+                         {group.forwards.length} {tr("个转发", group.forwards.length)}
                        </span>
                      </div>
                      

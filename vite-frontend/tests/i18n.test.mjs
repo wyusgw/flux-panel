@@ -564,6 +564,19 @@ test("English counts use singular only for one, including captured server counts
   assert.equal(tr("跳链路", 2), "hops");
 });
 
+test("confirmation questions attach punctuation without changing names", async t => {
+  mockBrowser(t, { languages: ["en"] });
+  const en = await import("../src/i18n/index.ts?confirmation-en");
+  const name = "Tokyo $& {0}";
+  assert.equal(en.tr("你确定要删除 {0} 吗？", name), "Delete Tokyo $& {0}?");
+  assert.equal(en.tr("你确定要删除{0} {1}吗？", "group", name), "Delete group Tokyo $& {0}?");
+  assert.equal(en.tr("你确定要重置用户") + " " + name + en.tr("的账号已用流量吗？"), "Reset usage for user Tokyo $& {0}?");
+  assert.equal(en.tr("你确定要重置选中的") + " 1 " + en.tr("条规则", 1) + en.tr("的已用流量吗？"), "Reset usage for the selected 1 rule?");
+  en.changeLanguage("zh-TW");
+  const tw = await import("../src/i18n/index.ts?confirmation-tw");
+  assert.equal(tw.tr("你确定要删除 {0} 吗？", name), "你確定要刪除 Tokyo $& {0} 嗎？");
+});
+
 test("menu and demo permission labels from the backend are localized", {
   skip: !existsSync(javaRoot) && "Backend sources unavailable in frontend-only checkout",
 }, async t => {

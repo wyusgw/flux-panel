@@ -2354,7 +2354,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                                 <SelectItem key={group.id.toString()} textValue={group.name}>
                                   <div className="flex items-center gap-1.5 flex-wrap">
                                     <span className="font-medium">{group.name}</span>
-                                    {group.direction === 'chain' && <RuleTag color="primary">{tr("链式")} {group.chainHops?.length ?? 0} {tr("跳")}</RuleTag>}
+                                    {group.direction === 'chain' && <RuleTag color="primary">{tr("链式")} {group.chainHops?.length ?? 0} {tr("跳", group.chainHops?.length ?? 0)}</RuleTag>}
                                     <RuleTag color={deviceStatusTag(group).color}>{deviceStatusTag(group).text}</RuleTag>
                                     <RuleTag color="success">{tr("倍率")} {group.ratio ?? 0}</RuleTag>
                                     {group.ownerUserId != null && <RuleTag color="secondary">{tr("用户自带设备")}</RuleTag>}
@@ -2654,7 +2654,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           isOpen={clearFlowOpen}
           onOpenChange={setClearFlowOpen}
           title={tr("重置规则流量")}
-          message={<>{tr("你确定要重置选中的")} <strong>{selectedIds.length} {tr("条规则")}</strong> {tr("的已用流量吗？")}</>}
+          message={<>{tr("你确定要重置选中的")} <strong>{selectedIds.length} {tr("条规则", selectedIds.length)}</strong>{tr("的已用流量吗？")}</>}
           onConfirm={confirmClearFlow}
           loading={clearFlowLoading}
         />
@@ -2663,7 +2663,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           isOpen={batchDeleteOpen}
           onOpenChange={setBatchDeleteOpen}
           title={tr("删除规则")}
-          message={<>{tr("你确定要删除选中的")} {selectedIds.length} {tr("条规则吗？")}</>}
+          message={<>{tr("你确定要删除选中的")} {selectedIds.length} {tr("条规则吗？", selectedIds.length)}</>}
           confirmText={tr("确定")}
           confirmDisabled={batchBusy}
           onConfirm={confirmBatchDelete}
@@ -2875,9 +2875,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                 : (currentDiagnosisForward?.tunnelName ? { name: currentDiagnosisForward.tunnelName } : undefined);
               return (
                 <div className="space-y-5">
-                  <DiagnosisLeg title={tr("入口诊断")} subtitle="Inbound" results={inboundResults} emptyText={tr("无数据")} placeholder={inPlaceholder} resolveGroupName={(id) => findDeviceGroup(id)?.name} />
+                  <DiagnosisLeg title={tr("入口诊断 (Inbound)")} results={inboundResults} emptyText={tr("无数据")} placeholder={inPlaceholder} resolveGroupName={(id) => findDeviceGroup(id)?.name} />
                   {(outboundResults.length > 0 || outGroup) && (
-                    <DiagnosisLeg title={tr("出口诊断")} subtitle="Outbounds" results={outboundResults} emptyText={tr("无数据")} placeholder={outGroup ? { name: outGroup.name, groupId: outGroup.id } : undefined} resolveGroupName={(id) => findDeviceGroup(id)?.name} />
+                    <DiagnosisLeg title={tr("出口诊断 (Outbounds)")} results={outboundResults} emptyText={tr("无数据")} placeholder={outGroup ? { name: outGroup.name, groupId: outGroup.id } : undefined} resolveGroupName={(id) => findDeviceGroup(id)?.name} />
                   )}
                   <DiagnosisPanelFeedback stats={diagnosisResult.dispatchStats} />
                 </div>

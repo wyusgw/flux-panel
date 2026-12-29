@@ -281,7 +281,7 @@ export default function OrderManagementPage() {
         isOpen={deleteModalOpen}
         onOpenChange={setDeleteModalOpen}
         title={tr("删除订单")}
-        message={<>{tr("你确定要删除选中的")} {deleteTargetIds.length} {tr("条订单吗？删除不会撤销已入账的金额。")}</>}
+        message={<>{tr("你确定要删除选中的")} {deleteTargetIds.length} {tr("条订单吗？删除不会撤销已入账的金额。", deleteTargetIds.length)}</>}
         confirmText={tr("确定")}
         onConfirm={confirmDelete}
         loading={deleteLoading}
@@ -295,7 +295,7 @@ export default function OrderManagementPage() {
           statusChangeTarget ? (
             <>
               <p>
-                {tr("将订单")} <span className="font-mono">{statusChangeTarget.order.orderNo}</span> {tr("的状态改为「")}{getStatusDisplay(statusChangeTarget.status).text}」？
+                {tr("将订单")} <span className="font-mono">{statusChangeTarget.order.orderNo}</span> {tr("的状态改为「{0}」？", getStatusDisplay(statusChangeTarget.status).text)}
               </p>
               {statusChangeTarget.order.type === 'recharge' && statusChangeTarget.status === 1 && statusChangeTarget.order.orderStatus === 0 && (
                 <p className="text-warning mt-2">{tr("该订单为充值订单，标记为已支付会同时给对应用户的钱包余额加值")} {statusChangeTarget.order.amount} {tr("元。")}</p>

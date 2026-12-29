@@ -40,7 +40,7 @@ export function OfflineDeploymentDialog({ isOpen, onOpenChange, title, info, onC
               />
               <div className="space-y-2 leading-relaxed text-default-600">
                 <p><strong className="font-medium text-foreground">{tr("使用方法")}</strong>　{tr("将离线包上传到目标机器并命名为")} <code className="text-foreground">offline.zip</code>{tr("，将下载的")} <code className="text-foreground">offline.sh</code> {tr("放在同一目录，然后运行对接命令。")}</p>
-                <p><strong className="font-medium text-foreground">{tr("提示")}</strong>　{tr("目标机器需安装")} <code className="text-foreground">unzip</code>。</p>
+                <p><strong className="font-medium text-foreground">{tr("提示")}</strong>　{tr("目标机器需安装 unzip。")}</p>
               </div>
             </ModalBody>
             <ModalFooter>

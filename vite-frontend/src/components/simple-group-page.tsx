@@ -316,7 +316,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
         isOpen={deleteModalOpen}
         onOpenChange={setDeleteModalOpen}
         title={tr("删除{0}", label)}
-        message={<>{tr("你确定要删除")}{label} {groupToDelete ? groupText(groupToDelete) : ''} {tr("吗？")}</>}
+        message={tr("你确定要删除{0} {1}吗？", label, groupToDelete ? groupText(groupToDelete) : '')}
         confirmText={tr("确定")}
         onConfirm={confirmDelete}
         loading={deleteLoading}

@@ -1,4 +1,4 @@
-import { tr } from "../i18n/index.ts";
+import { locale, tr } from "../i18n/index.ts";
 // 套餐类型，与后端 PackagePlan.TYPE_* 一致；durationDays 字段作「时长倍数」：
 // 日付为天数、周付为周数、月付为月数、半年付为半年数、一年付为年数
 export type PackageType = 'traffic' | 'traffic_stack' | 'daily' | 'weekly' | 'monthly' | 'semiannual' | 'yearly';
@@ -14,13 +14,16 @@ export const PACKAGE_TYPE_OPTIONS: { key: PackageType; label: string }[] = [
 ];
 
 // 按时长倍数顺延到期时间的类型，及时长倍数的单位
-export const DURATION_TYPE_UNITS: Partial<Record<PackageType, string>> = {
-  daily: tr("天"),
-  weekly: tr("周"),
-  monthly: tr("个月"),
-  semiannual: tr("× 6 个月"),
-  yearly: tr("年"),
+const DURATION_TYPE_UNITS: Partial<Record<PackageType, (count: number) => string>> = {
+  daily: count => tr("天", count),
+  weekly: count => tr("周", count),
+  monthly: count => tr("个月", count),
+  semiannual: () => tr("× 6 个月"),
+  yearly: count => tr("年", count),
 };
+export const packageDurationUnit = (type: string, count: number): string =>
+  DURATION_TYPE_UNITS[type as PackageType]?.(count) ?? '';
+
 export const isDurationType = (type: string | null | undefined): boolean => !!type && type in DURATION_TYPE_UNITS;
 
 // 时长倍数输入框的说明
@@ -62,6 +65,14 @@ export const packageDurationLabel = (type: string | null | undefined, durationDa
   if (t === 'yearly') return tr("{0} 年", n);
   return tr("不限时");
 };
+
+// The Chinese storefront displays billing cycles, while English uses elapsed units.
+export function shopPlanLabel(type: string | null | undefined, durationDays?: number | null): string {
+  const effective = effectivePackageType(type, durationDays);
+  const label = packageTypeLabel(effective, durationDays);
+  if (!isDurationType(effective)) return label;
+  return locale === "en" ? packageDurationLabel(effective, durationDays) : `${durationDays} ${label}`;
+}
 
 // 购买后的新到期时间，与后端 PackagePlan.computeExpTime 一致；可叠加流量包不修改到期时间，返回 null
 export const computePackageExpTime = (type: string | null | undefined, durationDays: number | null | undefined, baseExpTime: number): number | null => {

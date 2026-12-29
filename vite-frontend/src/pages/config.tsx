@@ -1072,7 +1072,7 @@ export default function ConfigPage() {
           isOpen={channelToDelete !== null}
           onOpenChange={(open) => { if (!open) setChannelToDelete(null); }}
           title={tr("删除支付方式")}
-          message={<>{tr("你确定要删除")} {channelToDelete?.name || tr("未命名渠道")} {tr("吗？")}</>}
+          message={tr("你确定要删除 {0} 吗？", channelToDelete?.name || tr("未命名渠道"))}
           onConfirm={confirmDeletePaymentChannel}
         />
 

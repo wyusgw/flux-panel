@@ -476,7 +476,7 @@ export default function RedeemCodePage() {
         title={tr("删除兑换码")}
         message={selected.length === 1
           ? <>{tr("你确定要删除兑换码")} {selected[0].code} (#{selected[0].id}{tr(") 吗？")}</>
-          : <>{tr("你确定要删除选中的")} {selected.length} {tr("个兑换码吗？")}</>}
+          : <>{tr("你确定要删除选中的")} {selected.length} {tr("个兑换码吗？", selected.length)}</>}
         confirmText={tr("确定")}
         onConfirm={confirmDelete}
         loading={deleteLoading}

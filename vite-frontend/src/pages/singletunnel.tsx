@@ -721,7 +721,7 @@ export default function SingleTunnelPage() {
         onOpenChange={open => { if (!open && !deleteLoading) setDeleteTargets([]); }}
         title={deleteTargets.length > 1 ? tr("批量删除设备") : tr("删除设备")}
         message={<>
-          <p>{tr("确定要删除以下")} {deleteTargets.length} {tr("台设备吗？")}</p>
+          <p>{tr("确定要删除以下")} {deleteTargets.length} {tr("台设备吗？", deleteTargets.length)}</p>
           <ul>{deleteTargets.map(device => <li key={device.id}>{device.name} (#{device.id})</li>)}</ul>
         </>}
         confirmText={tr("确定")}
@@ -733,7 +733,7 @@ export default function SingleTunnelPage() {
         isOpen={resetModalOpen}
         onOpenChange={setResetModalOpen}
         title={tr("重置 Token")}
-        message={<>{tr("确定要重置设备")} {resetTarget?.name} {tr("的 Token 吗？重置后原有 Token 将立即失效，需要重新在设备上执行安装命令，才能恢复连接。")}</>}
+        message={tr("确定要重置设备 {0} 的 Token 吗？重置后原有 Token 将立即失效，需要重新在设备上执行安装命令，才能恢复连接。", resetTarget?.name ?? "")}
         confirmText={tr("确定")}
         onConfirm={confirmResetSecret}
         loading={resetLoading}
@@ -743,7 +743,7 @@ export default function SingleTunnelPage() {
         isOpen={clearFlowOpen}
         onOpenChange={setClearFlowOpen}
         title={tr("重置设备流量")}
-        message={<>{tr("你确定要重置选中的")} <strong>{selectedDevices.length} {tr("台设备")}</strong> {tr("的已用流量吗？")}</>}
+        message={<>{tr("你确定要重置选中的")} <strong>{selectedDevices.length} {tr("台设备", selectedDevices.length)}</strong>{tr("的已用流量吗？")}</>}
         onConfirm={confirmClearFlow}
         loading={clearFlowLoading}
       />

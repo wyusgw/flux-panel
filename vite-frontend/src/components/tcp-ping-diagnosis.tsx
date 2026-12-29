@@ -115,10 +115,9 @@ export function DiagnosisGroup({ name, groupId, rows, emptyText }: {
 }
 
 export function DiagnosisLeg({
-  title, subtitle, results, emptyText = tr("无数据"), resolveGroupName, placeholder,
+  title, results, emptyText = tr("无数据"), resolveGroupName, placeholder,
 }: {
   title: string;
-  subtitle: string;
   results: DiagnosisResultItem[];
   emptyText?: string;
   resolveGroupName?: (groupId: number) => string | undefined;
@@ -128,7 +127,7 @@ export function DiagnosisLeg({
   if (!groups.size) groups.set('empty', { name: placeholder?.name ?? '', groupId: placeholder?.groupId, nodes: new Map() });
   return (
     <section className="text-foreground">
-      <h3 className="mb-2 text-base font-semibold">{title} ({subtitle})</h3>
+      <h3 className="mb-2 text-base font-semibold">{title}</h3>
       <div className="space-y-3">
         {Array.from(groups, ([key, { groupId, name: fallback, nodes }]) => {
           const name = groupId == null ? fallback : resolveGroupName?.(groupId)

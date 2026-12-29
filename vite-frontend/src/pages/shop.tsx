@@ -16,7 +16,7 @@ import { EmptyState } from "@/components/empty-state";
 import { HelpTooltip } from "@/components/help-tooltip";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { formatWalletOrderReceipt, type WalletOrderReceipt } from '@/api/wallet-requests';
-import { effectivePackageType, isDurationType, packageTypeLabel } from "@/utils/package-type";
+import { shopPlanLabel } from "@/utils/package-type";
 
 interface PackagePlanItem {
   id: number;
@@ -76,13 +76,6 @@ const NoPaymentIcon = () => (
     <circle cx="127.700" cy="21.400" r="1.700" fill="#aeaeb0" />
   </svg>
 );
-
-// 周期套餐显示购买的周期数，不限时套餐只显示类型
-const planTypeLabel = (plan: PackagePlanItem) => {
-  const type = effectivePackageType(plan.type, plan.durationDays);
-  const label = packageTypeLabel(type, plan.durationDays);
-  return isDurationType(type) ? `${plan.durationDays} ${label}` : label;
-};
 
 const TagIcon = () => (
   <TagsOutlined className="w-4 h-4 text-default-600 flex-shrink-0" />
@@ -413,7 +406,7 @@ export default function ShopPage() {
                     <dl className="space-y-4 text-sm leading-5 text-foreground">
                       <div className="flex items-baseline gap-3">
                         <dt className="shrink-0 font-semibold">{tr("类型")}</dt>
-                        <dd>{planTypeLabel(plan)}</dd>
+                        <dd>{shopPlanLabel(plan.type, plan.durationDays)}</dd>
                       </div>
                       <div className="flex items-baseline gap-3">
                         <dt className="shrink-0 font-semibold">{tr("最大规则数")}</dt>
@@ -552,7 +545,7 @@ export default function ShopPage() {
             <>
               <NoticeHeader kind="success">{tr("购买成功")}</NoticeHeader>
               <ModalBody>
-                <p className="break-words">{tr("已购买「")}{purchasedPlanName}」。</p>
+                <p className="break-words">{tr("已购买「{0}」。", purchasedPlanName)}</p>
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" color="primary" className="dialog-btn" onPress={onClose}>{tr("知道了")}</Button>

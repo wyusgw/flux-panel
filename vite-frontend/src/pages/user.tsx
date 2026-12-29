@@ -1551,7 +1551,7 @@ export default function UserPage() {
               <p className="font-semibold">{cleanupTarget === 'users' ? tr("没有发现需要清理的用户。") : tr("没有发现需要清理的规则。")}</p>
             ) : (
               <div>
-                <p className="font-semibold">{tr("将清理 {0} {1}：", cleanupItems.length, cleanupTarget === 'users' ? tr("个用户") : tr("条规则"))}</p>
+                <p className="font-semibold">{tr("将清理 {0} {1}：", cleanupItems.length, cleanupTarget === 'users' ? tr("个用户", cleanupItems.length) : tr("条规则", cleanupItems.length))}</p>
                 <p className="mt-1 max-h-32 overflow-y-auto break-words text-default-600">{cleanupItems.join(tr("、"))}</p>
               </div>
             )}
@@ -1641,7 +1641,7 @@ export default function UserPage() {
             </Collapse>
           </div>
           <div className="text-sm text-default-600">
-            <p>{tr("待恢复的改动：")}{permissionPending} {tr("项")}</p>
+            <p>{tr("待恢复的改动：")}{permissionPending} {tr("项", permissionPending)}</p>
             {permissionPending > 0 && <p>{tr("下次恢复时间：")}{permissionNextTime ? new Date(permissionNextTime).toLocaleString(locale) : tr("不自动恢复")}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1717,7 +1717,7 @@ export default function UserPage() {
         title={tr("重置账号流量")}
         isOpen={isResetFlowModalOpen}
         onOpenChange={(open) => { if (!open) onResetFlowModalClose(); }}
-        message={<>{tr("你确定要重置用户")} <strong>{userToReset?.user}</strong> {tr("的账号已用流量吗？")}</>}
+        message={<>{tr("你确定要重置用户")} <strong>{userToReset?.user}</strong>{tr("的账号已用流量吗？")}</>}
         onConfirm={handleConfirmResetFlow}
         loading={resetFlowLoading}
       />
@@ -1725,7 +1725,7 @@ export default function UserPage() {
         title={tr("重置隧道流量")}
         isOpen={isResetTunnelFlowModalOpen}
         onOpenChange={(open) => { if (!open) onResetTunnelFlowModalClose(); }}
-        message={<>{tr("你确定要重置用户")} <strong>{currentUser?.user}</strong> {tr("在隧道")} <strong>{tunnelToReset?.tunnelName}</strong> {tr("的已用流量吗？")}</>}
+        message={<>{tr("你确定要重置用户")} <strong>{currentUser?.user}</strong> {tr("在隧道")} <strong>{tunnelToReset?.tunnelName}</strong>{tr("的已用流量吗？")}</>}
         onConfirm={handleConfirmResetTunnelFlow}
         loading={resetTunnelFlowLoading}
       />

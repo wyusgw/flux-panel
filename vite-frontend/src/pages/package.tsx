@@ -20,7 +20,7 @@ import { TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@herou
 import toast from 'react-hot-toast';
 import type { Selection } from "@react-types/shared";
 
-import { PACKAGE_TYPE_OPTIONS, DURATION_TYPE_UNITS, DURATION_TYPE_TIPS, isDurationType, effectivePackageType, packageTypeLabel, packageDurationLabel } from "@/utils/package-type";
+import { PACKAGE_TYPE_OPTIONS, packageDurationUnit, DURATION_TYPE_TIPS, isDurationType, effectivePackageType, packageTypeLabel, packageDurationLabel } from "@/utils/package-type";
 import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { showApiFailure } from "@/components/error-dialog";
@@ -506,7 +506,7 @@ export default function PackagePlanPage() {
                           errorMessage={errors.durationDays}
                           variant="bordered"
                           classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
-                          endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground whitespace-nowrap">{DURATION_TYPE_UNITS[form.type as keyof typeof DURATION_TYPE_UNITS]}</span>}
+                          endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground whitespace-nowrap">{packageDurationUnit(form.type, form.durationDays)}</span>}
                         />
                       </div>
                     </Collapse>
@@ -564,7 +564,7 @@ export default function PackagePlanPage() {
                         <StepNumberInput labelPlacement="outside-top"
                           size="sm" autoComplete="off"
                           label={<HelpTooltip content={tr("购买后可创建的最大转发规则数，留空或填 0 时不设上限")}>{tr("最大规则数")}</HelpTooltip>}
-                          aria-label={tr("最大规则数")} min={0} step={1} unit={tr("条")}
+                          aria-label={tr("最大规则数")} min={0} step={1} unit={tr("条", form.maxRules)}
                           placeholder="0"
                           value={form.maxRules?.toString() ?? ''}
                           onValueChange={value => setForm(prev => ({ ...prev, maxRules: value === '' ? null : parseInt(value, 10) || 0 }))}
@@ -697,7 +697,7 @@ export default function PackagePlanPage() {
         isOpen={batchDeleteModalOpen}
         onOpenChange={setBatchDeleteModalOpen}
         title={tr("删除套餐")}
-        message={<>{tr("你确定要删除选中的")} {selectedIds.length} {tr("个套餐吗？")}</>}
+        message={<>{tr("你确定要删除选中的")} {selectedIds.length} {tr("个套餐吗？", selectedIds.length)}</>}
         confirmText={tr("确定")}
         onConfirm={handleBatchDelete}
         loading={batchDeleteLoading}

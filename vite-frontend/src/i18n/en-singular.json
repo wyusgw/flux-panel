@@ -1,4 +1,5 @@
 {
+  "发出 {0} 个包，收到 {1} 个包，丢包率 {2}%": "{0} packet transmitted, {1} received, {2}% packet loss",
   "天": "day",
   "周": "week",
   "个月": "month",

@@ -160,6 +160,10 @@ test("validation, dynamic errors, notification previews and ping statistics use 
   mockBrowser(t, { languages: ["en"] });
   const en = await import("../src/i18n/index.ts?diagnostics");
   const { formatIcmpPing } = await import("../src/utils/icmp-ping.ts");
+  assert.match(formatIcmpPing("PING masked: 56 data bytes\n10 packets transmitted, 1 packets received, 90% packets loss", en.tr),
+    /10 packets transmitted, 1 received, 90.0% packet loss$/);
+  assert.match(formatIcmpPing("PING masked: 56 data bytes\n1 packet transmitted, 1 packet received, 0% packet loss", en.tr),
+    /1 packet transmitted, 1 received, 0.0% packet loss$/);
   const { formatTcpPing } = await import("../src/utils/tcp-ping.ts");
   assert.equal(en.tr("限速规则名称不能为空"), "Speed limit rule name is required");
   assert.equal(en.tr("充值金额不能低于最小充值金额 10.50 元"), "Minimum top-up is CNY 10.50");

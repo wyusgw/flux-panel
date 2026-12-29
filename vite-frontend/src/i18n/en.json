@@ -1984,7 +1984,7 @@
   "{0} 的 TCP Ping 统计": "{0} tcp ping statistics",
   "尝试连接 {0} 次，成功 {1} 次，失败率 {2}%": "{0} connections attempted, {1} succeeded, {2}% failed",
   "连接耗时 最小/平均/最大/标准差": "connect-time min/avg/max/stddev",
-  "发出 {0} 个包，收到 {1} 个包，丢包率 {2}%": "{0} packets transmitted, {1} packets received, {2}% packets loss",
+  "发出 {0} 个包，收到 {1} 个包，丢包率 {2}%": "{0} packets transmitted, {1} received, {2}% packet loss",
   "往返耗时 最小/平均/最大/标准差": "round-trip min/avg/max/stddev",
   "{0} 的 Ping 统计": "{0} ping statistics",
   "{0} 字节数据": "{0} data bytes",

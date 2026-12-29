@@ -16,7 +16,7 @@ test("iputils output follows the ten-reply format and preserves masking", () => 
   ].join("\n"));
   assert.equal(result, [
     `PING ${host} (${host}): 56 data bytes`, ...ten.map(reply), stats,
-    "10 packets transmitted, 10 packets received, 0.0% packets loss",
+    "10 packets transmitted, 10 received, 0.0% packet loss",
     "round-trip min/avg/max/stddev = 11.019/11.019/11.019/0.000 ms",
   ].join("\n"));
   assert.equal(formatIcmpPing(result), result);
@@ -26,11 +26,11 @@ test("lost replies leave gaps, including leading loss", () => {
   const result = formatIcmpPing([header, reply(2), reply(5), stats,
     "10 packets transmitted, 2 received, 80% packet loss, time 9001ms"].join("\n"));
   assert.deepEqual(result.split("\n").slice(1), [reply(1), reply(4), stats,
-    "10 packets transmitted, 2 packets received, 80.0% packets loss"]);
+    "10 packets transmitted, 2 received, 80.0% packet loss"]);
 });
 
 test("BSD timeout has no invented latency and unknown output stays unchanged", () => {
   const text = "PING example.test (192.0.2.1): 56 data bytes\nRequest timeout for icmp_seq 0\n10 packets transmitted, 0 packets received, 100.0% packet loss";
-  assert.equal(formatIcmpPing(text), text.replace("packet loss", "packets loss"));
+  assert.equal(formatIcmpPing(text), text.replace("packets received", "received"));
   assert.equal(formatIcmpPing("ping: unknown host"), "ping: unknown host");
 });

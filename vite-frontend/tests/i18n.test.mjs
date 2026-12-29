@@ -563,3 +563,25 @@ test("English counts use singular only for one, including captured server counts
   assert.equal(tr("个设备吗？", 1), "device?");
   assert.equal(tr("跳链路", 2), "hops");
 });
+
+test("menu and demo permission labels from the backend are localized", {
+  skip: !existsSync(javaRoot) && "Backend sources unavailable in frontend-only checkout",
+}, async t => {
+  mockBrowser(t, { languages: ["en"] });
+  const en = await import("../src/i18n/index.ts?permissions-en");
+  en.changeLanguage("zh-TW");
+  const tw = await import("../src/i18n/index.ts?permissions-tw");
+  tw.changeLanguage("zh-CN");
+  const cn = await import("../src/i18n/index.ts?permissions-cn");
+  const unchanged = new Set(["商城", "推送通知", "隧道管理", "套餐管理", "隧道", "套餐排序"]);
+  for (const file of ["MenuPermission.java", "DemoArea.java"]) {
+    const source = readFileSync(join(javaRoot, "com/admin/common/utils", file), "utf8");
+    const options = [...source.matchAll(/^\s*[A-Z_][A-Z_0-9]*\(\s*"[^"]+",\s*"([^"]+)"/gm)];
+    assert.ok(options.length > 0, file);
+    for (const [, label] of options) {
+      assert.equal(cn.tr(label), label);
+      assert.doesNotMatch(en.tr(label), /\p{Script=Han}/u, label);
+      if (!unchanged.has(label)) assert.notEqual(tw.tr(label), label, label);
+    }
+  }
+});

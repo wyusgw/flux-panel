@@ -2203,5 +2203,15 @@
   "验证失败，请重新尝试!": "Verification failed. Try again.",
   "验证码被黑洞吸走了！": "CAPTCHA unavailable. Refresh to retry.",
   "已删除 {0} / {1} 个设备": "Devices deleted: {0} of {1}",
-  "其余设备删除失败，最后一条错误：{0}": "The remaining devices could not be deleted. Last error: {0}"
+  "其余设备删除失败，最后一条错误：{0}": "The remaining devices could not be deleted. Last error: {0}",
+  "网络诊断": "Network diagnostics",
+  "任务队列": "Task queue",
+  "单端组": "Single-end groups",
+  "设备排序": "Device ordering",
+  "套餐排序": "Plan ordering",
+  "套餐内容": "Plan details",
+  "转发分组": "Forwarding groups",
+  "设备": "Devices",
+  "限速规则": "Speed limit rules",
+  "订单": "Orders"
 }

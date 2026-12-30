@@ -1,7 +1,7 @@
 import { saveShortcut } from "@/utils/save-shortcut";
 import { tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
-import { ServerAddresses, serverAddresses, AddressTextarea } from "@/components/server-addresses";
+import { AddressTextarea } from "@/components/address-textarea";
 import { DirectForwardSelect } from "@/components/direct-forward-select";
 import { Collapse } from "@/components/collapse";
 import { OfflineDeploymentDialog } from "@/components/offline-deployment-dialog";
@@ -56,9 +56,6 @@ interface MyDeviceGroup {
   directForwardMode?: number;
   singleTunnelGroupId?: number | null;
   nodeId: number | null;
-  serverIp?: string;
-  addressHint?: string;
-  publicIpHint?: string;
   entryIp?: string;
   portSta?: number;
   portEnd?: number;
@@ -75,7 +72,6 @@ interface GroupForm {
   id?: number;
   name: string;
   direction: 'inbound' | 'outbound' | '';
-  serverIp: string;
   entryIps: string[];
   portSta: number;
   portEnd: number;
@@ -94,7 +90,6 @@ interface InstallInfo {
 const DEFAULT_FORM: GroupForm = {
   name: '',
   direction: '',
-  serverIp: '',
   entryIps: [''],
   portSta: DEFAULT_PORT_STA,
   portEnd: DEFAULT_PORT_END,
@@ -323,7 +318,6 @@ export default function SingleTunnelPage() {
       id: group.id,
       name: group.name,
       direction: group.direction,
-      serverIp: group.serverIp || '',
       entryIps: parseEntryIps(group.entryIp),
       portSta: group.portSta || DEFAULT_PORT_STA,
       portEnd: group.portEnd || DEFAULT_PORT_END,
@@ -352,10 +346,8 @@ export default function SingleTunnelPage() {
     setSubmitLoading(true);
     try {
       const { entryIps, directForwardMode, ...rest } = form;
-      // 入口地址留空时默认使用服务器地址
       const submitData = {
         ...rest,
-        serverIp: serverAddresses(form.serverIp),
         entryIp: joinEntryIps(entryIps),
         directForwardMode: form.direction === 'inbound' ? directForwardMode : undefined,
       };
@@ -535,7 +527,6 @@ export default function SingleTunnelPage() {
                 <TableColumn>{tr("设备 ID")}</TableColumn>
                 <TableColumn>{tr("名称")}</TableColumn>
                 <TableColumn>{tr("角色")}</TableColumn>
-                <TableColumn>{tr("服务器")}</TableColumn>
                 <TableColumn>{tr("所属分组")}</TableColumn>
                 <TableColumn>{tr("已用流量")}</TableColumn>
                 <TableColumn>{tr("操作")}</TableColumn>
@@ -547,7 +538,6 @@ export default function SingleTunnelPage() {
                     <TableCell>#{group.id}</TableCell>
                     <TableCell className="font-medium">{group.name}</TableCell>
                     <TableCell>{group.direction === 'inbound' ? tr("入口") : tr("出口")}</TableCell>
-                    <TableCell className="break-all">{group.serverIp || group.addressHint || '—'}</TableCell>
                     <TableCell>{singleTunnelGroups.find(item => item.id === group.singleTunnelGroupId)?.name || tr("未分组")}</TableCell>
                     <TableCell>{formatFlow(group.usedFlow)}</TableCell>
                     <TableCell>
@@ -641,10 +631,8 @@ export default function SingleTunnelPage() {
                     </Select>
 
                     <Collapse isOpen={!!form.direction} contentClassName="space-y-3 pt-3">
-                      <ServerAddresses addressHint={groups.find(group => group.id === form.id)?.addressHint} publicIpHint={groups.find(group => group.id === form.id)?.publicIpHint} value={form.serverIp} onChange={serverIp => setForm(prev => ({ ...prev, serverIp }))} error={errors.serverIp} />
-
                       <AddressTextarea
-                        label={<HelpTooltip content={tr("用户连接使用的 IP 或域名，一行一个，数量不限；留空时默认使用服务器 IP / 域名")}>{tr("连接地址")}</HelpTooltip>}
+                        label={<HelpTooltip content={tr("用户连接使用的 IP 或域名，一行一个，数量不限")}>{tr("连接地址")}</HelpTooltip>}
                         value={form.entryIps.join('\n')}
                         onChange={(e) => setForm(prev => ({ ...prev, entryIps: e.target.value.split('\n') }))}
                       />

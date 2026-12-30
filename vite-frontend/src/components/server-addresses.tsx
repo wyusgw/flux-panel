@@ -40,7 +40,7 @@ export function ServerAddresses({ publicIpHint, addressHint, value, onChange, er
     <AddressTextarea
       label={tr("服务器 IP / 域名")}
       description={publicIpHint ? <PublicIpHint ips={publicIpHint} /> : undefined}
-      placeholder={addressHint || tr("留空时自动识别设备 IP")}
+      placeholder={addressHint}
       value={value.replace(/[,，]/g, "\n")}
       onValueChange={onChange}
       isInvalid={!!error}

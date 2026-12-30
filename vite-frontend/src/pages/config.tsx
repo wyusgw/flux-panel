@@ -1,3 +1,4 @@
+import { saveShortcut } from "@/utils/save-shortcut";
 import { InlineError } from "@/components/error-notice";
 import { tr } from "../i18n/index.ts";
 import { inviteRegistrationPolicy } from "@/utils/invite-registration";
@@ -476,6 +477,11 @@ export default function ConfigPage() {
   const [paymentJsonDraft, setPaymentJsonDraft] = useState('');
   const [paymentJsonError, setPaymentJsonError] = useState('');
 
+  const paymentEditVersion = useRef(0);
+  useEffect(() => {
+    paymentEditVersion.current++;
+  }, [paymentJsonDraft, configuringChannel, epayPayTypeSelection, isPaymentJsonOpen, isChannelConfigOpen]);
+
   // 权限检查
   useEffect(() => {
     if (!isAdmin()) {
@@ -543,14 +549,35 @@ export default function ConfigPage() {
     setConfigs(newConfigs);
   };
 
+  const normalizeChannels = (channels: PaymentChannel[]) => channels.map(channel => {
+    if (channel.type !== 'epay' || channel.payTypes == null) return channel;
+    const payType = singleEpayPayType(channel.payTypes);
+    return { ...channel, payTypes: payType ? [payType] : [] };
+  });
+
   const updatePaymentChannels = (channels: PaymentChannel[]) => {
-    const updated = channels.map(channel => {
-      if (channel.type !== 'epay' || channel.payTypes == null) return channel;
-      const payType = singleEpayPayType(channel.payTypes);
-      return { ...channel, payTypes: payType ? [payType] : [] };
-    });
+    const updated = normalizeChannels(channels);
     setPaymentChannels(updated);
     handleConfigChange('payment_config_json', JSON.stringify(updated));
+  };
+
+  // 快捷键直接提交当前渠道快照，不依赖尚未更新的 React 状态，也不提交最低充值金额。
+  const finishPaymentEdit = async (channels: PaymentChannel[] | null, close: () => void, persist: boolean) => {
+    if (!persist) {
+      if (channels) updatePaymentChannels(channels);
+      close();
+      return;
+    }
+    const version = paymentEditVersion.current;
+    const updated = channels && normalizeChannels(channels);
+    const json = updated ? JSON.stringify(updated) : configs.payment_config_json;
+    const saved = await handleSave('payment', { payment_config_json: json });
+    if (!saved) return;
+    if (updated) {
+      setPaymentChannels(updated);
+      setConfigs(previous => ({ ...previous, payment_config_json: json }));
+    }
+    if (version === paymentEditVersion.current) close();
   };
 
   const movePaymentChannel = (fromId: string, toId: string) => {
@@ -576,7 +603,7 @@ export default function ConfigPage() {
     onPaymentJsonOpen();
   };
 
-  const applyPaymentJson = () => {
+  const applyPaymentJson = (persist = false) => {
     try {
       const channels = parsePaymentChannelDraft(paymentJsonDraft);
       let current: string | undefined;
@@ -585,8 +612,7 @@ export default function ConfigPage() {
       } catch {
         // 编辑器也允许用空数组修复损坏的旧配置。
       }
-      if (JSON.stringify(channels) !== current) updatePaymentChannels(channels);
-      onPaymentJsonClose();
+      void finishPaymentEdit(JSON.stringify(channels) !== current ? channels : null, onPaymentJsonClose, persist);
     } catch (error) {
       const message = error instanceof SyntaxError ? tr("JSON 语法有误，请检查后重试") : (error as Error).message;
       setPaymentJsonError(message);
@@ -622,7 +648,7 @@ export default function ConfigPage() {
 
   const editingChannel = paymentChannels.some(channel => channel.id === configuringChannel?.id);
 
-  const saveChannelConfig = () => {
+  const saveChannelConfig = (persist = false) => {
     if (!configuringChannel) return;
     const name = (configuringChannel.name ?? '').trim();
     if (!name) {
@@ -672,22 +698,21 @@ export default function ConfigPage() {
       return;
     }
     const updatedChannel = { ...configuringChannel, name };
-    updatePaymentChannels(editingChannel
+    const channels = editingChannel
       ? paymentChannels.map(channel => channel.id === updatedChannel.id ? updatedChannel : channel)
-      : [...paymentChannels, updatedChannel]
-    );
-    onChannelConfigClose();
+      : [...paymentChannels, updatedChannel];
+    void finishPaymentEdit(channels, onChannelConfigClose, persist);
   };
 
   const showTransparentUrls = TRANSPARENT_THEME_POLICIES.includes(configs.theme_policy);
 
-  const handleSave = async (section: ConfigItem['section']) => {
-    if (loading || loadFailed) return;
+  const handleSave = async (section: ConfigItem['section'], values = configs) => {
+    if (loading || loadFailed || savingSection !== null) return;
     const changedKeys = CONFIG_ITEMS
       .filter(item => item.section === section && item.type !== 'readonly')
       .map(item => item.key)
-      .filter(key => key in configs && configs[key] !== originalConfigs[key]);
-    const configsToSave = Object.fromEntries(changedKeys.map(key => [key, configs[key]]));
+      .filter(key => key in values && values[key] !== originalConfigs[key]);
+    const configsToSave = Object.fromEntries(changedKeys.map(key => [key, values[key]]));
 
     for (const item of CONFIG_ITEMS) {
       const value = configsToSave[item.key];
@@ -709,7 +734,7 @@ export default function ConfigPage() {
 
     if (changedKeys.length === 0) {
       toast(tr("没有可保存的配置"));
-      return;
+      return true;
     }
 
     setSavingSection(section);
@@ -735,6 +760,7 @@ export default function ConfigPage() {
         window.dispatchEvent(new CustomEvent('configUpdated', { 
           detail: { changedKeys } 
         }));
+        return true;
       } else {
         showApiFailure(tr("保存"), response);
       }
@@ -966,7 +992,11 @@ export default function ConfigPage() {
           );
 
           return (
-            <Card key={section.key} className={section.key === 'payment' ? 'settings-panel management-page' : 'settings-panel'}>
+            <Card key={section.key}
+              onKeyDownCapture={section.key === 'payment'
+                ? saveShortcut(() => handleSave('payment'), !sectionHasChanges || savingSection !== null)
+                : undefined}
+              className={section.key === 'payment' ? 'settings-panel management-page' : 'settings-panel'}>
               <CardHeader className="min-h-14 px-4 sm:px-6 py-3 border-b border-default-200">
                 <h2 className="text-base font-semibold text-foreground">{section.title}</h2>
               </CardHeader>
@@ -1045,6 +1075,7 @@ export default function ConfigPage() {
                     size="sm"
                     color="primary"
                     className="h-8 min-w-16 rounded-md text-sm"
+                    aria-keyshortcuts={section.key === "payment" ? "Control+S Meta+S" : undefined}
                     onPress={() => handleSave(section.key)}
                     isLoading={savingSection === section.key}
                     isDisabled={!sectionHasChanges || savingSection !== null}
@@ -1064,10 +1095,10 @@ export default function ConfigPage() {
           onConfirm={confirmDeletePaymentChannel}
         />
 
-        <Modal isOpen={isPaymentJsonOpen} onClose={onPaymentJsonClose} size="5xl"
+        <Modal isOpen={isPaymentJsonOpen} isDismissable={savingSection !== "payment"} isKeyboardDismissDisabled={savingSection === "payment"} onClose={onPaymentJsonClose} size="5xl"
           classNames={{ base: 'payment-json-modal', backdrop: 'bg-black/50' }}
           scrollBehavior="inside" backdrop="opaque" placement="center" hideCloseButton>
-          <ModalContent>
+          <ModalContent onKeyDownCapture={saveShortcut(() => applyPaymentJson(true), savingSection !== null)}>
             <ModalHeader>{tr("JSON 编辑")}</ModalHeader>
             <ModalBody className="min-h-0 gap-2 py-0">
               <JsonEditor
@@ -1079,16 +1110,16 @@ export default function ConfigPage() {
               />
             </ModalBody>
             <ModalFooter>
-              <Button className="dialog-btn" size="sm" variant="bordered" onPress={onPaymentJsonClose}>{tr("取消")}</Button>
-              <Button className="dialog-btn" size="sm" color="primary" onPress={applyPaymentJson}>{tr("确定")}</Button>
+              <Button className="dialog-btn" size="sm" variant="bordered" isDisabled={savingSection === "payment"} onPress={onPaymentJsonClose}>{tr("取消")}</Button>
+              <Button className="dialog-btn" size="sm" color="primary" aria-keyshortcuts="Control+S Meta+S" isLoading={savingSection === "payment"} onPress={() => applyPaymentJson()}>{tr("确定")}</Button>
             </ModalFooter>
           </ModalContent>
         </Modal>
 
-        <Modal isOpen={isChannelConfigOpen} onClose={onChannelConfigClose}
+        <Modal isOpen={isChannelConfigOpen} isDismissable={savingSection !== "payment"} isKeyboardDismissDisabled={savingSection === "payment"} onClose={onChannelConfigClose}
           classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}
           scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton>
-          <ModalContent>
+          <ModalContent onKeyDownCapture={saveShortcut(editingChannel ? () => saveChannelConfig(true) : undefined, savingSection !== null)}>
             <ModalHeader>{editingChannel ? tr("编辑支付渠道") : tr("添加支付渠道")}</ModalHeader>
             <ModalBody className="py-0">
               <div className="dialog-form payment-channel-form flex flex-col gap-4">
@@ -1152,8 +1183,8 @@ export default function ConfigPage() {
               </div>
             </ModalBody>
             <ModalFooter>
-              <Button className="dialog-btn" size="sm" variant="bordered" onPress={onChannelConfigClose}>{tr("取消")}</Button>
-              <Button className="dialog-btn" size="sm" color="primary" onPress={saveChannelConfig}>{editingChannel ? tr("保存") : tr("确定")}</Button>
+              <Button className="dialog-btn" size="sm" variant="bordered" isDisabled={savingSection === "payment"} onPress={onChannelConfigClose}>{tr("取消")}</Button>
+              <Button className="dialog-btn" size="sm" color="primary" aria-keyshortcuts={editingChannel ? "Control+S Meta+S" : undefined} isLoading={savingSection === "payment"} onPress={() => saveChannelConfig()}>{editingChannel ? tr("保存") : tr("确定")}</Button>
             </ModalFooter>
           </ModalContent>
         </Modal>

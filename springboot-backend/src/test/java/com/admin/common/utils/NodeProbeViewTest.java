@@ -18,6 +18,9 @@ class NodeProbeViewTest {
         node.setServerIp("192.0.2.2");
         node.setDetectedIp("192.0.2.3");
         node.setIp("192.0.2.4");
+        node.setPublicIps("1.1.1.1,2606:4700:4700::1111");
+        assertFalse(new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(node).has("publicIps"));
+        assertFalse(JSONObject.toJSONString(node).contains("publicIps"));
         node.setRetainedInfo("""
                 {"ip":"192.0.2.5","ipv6":"2001:db8::1","cpu_usage":24,"cycle_upload":100}
                 """);

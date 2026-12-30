@@ -5,9 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.net.InetAddress;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -26,29 +24,48 @@ class NodeRegionLookupTest {
         }
     }
 
-    private Node node(String serverIp, String entryIps) {
+    private Node node(String reported) {
         Node node = new Node();
         node.setId(1L);
-        node.setServerIp(serverIp);
-        node.setIp(entryIps);
+        node.setPublicIps(reported);
         return node;
     }
 
-    private NodeRegionLookup lookup(Map<String, String> countries, Map<String, List<InetAddress>> dns, AtomicInteger calls) {
+    private NodeRegionLookup lookup(Map<String, String> countries, AtomicInteger calls) {
         NodeRegionLookup lookup = new NodeRegionLookup();
         lookup.countryFetcher = address -> {
             calls.incrementAndGet();
             return countries.get(address);
         };
-        lookup.resolver = host -> dns.getOrDefault(host, Collections.emptyList());
         return lookup;
     }
 
     @Test
-    void candidatesKeepServerAddressFirstAndStripBrackets() {
-        assertEquals(Arrays.asList("1.1.1.1", "2001:db8::1", "a.example.com"),
-                NodeRegionLookup.candidateHosts(" 1.1.1.1 ", "[2001:db8::1], ,a.example.com,1.1.1.1"));
-        assertEquals(Collections.singletonList("a.example.com"), NodeRegionLookup.candidateHosts(null, "a.example.com"));
+    void missingReportsNeverUseProxyOrConfiguredAddresses() {
+        Node node = node(null);
+        node.setServerIp("8.8.8.8");
+        node.setDetectedIp("1.1.1.1");
+        node.setIp("9.9.9.9");
+        AtomicInteger calls = new AtomicInteger();
+        NodeRegionLookup lookup = lookup(Map.of(), calls);
+        assertNull(lookup.regionsOf(node).get("v4"));
+        assertNull(lookup.regionsOf(node).get("v6"));
+        node.setPublicIps("node.example.com,127.0.0.1,::1");
+        assertNull(lookup.regionsOf(node).get("v4"));
+        assertEquals(0, calls.get());
+        node.setPublicIps("1.0.0.1");
+        assertEquals("8.8.8.8", node.serverAddress());
+        assertEquals("9.9.9.9", node.entryAddress());
+    }
+
+    @Test
+    void validatesEachFamilyIndependently() {
+        String v6 = "2606:4700:4700::1111";
+        assertEquals(v6, NodeRegionLookup.publicIps("10.0.0.1", v6));
+        assertEquals("8.8.8.8", NodeRegionLookup.publicIps("8.8.8.8", "fd00::1"));
+        assertEquals("", NodeRegionLookup.publicIps("node.example.com", "::ffff:1.1.1.1"));
+        assertEquals("", NodeRegionLookup.publicIps(v6, "1.1.1.1"));
+        assertEquals("", NodeRegionLookup.publicIps(null, null));
     }
 
     @Test
@@ -66,30 +83,26 @@ class NodeRegionLookupTest {
         countries.put("203.0.113.9", "US");
         // 查询时用的是 Java 写出的完整形式（2400:cb00:0:0:0:0:0:1），查询服务同样接受
         countries.put(ip("2400:cb00::1").getHostAddress(), "JP");
-        Map<String, List<InetAddress>> dns = new HashMap<>();
-        dns.put("node.example.com", Arrays.asList(ip("10.1.1.1"), ip("2400:cb00::1")));
         AtomicInteger calls = new AtomicInteger();
-        NodeRegionLookup lookup = lookup(countries, dns, calls);
-
-        // 服务器地址是内网，跳过；连接地址的域名解析出内网 IPv4（跳过）和公网 IPv6；后面的公网 IPv4 用作 IPv4 地区
-        Map<String, String> regions = lookup.regionsOf(node("192.168.0.2", "node.example.com,203.0.113.9"));
-        assertEquals("us", regions.get("v4"));
-        assertEquals("jp", regions.get("v6"));
-
-        // 第二次直接用缓存，不再查询
-        lookup.regionsOf(node("192.168.0.2", "node.example.com,203.0.113.9"));
+        NodeRegionLookup lookup = lookup(countries, calls);
+        Node node = node(NodeRegionLookup.publicIps("203.0.113.9", "2400:cb00::1"));
+        assertEquals(Map.of("v4", "us", "v6", "jp"), lookup.regionsOf(node));
+        node.setPublicIps("2400:cb00::1");
+        node.setDetectedIp("8.8.8.8");
+        assertNull(lookup.regionsOf(node).get("v4"));
+        assertEquals("jp", lookup.regionsOf(node).get("v6"));
         assertEquals(2, calls.get());
     }
 
     @Test
     void missingFamiliesAndFailedLookupsAreEmpty() {
         AtomicInteger calls = new AtomicInteger();
-        NodeRegionLookup lookup = lookup(new HashMap<>(), new HashMap<>(), calls);
-        Map<String, String> regions = lookup.regionsOf(node("198.51.100.7", "unresolvable.example.com"));
+        NodeRegionLookup lookup = lookup(Map.of(), calls);
+        Map<String, String> regions = lookup.regionsOf(node("198.51.100.7"));
         assertNull(regions.get("v4"));
         assertNull(regions.get("v6"));
         // 查询失败也会缓存一段时间，不会每次打开页面都去查
-        lookup.regionsOf(node("198.51.100.7", null));
+        lookup.regionsOf(node("198.51.100.7"));
         assertEquals(1, calls.get());
     }
 
@@ -97,9 +110,9 @@ class NodeRegionLookupTest {
     void batchReturnsEveryNode() {
         Map<String, String> countries = new HashMap<>();
         countries.put("203.0.113.9", "de");
-        NodeRegionLookup lookup = lookup(countries, new HashMap<>(), new AtomicInteger());
-        Node a = node("203.0.113.9", null);
-        Node b = node(null, null);
+        NodeRegionLookup lookup = lookup(countries, new AtomicInteger());
+        Node a = node("203.0.113.9");
+        Node b = node(null);
         b.setId(2L);
         Map<Long, Map<String, String>> result = lookup.regionsOf(Arrays.asList(a, b));
         assertEquals("de", result.get(1L).get("v4"));

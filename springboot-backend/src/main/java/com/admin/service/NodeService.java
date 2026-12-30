@@ -16,6 +16,8 @@ import com.baomidou.mybatisplus.extension.service.IService;
  */
 public interface NodeService extends IService<Node> {
 
+    void recordPublicIps(Long nodeId, String secret, String ips, java.util.function.BooleanSupplier currentSession);
+
     void recordDetectedIp(Long nodeId, String secret, String address, java.util.function.BooleanSupplier currentSession);
 
     R createNode(NodeDto nodeDto);

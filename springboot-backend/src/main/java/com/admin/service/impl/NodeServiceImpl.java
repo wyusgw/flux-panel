@@ -397,6 +397,15 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
 
     @Override
     @Transactional
+    public void recordPublicIps(Long nodeId, String secret, String ips, java.util.function.BooleanSupplier currentSession) {
+        Node node = getOne(new QueryWrapper<Node>().select("id", "public_ips")
+                .eq("id", nodeId).eq("secret", secret).last("FOR UPDATE"));
+        if (node == null || !currentSession.getAsBoolean() || Objects.equals(node.getPublicIps(), ips)) return;
+        update(null, new UpdateWrapper<Node>().eq("id", nodeId).eq("secret", secret).set("public_ips", ips));
+    }
+
+    @Override
+    @Transactional
     public void recordDetectedIp(Long nodeId, String secret, String address, java.util.function.BooleanSupplier currentSession) {
         Node node = getOne(new QueryWrapper<Node>().eq("id", nodeId).eq("secret", secret).last("FOR UPDATE"));
         if (node == null || !currentSession.getAsBoolean() || Objects.equals(node.getDetectedIp(), address)) return;

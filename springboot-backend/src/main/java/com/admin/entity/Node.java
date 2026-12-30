@@ -33,6 +33,12 @@ public class Node extends BaseEntity {
     @TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
     private String detectedIp;
 
+    /** 节点上报的公网地址，仅用于地区查询。 */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @com.alibaba.fastjson.annotation.JSONField(serialize = false)
+    @TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
+    private String publicIps;
+
     public String serverAddress() {
         if (serverIp != null && !serverIp.isBlank()) return serverIp;
         return detectedIp == null ? "" : detectedIp;

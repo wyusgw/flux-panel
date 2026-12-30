@@ -36,6 +36,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -398,5 +400,32 @@ class WebSocketNodeLifecycleTest {
     @SuppressWarnings("unchecked")
     private static Map<Object, Object> sessionMap(String field) {
         return (Map<Object, Object>) ReflectionTestUtils.getField(WebSocketServer.class, field);
+    }
+
+    @Test
+    void onlyCurrentSessionCanReportOrClearPublicIps() {
+        long id = 98532L;
+        WebSocketSession current = nodeSession(id);
+        registerNodeSession(id, current, System.currentTimeMillis());
+        try {
+            TextMessage report = new TextMessage("""
+                    {"type":"public_ips","ipv4":"1.1.1.1","ipv6":"2606:4700:4700::1111"}
+                    """);
+            server.handleTextMessage(nodeSession(id), report);
+            verify(server.nodeService, never()).recordPublicIps(any(), any(), any(), any());
+            server.handleTextMessage(current, report);
+            var guard = ArgumentCaptor.forClass(java.util.function.BooleanSupplier.class);
+            verify(server.nodeService).recordPublicIps(eq(id), eq("test-fixture"),
+                    eq("1.1.1.1,2606:4700:4700::1111"), guard.capture());
+            assertTrue(guard.getValue().getAsBoolean());
+            server.handleTextMessage(current, new TextMessage("""
+                    {"type":"public_ips","ipv4":"","ipv6":""}
+                    """));
+            verify(server.nodeService).recordPublicIps(eq(id), eq("test-fixture"), isNull(), any());
+            registerNodeSession(id, nodeSession(id), System.currentTimeMillis());
+            assertFalse(guard.getValue().getAsBoolean());
+        } finally {
+            removeNodeSession(id);
+        }
     }
 }

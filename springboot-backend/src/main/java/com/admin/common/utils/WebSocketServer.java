@@ -176,6 +176,12 @@ public class WebSocketServer extends TextWebSocketHandler {
                 completeNodeCommand(requestId, payload);
                 return;
             }
+            if ("public_ips".equals(payload.getString("type"))) {
+                String ips = NodeRegionLookup.publicIps(payload.getString("ipv4"), payload.getString("ipv6"));
+                nodeService.recordPublicIps(nodeId, nodeSecret, ips.isEmpty() ? null : ips,
+                        () -> nodeSessions.get(nodeId) == session);
+                return;
+            }
             if (!payload.containsKey("memory_usage")) {
                 return;
             }
@@ -367,7 +373,9 @@ public class WebSocketServer extends TextWebSocketHandler {
                 update.setId(nodeId);
                 update.setStatus(1);
                 update.setVersion(version);
-                if (!nodeService.update(update, new UpdateWrapper<Node>().eq("id", nodeId).eq("secret", secret))) {
+                // 新会话只使用本次上报，避免旧地址或旧版节点沿用上次的国旗。
+                if (!nodeService.update(update, new UpdateWrapper<Node>().eq("id", nodeId).eq("secret", secret)
+                        .set("public_ips", null))) {
                     session.close(CloseStatus.POLICY_VIOLATION);
                     return;
                 }

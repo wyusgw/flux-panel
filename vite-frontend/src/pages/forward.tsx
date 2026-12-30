@@ -27,7 +27,7 @@ import toast from 'react-hot-toast';
 import { copyText } from '@/utils/clipboard';
 import { formatFlow } from '@/utils/format-flow';
 import { EmptyState } from "@/components/empty-state";
-import { JsonEditor } from "@/components/json-editor";
+import { AdvancedJsonDialog, useAdvancedJson } from "@/components/advanced-json-dialog";
 import { TerminalBox, TERM_TEXT, TERM_ERR } from "@/components/terminal-box";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { showApiFailure } from "@/components/error-dialog";
@@ -875,10 +875,9 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   // 键名与批量导出一致（dest / listen_port / name）
   const ADVANCED_KEYS = ['dest', 'listen_port', 'name', 'strategy', 'weights', 'interface', 'accept_proxy_protocol', 'send_proxy_protocol', 'ip_limit', 'conn_limit', 'speed_limit'];
   const ADVANCED_STRATEGIES = ['fifo', 'round', 'rand', 'hash', 'leastconn'];
-  const [jsonTarget, setJsonTarget] = useState<Forward | null>(null);
-  const [jsonText, setJsonText] = useState('');
+  const jsonEditor = useAdvancedJson<Forward>("forward");
+  const { target: jsonTarget, text: jsonText, version: jsonDraftVersion } = jsonEditor;
   const [jsonLoading, setJsonLoading] = useState(false);
-  const jsonDraftVersion = useRef(0);
 
   const forwardToAdvancedJson = (forward: Forward): Record<string, unknown> => {
     const json: Record<string, unknown> = {
@@ -896,9 +895,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   };
 
   const handleOpenJsonEdit = (forward: Forward) => {
-    jsonDraftVersion.current++;
-    setJsonTarget(forward);
-    setJsonText(JSON.stringify(forwardToAdvancedJson(forward)));
+    jsonEditor.open(forward, JSON.stringify(forwardToAdvancedJson(forward)));
   };
 
   // 校验 JSON 并换成更新接口的参数；失败返回错误原因
@@ -980,7 +977,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         } else {
           toast.success(tr("修改成功"));
         }
-        if (submittedDraft === jsonDraftVersion.current) setJsonTarget(null);
+        jsonEditor.saved(submittedDraft);
         loadData(false);
       } else {
         showApiFailure(tr("规则更新"), res);
@@ -2627,25 +2624,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         </Modal>
 
         {/* 高级编辑：JSON 编辑单条规则 */}
-        <Modal isOpen={jsonTarget !== null} onOpenChange={(open) => { if (!open) setJsonTarget(null); }} size="lg" scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "max-w-[520px]" }}>
-          <ModalContent onKeyDownCapture={saveShortcut(submitJsonEdit, jsonLoading)}>
-            {(onClose) => (
-              <>
-                <ModalHeader>{jsonTarget?.name} (#{jsonTarget?.id})</ModalHeader>
-                <ModalBody className="py-0">
-                  <JsonEditor ariaLabel={tr("规则 JSON 配置")} value={jsonText} onChange={(value) => {
-                    jsonDraftVersion.current++;
-                    setJsonText(value);
-                  }} />
-                </ModalBody>
-                <ModalFooter>
-                  <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
-                  <Button size="sm" color="primary" className="dialog-btn" isLoading={jsonLoading} aria-keyshortcuts="Control+S Meta+S" onPress={submitJsonEdit}>{tr("确定")}</Button>
-                </ModalFooter>
-              </>
-            )}
-          </ModalContent>
-        </Modal>
+        <AdvancedJsonDialog {...jsonEditor.dialog} ariaLabel={tr("规则 JSON 配置")} loading={jsonLoading} submit={submitJsonEdit} />
 
         {/* 删除确认模态框 */}
         <ConfirmDialog

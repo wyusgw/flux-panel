@@ -13,7 +13,7 @@ import type { OfflineDownloadUrls } from "@/components/offline-deployment-downlo
 import { TipButton } from "@/components/tip-button";
 import { Collapse } from "@/components/collapse";
 import { FolderAddOutlined, SyncOutlined, CopyOutlined, DisconnectOutlined, EditFilled, InboxOutlined, InfoCircleOutlined, PlusOutlined, SettingOutlined } from "@/components/ant-icons";
-import { JsonEditor } from "@/components/json-editor";
+import { AdvancedJsonDialog, useAdvancedJson } from "@/components/advanced-json-dialog";
 import { useState, useEffect, useId, useRef } from "react";
 import { ToolbarAddIcon, ToolbarDeleteIcon } from "@/components/toolbar-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
@@ -368,10 +368,9 @@ export default function DeviceGroupPage() {
   const [isEdit, setIsEdit] = useState(false);
   // 新增设备组时，类型选择之前只显示名称、用户组、类型、探针隐藏、备注；选择类型后才显示该类型对应的选项（编辑时始终已有类型）
   const [typeChosen, setTypeChosen] = useState(false);
-  const [jsonTarget, setJsonTarget] = useState<DeviceGroupItem | null>(null);
-  const [jsonText, setJsonText] = useState('{}');
+  const jsonEditor = useAdvancedJson<DeviceGroupItem>("deviceGroup");
+  const { target: jsonTarget, text: jsonText, version: jsonDraftVersion } = jsonEditor;
   const [jsonLoading, setJsonLoading] = useState(false);
-  const jsonDraftVersion = useRef(0);
   const [chainPanelOpen, setChainPanelOpen] = useState(false);
   const chainPanelId = useId();
   // 端口范围用单个输入框「起始-结束」填写，这里保存输入框里的原始文字
@@ -736,9 +735,7 @@ export default function DeviceGroupPage() {
 
   // 高级编辑：以 JSON 编辑设备组本身的设置，保存与编辑弹窗走同一套接口，立即生效
   const handleOpenJsonEdit = (group: DeviceGroupItem) => {
-    jsonDraftVersion.current++;
-    setJsonTarget(group);
-    setJsonText(JSON.stringify(formToAdvancedJson(groupToForm(group)), null, 2));
+    jsonEditor.open(group, JSON.stringify(formToAdvancedJson(groupToForm(group)), null, 2));
   };
 
   const submitJsonEdit = async () => {
@@ -757,7 +754,7 @@ export default function DeviceGroupPage() {
         return;
       }
       toast.success(res.msg && res.msg !== '操作成功' ? tr(res.msg) : tr("保存成功"));
-      if (submittedDraft === jsonDraftVersion.current) setJsonTarget(null);
+      jsonEditor.saved(submittedDraft);
       loadData(false);
     } catch (error) {
       if (submittedDraft === jsonDraftVersion.current) showApiFailure(tr("编辑设备组"), { code: -1, msg: tr("保存失败，请稍后重试") });
@@ -1367,25 +1364,7 @@ export default function DeviceGroupPage() {
       />
 
       {/* 高级编辑：保存设备组的 JSON 配置 */}
-      <Modal isOpen={jsonTarget !== null} onOpenChange={(open) => { if (!open) setJsonTarget(null); }} size="lg" scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "max-w-[520px]" }}>
-        <ModalContent onKeyDownCapture={saveShortcut(submitJsonEdit, jsonLoading)}>
-          {(onClose) => (
-            <>
-              <ModalHeader>{jsonTarget?.name} (#{jsonTarget?.id})</ModalHeader>
-              <ModalBody className="py-0">
-                <JsonEditor ariaLabel={tr("设备组 JSON 配置")} value={jsonText} onChange={(value) => {
-                  jsonDraftVersion.current++;
-                  setJsonText(value);
-                }} />
-              </ModalBody>
-              <ModalFooter>
-                <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
-                <Button size="sm" color="primary" className="dialog-btn" isLoading={jsonLoading} aria-keyshortcuts="Control+S Meta+S" onPress={submitJsonEdit}>{tr("确定")}</Button>
-              </ModalFooter>
-            </>
-          )}
-        </ModalContent>
-      </Modal>
+      <AdvancedJsonDialog {...jsonEditor.dialog} ariaLabel={tr("设备组 JSON 配置")} loading={jsonLoading} submit={submitJsonEdit} />
 
       <OfflineDeploymentDialog
         isOpen={offlineModalOpen}

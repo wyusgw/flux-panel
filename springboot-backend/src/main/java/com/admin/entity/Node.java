@@ -35,6 +35,14 @@ public class Node extends BaseEntity {
     @TableField(exist = false)
     private String addressHint;
 
+    /** 节点主动探测的出口，仅用于展示和地区查询，不参与隧道选址。 */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
+    private String publicIps;
+
+    @TableField(exist = false)
+    private String publicIpHint;
+
     public String serverAddress() {
         if (serverIp != null && !serverIp.isBlank()) return serverIp;
         return detectedIp == null ? "" : detectedIp;

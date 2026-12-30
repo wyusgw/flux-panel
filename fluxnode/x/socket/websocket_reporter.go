@@ -17,17 +17,17 @@ import (
 	"sync" // 新增：用于管理连接状态的互斥锁
 	"time"
 
-	"github.com/wyusgw/flux-panel/fluxnode/x/config"
-	xudp "github.com/wyusgw/flux-panel/fluxnode/x/internal/net/udp"
-	"github.com/wyusgw/flux-panel/fluxnode/x/internal/util/crypto"
-	"github.com/wyusgw/flux-panel/fluxnode/x/internal/util/panelproxy"
-	"github.com/wyusgw/flux-panel/fluxnode/x/service"
 	"github.com/gorilla/websocket"
 	"github.com/shirou/gopsutil/v3/cpu"
 	"github.com/shirou/gopsutil/v3/disk"
 	"github.com/shirou/gopsutil/v3/host"
 	"github.com/shirou/gopsutil/v3/mem"
 	psnet "github.com/shirou/gopsutil/v3/net"
+	"github.com/wyusgw/flux-panel/fluxnode/x/config"
+	xudp "github.com/wyusgw/flux-panel/fluxnode/x/internal/net/udp"
+	"github.com/wyusgw/flux-panel/fluxnode/x/internal/util/crypto"
+	"github.com/wyusgw/flux-panel/fluxnode/x/internal/util/panelproxy"
+	"github.com/wyusgw/flux-panel/fluxnode/x/service"
 )
 
 // SystemInfo 系统信息结构体
@@ -368,10 +368,15 @@ func (w *WebSocketReporter) handleConnection() {
 	// 连接建立后立即推送一次系统信息，不等第一个 ticker 周期，
 	// 避免节点刚上线时面板那边连接数/CPU/内存等信息要等最多一个周期才有数据
 	initialSysInfo := w.collectSystemInfo()
-	if err := w.sendSystemInfo(initialSysInfo); err != nil {
+	if err := w.sendReport(initialSysInfo); err != nil {
 		fmt.Printf("发送系统信息失败: %v，准备重连\n", err)
 		return
 	}
+
+	probeCtx, cancel := context.WithCancel(w.ctx)
+	defer cancel()
+	reports := make(chan publicIPReport)
+	go reportPublicIPs(probeCtx, reports, probePublicIP)
 
 	// 主发送循环
 	ticker := time.NewTicker(w.pingInterval)
@@ -381,6 +386,10 @@ func (w *WebSocketReporter) handleConnection() {
 		select {
 		case <-w.ctx.Done():
 			return
+		case report := <-reports:
+			if err := w.sendReport(report); err != nil {
+				return
+			}
 		case <-ticker.C:
 			// 检查连接状态
 			w.connMutex.Lock()
@@ -393,7 +402,7 @@ func (w *WebSocketReporter) handleConnection() {
 
 			// 获取系统信息并发送
 			sysInfo := w.collectSystemInfo()
-			if err := w.sendSystemInfo(sysInfo); err != nil {
+			if err := w.sendReport(sysInfo); err != nil {
 				fmt.Printf("发送系统信息失败: %v，准备重连\n", err)
 				return
 			}
@@ -479,8 +488,7 @@ func getConnectionDirectionStats() (inboundTCP int, outboundTCP int, inboundUDP 
 	return
 }
 
-// sendSystemInfo 发送系统信息
-func (w *WebSocketReporter) sendSystemInfo(sysInfo SystemInfo) error {
+func (w *WebSocketReporter) sendReport(report any) error {
 	w.connMutex.Lock()
 	defer w.connMutex.Unlock()
 
@@ -489,7 +497,7 @@ func (w *WebSocketReporter) sendSystemInfo(sysInfo SystemInfo) error {
 	}
 
 	// 转换为JSON
-	jsonData, err := json.Marshal(sysInfo)
+	jsonData, err := json.Marshal(report)
 	if err != nil {
 		return fmt.Errorf("序列化系统信息失败: %v", err)
 	}

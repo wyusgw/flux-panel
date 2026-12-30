@@ -180,8 +180,8 @@ const parseEntryIps = (value?: string | null): string[] => {
 const joinEntryIps = (values: string[]): string => values.map(v => v.trim()).filter(Boolean).join(',');
 
 const renderConnectionAddresses = (node?: NodeItem) => {
-  const addresses = parseEntryIps(node?.ip?.trim() || node?.serverIp || node?.addressHint).join('\n');
-  return addresses ? <div className="max-w-64 whitespace-pre-line [overflow-wrap:anywhere]">{addresses}</div> : '—';
+  const addresses = parseEntryIps(node?.ip).join('\n');
+  return addresses ? <div className="max-w-64 whitespace-pre-line [overflow-wrap:anywhere]">{addresses}</div> : null;
 };
 
 // 限制出口 / 限制入口存进后端是英文逗号分隔的设备组 ID 字符串；下拉框用字符串集合，
@@ -983,7 +983,7 @@ export default function DeviceGroupPage() {
           <TableHeader><TableColumn className="w-16">{tr("排序")}</TableColumn><TableColumn>{tr("设备 ID")}</TableColumn><TableColumn>{tr("名称")}</TableColumn><TableColumn>{tr("角色")}</TableColumn><TableColumn>{tr("服务器")}</TableColumn><TableColumn>{tr("连接地址")}</TableColumn><TableColumn>{tr("所属分组")}</TableColumn><TableColumn>{tr("可见用户组")}</TableColumn><TableColumn>{tr("倍率")}</TableColumn><TableColumn>{tr("备注")}</TableColumn><TableColumn>{tr("操作")}</TableColumn></TableHeader>
           <TableBody emptyContent={<EmptyState loading={loading} />}>{loading ? [] : [
             ...visibleGroups.map(group => { const isChainGroup = group.direction === 'chain'; return <TableRow key={`group-${group.id}`}><TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell><TableCell>#{group.id}</TableCell><TableCell className="font-medium">{group.name}</TableCell><TableCell>{{ inbound: tr("入口"), outbound: tr("出口"), monitor: tr("仅监控"), both: tr("入口＋出口"), chain: tr("链式出口") }[group.direction || 'inbound']}</TableCell><TableCell>{isChainGroup ? <span className="text-default-500">{(group.chainHops || []).length} {tr("跳链路", group.chainHops?.length ?? 0)}</span> : <>{group.nodeName ?? tr("未知节点")}<PublicIpHint ips={group.nodeId == null ? undefined : nodesById.get(group.nodeId)?.publicIpHint} /></>}</TableCell>
-              <TableCell>{isChainGroup || group.direction === 'monitor' || group.nodeId == null ? '—' : renderConnectionAddresses(nodesById.get(group.nodeId))}</TableCell>
+              <TableCell>{isChainGroup || group.direction === 'monitor' || group.nodeId == null ? null : renderConnectionAddresses(nodesById.get(group.nodeId))}</TableCell>
               <TableCell>{categoryNames.get(group.categoryId || 0) || tr("未分组")}</TableCell><TableCell>{userGroupNames(group.userGroupIds)}</TableCell><TableCell>{group.ratio}</TableCell><TableCell>{group.remark}</TableCell><TableCell><div className="flex items-center gap-2">{!isChainGroup && group.nodeId && renderDockMenu(group.nodeId, `${group.name} (#${group.id})`)}{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(group.nodeId!)} title={tr("重置 Token")}><KeyIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title={tr("编辑")}><EditIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleOpenJsonEdit(group)} title={tr("高级编辑")} aria-label={tr("高级编辑")}><EditFilled /></TipButton>{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(group.nodeId!)} title={tr("设备设置")} aria-label={tr("设备设置")}><DeviceSettingIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDelete(group)} title={tr("删除")}><DeleteIcon /></TipButton></div></TableCell></TableRow>; }),
             ...visibleOrphans.map(node => <TableRow key={`node-${node.id}`}><TableCell>—</TableCell><TableCell>—</TableCell><TableCell className="font-medium">{node.name}</TableCell><TableCell><span className="text-warning">{tr("未配置")}</span></TableCell><TableCell>{node.serverIp || node.addressHint || node.ip || '—'}<PublicIpHint ips={node.publicIpHint} /></TableCell>
               <TableCell>{renderConnectionAddresses(node)}</TableCell>
@@ -1143,7 +1143,6 @@ export default function DeviceGroupPage() {
 
                         <AddressTextarea
                           label={<HelpTooltip content={tr("用户连接使用的 IP 或域名，一行一个，数量不限；留空时默认使用服务器 IP / 域名")}>{tr("连接地址")}</HelpTooltip>}
-                          placeholder={tr("留空默认使用服务器 IP / 域名")}
                           value={form.entryIps.join('\n')}
                           onChange={(e) => setForm(prev => ({ ...prev, entryIps: e.target.value.split('\n') }))}
                         />

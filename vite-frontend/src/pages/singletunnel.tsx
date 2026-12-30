@@ -644,7 +644,6 @@ export default function SingleTunnelPage() {
 
                       <AddressTextarea
                         label={<HelpTooltip content={tr("用户连接使用的 IP 或域名，一行一个，数量不限；留空时默认使用服务器 IP / 域名")}>{tr("连接地址")}</HelpTooltip>}
-                        placeholder={tr("留空默认使用服务器 IP / 域名")}
                         value={form.entryIps.join('\n')}
                         onChange={(e) => setForm(prev => ({ ...prev, entryIps: e.target.value.split('\n') }))}
                       />

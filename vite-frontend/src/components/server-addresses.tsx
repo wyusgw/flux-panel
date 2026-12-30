@@ -24,12 +24,22 @@ export function AddressTextarea(props: ComponentProps<typeof Textarea>) {
   );
 }
 
-type Props = { addressHint?: string; value: string; onChange: (value: string) => void; error?: string };
+export function PublicIpHint({ ips }: { ips?: string }) {
+  if (!ips) return null;
+  return (
+    <div className="text-xs text-default-500 [overflow-wrap:anywhere]">
+      {ips.split(",").map(ip => <div key={ip}>{tr("公网出口")} {ip.includes(":") ? "IPv6" : "IPv4"} · {ip}</div>)}
+    </div>
+  );
+}
 
-export function ServerAddresses({ addressHint, value, onChange, error }: Props) {
+type Props = { publicIpHint?: string; addressHint?: string; value: string; onChange: (value: string) => void; error?: string };
+
+export function ServerAddresses({ publicIpHint, addressHint, value, onChange, error }: Props) {
   return (
     <AddressTextarea
       label={tr("服务器 IP / 域名")}
+      description={publicIpHint ? <PublicIpHint ips={publicIpHint} /> : undefined}
       placeholder={addressHint || tr("留空时自动识别设备 IP")}
       value={value.replace(/[,，]/g, "\n")}
       onValueChange={onChange}

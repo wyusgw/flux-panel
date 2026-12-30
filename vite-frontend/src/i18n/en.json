@@ -120,6 +120,7 @@
   "监听端口 (精确)": "Listening port (exact)",
   "目标地址或端口 (模糊)": "Target address or port (partial)",
   "服务器 IP / 域名": "Server IP / domain",
+  "公网出口": "Public egress",
   "留空时自动识别设备 IP": "Leave blank to detect the device IP",
   "加载数据失败": "Failed to load data",
   "{0} ID 必须是 1 至 2147483647 的整数": "{0} ID must be an integer from 1 to 2147483647",

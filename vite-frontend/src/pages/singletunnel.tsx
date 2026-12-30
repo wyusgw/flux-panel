@@ -57,6 +57,7 @@ interface MyDeviceGroup {
   nodeId: number | null;
   serverIp?: string;
   addressHint?: string;
+  publicIpHint?: string;
   entryIp?: string;
   portSta?: number;
   portEnd?: number;
@@ -639,7 +640,7 @@ export default function SingleTunnelPage() {
                     </Select>
 
                     <Collapse isOpen={!!form.direction} contentClassName="space-y-3 pt-3">
-                      <ServerAddresses addressHint={groups.find(group => group.id === form.id)?.addressHint} value={form.serverIp} onChange={serverIp => setForm(prev => ({ ...prev, serverIp }))} error={errors.serverIp} />
+                      <ServerAddresses addressHint={groups.find(group => group.id === form.id)?.addressHint} publicIpHint={groups.find(group => group.id === form.id)?.publicIpHint} value={form.serverIp} onChange={serverIp => setForm(prev => ({ ...prev, serverIp }))} error={errors.serverIp} />
 
                       <AddressTextarea
                         label={<HelpTooltip content={tr("用户连接使用的 IP 或域名，一行一个，数量不限；留空时默认使用服务器 IP / 域名")}>{tr("连接地址")}</HelpTooltip>}

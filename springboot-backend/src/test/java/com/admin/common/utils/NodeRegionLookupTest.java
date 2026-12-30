@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.net.InetAddress;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -41,11 +42,11 @@ class NodeRegionLookupTest {
     }
 
     @Test
-    void missingReportsNeverUseProxyOrConfiguredAddresses() {
+    void missingReportsNeverUseProxyOrLegacyServerAddresses() {
         Node node = node(null);
         node.setServerIp("8.8.8.8");
         node.setDetectedIp("1.1.1.1");
-        node.setIp("9.9.9.9");
+        node.setIp("  ");
         AtomicInteger calls = new AtomicInteger();
         NodeRegionLookup lookup = lookup(Map.of(), calls);
         assertNull(lookup.regionsOf(node).get("v4"));
@@ -53,9 +54,44 @@ class NodeRegionLookupTest {
         node.setPublicIps("node.example.com,127.0.0.1,::1");
         assertNull(lookup.regionsOf(node).get("v4"));
         assertEquals(0, calls.get());
+        node.setIp("9.9.9.9");
         node.setPublicIps("1.0.0.1");
         assertEquals("8.8.8.8", node.serverAddress());
         assertEquals("9.9.9.9", node.entryAddress());
+    }
+
+    @Test
+    void configuredAddressesOverrideReportsUntilCleared() {
+        Node node = node("1.1.1.1,2606:4700:4700::1111");
+        AtomicInteger calls = new AtomicInteger();
+        NodeRegionLookup lookup = lookup(Map.of("8.8.8.8", "US", "1.1.1.1", "AU",
+                ip("2606:4700:4700::1111").getHostAddress(), "CA",
+                ip("2400:cb00::1").getHostAddress(), "JP"), calls);
+        node.setIp("10.0.0.1,8.8.8.8,1.1.1.1");
+        assertEquals("us", lookup.regionsOf(node).get("v4"));
+        assertNull(lookup.regionsOf(node).get("v6"));
+        node.setIp("8.8.8.8\n[2400:cb00::1]");
+        assertEquals(Map.of("v4", "us", "v6", "jp"), lookup.regionsOf(node));
+        node.setIp("   ");
+        assertEquals(Map.of("v4", "au", "v6", "ca"), lookup.regionsOf(node));
+        assertEquals(4, calls.get());
+    }
+
+    @Test
+    void resolvesConfiguredDomainAndCachesBothFamiliesWithoutAReport() {
+        Node node = node(null);
+        node.setIp("node.example.com");
+        AtomicInteger resolutions = new AtomicInteger();
+        NodeRegionLookup lookup = lookup(Map.of("8.8.8.8", "US",
+                ip("2400:cb00::1").getHostAddress(), "JP"), new AtomicInteger());
+        lookup.resolver = host -> {
+            assertEquals("node.example.com", host);
+            resolutions.incrementAndGet();
+            return List.of(ip("192.168.1.1"), ip("8.8.8.8"), ip("2400:cb00::1"));
+        };
+        assertEquals(Map.of("v4", "us", "v6", "jp"), lookup.regionsOf(node));
+        lookup.regionsOf(node);
+        assertEquals(1, resolutions.get());
     }
 
     @Test

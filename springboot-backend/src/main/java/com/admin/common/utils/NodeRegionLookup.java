@@ -10,6 +10,8 @@ import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -21,7 +23,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
-/** 仅用节点上报的公网 IP 查询地区，页面只接收国家代码。 */
+/** 有连接地址时仅查连接地址，留空时使用节点上报的公网 IP。页面只接收国家代码。 */
 @Slf4j
 @Component
 public class NodeRegionLookup {
@@ -31,8 +33,19 @@ public class NodeRegionLookup {
     private static final long SUCCESS_TTL_MS = 24L * 60 * 60 * 1000;
     private static final long FAILURE_TTL_MS = 10L * 60 * 1000;
 
+    private static final long DNS_TIMEOUT_MS = 3000;
+    private static final long DNS_TTL_MS = 10L * 60 * 1000;
+
     /** 两位国家代码（小写），查不到时为空串 */
     private final Map<String, Cached<String>> countryByIp = new ConcurrentHashMap<>();
+    private final Map<String, Cached<List<InetAddress>>> addressesByHost = new ConcurrentHashMap<>();
+
+    private final ExecutorService dnsExecutor = Executors.newFixedThreadPool(4, runnable -> {
+        Thread thread = new Thread(runnable, "node-region-dns");
+        thread.setDaemon(true);
+        return thread;
+    });
+
     private final ExecutorService lookupExecutor = Executors.newFixedThreadPool(8, runnable -> {
         Thread thread = new Thread(runnable, "node-region-lookup");
         thread.setDaemon(true);
@@ -44,6 +57,8 @@ public class NodeRegionLookup {
 
     /** 测试时替换：查询某个 IP 的国家代码（大小写均可），查不到返回 null */
     Function<String, String> countryFetcher = NodeRegionLookup::fetchCountry;
+
+    Function<String, List<InetAddress>> resolver = this::resolveWithTimeout;
 
     private static final class Cached<T> {
         final T value;
@@ -83,15 +98,60 @@ public class NodeRegionLookup {
 
     /** 节点的 IPv4 / IPv6 地区：{"v4": "us", "v6": "jp"}，查不到的为 null */
     public Map<String, String> regionsOf(Node node) {
-        Map<String, String> result = new LinkedHashMap<>();
-        result.put("v4", null);
-        result.put("v6", null);
-        for (String host : ServerAddresses.hosts(node.getPublicIps())) {
-            boolean ipv6 = host.contains(":");
-            InetAddress address = publicLiteral(host, ipv6);
-            if (address != null) result.put(ipv6 ? "v6" : "v4", countryOf(address.getHostAddress()));
+        List<String> configured = ServerAddresses.hosts(node.getIp());
+        boolean reported = configured.isEmpty();
+        List<String> hosts = reported ? ServerAddresses.hosts(node.getPublicIps()) : configured;
+        InetAddress v4 = null;
+        InetAddress v6 = null;
+        for (String host : hosts) {
+            // 节点上报的值只能是 IP，不允许节点触发域名解析。
+            if (reported && !isIpLiteral(host)) continue;
+            for (InetAddress address : addressesOf(host)) {
+                if (!isPublic(address)) continue;
+                if (v4 == null && address instanceof Inet4Address) v4 = address;
+                if (v6 == null && address instanceof Inet6Address) v6 = address;
+            }
+            if (v4 != null && v6 != null) break;
         }
+        Map<String, String> result = new LinkedHashMap<>();
+        result.put("v4", v4 == null ? null : countryOf(v4.getHostAddress()));
+        result.put("v6", v6 == null ? null : countryOf(v6.getHostAddress()));
         return result;
+    }
+
+    /** IP 字面量直接解析（不走 DNS）；域名按缓存解析 */
+    List<InetAddress> addressesOf(String host) {
+        if (isIpLiteral(host)) {
+            try {
+                return Collections.singletonList(InetAddress.getByName(host));
+            } catch (Exception e) {
+                return Collections.emptyList();
+            }
+        }
+        String key = host.toLowerCase(Locale.ROOT);
+        Cached<List<InetAddress>> cached = addressesByHost.get(key);
+        if (cached != null && cached.fresh()) {
+            return cached.value;
+        }
+        List<InetAddress> resolved = resolver.apply(host);
+        List<InetAddress> value = resolved == null ? Collections.emptyList() : resolved;
+        addressesByHost.put(key, new Cached<>(value, DNS_TTL_MS));
+        return value;
+    }
+
+    /** 域名里不会有冒号，带冒号的就是 IPv6 字面量 */
+    static boolean isIpLiteral(String host) {
+        return host.matches("\\d{1,3}(\\.\\d{1,3}){3}") || host.contains(":");
+    }
+
+    private List<InetAddress> resolveWithTimeout(String host) {
+        Future<InetAddress[]> future = dnsExecutor.submit(() -> InetAddress.getAllByName(host));
+        try {
+            return Arrays.asList(future.get(DNS_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+        } catch (Exception e) {
+            future.cancel(true);
+            return Collections.emptyList();
+        }
     }
 
     static String publicIps(String ipv4, String ipv6) {

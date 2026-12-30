@@ -242,8 +242,10 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
         hideNodeSecrets(nodeList);
         for (Node node : nodeList) {
-            if (isAdmin) node.setAddressHint(node.getDetectedIp());
-            else node.setServerIp(node.serverAddress());
+            if (isAdmin) {
+                node.setAddressHint(node.getDetectedIp());
+                node.setPublicIpHint(node.getPublicIps());
+            } else node.setServerIp(node.serverAddress());
             if (Integer.valueOf(1).equals(node.getStatus()) && !WebSocketServer.hasReportedOnlineNode(node.getId())) {
                 node.setStatus(0);
             }

@@ -845,6 +845,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             if (node != null) {
                 item.put("serverIp", node.getServerIp());
                 item.put("addressHint", node.getDetectedIp());
+                item.put("publicIpHint", node.getPublicIps());
                 item.put("entryIp", node.getIp());
                 item.put("portSta", node.getPortSta());
                 item.put("portEnd", node.getPortEnd());

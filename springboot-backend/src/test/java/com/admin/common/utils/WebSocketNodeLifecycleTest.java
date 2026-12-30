@@ -399,4 +399,28 @@ class WebSocketNodeLifecycleTest {
     private static Map<Object, Object> sessionMap(String field) {
         return (Map<Object, Object>) ReflectionTestUtils.getField(WebSocketServer.class, field);
     }
+
+    @Test
+    void onlyCurrentNodeCanReportValidPublicIps() {
+        long id = 98532L;
+        WebSocketSession current = nodeSession(id);
+        registerNodeSession(id, current, System.currentTimeMillis());
+        try {
+            TextMessage report = new TextMessage("""
+                    {"type":"public_ips","ipv4":"1.1.1.1","ipv6":"2606:4700:4700::1111"}
+                    """);
+            server.handleTextMessage(nodeSession(id), report);
+            server.handleTextMessage(current, new TextMessage("""
+                    {"type":"public_ips","ipv4":"localhost","ipv6":"::1"}
+                    """));
+            verify(server.nodeService, never()).update(any(), any());
+            server.handleTextMessage(current, report);
+            var wrapper = ArgumentCaptor.forClass(UpdateWrapper.class);
+            verify(server.nodeService).update(any(), wrapper.capture());
+            assertTrue(wrapper.getValue().getSqlSet().contains("public_ips"));
+            assertTrue(wrapper.getValue().getParamNameValuePairs().containsValue("1.1.1.1,2606:4700:4700::1111"));
+        } finally {
+            removeNodeSession(id);
+        }
+    }
 }

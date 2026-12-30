@@ -106,7 +106,12 @@ public class NodeRegionLookup {
     public Map<String, String> regionsOf(Node node) {
         InetAddress v4 = null;
         InetAddress v6 = null;
-        for (String host : candidateHosts(node.serverAddress(), node.getIp())) {
+        List<String> hosts = candidateHosts(node.getServerIp(), node.getIp());
+        hosts.addAll(ServerAddresses.hosts(node.getPublicIps()));
+        if (node.getServerIp() == null || node.getServerIp().isBlank()) {
+            hosts.addAll(ServerAddresses.hosts(node.getDetectedIp()));
+        }
+        for (String host : hosts) {
             for (InetAddress address : addressesOf(host)) {
                 if (!isPublic(address)) {
                     continue;
@@ -198,6 +203,26 @@ public class NodeRegionLookup {
             return !(first == 100 && second >= 64 && second <= 127) && first != 0;
         }
         return (b[0] & 0xfe) != 0xfc;
+    }
+
+    static String publicIps(String ipv4, String ipv6) {
+        List<String> ips = new ArrayList<>(2);
+        if (ipv4 != null && ipv4.length() <= 15 && cn.hutool.core.lang.Validator.isIpv4(ipv4)) {
+            addPublicLiteral(ips, ipv4, Inet4Address.class);
+        }
+        if (ipv6 != null && ipv6.length() <= 45 && ipv6.matches("[0-9a-fA-F:]+") && ipv6.contains(":")) {
+            addPublicLiteral(ips, ipv6, Inet6Address.class);
+        }
+        return String.join(",", ips);
+    }
+
+    private static void addPublicLiteral(List<String> ips, String literal, Class<?> family) {
+        try {
+            InetAddress address = InetAddress.getByName(literal);
+            if (family.isInstance(address) && isPublic(address)) ips.add(literal);
+        } catch (java.net.UnknownHostException ignored) {
+            // 单个地址格式错误不影响另一协议族。
+        }
     }
 
     String countryOf(String ip) {

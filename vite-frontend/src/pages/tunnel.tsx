@@ -1,3 +1,4 @@
+import { saveShortcut } from "@/utils/save-shortcut";
 import { locale, tr } from "../i18n/index.ts";
 import { showApiFailure } from "@/components/error-dialog";
 import { StepNumberInput } from "@/components/step-number-input";
@@ -635,7 +636,7 @@ export default function TunnelPage() {
           placement="center"
           hideCloseButton
         >
-          <ModalContent>
+          <ModalContent onKeyDownCapture={saveShortcut(isEdit ? handleSubmit : undefined, submitLoading)}>
             {(onClose) => (
               <>
                 <ModalHeader>{isEdit ? tr("编辑隧道") : tr("新增隧道")}</ModalHeader>
@@ -833,7 +834,7 @@ export default function TunnelPage() {
                   </Button>
                   <Button size="sm"
                     color="primary" className="dialog-btn"
-                    onPress={handleSubmit}
+                    aria-keyshortcuts={isEdit ? "Control+S Meta+S" : undefined} onPress={handleSubmit}
                     isLoading={submitLoading}
                   >
                     {isEdit ? tr("保存") : tr("确定")}

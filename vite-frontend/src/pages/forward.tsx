@@ -1,3 +1,4 @@
+import { saveShortcut } from "@/utils/save-shortcut";
 import { locale, tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
 import { DragGripIcon, RowReorder, RowReorderHandle } from "@/components/row-reorder";
@@ -2272,7 +2273,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           placement="center"
           hideCloseButton
         >
-          <ModalContent>
+          <ModalContent onKeyDownCapture={saveShortcut(isEdit ? handleSubmit : undefined, submitLoading)}>
             {(onClose) => (
               <>
                 <ModalHeader>{isEdit ? tr("编辑规则") : tr("添加规则")}</ModalHeader>
@@ -2614,7 +2615,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                     size="sm"
                     color="primary" className={ruleConfirmClass}
                     isDisabled={!showRuleRoute}
-                    onPress={handleSubmit}
+                    aria-keyshortcuts={isEdit ? "Control+S Meta+S" : undefined} onPress={handleSubmit}
                     isLoading={submitLoading}
                   >
                     {isEdit ? tr("保存") : tr("确定")}
@@ -2627,7 +2628,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
 
         {/* 高级编辑：JSON 编辑单条规则 */}
         <Modal isOpen={jsonTarget !== null} onOpenChange={(open) => { if (!open) setJsonTarget(null); }} size="lg" scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "max-w-[520px]" }}>
-          <ModalContent>
+          <ModalContent onKeyDownCapture={saveShortcut(submitJsonEdit, jsonLoading)}>
             {(onClose) => (
               <>
                 <ModalHeader>{jsonTarget?.name} (#{jsonTarget?.id})</ModalHeader>
@@ -2639,7 +2640,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                 </ModalBody>
                 <ModalFooter>
                   <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
-                  <Button size="sm" color="primary" className="dialog-btn" isLoading={jsonLoading} onPress={submitJsonEdit}>{tr("确定")}</Button>
+                  <Button size="sm" color="primary" className="dialog-btn" isLoading={jsonLoading} aria-keyshortcuts="Control+S Meta+S" onPress={submitJsonEdit}>{tr("确定")}</Button>
                 </ModalFooter>
               </>
             )}

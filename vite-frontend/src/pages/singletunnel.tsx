@@ -1,3 +1,4 @@
+import { saveShortcut } from "@/utils/save-shortcut";
 import { tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
 import { ServerAddresses, serverAddresses, AddressTextarea } from "@/components/server-addresses";
@@ -584,7 +585,7 @@ export default function SingleTunnelPage() {
 
       {/* 添加 / 编辑设备：与设备管理的添加设备组弹窗同一样式（紧凑宽度、无右上角关闭、标签加粗在上、32px 细边框控件） */}
       <Modal isOpen={modalOpen} onOpenChange={setModalOpen} scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}>
-        <ModalContent>
+        <ModalContent onKeyDownCapture={saveShortcut(isEdit ? handleSubmit : undefined, submitLoading)}>
           {(onClose) => (
             <>
               <ModalHeader>{isEdit ? tr("编辑设备") : tr("添加设备")}</ModalHeader>
@@ -701,7 +702,7 @@ export default function SingleTunnelPage() {
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>{isEdit ? tr("保存") : tr("确定")}</Button>
+                <Button size="sm" color="primary" className="dialog-btn" aria-keyshortcuts={isEdit ? "Control+S Meta+S" : undefined} onPress={handleSubmit} isLoading={submitLoading}>{isEdit ? tr("保存") : tr("确定")}</Button>
               </ModalFooter>
             </>
           )}

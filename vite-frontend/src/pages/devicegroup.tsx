@@ -1,3 +1,4 @@
+import { saveShortcut } from "@/utils/save-shortcut";
 import { tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
 import { PublicIpHint, ServerAddresses, serverAddresses, AddressTextarea } from "@/components/server-addresses";
@@ -1012,7 +1013,7 @@ export default function DeviceGroupPage() {
       />
 
       <Modal isOpen={modalOpen} onOpenChange={setModalOpen} scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}>
-        <ModalContent>
+        <ModalContent onKeyDownCapture={saveShortcut(isEdit ? handleSubmit : undefined, submitLoading)}>
           {(onClose) => (
             <>
               <ModalHeader>{saveAction}</ModalHeader>
@@ -1348,7 +1349,7 @@ export default function DeviceGroupPage() {
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>{isEdit ? tr("保存") : tr("确定")}</Button>
+                <Button size="sm" color="primary" className="dialog-btn" aria-keyshortcuts={isEdit ? "Control+S Meta+S" : undefined} onPress={handleSubmit} isLoading={submitLoading}>{isEdit ? tr("保存") : tr("确定")}</Button>
               </ModalFooter>
             </>
           )}
@@ -1367,7 +1368,7 @@ export default function DeviceGroupPage() {
 
       {/* 高级编辑：保存设备组的 JSON 配置 */}
       <Modal isOpen={jsonTarget !== null} onOpenChange={(open) => { if (!open) setJsonTarget(null); }} size="lg" scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "max-w-[520px]" }}>
-        <ModalContent>
+        <ModalContent onKeyDownCapture={saveShortcut(submitJsonEdit, jsonLoading)}>
           {(onClose) => (
             <>
               <ModalHeader>{jsonTarget?.name} (#{jsonTarget?.id})</ModalHeader>
@@ -1379,7 +1380,7 @@ export default function DeviceGroupPage() {
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
-                <Button size="sm" color="primary" className="dialog-btn" isLoading={jsonLoading} onPress={submitJsonEdit}>{tr("确定")}</Button>
+                <Button size="sm" color="primary" className="dialog-btn" isLoading={jsonLoading} aria-keyshortcuts="Control+S Meta+S" onPress={submitJsonEdit}>{tr("确定")}</Button>
               </ModalFooter>
             </>
           )}
@@ -1396,7 +1397,7 @@ export default function DeviceGroupPage() {
 
       {/* 设备设置：与添加设备组弹窗同一样式（紧凑宽度、无右上角关闭、标签加粗、32px 细边框控件、取消 / 确定带字距） */}
       <Modal isOpen={advancedModalOpen} onOpenChange={setAdvancedModalOpen} scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}>
-        <ModalContent>
+        <ModalContent onKeyDownCapture={saveShortcut(submitAdvancedEdit, advancedLoading)}>
           {(onClose) => (
             <>
               <ModalHeader>{tr("设备设置")} {advancedTarget ? `${advancedTarget.name} (#${advancedTarget.id})` : ''}</ModalHeader>
@@ -1431,7 +1432,7 @@ export default function DeviceGroupPage() {
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={submitAdvancedEdit} isLoading={advancedLoading}>{tr("保存")}</Button>
+                <Button size="sm" color="primary" className="dialog-btn" aria-keyshortcuts="Control+S Meta+S" onPress={submitAdvancedEdit} isLoading={advancedLoading}>{tr("保存")}</Button>
               </ModalFooter>
             </>
           )}

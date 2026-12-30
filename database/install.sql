@@ -135,6 +135,7 @@ CREATE TABLE `node` (
   `ip` longtext,
   `server_ip` longtext NOT NULL,
   `detected_ip` varchar(45) DEFAULT NULL,
+  `public_ips` varchar(61) DEFAULT NULL,
   `port_sta` int(10) NOT NULL,
   `port_end` int(10) NOT NULL,
   `version` varchar(100) DEFAULT NULL,

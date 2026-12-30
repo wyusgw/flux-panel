@@ -54,6 +54,8 @@ class NodeConfigTest {
         assertEquals(3001, json.get("rules").get(0).get("inPort").asInt());
         assertFalse(json.toString().contains("real-secret-value"));
         assertFalse(json.has("secret"));
+        assertFalse(json.has("serverIp"));
+        assertEquals("203.0.113.11", json.get("ip").asText());
     }
 
     private JsonNode protocolOf(String direction) {

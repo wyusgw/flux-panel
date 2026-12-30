@@ -6,6 +6,7 @@ import com.admin.common.aop.LogAnnotation;
 import com.admin.common.dto.NodeDto;
 import com.admin.common.dto.NodeUpdateDto;
 import com.admin.common.lang.R;
+import com.admin.common.utils.NodeProbeView;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -34,8 +35,9 @@ public class NodeController extends BaseController {
 
     @LogAnnotation
     @PostMapping("/list")
-    public R list() {
-        return nodeService.getAllNodes();
+    public R list(@RequestParam(name = "probe", defaultValue = "false") boolean probe) {
+        R result = nodeService.getAllNodes();
+        return probe ? NodeProbeView.nodes(result) : result;
     }
 
     /** 节点状态页的 IPv4 / IPv6 地区（由后端查询并缓存） */

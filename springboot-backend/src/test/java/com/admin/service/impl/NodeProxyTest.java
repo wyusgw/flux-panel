@@ -42,6 +42,28 @@ class NodeProxyTest {
     }
 
     @Test
+    void omittedServerAddressPreservesExistingTunnelTarget() {
+        NodeServiceImpl service = spy(new NodeServiceImpl());
+        Node node = new Node();
+        node.setId(8L);
+        node.setServerIp("a.example.com,b.example.com");
+        node.setDetectedIp("192.0.2.8");
+        doReturn(node).when(service).getOne(any());
+        doReturn(true).when(service).updateById(any(Node.class));
+
+        NodeUpdateDto update = new NodeUpdateDto();
+        update.setId(8L);
+        update.setName("renamed");
+        update.setPortSta(1000);
+        update.setPortEnd(2000);
+        assertEquals(0, service.updateNode(update).getCode());
+        var saved = ArgumentCaptor.forClass(Node.class);
+        org.mockito.Mockito.verify(service).updateById(saved.capture());
+        assertEquals(node.getServerIp(), saved.getValue().getServerIp());
+        assertEquals(node.entryAddress(), saved.getValue().entryAddress());
+    }
+
+    @Test
     void revisedNodeSettingsSaveBeforeDispatchWithoutWaitingForAReply() {
         NodeServiceImpl service = spy(new NodeServiceImpl());
         Node node = new Node();

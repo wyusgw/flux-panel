@@ -25,23 +25,13 @@ public class Node extends BaseEntity {
 
     private String ip;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private String serverIp;
 
     /** 认证连接的来源地址，独立于手动配置，仅在建立连接时更新。 */
     @com.fasterxml.jackson.annotation.JsonIgnore
     @TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
     private String detectedIp;
-
-    @TableField(exist = false)
-    private String addressHint;
-
-    /** 节点主动探测的出口，仅用于展示和地区查询，不参与隧道选址。 */
-    @com.fasterxml.jackson.annotation.JsonIgnore
-    @TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
-    private String publicIps;
-
-    @TableField(exist = false)
-    private String publicIpHint;
 
     public String serverAddress() {
         if (serverIp != null && !serverIp.isBlank()) return serverIp;

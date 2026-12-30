@@ -176,19 +176,12 @@ public class WebSocketServer extends TextWebSocketHandler {
                 completeNodeCommand(requestId, payload);
                 return;
             }
-            if ("public_ips".equals(payload.getString("type"))) {
-                String ips = NodeRegionLookup.publicIps(payload.getString("ipv4"), payload.getString("ipv6"));
-                if (!ips.isEmpty() && nodeSessions.get(nodeId) == session) {
-                    nodeService.update(null, new UpdateWrapper<Node>().eq("id", nodeId)
-                            .eq("secret", nodeSecret).set("public_ips", ips));
-                }
-                return;
-            }
             if (!payload.containsKey("memory_usage")) {
                 return;
             }
 
             sendToUser(session, "{\"type\":\"call\"}", nodeSecret);
+            NodeProbeView.keepMetrics(payload);
             String info = withCycleTraffic(nodeId, payload);
             synchronized (nodeSessions) {
                 if (nodeSessions.get(nodeId) != session) {

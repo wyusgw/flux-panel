@@ -5,6 +5,7 @@ import com.admin.common.annotation.RequireRole;
 import com.admin.common.dto.DeviceGroupDto;
 import com.admin.common.dto.DeviceGroupUpdateDto;
 import com.admin.common.lang.R;
+import com.admin.common.utils.NodeProbeView;
 import com.admin.service.DeviceGroupService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
@@ -47,9 +48,10 @@ public class DeviceGroupController extends BaseController {
 
     @LogAnnotation
     @PostMapping("/list")
-    public R list() {
+    public R list(@RequestParam(name = "probe", defaultValue = "false") boolean probe) {
         // 管理员与普通用户均可访问，返回内容按角色区分（用于转发规则的入口/出口选择）
-        return deviceGroupService.getAllDeviceGroups();
+        R result = deviceGroupService.getAllDeviceGroups();
+        return probe ? NodeProbeView.groups(result) : result;
     }
 
     @LogAnnotation

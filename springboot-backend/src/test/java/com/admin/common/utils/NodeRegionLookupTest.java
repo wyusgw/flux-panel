@@ -105,24 +105,4 @@ class NodeRegionLookupTest {
         assertEquals("de", result.get(1L).get("v4"));
         assertNull(result.get(2L).get("v4"));
     }
-
-    @Test
-    void reportedIpsFillMissingRegionsWithoutChangingRoutes() {
-        String v6 = "2606:4700:4700::1111";
-        Node node = node("8.8.8.8", null);
-        node.setDetectedIp("192.168.1.1");
-        node.setPublicIps(NodeRegionLookup.publicIps("1.1.1.1", v6));
-        assertEquals("1.1.1.1," + v6, node.getPublicIps());
-        NodeRegionLookup lookup = lookup(Map.of("8.8.8.8", "JP", "1.1.1.1", "AU",
-                ip(v6).getHostAddress(), "US"), Map.of(), new AtomicInteger());
-        assertEquals(Map.of("v4", "jp", "v6", "us"), lookup.regionsOf(node));
-        node.setServerIp("");
-        assertEquals(Map.of("v4", "au", "v6", "us"), lookup.regionsOf(node));
-        assertEquals("192.168.1.1", node.serverAddress());
-        assertEquals("192.168.1.1", node.entryAddress());
-        assertEquals(v6, NodeRegionLookup.publicIps("10.0.0.1", v6));
-        assertEquals("8.8.8.8", NodeRegionLookup.publicIps("8.8.8.8", "fd00::1"));
-        assertEquals("", NodeRegionLookup.publicIps("node.example.com", "::ffff:1.1.1.1"));
-        assertEquals("", NodeRegionLookup.publicIps(null, null));
-    }
 }

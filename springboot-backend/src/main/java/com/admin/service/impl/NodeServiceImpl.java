@@ -242,10 +242,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
         hideNodeSecrets(nodeList);
         for (Node node : nodeList) {
-            if (isAdmin) {
-                node.setAddressHint(node.getDetectedIp());
-                node.setPublicIpHint(node.getPublicIps());
-            } else node.setServerIp(node.serverAddress());
             if (Integer.valueOf(1).equals(node.getStatus()) && !WebSocketServer.hasReportedOnlineNode(node.getId())) {
                 node.setStatus(0);
             }
@@ -299,7 +295,9 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     @Transactional
     public R updateNode(NodeUpdateDto nodeUpdateDto) {
         try {
-            nodeUpdateDto.setServerIp(StrUtil.trimToEmpty(ServerAddresses.normalize(nodeUpdateDto.getServerIp())));
+            if (nodeUpdateDto.getServerIp() != null) {
+                nodeUpdateDto.setServerIp(StrUtil.trimToEmpty(ServerAddresses.normalize(nodeUpdateDto.getServerIp())));
+            }
         } catch (IllegalArgumentException ex) {
             return R.err(ex.getMessage());
         }
@@ -351,6 +349,8 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
 
         Node updateNode = buildUpdateNode(nodeUpdateDto);
+        // 新版表单不再传服务器地址，保留锁定记录中的地址，避免触发隧道重选。
+        if (nodeUpdateDto.getServerIp() == null) updateNode.setServerIp(node.getServerIp());
         boolean queueSettings = (protocolChanged || proxyChanged) && supportsSettingsRevision(node.getVersion());
         if (queueSettings) {
             updateNode.setSettingsRevision(Math.max(System.currentTimeMillis(),
@@ -563,7 +563,6 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         config.put("name", node.getName());
         config.put("status", node.getStatus());
         config.put("version", node.getVersion());
-        config.put("serverIp", node.getServerIp());
         config.put("ip", node.getIp());
         config.put("portSta", node.getPortSta());
         config.put("portEnd", node.getPortEnd());

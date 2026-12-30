@@ -47,7 +47,8 @@ class ReadOnlyModeIntegrationTest {
             node.setId(3L);
             node.setName("HK-1");
             node.setSecret("NODE-SECRET");
-            node.setServerIp("203.0.113.9");
+            node.setIp("203.0.113.9");
+            node.setServerIp("203.0.113.10");
             return R.ok(Collections.singletonList(node));
         }
 
@@ -114,7 +115,8 @@ class ReadOnlyModeIntegrationTest {
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data[0].name").value("HK-1"))
                 .andExpect(jsonPath("$.data[0].secret").value("***"))
-                .andExpect(jsonPath("$.data[0].serverIp").value("***"));
+                .andExpect(jsonPath("$.data[0].ip").value("***"))
+                .andExpect(jsonPath("$.data[0].serverIp").doesNotExist());
     }
 
     @Test
@@ -142,7 +144,8 @@ class ReadOnlyModeIntegrationTest {
         String token = login(0, 0);
         mvc.perform(post("/api/v1/node/list").header("Authorization", token))
                 .andExpect(jsonPath("$.data[0].secret").value("NODE-SECRET"))
-                .andExpect(jsonPath("$.data[0].serverIp").value("203.0.113.9"));
+                .andExpect(jsonPath("$.data[0].ip").value("203.0.113.9"))
+                .andExpect(jsonPath("$.data[0].serverIp").doesNotExist());
         mvc.perform(post("/api/v1/config/update").header("Authorization", token))
                 .andExpect(jsonPath("$.code").value(0));
     }

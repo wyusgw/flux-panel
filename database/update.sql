@@ -2319,11 +2319,3 @@ SET @sql = IF(NOT EXISTS (
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
-
-SET @sql = IF(NOT EXISTS (
-    SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
-    AND table_name = 'node' AND column_name = 'public_ips'
-), 'ALTER TABLE `node` ADD COLUMN `public_ips` VARCHAR(61) DEFAULT NULL', 'SELECT 1');
-PREPARE stmt FROM @sql;
-EXECUTE stmt;
-DEALLOCATE PREPARE stmt;

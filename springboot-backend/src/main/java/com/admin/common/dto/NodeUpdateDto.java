@@ -19,7 +19,7 @@ public class NodeUpdateDto {
     /** 连接地址，留空时默认使用 serverIp */
     private String ip;
 
-    /** 仅监控设备可以留空，其他类型在 NodeServiceImpl、DeviceGroupServiceImpl 中按设备组类型校验 */
+    /** 兼容旧客户端：省略时保留原值，空字符串表示使用连接来源地址。 */
     private String serverIp;
 
     @NotNull(message = "起始端口不能为空")

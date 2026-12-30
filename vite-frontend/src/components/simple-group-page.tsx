@@ -1,3 +1,4 @@
+import { saveShortcut } from "@/utils/save-shortcut";
 import { tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
 import { StepNumberInput } from "@/components/step-number-input";
@@ -267,7 +268,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
       </Card>
 
       <Modal isOpen={modalOpen} onOpenChange={setModalOpen} scrollBehavior="outside" placement="center" backdrop="opaque" hideCloseButton classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}>
-        <ModalContent>
+        <ModalContent onKeyDownCapture={saveShortcut(editing ? handleSubmit : undefined, submitLoading)}>
           {(onClose) => (
             <>
               <ModalHeader>{editing ? tr("编辑{0} {1}", label, groupText(editing)) : tr("添加{0}", label)}</ModalHeader>
@@ -295,7 +296,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>{editing ? tr("保存") : tr("确定")}</Button>
+                <Button size="sm" color="primary" className="dialog-btn" aria-keyshortcuts={editing ? "Control+S Meta+S" : undefined} onPress={handleSubmit} isLoading={submitLoading}>{editing ? tr("保存") : tr("确定")}</Button>
               </ModalFooter>
             </>
           )}

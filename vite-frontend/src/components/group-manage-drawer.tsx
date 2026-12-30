@@ -1,3 +1,4 @@
+import { saveShortcut } from "@/utils/save-shortcut";
 import { tr } from "../i18n/index.ts";
 import { useId, useRef, useState } from "react";
 import { Button } from "@heroui/button";
@@ -75,7 +76,7 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
         initial: { x: 80, opacity: 0 },
       }}
     >
-      <ModalContent>
+      <ModalContent onKeyDownCapture={saveShortcut(editing ? onSubmit : undefined, submitting)}>
         {(onClose) => (
           <>
             <ModalHeader className="flex items-center gap-3.5 h-[57px] shrink-0 !pl-[26px] !pr-6 !py-4 border-b border-default-200 dark:border-[#424242]">
@@ -135,7 +136,7 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
                   {editing ? (
                     <>
                       <Button size="sm" color="primary" className={primaryActionClass}
-                        aria-label={tr("更新")} isLoading={submitting} onPress={onSubmit}>
+                        aria-label={tr("更新")} isLoading={submitting} aria-keyshortcuts={editing ? "Control+S Meta+S" : undefined} onPress={onSubmit}>
                         {!submitting && <span className="pl-[0.2em]">{tr("更新")}</span>}
                       </Button>
                       <Button size="sm" variant="bordered" className="dialog-btn w-16 rounded-md px-0 shadow-sm dark:!border-[#424242] dark:bg-[#141414] dark:text-[#e5e5e5]" onPress={onCancelEdit}>

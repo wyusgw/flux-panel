@@ -1,3 +1,4 @@
+import { saveShortcut } from "@/utils/save-shortcut";
 import { formatCleanupFailures } from "@/utils/cleanup";
 import { locale, tr } from "../i18n/index.ts";
 import { StepNumberInput } from "@/components/step-number-input";
@@ -286,7 +287,7 @@ function UserPermissionDialog({
       placement="center"
       hideCloseButton
     >
-      <ModalContent>
+      <ModalContent onKeyDownCapture={saveShortcut(onSave, saving)}>
         <ModalHeader className="break-all">
           {title}{user && ` ${user.user} (UID=${user.id})`}
         </ModalHeader>
@@ -298,7 +299,7 @@ function UserPermissionDialog({
             {onSave ? tr("取消") : tr("关闭")}
           </Button>
           {onSave && (
-            <Button size="sm" color="primary" className="dialog-btn" isLoading={saving} onPress={onSave}>
+            <Button size="sm" color="primary" className="dialog-btn" isLoading={saving} aria-keyshortcuts="Control+S Meta+S" onPress={onSave}>
               {tr("保存")}
             </Button>
           )}
@@ -1317,7 +1318,7 @@ export default function UserPage() {
         placement="center"
         hideCloseButton
       >
-        <ModalContent>
+        <ModalContent onKeyDownCapture={saveShortcut(handleSubmitUser, userFormLoading || invalidExpiry)}>
           <ModalHeader>
             <h2 className="text-base font-semibold">
               {tr("编辑用户 {0} (UID={1})", userForm.name || userForm.user, userForm.id)}
@@ -1486,7 +1487,7 @@ export default function UserPage() {
             <Button size="sm"
               color="primary" className="dialog-btn"
               isDisabled={invalidExpiry}
-              onPress={handleSubmitUser}
+              aria-keyshortcuts="Control+S Meta+S" onPress={handleSubmitUser}
               isLoading={userFormLoading}
             >
               {tr("保存")}
@@ -1707,7 +1708,7 @@ export default function UserPage() {
 
       {/* 编辑用户套餐：与其它对话框一致的紧凑样式；「更新限速」把套餐限速重新下发到该用户运行中的规则 */}
       <Modal isOpen={isPackageModalOpen} onClose={onPackageModalClose} backdrop="opaque" scrollBehavior="outside" placement="center" hideCloseButton classNames={USER_DIALOG_CLASSES}>
-        <ModalContent>
+        <ModalContent onKeyDownCapture={saveShortcut(handleSavePackage, packageSaving)}>
           <ModalHeader>{tr("编辑用户套餐")}{packageTarget ? ` ${packageTarget.name || packageTarget.user} (UID=${packageTarget.id})` : ''}</ModalHeader>
           <ModalBody className="py-0">
             <div className="dialog-form flex flex-col gap-4">
@@ -1744,7 +1745,7 @@ export default function UserPage() {
           </ModalBody>
           <ModalFooter>
             <Button size="sm" variant="bordered" className="dialog-btn" onPress={onPackageModalClose}>{tr("取消")}</Button>
-            <Button size="sm" color="primary" className="dialog-btn" onPress={handleSavePackage} isLoading={packageSaving}>{tr("保存")}</Button>
+            <Button size="sm" color="primary" className="dialog-btn" aria-keyshortcuts="Control+S Meta+S" onPress={handleSavePackage} isLoading={packageSaving}>{tr("保存")}</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>

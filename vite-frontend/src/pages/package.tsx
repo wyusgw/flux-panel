@@ -1,3 +1,4 @@
+import { saveShortcut } from "@/utils/save-shortcut";
 import { tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
 import { StepNumberInput } from "@/components/step-number-input";
@@ -435,7 +436,7 @@ export default function PackagePlanPage() {
 
       {/* 添加 / 编辑套餐：与其它对话框一致的紧凑样式，单位以附加框显示在输入框右侧 */}
       <Modal isOpen={modalOpen} onOpenChange={setModalOpen} scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}>
-        <ModalContent>
+        <ModalContent onKeyDownCapture={saveShortcut(isEdit ? handleSubmit : undefined, submitLoading)}>
           {(onClose) => (
             <>
               <ModalHeader>{isEdit ? tr("编辑套餐") : tr("添加套餐")}</ModalHeader>
@@ -657,7 +658,7 @@ export default function PackagePlanPage() {
               </ModalBody>
               <ModalFooter>
                 <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
-                <Button size="sm" color="primary" className="dialog-btn" onPress={handleSubmit} isLoading={submitLoading}>{isEdit ? tr("保存") : tr("确定")}</Button>
+                <Button size="sm" color="primary" className="dialog-btn" aria-keyshortcuts={isEdit ? "Control+S Meta+S" : undefined} onPress={handleSubmit} isLoading={submitLoading}>{isEdit ? tr("保存") : tr("确定")}</Button>
               </ModalFooter>
             </>
           )}

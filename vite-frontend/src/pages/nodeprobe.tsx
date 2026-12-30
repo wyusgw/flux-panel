@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@heroui/button';
 import axios from 'axios';
-import { getDeviceGroupList, getNodeList, getProbeNodeGroups, getNodeRegions, getUserGroupNames } from '@/api';
+import { getProbeDeviceGroups, getProbeNodes, getProbeNodeGroups, getNodeRegions, getUserGroupNames } from '@/api';
 import { ThemeSwitch } from '@/components/theme-switch';
 import { OsLogo } from '@/components/os-logo';
 import { EmptyState } from "@/components/empty-state";
@@ -25,7 +25,7 @@ const DownloadIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
 );
 
 type Node = {
-  id: number; name: string; serverIp?: string; addressHint?: string; status?: number; portSta?: number; portEnd?: number;
+  id: number; name: string; status?: number; portSta?: number; portEnd?: number;
   liveVersion?: string;
   connectionStatus?: 'online' | 'offline';
   /** 设备离线保留期：离线前最后一次上报的状态（节点列表里离线且在保留期内才有） */
@@ -46,7 +46,7 @@ type Node = {
     uptime: number;
   } | null;
 };
-type DeviceGroup = { id: number; name: string; direction?: string; nodeId: number; nodeName?: string | null; node?: Node; userGroupIds?: number[]; ownerUserId?: number | null; singleTunnelGroupName?: string | null; ratio?: number; remark?: string; hideInProbe?: number };
+type DeviceGroup = { direction?: string; nodeId: number; userGroupIds?: number[]; ownerUserId?: number | null; ratio?: number; remark?: string; hideInProbe?: number };
 type UserGroup = { id: number; name: string };
 
 /**
@@ -145,7 +145,6 @@ const buildStatusContent = (node: Node, groupMeta: DeviceGroup | undefined, effe
   return (
     <>
       <PopRow><b>{node.name} | ID: {node.id}</b></PopRow>
-      <PopRow>{tr("服务器：")}{node.serverIp || node.addressHint || '—'}</PopRow>
       {effectiveAdmin && !monitorOnly && (
         <PopRow>{tr("端口：")}{node.portSta ?? '—'} - {node.portEnd ?? '—'}</PopRow>
       )}
@@ -393,7 +392,7 @@ export default function NodeProbePage() {
 
   const loadDeviceGroups = useCallback(async () => {
     const request = ++groupRequest.current;
-    const response = await getDeviceGroupList();
+    const response = await getProbeDeviceGroups();
     if (response.code !== 0) return;
     const deviceGroups = response.data || [];
     if (request === groupRequest.current) setGroups(deviceGroups);
@@ -403,7 +402,7 @@ export default function NodeProbePage() {
     const request = ++nodeListRequest.current;
     setLoading(true);
     try {
-      const [nodeResponse, userGroupResponse, nodeGroupResponse] = await Promise.all([getNodeList(), getUserGroupNames(), getProbeNodeGroups(), loadDeviceGroups()]);
+      const [nodeResponse, userGroupResponse, nodeGroupResponse] = await Promise.all([getProbeNodes(), getUserGroupNames(), getProbeNodeGroups(), loadDeviceGroups()]);
       if (request !== nodeListRequest.current) return;
       if (nodeResponse.code !== 0) throw new Error(tr(nodeResponse.msg || "节点列表请求失败"));
       if (!Array.isArray(nodeResponse.data)) {
@@ -631,7 +630,7 @@ export default function NodeProbePage() {
     };
   }, [closeDetail, load, loadDeviceGroups]);
 
-  // 节点上线后异步探测出口。首次结果不全时补查一次，之后跟随探测周期刷新。
+  // 面板按已有地址查询地区，仅返回国家代码。首次结果不全时补查一次，之后定期刷新。
   useEffect(() => {
     if (loading) return;
     let cancelled = false;

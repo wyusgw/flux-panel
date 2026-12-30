@@ -195,6 +195,8 @@ export const clearMyDeviceGroupFlow = (ids: number[]) => Network.post("/userDevi
 export const createNode = (data: any) => Network.post("/node/create", data);
 export const getNodeList = () => Network.post("/node/list");
 export const getNodeRegions = () => Network.post("/node/regions");
+export const getProbeNodes = () => Network.post("/node/list?probe=true");
+export const getProbeDeviceGroups = () => Network.post("/deviceGroup/list?probe=true");
 export const updateNode = (data: any) => Network.post("/node/update", data);
 export const deleteNode = (id: number) => Network.post("/node/delete", { id });
 export const getNodeInstallCommand = (id: number) => Network.post("/node/install", { id });

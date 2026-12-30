@@ -634,16 +634,35 @@ export default function NodeProbePage() {
     };
   }, [closeDetail, load, loadDeviceGroups]);
 
-  // IPv4 / IPv6 地区由后端在服务器地址和连接地址里分别找公网 IPv4、IPv6（域名先解析）查询并缓存，
-  // 不再从浏览器把节点地址发给第三方；节点列表加载完再单独取，不拖慢页面
+  // 节点上线后异步探测出口。首次结果不全时补查一次，之后跟随探测周期刷新。
   useEffect(() => {
     if (loading) return;
-    getNodeRegions().then(res => {
-      if (res.code !== 0) return;
-      const next: Record<number, { v4?: string | null; v6?: string | null }> = {};
-      (res.data || []).forEach((item: { id: number; v4?: string | null; v6?: string | null }) => { next[item.id] = { v4: item.v4, v6: item.v6 }; });
-      setRegionCodes(next);
-    }).catch(() => {});
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async (first: boolean) => {
+      let incomplete = true;
+      try {
+        const res = await getNodeRegions();
+        if (!cancelled && res.code === 0) {
+          const next: typeof regionCodes = {};
+          for (const item of res.data || []) {
+            next[item.id] = { v4: item.v4, v6: item.v6 };
+          }
+          setRegionCodes(next);
+          incomplete = Object.values(next).some(region => !region.v4 || !region.v6);
+        }
+      } catch {
+        // 请求失败时保留上次显示的国旗。
+      }
+      if (!cancelled) {
+        timer = setTimeout(() => void refresh(false), first && incomplete ? 12000 : 30 * 60 * 1000);
+      }
+    };
+    void refresh(true);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [loading]);
 
   const groupMetaByNodeId = useMemo(() => {

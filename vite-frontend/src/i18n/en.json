@@ -1262,6 +1262,7 @@
   "无法在浏览器保存设备顺序": "Could not save device order in this browser",
   "设备流量已重置": "Device usage reset",
   "重置设备流量": "Reset device usage",
+  "只清空设备本周期的流量。共用同一设备的设备组会一起归零，不影响账号和转发规则的流量。": "This resets current-cycle usage for all groups sharing the same device. Account and forwarding rule usage stays unchanged.",
   "获取设备列表失败": "Failed to load devices",
   "请输入设备名称": "Enter device name",
   "请选择设备类型": "Select device type",

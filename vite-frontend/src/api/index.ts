@@ -167,7 +167,8 @@ export const deleteDeviceCategory = (id: number) => Network.post("/deviceCategor
 
 export const createDeviceGroup = (data: any) => Network.post("/deviceGroup/create", data);
 export const createDeviceGroupWithNode = (data: any) => Network.post("/deviceGroup/createWithNode", data);
-export const getDeviceGroupList = () => Network.post("/deviceGroup/list");
+export const getDeviceGroupList = (withFlow = false) => Network.post(withFlow ? "/deviceGroup/list?withFlow=true" : "/deviceGroup/list");
+export const clearDeviceGroupFlow = (ids: number[]) => Network.post("/deviceGroup/clearFlow", { ids });
 export const updateDeviceGroup = (data: any) => Network.post("/deviceGroup/update", data);
 export const updateDeviceGroupWithNode = (data: any) => Network.post("/deviceGroup/updateWithNode", data);
 export const deleteDeviceGroup = (id: number) => Network.post("/deviceGroup/delete", { id });

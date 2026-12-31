@@ -12,7 +12,7 @@ import { OfflineDeploymentDialog } from "@/components/offline-deployment-dialog"
 import type { OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
 import { TipButton } from "@/components/tip-button";
 import { Collapse } from "@/components/collapse";
-import { FolderAddOutlined, SyncOutlined, CopyOutlined, DisconnectOutlined, EditFilled, InboxOutlined, InfoCircleOutlined, PlusOutlined, SettingOutlined } from "@/components/ant-icons";
+import { FireOutlined, FolderAddOutlined, SyncOutlined, CopyOutlined, DisconnectOutlined, EditFilled, InboxOutlined, InfoCircleOutlined, PlusOutlined, SettingOutlined } from "@/components/ant-icons";
 import { AdvancedJsonDialog, useAdvancedJson } from "@/components/advanced-json-dialog";
 import { useState, useEffect, useId, useRef } from "react";
 import { ToolbarAddIcon, ToolbarDeleteIcon } from "@/components/toolbar-icons";
@@ -22,6 +22,7 @@ import { Input } from "@heroui/input";
 import { Textarea } from "@heroui/input";
 import { Select, SelectItem } from "@/components/select";
 import { deviceDeletionWarning } from "@/utils/cleanup";
+import { formatFlow } from "@/utils/format-flow";
 import { showApiFailure, showErrorDialog } from "@/components/error-dialog";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
@@ -41,6 +42,7 @@ import {
   updateDeviceGroupWithNode,
   deleteDeviceGroup,
   batchDeleteDeviceGroups,
+  clearDeviceGroupFlow,
   reorderDeviceGroups,
   getNodeList,
   updateNode,
@@ -73,6 +75,7 @@ interface DeviceGroupItem {
   name: string;
   nodeId: number | null;
   nodeName?: string | null;
+  usedFlow?: number;
   /** 绑定设备的摘要（列表接口返回），status 为 1 表示在线 */
   node?: { status?: number } | null;
   userGroupIds: number[];
@@ -484,6 +487,8 @@ export default function DeviceGroupPage() {
   };
   const [batchDeleteModalOpen, setBatchDeleteModalOpen] = useState(false);
   const [batchDeleteLoading, setBatchDeleteLoading] = useState(false);
+  const [clearFlowOpen, setClearFlowOpen] = useState(false);
+  const [clearFlowLoading, setClearFlowLoading] = useState(false);
 
   // “自动探测线路”当前的国家/地区代码；用于决定复制命令时是否加 CN 加速镜像。
   // 在页面加载时就查一次（而不是点击复制时才查），这样点“复制”时结果已经缓存好，
@@ -501,7 +506,7 @@ export default function DeviceGroupPage() {
     setLoading(showLoading);
     try {
       const [groupsRes, nodesRes, userGroupsRes, categoriesRes, nodeGroupsRes] = await Promise.all([
-        getDeviceGroupList(),
+        getDeviceGroupList(true),
         getNodeList(),
         getUserGroupList(),
         listDeviceCategories(),
@@ -931,9 +936,28 @@ export default function DeviceGroupPage() {
     }
   };
 
-  const selectedGroupIds = visibleGroups
-    .filter(g => selectedKeys === 'all' || selectedKeys.has(`group-${g.id}`))
-    .map(g => g.id);
+  const selectedGroups = visibleGroups.filter(g => selectedKeys === 'all' || selectedKeys.has(`group-${g.id}`));
+  const selectedGroupIds = selectedGroups.map(g => g.id);
+  const flowGroups = selectedGroups.filter(g => g.direction !== 'chain' && g.nodeId != null && g.usedFlow != null);
+  const flowDeviceCount = new Set(flowGroups.map(g => g.nodeId)).size;
+
+  const confirmClearFlow = async () => {
+    if (clearFlowLoading || !flowDeviceCount) return;
+    setClearFlowLoading(true);
+    try {
+      const res = await clearDeviceGroupFlow(flowGroups.map(g => g.id));
+      if (res.code === 0) toast.success(tr("设备流量已重置"));
+      else showApiFailure(tr("重置设备流量"), res);
+    } catch {
+      showApiFailure(tr("重置设备流量"), null);
+    } finally {
+      setClearFlowOpen(false);
+      setSelectedKeys(new Set());
+      setClearFlowLoading(false);
+      // 部分设备写入失败时也要刷新已成功清零的设备。
+      void loadData();
+    }
+  };
 
   const handleBatchDelete = async () => {
     setBatchDeleteLoading(true);
@@ -967,6 +991,7 @@ export default function DeviceGroupPage() {
         <CardBody className="p-6 gap-3.5">
           <div className="flex flex-wrap items-center gap-3.5">
             <Button size="sm" variant="bordered" startContent={<ToolbarAddIcon />} onPress={handleAdd}>{tr("添加设备组")}</Button>
+            <Button size="sm" variant="bordered" startContent={<FireOutlined />} isDisabled={loading || clearFlowLoading || !flowDeviceCount} onPress={() => setClearFlowOpen(true)}>{tr("清空流量")}</Button>
             {selectedGroupIds.length > 0 && (
               <Button size="sm" variant="bordered" startContent={<ToolbarDeleteIcon />} onPress={() => setBatchDeleteModalOpen(true)}>{tr("批量删除")}</Button>
             )}
@@ -984,14 +1009,14 @@ export default function DeviceGroupPage() {
           </div>
           <div><RowReorder items={visibleGroups} onMove={handleGroupRowDrop}>
             <CheckboxTable removeWrapper aria-label={tr("设备列表")} selectionMode="multiple" selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} disabledKeys={visibleOrphans.map(node => `node-${node.id}`)} classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>
-          <TableHeader><TableColumn className="w-16">{tr("排序")}</TableColumn><TableColumn>{tr("设备 ID")}</TableColumn><TableColumn>{tr("名称")}</TableColumn><TableColumn>{tr("角色")}</TableColumn><TableColumn>{tr("节点")}</TableColumn><TableColumn>{tr("连接地址")}</TableColumn><TableColumn>{tr("所属分组")}</TableColumn><TableColumn>{tr("可见用户组")}</TableColumn><TableColumn>{tr("倍率")}</TableColumn><TableColumn>{tr("备注")}</TableColumn><TableColumn>{tr("操作")}</TableColumn></TableHeader>
+          <TableHeader><TableColumn className="w-16">{tr("排序")}</TableColumn><TableColumn>{tr("设备 ID")}</TableColumn><TableColumn>{tr("名称")}</TableColumn><TableColumn>{tr("角色")}</TableColumn><TableColumn>{tr("节点")}</TableColumn><TableColumn>{tr("连接地址")}</TableColumn><TableColumn>{tr("所属分组")}</TableColumn><TableColumn>{tr("可见用户组")}</TableColumn><TableColumn>{tr("倍率")}</TableColumn><TableColumn>{tr("已用流量")}</TableColumn><TableColumn>{tr("备注")}</TableColumn><TableColumn>{tr("操作")}</TableColumn></TableHeader>
           <TableBody emptyContent={<EmptyState loading={loading} />}>{loading ? [] : [
             ...visibleGroups.map(group => { const isChainGroup = group.direction === 'chain'; return <TableRow key={`group-${group.id}`}><TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell><TableCell>#{group.id}</TableCell><TableCell className="font-medium">{group.name}</TableCell><TableCell>{{ inbound: tr("入口"), outbound: tr("出口"), monitor: tr("仅监控"), both: tr("入口＋出口"), chain: tr("链式出口") }[group.direction || 'inbound']}</TableCell><TableCell>{isChainGroup ? <span className="text-default-500">{(group.chainHops || []).length} {tr("跳链路", group.chainHops?.length ?? 0)}</span> : group.nodeName ?? tr("未知节点")}</TableCell>
               <TableCell>{isChainGroup || group.direction === 'monitor' || group.nodeId == null ? null : renderConnectionAddresses(nodesById.get(group.nodeId))}</TableCell>
-              <TableCell>{categoryNames.get(group.categoryId || 0) || tr("未分组")}</TableCell><TableCell>{userGroupNames(group.userGroupIds)}</TableCell><TableCell>{group.ratio}</TableCell><TableCell>{group.remark}</TableCell><TableCell><div className="flex items-center gap-2">{!isChainGroup && group.nodeId && renderDockMenu(group.nodeId, `${group.name} (#${group.id})`)}{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(group.nodeId!)} title={tr("重置 Token")}><KeyIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title={tr("编辑")}><EditIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleOpenJsonEdit(group)} title={tr("高级编辑")} aria-label={tr("高级编辑")}><EditFilled /></TipButton>{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(group.nodeId!)} title={tr("设备设置")} aria-label={tr("设备设置")}><DeviceSettingIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDelete(group)} title={tr("删除")}><DeleteIcon /></TipButton></div></TableCell></TableRow>; }),
+              <TableCell>{categoryNames.get(group.categoryId || 0) || tr("未分组")}</TableCell><TableCell>{userGroupNames(group.userGroupIds)}</TableCell><TableCell>{group.ratio}</TableCell><TableCell><span className="whitespace-nowrap">{group.usedFlow == null ? "—" : formatFlow(group.usedFlow)}</span></TableCell><TableCell>{group.remark}</TableCell><TableCell><div className="flex items-center gap-2">{!isChainGroup && group.nodeId && renderDockMenu(group.nodeId, `${group.name} (#${group.id})`)}{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(group.nodeId!)} title={tr("重置 Token")}><KeyIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleEdit(group)} title={tr("编辑")}><EditIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleOpenJsonEdit(group)} title={tr("高级编辑")} aria-label={tr("高级编辑")}><EditFilled /></TipButton>{!isChainGroup && group.nodeId && <TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(group.nodeId!)} title={tr("设备设置")} aria-label={tr("设备设置")}><DeviceSettingIcon /></TipButton>}<TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDelete(group)} title={tr("删除")}><DeleteIcon /></TipButton></div></TableCell></TableRow>; }),
             ...visibleOrphans.map(node => <TableRow key={`node-${node.id}`}><TableCell>—</TableCell><TableCell>—</TableCell><TableCell className="font-medium">{node.name}</TableCell><TableCell><span className="text-warning">{tr("未配置")}</span></TableCell><TableCell>{null}</TableCell>
               <TableCell>{renderConnectionAddresses(node)}</TableCell>
-              <TableCell>{tr("未分组")}</TableCell><TableCell>—</TableCell><TableCell>—</TableCell><TableCell>{tr("此设备尚未建立设备组")}</TableCell><TableCell><div className="flex items-center gap-2">{renderDockMenu(node.id, `${node.name} (#${node.id})`)}<TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(node.id)} title={tr("重置 Token")}><KeyIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(node.id)} title={tr("设备设置")} aria-label={tr("设备设置")}><DeviceSettingIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDeleteNode(node)} title={tr("删除")}><DeleteIcon /></TipButton><Button size="sm" color="default" onPress={() => handleConfigureOrphan(node)}>{tr("补全配置")}</Button></div></TableCell></TableRow>)
+              <TableCell>{tr("未分组")}</TableCell><TableCell>—</TableCell><TableCell>—</TableCell><TableCell>—</TableCell><TableCell>{tr("此设备尚未建立设备组")}</TableCell><TableCell><div className="flex items-center gap-2">{renderDockMenu(node.id, `${node.name} (#${node.id})`)}<TipButton isIconOnly size="sm" variant="flat" color="default" onPress={() => handleResetSecret(node.id)} title={tr("重置 Token")}><KeyIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleAdvancedEdit(node.id)} title={tr("设备设置")} aria-label={tr("设备设置")}><DeviceSettingIcon /></TipButton><TipButton isIconOnly size="sm" variant="flat" onPress={() => handleDeleteNode(node)} title={tr("删除")}><DeleteIcon /></TipButton><Button size="sm" color="default" onPress={() => handleConfigureOrphan(node)}>{tr("补全配置")}</Button></div></TableCell></TableRow>)
           ]}</TableBody>
         </CheckboxTable>
           </RowReorder></div></CardBody>
@@ -1428,6 +1453,20 @@ export default function DeviceGroupPage() {
         confirmText={tr("确定")}
         onConfirm={confirmResetSecret}
         loading={resetLoading}
+      />
+
+      <ConfirmDialog
+        isOpen={clearFlowOpen}
+        onOpenChange={setClearFlowOpen}
+        title={tr("重置设备流量")}
+        message={<>
+          <p>{tr("你确定要重置选中的")} <strong>{flowDeviceCount} {tr("台设备", flowDeviceCount)}</strong>{tr("的已用流量吗？")}</p>
+          <p>{tr("只清空设备本周期的流量。共用同一设备的设备组会一起归零，不影响账号和转发规则的流量。")}</p>
+        </>}
+        confirmText={tr("清空流量")}
+        confirmDisabled={!flowDeviceCount}
+        onConfirm={confirmClearFlow}
+        loading={clearFlowLoading}
       />
 
       <ConfirmDialog

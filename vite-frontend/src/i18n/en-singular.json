@@ -43,8 +43,6 @@
   "链式出口最多 {0} 跳": "Up to {0} hop per chain",
   "链式出口最多支持 {0} 跳": "Chained exits support up to {0} hop",
   "一次最多诊断 {0} 个目标": "Up to {0} target per run",
-  "{0}日内报错数量": "Errors in the last {0} day",
-  "{0}日内报错详情": "Error details for the last {0} day",
   "尝试连接 {0} 次，成功 {1} 次，失败率 {2}%": "{0} connection attempted, {1} succeeded, {2}% failed",
   "{0} 字节数据": "{0} data byte",
   "来自 {1} 的 {0} 字节回复": "{0} byte from {1}"

@@ -33,7 +33,6 @@ const PATH_PERMISSIONS: Record<string, string[]> = {
   '/redeemcode': ['redeemCode'],
   '/invitecode': ['inviteCode'],
   '/ordermanagement': ['orderManagement'],
-  '/taskqueue': ['taskQueue'],
 };
 
 const permissionRoutes = Object.keys(PATH_PERMISSIONS).map(path => ({ path }));

@@ -153,17 +153,10 @@ export const createInviteRecord = (data: ManualEntry & { expectedBalance: string
   Network.post("/order/invite/manualCreate", data);
 export const archiveInviteRecords = (ids: number[]) => Network.post("/order/invite/batchDelete", ids);
 
-// 任务重试队列相关操作 - 全部使用POST请求
-export const getTaskQueueList = () => Network.post("/taskQueue/list");
-
 // 管理员仪表盘聚合统计
 export const getDashboardFlowStats = () => Network.post("/dashboard/flowStats");
 export const getDashboardRechargeStats = () => Network.post("/dashboard/rechargeStats");
 export const getTaskQueueHealth = () => Network.post("/taskQueue/health");
-export const getTaskQueueOverview = () => Network.post("/taskQueue/overview");
-export const getTaskQueueErrorLogs = () => Network.post("/taskQueue/errorLogs");
-export const retryTaskQueue = (id: number) => Network.post("/taskQueue/retry", { id });
-export const deleteTaskQueue = (id: number) => Network.post("/taskQueue/delete", { id });
 
 // 设备组CRUD操作 - 全部使用POST请求
 export interface DeviceCategory { id: number; name: string }

@@ -394,15 +394,6 @@ const CONFIG_ITEMS: ConfigItem[] = [
     type: 'input'
   },
   {
-    key: 'error_log_retention_days',
-    section: 'advanced',
-    label: tr("报错日志保留天数"),
-    placeholder: '7',
-    description: tr("队列监控中的报错日志超过该天数后由定时任务自动删除，留空则按 7 天处理"),
-    type: 'positiveInteger',
-    max: 2147483647
-  },
-  {
     key: 'node_traffic_reset_day',
     section: 'advanced',
     label: tr("节点流量重置日"),

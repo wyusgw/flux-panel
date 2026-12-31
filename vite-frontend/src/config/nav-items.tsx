@@ -125,11 +125,5 @@ export const managementNavItems: NavItem[] = [
     label: tr("节点组管理"),
     adminOnly: true,
     icon: navIcons['/nodegroup']
-  },
-  {
-    path: '/taskqueue',
-    label: tr("队列监控"),
-    adminOnly: true,
-    icon: navIcons['/taskqueue']
   }
 ];

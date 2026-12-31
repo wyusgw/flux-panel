@@ -176,10 +176,30 @@ const parseEntryIps = (value?: string | null): string[] => {
 };
 const joinEntryIps = (values: string[]): string => values.map(v => v.trim()).filter(Boolean).join(',');
 
-const renderConnectionAddresses = (node?: NodeItem) => {
-  const addresses = parseEntryIps(node?.ip).join('\n');
-  return addresses ? <div className="max-w-64 whitespace-pre-line [overflow-wrap:anywhere]">{addresses}</div> : null;
-};
+function ConnectionAddress({ address }: { address: string }) {
+  const text = useRef<HTMLSpanElement>(null);
+  const [truncated, setTruncated] = useState(false);
+
+  useEffect(() => {
+    const el = text.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setTruncated(el.scrollWidth > el.clientWidth));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [address]);
+
+  return (
+    <div className="max-w-64 max-md:flex max-md:items-center max-md:gap-1">
+      <span ref={text} className="block [overflow-wrap:anywhere] max-md:max-w-[min(45vw,12rem)] max-md:truncate">{address}</span>
+      {truncated && <HelpTooltip content={address} />}
+    </div>
+  );
+}
+
+const renderConnectionAddresses = (node?: NodeItem) =>
+  parseEntryIps(node?.ip).filter(Boolean).map((address, index) =>
+    <ConnectionAddress key={index} address={address} />
+  );
 
 // 限制出口 / 限制入口存进后端是英文逗号分隔的设备组 ID 字符串；下拉框用字符串集合，
 // 这里只保留仍存在且类型合适的设备组，已被删除或改了类型的旧 ID 不会显示，重新改动选择后会被去掉

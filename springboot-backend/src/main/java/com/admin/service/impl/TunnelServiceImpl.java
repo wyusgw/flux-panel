@@ -644,6 +644,7 @@ public class TunnelServiceImpl extends ServiceImpl<TunnelMapper, Tunnel> impleme
             if (inNode != null) {
                 dto.setInNodePortSta(inNode.getPortSta());
                 dto.setInNodePortEnd(inNode.getPortEnd());
+                dto.setInNodePortRanges(inNode.getPortRanges());
             }
         }
         

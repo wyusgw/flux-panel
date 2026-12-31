@@ -31,6 +31,8 @@ public class UserDeviceGroupUpdateDto {
 
     private Integer portEnd;
 
+    private String portRanges;
+
     /** 入口直出策略：0 禁止，1 可选，2 强制。编辑时省略则保留原值。 */
     private Integer directForwardMode;
 

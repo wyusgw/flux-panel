@@ -357,6 +357,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
                 nodeInfo.put("version", node.getVersion());
                 nodeInfo.put("portSta", node.getPortSta());
                 nodeInfo.put("portEnd", node.getPortEnd());
+                nodeInfo.put("portRanges", node.getPortRanges());
                 nodeInfo.put("status", node.getStatus());
                 item.put("node", nodeInfo);
             } else if (!"chain".equals(group.getDirection())) {
@@ -796,6 +797,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         nodeDto.setServerIp(dto.getServerIp());
         nodeDto.setPortSta(dto.getPortSta() != null ? dto.getPortSta() : 1000);
         nodeDto.setPortEnd(dto.getPortEnd() != null ? dto.getPortEnd() : 65535);
+        nodeDto.setPortRanges(dto.getPortRanges());
         R nodeResult = nodeService.createNode(nodeDto);
         if (nodeResult.getCode() != 0) {
             return nodeResult;
@@ -845,6 +847,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
                 item.put("entryIp", node.getIp());
                 item.put("portSta", node.getPortSta());
                 item.put("portEnd", node.getPortEnd());
+                item.put("portRanges", node.getPortRanges());
                 item.put("status", node.getStatus());
                 item.put("usedFlow", nodeTrafficCycleService.usedBytes(node.getId()));
             }
@@ -887,6 +890,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             nodeUpdateDto.setServerIp(dto.getServerIp());
             nodeUpdateDto.setPortSta(dto.getPortSta() != null ? dto.getPortSta() : 1000);
             nodeUpdateDto.setPortEnd(dto.getPortEnd() != null ? dto.getPortEnd() : 65535);
+            nodeUpdateDto.setPortRanges(dto.getPortRanges());
             R nodeResult = nodeService.updateNode(nodeUpdateDto);
             if (nodeResult.getCode() != 0) {
                 return nodeResult;

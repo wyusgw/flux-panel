@@ -37,14 +37,14 @@ public final class NodeProbeView {
         }
     }
 
-    public record Summary(Long id, String name, Integer status, Integer portSta, Integer portEnd,
+    public record Summary(Long id, String name, Integer status, Integer portSta, Integer portEnd, String portRanges,
                           String retainedInfo, Long retainedUntil) {}
 
     public static R nodes(R response) {
         if (response.getCode() != 0) return response;
         List<?> nodes = (List<?>) response.getData();
         return R.ok(nodes.stream().map(Node.class::cast).map(node -> new Summary(
-                node.getId(), node.getName(), node.getStatus(), node.getPortSta(), node.getPortEnd(),
+                node.getId(), node.getName(), node.getStatus(), node.getPortSta(), node.getPortEnd(), node.getPortRanges(),
                 retainedInfo(node.getRetainedInfo()), node.getRetainedUntil())).toList());
     }
 

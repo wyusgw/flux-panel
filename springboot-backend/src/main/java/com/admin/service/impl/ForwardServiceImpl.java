@@ -8,6 +8,7 @@ import com.admin.common.dto.FluxNodeDto;
 import com.admin.common.dto.TcpPingDiagnosisResult;
 import com.admin.common.lang.R;
 import com.admin.common.utils.ChainExit;
+import com.admin.common.utils.PortRanges;
 import com.admin.common.utils.ExitFailover;
 import com.admin.common.utils.FluxNodeUtil;
 import com.admin.common.utils.JwtUtil;
@@ -2367,7 +2368,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             }
             Set<Integer> used = new HashSet<>(usedPortsOnNode.apply(hop.getNodeId()));
             used.addAll(takenByThisRule.getOrDefault(hop.getNodeId(), Collections.emptySet()));
-            Integer port = firstFreePort(node.getPortSta(), node.getPortEnd(), used);
+            Integer port = PortRanges.firstFree(PortRanges.allowed(node), used);
             if (port == null) {
                 return "链式出口第 " + (i + 1) + " 跳的端口已满，无法分配新端口";
             }
@@ -3363,7 +3364,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
 
         // 检查端口是否在节点允许的范围内
-        if (port < node.getPortSta() || port > node.getPortEnd()) {
+        if (port < 1 || port > 65535 || !PortRanges.allowed(node).get(port)) {
             return false;
         }
 
@@ -3397,55 +3398,23 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 在多个节点上找同一个都空闲、且都在各自端口范围内的端口；没有则返回 null
      */
     private Integer allocatePortForNodes(List<Long> nodeIds, Long excludeForwardId) {
-        int low = 1;
-        int high = 65535;
+        BitSet common = new BitSet();
+        common.set(1, 65536);
         Set<Integer> usedPorts = new HashSet<>();
         for (Long nodeId : nodeIds) {
             Node node = nodeService.getNodeById(nodeId);
-            if (node == null) {
-                return null;
-            }
-            low = Math.max(low, node.getPortSta());
-            high = Math.min(high, node.getPortEnd());
+            if (node == null) return null;
+            common.and(PortRanges.allowed(node));
+            if (common.isEmpty()) return null;
             usedPorts.addAll(getAllUsedPortsOnNode(nodeId, excludeForwardId));
         }
-        return firstFreePort(low, high, usedPorts);
+        return PortRanges.firstFree(common, usedPorts);
     }
 
-    /** low..high 范围内第一个不在 usedPorts 里的端口，没有则返回 null */
-    static Integer firstFreePort(int low, int high, Set<Integer> usedPorts) {
-        for (int port = low; port <= high; port++) {
-            if (!usedPorts.contains(port)) {
-                return port;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * 为指定节点分配一个可用端口（通用方法）
-     *
-     * @param nodeId           节点ID
-     * @param excludeForwardId 要排除的转发ID
-     * @return 可用端口号，如果没有可用端口则返回null
-     */
     private Integer allocatePortForNode(Long nodeId, Long excludeForwardId) {
-        // 获取节点信息
         Node node = nodeService.getNodeById(nodeId);
-        if (node == null) {
-            return null;
-        }
-
-        // 获取该节点上所有已被占用的端口（包括作为入口和出口使用的端口）
-        Set<Integer> usedPorts = getAllUsedPortsOnNode(nodeId, excludeForwardId);
-
-        // 在节点端口范围内寻找未使用的端口
-        for (int port = node.getPortSta(); port <= node.getPortEnd(); port++) {
-            if (!usedPorts.contains(port)) {
-                return port;
-            }
-        }
-        return null;
+        if (node == null) return null;
+        return PortRanges.firstFree(PortRanges.allowed(node), getAllUsedPortsOnNode(nodeId, excludeForwardId));
     }
 
     /**

@@ -81,6 +81,16 @@ class ForwardChainExitTest {
     }
 
     @Test
+    void repeatedHopsSkipTheGapsAndReservedPorts() {
+        Node exit = node(21L, 443, 443);
+        exit.setPortRanges("443,8080-8082,65535");
+        tunnel.getChainHops().forEach(hop -> hop.setNodeId(21L));
+        assertNull(ForwardServiceImpl.assignChainHopPorts(tunnel.getChainHops(), 21L, 443,
+                id -> exit, id -> Set.of(8081)));
+        assertEquals(List.of(8080, 8082, 65535), tunnel.getChainHops().stream().map(ChainExitHop::getPort).toList());
+    }
+
+    @Test
     void hopsArePushedFromTheLastToTheFirstWithEachChainBeforeItsService() {
         doReturn(fluxNode("OK")).when(service).pushHopChain(anyLong(), any(), anyBoolean());
         doReturn(fluxNode("OK")).when(service).pushHopService(anyLong(), any(), anyBoolean());

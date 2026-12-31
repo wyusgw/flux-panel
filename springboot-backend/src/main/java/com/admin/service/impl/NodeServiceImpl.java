@@ -7,6 +7,7 @@ import com.admin.common.dto.NodeDto;
 import com.admin.common.dto.NodeUpdateDto;
 import com.admin.common.lang.R;
 import com.admin.common.utils.ChainExit;
+import com.admin.common.utils.PortRanges;
 import com.admin.common.utils.ExitFailover;
 import com.admin.common.utils.ServerAddresses;
 import com.admin.common.utils.JwtUtil;
@@ -164,6 +165,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     @Override
     public R createNode(NodeDto nodeDto) {
         try {
+            PortRanges.validate(nodeDto.getPortRanges(), nodeDto.getPortSta(), nodeDto.getPortEnd());
             nodeDto.setServerIp(ServerAddresses.normalize(nodeDto.getServerIp()));
         } catch (IllegalArgumentException ex) {
             return R.err(ex.getMessage());
@@ -295,6 +297,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
     @Transactional
     public R updateNode(NodeUpdateDto nodeUpdateDto) {
         try {
+            PortRanges.validate(nodeUpdateDto.getPortRanges(), nodeUpdateDto.getPortSta(), nodeUpdateDto.getPortEnd());
             if (nodeUpdateDto.getServerIp() != null) {
                 nodeUpdateDto.setServerIp(StrUtil.trimToEmpty(ServerAddresses.normalize(nodeUpdateDto.getServerIp())));
             }
@@ -349,6 +352,11 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         }
 
         Node updateNode = buildUpdateNode(nodeUpdateDto);
+        // 旧客户端未传列表时，仅在明确更改起止端口时清除原来的多段配置。
+        if (nodeUpdateDto.getPortRanges() == null && (!Objects.equals(node.getPortSta(), updateNode.getPortSta())
+                || !Objects.equals(node.getPortEnd(), updateNode.getPortEnd()))) {
+            updateNode.setPortRanges("");
+        }
         // 新版表单不再传服务器地址，保留锁定记录中的地址，避免触发隧道重选。
         if (nodeUpdateDto.getServerIp() == null) updateNode.setServerIp(node.getServerIp());
         boolean queueSettings = (protocolChanged || proxyChanged) && supportsSettingsRevision(node.getVersion());
@@ -531,6 +539,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         node.setServerIp(nodeUpdateDto.getServerIp());
         node.setPortSta(nodeUpdateDto.getPortSta());
         node.setPortEnd(nodeUpdateDto.getPortEnd());
+        node.setPortRanges(nodeUpdateDto.getPortRanges());
         node.setHttp(nodeUpdateDto.getHttp());
         node.setTls(nodeUpdateDto.getTls());
         node.setSocks(nodeUpdateDto.getSocks());
@@ -575,6 +584,7 @@ public class NodeServiceImpl extends ServiceImpl<NodeMapper, Node> implements No
         config.put("ip", node.getIp());
         config.put("portSta", node.getPortSta());
         config.put("portEnd", node.getPortEnd());
+        config.put("portRanges", node.getPortRanges());
         config.put("http", node.getHttp());
         config.put("tls", node.getTls());
         config.put("socks", node.getSocks());

@@ -55,6 +55,9 @@ public class Node extends BaseEntity {
 
     private Integer portEnd;
 
+    /** 多段时保存完整列表，旧字段保留第一段。单段时此列为空。 */
+    private String portRanges;
+
     private Integer http;
 
     private Integer tls;

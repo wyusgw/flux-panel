@@ -3,8 +3,8 @@ import { tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
 import { AddressTextarea } from "@/components/address-textarea";
 import { DirectForwardSelect } from "@/components/direct-forward-select";
+import { GroupFilterButtons } from "@/components/group-filter-buttons";
 import { GroupManageDrawer } from "@/components/group-manage-drawer";
-import { Chip } from "@heroui/chip";
 import type { Selection } from "@react-types/shared";
 import { StepNumberInput } from "@/components/step-number-input";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
@@ -997,15 +997,13 @@ export default function DeviceGroupPage() {
             )}
             <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={loading} onPress={() => loadData()}>{tr("刷新")}</Button>
             <Button size="sm" variant="bordered" className="border-dashed" startContent={<SettingOutlined />} onPress={() => setDrawerOpen(true)}>{tr("管理分组")}</Button>
-            {[{ id: null, name: tr("全部") }, { id: 0, name: tr("未分组") }, ...categories].map(({ id, name }) => (
-              <Chip as="button" key={id ?? 'all'} size="sm" className="cursor-pointer rounded h-[22px]"
-                aria-pressed={categoryFilter === id}
-                variant={categoryFilter === id ? 'solid' : 'light'}
-                color={categoryFilter === id ? 'primary' : 'default'}
-                onClick={() => filterByCategory(id)}>
-                {id === null ? name : `${name} (${counts.get(id) || 0})`}
-              </Chip>
-            ))}
+            <GroupFilterButtons
+              groups={categories}
+              count={category => counts.get(category.id) || 0}
+              ungrouped={{ id: 0, count: counts.get(0) || 0 }}
+              value={categoryFilter}
+              onChange={filterByCategory}
+            />
           </div>
           <div><RowReorder items={visibleGroups} onMove={handleGroupRowDrop}>
             <CheckboxTable removeWrapper aria-label={tr("设备列表")} selectionMode="multiple" selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} disabledKeys={visibleOrphans.map(node => `node-${node.id}`)} classNames={{ base: "w-full", table: "w-full management-table-selectable", th: "management-table-heading", td: "management-table-cell" }}>

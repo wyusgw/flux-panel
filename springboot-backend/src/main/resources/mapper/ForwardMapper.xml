@@ -23,7 +23,9 @@
               AND (q.dedup_key IN (CONCAT('', f.id), CONCAT('deployment:', f.id), CONCAT('legacy-device:', f.id))
                 OR (f.tunnel_id IS NULL AND q.dedup_key = CONCAT('ingress-policy:', f.in_device_group_id)
                   AND EXISTS (
-                    SELECT 1 FROM device_group g WHERE g.id = f.in_device_group_id AND (
+                    SELECT 1 FROM device_group g WHERE g.id = f.in_device_group_id
+                    AND (g.direction IS NULL OR g.direction = 'inbound')
+                    AND (
                       (g.direct_forward_mode = 2 AND f.out_device_group_id IS NOT NULL)
                       OR (g.direct_forward_mode = 0 AND f.out_device_group_id IS NULL AND f.status &lt;&gt; 0)
                     )

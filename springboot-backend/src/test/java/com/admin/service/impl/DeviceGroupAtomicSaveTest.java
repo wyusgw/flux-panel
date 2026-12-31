@@ -27,6 +27,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -197,8 +198,9 @@ class DeviceGroupAtomicSaveTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 2})
-    void savingTheEntryPolicyQueuesSyncWithoutEditingIndividualRules(int previousMode) {
+    @CsvSource({"inbound,1,2", "inbound,2,2", "both,2,1", "both,0,1"})
+    void savingAnEntryPolicySyncsPureEntriesAndCancelsOldPoliciesForDualRoleGroups(
+            String direction, int previousMode, int expectedMode) {
         var service = spy(new DeviceGroupServiceImpl());
         var group = new DeviceGroup();
         group.setId(7L);
@@ -224,14 +226,15 @@ class DeviceGroupAtomicSaveTest {
         var update = new DeviceGroupUpdateDto();
         update.setId(7L);
         update.setNodeId(10L);
-        update.setDirection("inbound");
+        update.setDirection(direction);
         update.setDirectForwardMode(2);
 
         R result = service.updateDeviceGroup(update);
 
         assertEquals(0, result.getCode());
-        assertEquals("设备组已保存，正在同步既有转发规则", result.getMsg());
-        verify(forwards).queueIngressPolicySync(7L, 10L, 2, previousMode != 2, null);
+        assertEquals(expectedMode, group.getDirectForwardMode());
+        if (expectedMode == 2) assertEquals("设备组已保存，正在同步既有转发规则", result.getMsg());
+        verify(forwards).queueIngressPolicySync(7L, 10L, expectedMode, previousMode != expectedMode, null);
     }
 
     @ParameterizedTest

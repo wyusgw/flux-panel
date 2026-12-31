@@ -578,6 +578,19 @@ class IngressPolicySyncTest {
         verify(forwards, never()).list(any());
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0, 2})
+    void dualRoleGroupsIgnoreStoredPoliciesAndPendingRetries(int legacyMode) {
+        group.setDirection("both");
+        group.setDirectForwardMode(legacyMode);
+
+        assertNull(ForwardServiceImpl.directForwardError(group, null));
+        assertNull(ForwardServiceImpl.directForwardError(group, new DeviceGroup()));
+        assertEquals(0, forwards.retryIngressPolicySync(GROUP_ID, legacyMode, null).getCode());
+        verify(forwards, never()).list(any());
+        assertTrue(commands.isEmpty());
+    }
+
     @Test
     void savedUdpSettingsAreSentOnlyToTheExistingEntry() {
         group.setDirectForwardMode(1);

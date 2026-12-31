@@ -75,7 +75,7 @@ public class DeviceGroupDto {
     private Boolean udpSourceInOut;
 
     /**
-     * 直接转发 / 入口直出策略：0-禁止，1-可选（默认），2-强制；仅入口类设备组有效
+     * 直接转发 / 入口直出策略：0-禁止，1-可选（默认），2-强制；仅纯入口设备组有效
      */
     private Integer directForwardMode;
 

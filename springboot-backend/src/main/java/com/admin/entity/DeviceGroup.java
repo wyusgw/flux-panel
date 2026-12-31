@@ -81,10 +81,19 @@ public class DeviceGroup extends BaseEntity {
     private Integer udpSourceInOut;
 
     /**
-     * 直接转发 / 入口直出策略（仅入口类设备组有意义）：0-禁止直接转发（必须选择出口），
+     * 直接转发 / 入口直出策略（仅纯入口设备组有效）：0-禁止直接转发（必须选择出口），
      * 1-可选直接转发（出口可选，默认，与旧版行为一致），2-强制直接转发（不能选择出口）
      */
     private Integer directForwardMode;
+
+    // 旧数据缺少类型时按入口处理。入口＋出口即使存过禁止或强制，也始终可选出口。
+    public static int resolveDirectForwardMode(String direction, Integer mode) {
+        return (direction == null || "inbound".equals(direction)) && mode != null ? mode : 1;
+    }
+
+    public int effectiveDirectForwardMode() {
+        return resolveDirectForwardMode(direction, directForwardMode);
+    }
 
     /**
      * 单端隧道：用户自建设备组的拥有者用户ID；管理员建立的设备组此字段为空

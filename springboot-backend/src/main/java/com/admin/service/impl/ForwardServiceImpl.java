@@ -648,7 +648,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             }
             DeviceGroup entry = rule.getInDeviceGroupId() == null ? null : deviceGroupService.getById(rule.getInDeviceGroupId());
             if (entry != null && directForwardError(entry, rule.getOutDeviceGroupId() != null) != null) {
-                R result = applyIngressPolicy(rule, new IngressPolicy(entry.getDirectForwardMode(), null));
+                R result = applyIngressPolicy(rule, new IngressPolicy(entry.effectiveDirectForwardMode(), null));
                 return result.getCode() == 0 ? markDeviceConfigSynced(forwardId, null) : result;
             }
             Tunnel desired = tunnelResolver.resolveTunnel(null, rule.getInDeviceGroupId(), rule.getOutDeviceGroupId());
@@ -826,7 +826,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
     private boolean isCurrentIngressPolicy(Long groupId, int directMode) {
         DeviceGroup group = deviceGroupService.getById(groupId);
-        return group != null && Objects.equals(group.getDirectForwardMode(), directMode);
+        return group != null && group.effectiveDirectForwardMode() == directMode;
     }
 
     private R applyIngressPolicy(Forward rule, IngressPolicy policy) {
@@ -874,8 +874,8 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
     private boolean lockActiveIngressPolicy(Forward rule, IngressPolicy policy) {
         DeviceGroup group = deviceGroupService.getOne(new QueryWrapper<DeviceGroup>()
-                .select("id", "direct_forward_mode").eq("id", rule.getInDeviceGroupId()).last("FOR UPDATE"));
-        return group != null && Objects.equals(group.getDirectForwardMode(), policy.mode());
+                .select("id", "direction", "direct_forward_mode").eq("id", rule.getInDeviceGroupId()).last("FOR UPDATE"));
+        return group != null && group.effectiveDirectForwardMode() == policy.mode();
     }
 
     private R writeIngressPolicyChange(Forward rule, IngressPolicy policy, Supplier<R> write) {
@@ -2080,10 +2080,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     }
 
     private static String directForwardError(DeviceGroup inGroup, boolean hasExit) {
-        Integer mode = inGroup.getDirectForwardMode();
-        if (mode == null) {
-            return null;
-        }
+        int mode = inGroup.effectiveDirectForwardMode();
         if (mode == 0 && !hasExit) {
             return "入口设备组「" + inGroup.getName() + "」不允许直接转发，请选择出口设备组";
         }

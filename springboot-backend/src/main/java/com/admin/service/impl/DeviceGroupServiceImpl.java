@@ -183,7 +183,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         group.setAllowedOutGroupIds(isEntryDirection(group.getDirection()) ? allowedOut : null);
         group.setAllowedInGroupIds(isExitDirection(group.getDirection()) ? allowedIn : null);
         group.setFailoverGroupId(failoverId);
-        group.setDirectForwardMode(isEntryDirection(group.getDirection()) && dto.getDirectForwardMode() != null ? dto.getDirectForwardMode() : 1);
+        group.setDirectForwardMode(DeviceGroup.resolveDirectForwardMode(group.getDirection(), dto.getDirectForwardMode()));
         group.setUdpSourceInOut(isEntryDirection(group.getDirection()) && Boolean.TRUE.equals(dto.getUdpSourceInOut()) ? 1 : 0);
         group.setCategoryId(dto.getCategoryId());
         group.setSort(dto.getSort() != null ? dto.getSort() : 0);
@@ -341,7 +341,6 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             item.put("direction", group.getDirection() == null ? "inbound" : group.getDirection());
             item.put("protocol", group.getProtocol() == null ? "tls" : group.getProtocol());
             item.put("ownerUserId", group.getOwnerUserId());
-            item.put("directForwardMode", Objects.requireNonNullElse(group.getDirectForwardMode(), 1));
             item.put("singleTunnelGroupId", group.getSingleTunnelGroupId());
             item.put("singleTunnelGroupName", group.getSingleTunnelGroupId() != null
                     ? singleTunnelGroupNameMap.get(group.getSingleTunnelGroupId())
@@ -367,7 +366,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             item.put("allowedOutGroupIds", group.getAllowedOutGroupIds());
             item.put("allowedInGroupIds", group.getAllowedInGroupIds());
             item.put("failoverGroupId", group.getFailoverGroupId() == null ? 0 : group.getFailoverGroupId());
-            item.put("directForwardMode", group.getDirectForwardMode() == null ? 1 : group.getDirectForwardMode());
+            item.put("directForwardMode", group.effectiveDirectForwardMode());
             item.put("udpSourceInOut", group.getUdpSourceInOut() != null && group.getUdpSourceInOut() == 1);
             item.put("ratio", group.getRatio());
             item.put("hideInProbe", group.getHideInProbe());
@@ -537,7 +536,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         group.setAllowedOutGroupIds(isEntryDirection(group.getDirection()) ? allowedOut : null);
         group.setAllowedInGroupIds(isExitDirection(group.getDirection()) ? allowedIn : null);
         group.setFailoverGroupId(failoverId);
-        group.setDirectForwardMode(isEntryDirection(group.getDirection()) && dto.getDirectForwardMode() != null ? dto.getDirectForwardMode() : 1);
+        group.setDirectForwardMode(DeviceGroup.resolveDirectForwardMode(group.getDirection(), dto.getDirectForwardMode()));
         group.setUdpSourceInOut(isEntryDirection(group.getDirection()) && Boolean.TRUE.equals(dto.getUdpSourceInOut()) ? 1 : 0);
         if (dto.getSort() != null) {
             group.setSort(dto.getSort());
@@ -602,7 +601,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
     }
 
     private boolean queuePolicySync(DeviceGroup group, int previousMode, Long demoUserId) {
-        int mode = group.getDirectForwardMode();
+        int mode = group.effectiveDirectForwardMode();
         boolean changed = previousMode != mode;
         return (changed || mode != 1)
                 && forwardService.queueIngressPolicySync(group.getId(), group.getNodeId(), mode, changed, demoUserId);
@@ -809,7 +808,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
         group.setNodeId(node.getId());
         group.setDirection(dto.getDirection());
         group.setProtocol(dto.getProtocol() != null && !dto.getProtocol().isEmpty() ? dto.getProtocol() : "tls");
-        group.setDirectForwardMode("inbound".equals(dto.getDirection()) ? Objects.requireNonNullElse(dto.getDirectForwardMode(), 1) : 1);
+        group.setDirectForwardMode(DeviceGroup.resolveDirectForwardMode(group.getDirection(), dto.getDirectForwardMode()));
         group.setOwnerUserId(userId.longValue());
         group.setSingleTunnelGroupId(dto.getSingleTunnelGroupId());
         group.setRatio(BigDecimal.ONE);
@@ -840,7 +839,7 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             item.put("name", group.getName());
             item.put("direction", group.getDirection());
             item.put("protocol", group.getProtocol() == null ? "tls" : group.getProtocol());
-            item.put("directForwardMode", Objects.requireNonNullElse(group.getDirectForwardMode(), 1));
+            item.put("directForwardMode", group.effectiveDirectForwardMode());
             item.put("singleTunnelGroupId", group.getSingleTunnelGroupId());
             item.put("nodeId", group.getNodeId());
             if (node != null) {

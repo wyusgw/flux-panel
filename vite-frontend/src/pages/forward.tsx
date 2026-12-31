@@ -2044,7 +2044,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             size="sm"
             variant={activeGroupFilter === null ? 'solid' : 'light'}
             color={activeGroupFilter === null ? 'primary' : 'default'}
-            className="-ml-0.5 cursor-pointer rounded h-[22px]"
+            className={`-ml-0.5 cursor-pointer rounded h-[22px] ${activeGroupFilter !== null ? 'hover:text-primary' : ''}`}
             onClick={() => setActiveGroupFilter(null)}
           >
             {tr("全部")}
@@ -2053,7 +2053,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
             size="sm"
             variant={activeGroupFilter === -1 ? 'solid' : 'light'}
             color={activeGroupFilter === -1 ? 'primary' : 'default'}
-            className="-ml-2.5 cursor-pointer rounded h-[22px]"
+            className={`-ml-2.5 cursor-pointer rounded h-[22px] ${activeGroupFilter !== -1 ? 'hover:text-primary' : ''}`}
             onClick={() => setActiveGroupFilter(-1)}
           >
             {tr("未分组 (")}{hasRuleList ? myForwardsAll.filter(f => !f.groupId).length : '—'})

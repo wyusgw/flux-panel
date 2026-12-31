@@ -1,7 +1,9 @@
 package com.admin.service.impl;
 
 import com.admin.common.lang.R;
+import com.admin.common.annotation.RequireRole;
 import com.admin.common.utils.MenuPermission;
+import com.admin.controller.DeviceGroupController;
 import com.admin.entity.DeviceGroup;
 import com.admin.entity.NodeTrafficCycle;
 import com.admin.service.NodeTrafficCycleService;
@@ -11,6 +13,9 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -21,6 +26,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class DeviceFlowClearTest {
@@ -94,6 +100,29 @@ class DeviceFlowClearTest {
     }
 
     @Test
+    void groupListUsesLiveUsageAndLoadsUnreportedNodesTogether() {
+        var service = cycles();
+        service.record(1L, 100, 200);
+        var live = service.record(1L, 110, 220);
+        var saved = new NodeTrafficCycle();
+        saved.setNodeId(2L);
+        saved.setCycleStart(live.getCycleStart());
+        saved.setUpBytes(50L);
+        saved.setDownBytes(25L);
+        var expired = new NodeTrafficCycle();
+        expired.setNodeId(3L);
+        expired.setCycleStart(0L);
+        expired.setUpBytes(90L);
+        expired.setDownBytes(80L);
+        doReturn(List.of(saved, expired)).when(service).list(any());
+        assertEquals(Map.of(1L, 30L, 2L, 75L, 3L, 0L, 4L, 0L),
+                service.usedBytesByNode(Set.of(1L, 2L, 3L, 4L)));
+        verify(service).list(any());
+        assertTrue(service.clear(1L));
+        assertEquals(Map.of(1L, 0L), service.usedBytesByNode(Set.of(1L)));
+    }
+
+    @Test
     void ownerCanClearTheirDevices() {
         NodeTrafficCycleService cycle = mock(NodeTrafficCycleService.class);
         when(cycle.clear(11L)).thenReturn(true);
@@ -132,6 +161,44 @@ class DeviceFlowClearTest {
         NodeTrafficCycleService cycle = mock(NodeTrafficCycleService.class);
         assertEquals(-1, groups(cycle).clearMyDeviceFlow(5, Collections.emptyList()).getCode());
         assertEquals(-1, groups(cycle).clearMyDeviceFlow(5, null).getCode());
+    }
+
+    @Test
+    void adminClearsSharedNodesOnceAndSkipsChains() {
+        var cycle = mock(NodeTrafficCycleService.class);
+        var service = groups(cycle);
+        var chain = group(4, 5, null);
+        chain.setDirection("chain");
+        doReturn(List.of(group(1, 5, 11L), group(2, 6, 11L), chain))
+                .when(service).listByIds(Set.of(1L, 2L, 4L));
+        when(cycle.clear(11L)).thenReturn(true);
+        assertEquals(0, service.clearDeviceGroupFlow(List.of(1L, 2L, 4L, 1L)).getCode());
+        verify(cycle).clear(11L);
+        org.mockito.Mockito.verifyNoMoreInteractions(cycle);
+    }
+
+    @Test
+    void emptyMissingOrUnboundSelectionsDoNotClearAnything() {
+        var cycle = mock(NodeTrafficCycleService.class);
+        var service = groups(cycle);
+        doReturn(List.of(group(1, 5, 11L))).when(service).listByIds(Set.of(1L, 9L));
+        doReturn(List.of(group(4, 5, null))).when(service).listByIds(Set.of(4L));
+        assertEquals(400, service.clearDeviceGroupFlow(List.of()).getCode());
+        assertEquals(400, service.clearDeviceGroupFlow(Arrays.asList(1L, null)).getCode());
+        assertEquals(-1, service.clearDeviceGroupFlow(List.of(1L, 9L)).getCode());
+        assertEquals(-1, service.clearDeviceGroupFlow(List.of(4L)).getCode());
+        verifyNoInteractions(cycle);
+    }
+
+    @Test
+    void adminResetRequiresDeviceGroupPermissionAndIntegerIds() throws Exception {
+        assertTrue(DeviceGroupController.class.getMethod("clearFlow", Map.class).isAnnotationPresent(RequireRole.class));
+        assertTrue(MenuPermission.allowsEndpoint("deviceGroup", "/api/v1/deviceGroup/clearFlow"));
+        assertFalse(MenuPermission.allowsEndpoint("singleTunnel", "/api/v1/deviceGroup/clearFlow"));
+        assertFalse(MenuPermission.allowsEndpoint("forward", "/api/v1/deviceGroup/clearFlow"));
+        var controller = new DeviceGroupController();
+        assertEquals(400, controller.clearFlow(Map.of()).getCode());
+        assertEquals(400, controller.clearFlow(Map.of("ids", List.of(1, 2.1))).getCode());
     }
 
     @Test

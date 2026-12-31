@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -130,8 +131,31 @@ public class NodeTrafficCycleServiceImpl extends ServiceImpl<NodeTrafficCycleMap
     @Override
     public long usedBytes(Long nodeId) {
         NodeTrafficCycle state = states.computeIfAbsent(nodeId, this::loadOrCreate);
+        return usedBytes(state, currentCycleStart(System.currentTimeMillis(), getResetDay(), getResetTime()));
+    }
+
+    @Override
+    public Map<Long, Long> usedBytesByNode(Set<Long> nodeIds) {
+        if (nodeIds.isEmpty()) return Map.of();
+        long cycleStart = currentCycleStart(System.currentTimeMillis(), getResetDay(), getResetTime());
+        // 启动后尚未上报的节点一次查完，已上报或已手动清零的节点以内存为准。
+        var missing = nodeIds.stream().filter(id -> !states.containsKey(id)).toList();
+        Map<Long, Long> result = new HashMap<>();
+        if (!missing.isEmpty()) {
+            for (NodeTrafficCycle row : list(new QueryWrapper<NodeTrafficCycle>().in("node_id", missing))) {
+                result.put(row.getNodeId(), usedBytes(row, cycleStart));
+            }
+        }
+        for (Long id : nodeIds) {
+            NodeTrafficCycle state = states.get(id);
+            if (state != null) result.put(id, usedBytes(state, cycleStart));
+            else result.putIfAbsent(id, 0L);
+        }
+        return result;
+    }
+
+    private static long usedBytes(NodeTrafficCycle state, long cycleStart) {
         synchronized (state) {
-            long cycleStart = currentCycleStart(System.currentTimeMillis(), getResetDay(), getResetTime());
             if (!Objects.equals(state.getCycleStart(), cycleStart)) {
                 return 0L;
             }

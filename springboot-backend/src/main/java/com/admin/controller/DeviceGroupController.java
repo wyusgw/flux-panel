@@ -48,9 +48,10 @@ public class DeviceGroupController extends BaseController {
 
     @LogAnnotation
     @PostMapping("/list")
-    public R list(@RequestParam(name = "probe", defaultValue = "false") boolean probe) {
+    public R list(@RequestParam(name = "probe", defaultValue = "false") boolean probe,
+                  @RequestParam(name = "withFlow", defaultValue = "false") boolean withFlow) {
         // 管理员与普通用户均可访问，返回内容按角色区分（用于转发规则的入口/出口选择）
-        R result = deviceGroupService.getAllDeviceGroups();
+        R result = deviceGroupService.getAllDeviceGroups(withFlow && !probe);
         return probe ? NodeProbeView.groups(result) : result;
     }
 
@@ -86,6 +87,17 @@ public class DeviceGroupController extends BaseController {
         List<Object> rawIds = (List<Object>) params.get("ids");
         List<Long> ids = rawIds == null ? null : rawIds.stream().map(id -> Long.valueOf(id.toString())).collect(java.util.stream.Collectors.toList());
         return deviceGroupService.batchDeleteDeviceGroup(ids);
+    }
+
+    @LogAnnotation
+    @RequireRole
+    @PostMapping("/clearFlow")
+    public R clearFlow(@RequestBody Map<String, Object> params) {
+        if (!(params.get("ids") instanceof List<?> ids)
+                || ids.stream().anyMatch(id -> !(id instanceof Integer || id instanceof Long))) {
+            return R.err(400, "请选择要清空流量的设备");
+        }
+        return deviceGroupService.clearDeviceGroupFlow(ids.stream().map(id -> ((Number) id).longValue()).toList());
     }
 
     @LogAnnotation

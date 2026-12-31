@@ -11,6 +11,7 @@ import com.admin.common.interceptor.ReadOnlyInterceptor;
 import com.admin.common.lang.R;
 import com.admin.common.utils.ExitFailover;
 import com.admin.common.utils.JwtUtil;
+import com.admin.common.utils.MenuPermission;
 import com.admin.common.utils.TunnelResolver;
 import com.admin.common.utils.WebSocketServer;
 import com.admin.entity.DeviceGroup;
@@ -263,12 +264,16 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
     }
 
     @Override
-    public R getAllDeviceGroups() {
-        return listVisibleDeviceGroups(userService.getById(JwtUtil.getUserIdFromToken()));
+    public R getAllDeviceGroups(boolean withFlow) {
+        return listVisibleDeviceGroups(userService.getById(JwtUtil.getUserIdFromToken()), withFlow);
     }
 
     @Override
     public R listVisibleDeviceGroups(User user) {
+        return listVisibleDeviceGroups(user, false);
+    }
+
+    private R listVisibleDeviceGroups(User user, boolean withFlow) {
         if (user == null) {
             return R.err("用户不存在");
         }
@@ -321,6 +326,10 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             }
         }
 
+        Map<Long, Long> usage = withFlow && isAdmin
+                && MenuPermission.allowsEndpoint(user.getMenuPermissions(), "/api/v1/deviceGroup/clearFlow")
+                ? nodeTrafficCycleService.usedBytesByNode(nodeMap.keySet()) : Collections.emptyMap();
+
         // 链式出口设备组没有自己的物理节点，改为展示每一跳目标设备组的名称/节点名，
         // 一次性查出所有设备组，避免在循环里逐条查询
         Map<Long, DeviceGroup> groupById = this.list().stream()
@@ -349,6 +358,9 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
             // 供节点状态页与设备组保持同一份可见性数据，避免两个接口筛选不同步。
             if (node != null) {
                 item.put("nodeName", node.getName());
+                if (usage.containsKey(node.getId())) {
+                    item.put("usedFlow", usage.get(node.getId()));
+                }
                 Map<String, Object> nodeInfo = new HashMap<>();
                 nodeInfo.put("id", node.getId());
                 nodeInfo.put("name", node.getName());
@@ -942,6 +954,27 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
     }
 
     @Override
+    public R clearDeviceGroupFlow(List<Long> ids) {
+        if (ids == null || ids.isEmpty() || ids.stream().anyMatch(id -> id == null || id <= 0)) {
+            return R.err(400, "请选择要清空流量的设备");
+        }
+        Set<Long> groupIds = new LinkedHashSet<>(ids);
+        List<DeviceGroup> groups = this.listByIds(groupIds);
+        if (groups.size() != groupIds.size()) {
+            return R.err(ERROR_GROUP_NOT_FOUND);
+        }
+        // 只清零直接绑定的物理节点，不展开链式出口、故障转移组或关联的转发规则。
+        Set<Long> nodeIds = groups.stream()
+                .filter(group -> !"chain".equals(group.getDirection()))
+                .map(DeviceGroup::getNodeId).filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (nodeIds.isEmpty()) {
+            return R.err("请选择要清空流量的设备");
+        }
+        return clearNodeFlow(nodeIds);
+    }
+
+    @Override
     public R clearMyDeviceFlow(Integer userId, List<Long> ids) {
         if (ids == null || ids.isEmpty()) {
             return R.err("请选择要清空流量的设备");
@@ -956,6 +989,10 @@ public class DeviceGroupServiceImpl extends ServiceImpl<DeviceGroupMapper, Devic
                 nodeIds.add(group.getNodeId());
             }
         }
+        return clearNodeFlow(nodeIds);
+    }
+
+    private R clearNodeFlow(Set<Long> nodeIds) {
         int failed = 0;
         for (Long nodeId : nodeIds) {
             if (!nodeTrafficCycleService.clear(nodeId)) {

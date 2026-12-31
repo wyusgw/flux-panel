@@ -19,7 +19,7 @@ public interface DeviceGroupService extends IService<DeviceGroup> {
     /**
      * 获取设备组列表：管理员查看全部；普通用户仅查看对自己可见（未绑定用户组或与自身用户组一致）的设备组
      */
-    R getAllDeviceGroups();
+    R getAllDeviceGroups(boolean withFlow);
 
     R listVisibleDeviceGroups(User owner);
 
@@ -37,6 +37,9 @@ public interface DeviceGroupService extends IService<DeviceGroup> {
      * @param ids 设备组ID列表
      */
     R batchDeleteDeviceGroup(List<Long> ids);
+
+    /** 管理员清零选中设备组绑定的节点周期流量。 */
+    R clearDeviceGroupFlow(List<Long> ids);
 
     /**
      * 更新设备组排序

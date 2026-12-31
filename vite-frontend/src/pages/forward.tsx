@@ -1,13 +1,13 @@
 import { saveShortcut } from "@/utils/save-shortcut";
 import { locale, tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
-import { DragGripIcon, RowReorder, RowReorderHandle } from "@/components/row-reorder";
+import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch } from "@/components/rule-search-modal";
 import { SettingsDisclosure } from "@/components/settings-disclosure";
 import { Collapse } from "@/components/collapse";
 import { DownOutlined, SyncOutlined, QuestionCircleOutlined, BarChartOutlined, CheckSquareOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExclamationCircleFilled, FileAddOutlined, FilterFilled, FireOutlined, FolderAddOutlined, InfoCircleOutlined, PauseCircleOutlined, PlayCircleOutlined, SearchOutlined, SettingOutlined, SwapOutlined, EditFilled } from "@/components/ant-icons";
-import { useState, useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Button } from "@heroui/button";
@@ -121,6 +121,110 @@ const clampRailPosition = (rail: HTMLElement, x: number, y: number) => {
   const maxY = Math.max(4, window.innerHeight - rail.offsetHeight - 4);
   return { x: Math.min(Math.max(minX, x), maxX), y: Math.min(Math.max(4, y), maxY) };
 };
+
+const RAIL_HOLD_MS = 350;
+
+function ForwardRail({ children }: { children: React.ReactNode }) {
+  const railRef = useRef<HTMLDivElement>(null);
+  const press = useRef<{
+    pointerId: number; startX: number; startY: number; left: number; top: number; timer: number;
+  } | null>(null);
+  const suppressClick = useRef(false);
+  const [dragging, setDragging] = useState(false);
+  const position = useRef<{ x: number; y: number } | null>(null);
+
+  const endPress = () => {
+    window.clearTimeout(press.current?.timer);
+    press.current = null;
+    setDragging(false);
+  };
+
+  useLayoutEffect(() => {
+    const rail = railRef.current!;
+    try {
+      const saved = JSON.parse(localStorage.getItem('forward-rail-pos') || 'null');
+      if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) position.current = saved;
+    } catch {}
+    const fit = () => {
+      if (!position.current) return;
+      const { x, y } = clampRailPosition(rail, position.current.x, position.current.y);
+      rail.style.inset = `${y}px auto auto ${x}px`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(rail);
+    window.addEventListener('resize', fit);
+    window.addEventListener('blur', endPress);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', fit);
+      window.removeEventListener('blur', endPress);
+      window.clearTimeout(press.current?.timer);
+    };
+  }, []);
+
+  const startPress = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!event.isPrimary || event.button !== 0 || press.current) return;
+    const { currentTarget: rail, pointerId, clientX, clientY } = event;
+    const { left, top } = rail.getBoundingClientRect();
+    suppressClick.current = false;
+    // 长按成立后才由工具栏捕获指针，短按仍交给原按钮。
+    const timer = window.setTimeout(() => {
+      suppressClick.current = true;
+      rail.setPointerCapture(pointerId);
+      setDragging(true);
+    }, RAIL_HOLD_MS);
+    press.current = { pointerId, startX: clientX, startY: clientY, left, top, timer };
+  };
+
+  const move = (event: React.PointerEvent<HTMLDivElement>) => {
+    const current = press.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    const dx = event.clientX - current.startX;
+    const dy = event.clientY - current.startY;
+    if (!suppressClick.current) {
+      if (Math.hypot(dx, dy) > 6) {
+        suppressClick.current = true;
+        endPress();
+      }
+      return;
+    }
+    const next = clampRailPosition(event.currentTarget, current.left + dx, current.top + dy);
+    position.current = next;
+    event.currentTarget.style.inset = `${next.y}px auto auto ${next.x}px`;
+  };
+
+  return (
+    <div
+      ref={railRef}
+      className="forward-rail"
+      role="group"
+      title={tr("长按并拖动工具栏调整位置")}
+      data-dragging={dragging || undefined}
+      onPointerDown={startPress}
+      onPointerMove={move}
+      onPointerUp={event => {
+        if (press.current?.pointerId !== event.pointerId) return;
+        if (suppressClick.current) {
+          move(event);
+          try { localStorage.setItem('forward-rail-pos', JSON.stringify(position.current)); } catch {}
+        }
+        endPress();
+      }}
+      onPointerLeave={event => { if (press.current?.pointerId === event.pointerId && !suppressClick.current) endPress(); }}
+      onPointerCancel={endPress}
+      onLostPointerCapture={event => { if (event.target === event.currentTarget) endPress(); }}
+      onClickCapture={event => {
+        if (suppressClick.current && event.detail !== 0) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+    >
+      <div className="rail-actions">{children}</div>
+    </div>
+  );
+}
 
 interface Forward {
   id: number;
@@ -369,75 +473,6 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [pageSize, setPageSize] = useState(10);
   const [batchBusy, setBatchBusy] = useState(false);
-
-  // 右侧浮动工具列：可拖动到任意位置，位置记住在本地，下次打开还在原地；
-  // 平时收起为一个小圆点，点击（非拖动）展开为完整工具条，再点击一次收起
-  const railRef = useRef<HTMLDivElement | null>(null);
-  const railDragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
-  const [railExpanded, setRailExpanded] = useState(true);
-  const railPanelId = useId();
-  const [railPos, setRailPos] = useState<{ x: number; y: number } | null>(() => {
-    try {
-      const saved = localStorage.getItem('forward-rail-pos');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
-
-  const handleRailDragStart = (event: React.PointerEvent<HTMLButtonElement>) => {
-    if (!event.isPrimary || event.button !== 0 || !railRef.current) return;
-    const { left, top } = railRef.current.getBoundingClientRect();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    railDragRef.current = {
-      pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
-      originX: left, originY: top, moved: false,
-    };
-  };
-
-  const handleRailDragMove = (event: React.PointerEvent<HTMLButtonElement>) => {
-    const drag = railDragRef.current;
-    const rail = railRef.current;
-    if (!drag || drag.pointerId !== event.pointerId || !rail) return;
-    const dx = event.clientX - drag.startX;
-    const dy = event.clientY - drag.startY;
-    if (!drag.moved && Math.abs(dx) <= 4 && Math.abs(dy) <= 4) return;
-    drag.moved = true;
-    setRailPos(clampRailPosition(rail, drag.originX + dx, drag.originY + dy));
-  };
-
-  const handleRailDragEnd = (event: React.PointerEvent<HTMLButtonElement>) => {
-    const drag = railDragRef.current;
-    const rail = railRef.current;
-    if (!drag || drag.pointerId !== event.pointerId || !rail) return;
-    railDragRef.current = null;
-    if (!drag.moved) {
-      setRailExpanded(open => !open);
-      return;
-    }
-    const position = clampRailPosition(rail, drag.originX + event.clientX - drag.startX, drag.originY + event.clientY - drag.startY);
-    setRailPos(position);
-    try { localStorage.setItem('forward-rail-pos', JSON.stringify(position)); } catch {}
-  };
-
-  // 展开时按实际卡片高度保持在视口内，同时保留用户拖到的位置作为锚点。
-  useLayoutEffect(() => {
-    const rail = railRef.current;
-    if (!rail || !railPos) return;
-    const fit = () => {
-      const position = clampRailPosition(rail, railPos.x, railPos.y);
-      rail.style.left = `${position.x}px`;
-      rail.style.top = `${position.y}px`;
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(rail, { box: 'border-box' });
-    window.addEventListener('resize', fit);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', fit);
-    };
-  }, [isMobile, railPos]);
 
   // 搜索规则
   const [searchModalOpen, setSearchModalOpen] = useState(false);
@@ -2221,44 +2256,18 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         </CardBody>
         </Card>
 
-        {/* 右侧浮动工具列（桌面端）：可拖动位置，点击手柄收起或展开 */}
         {!isMobile && (
-          <div
-            ref={railRef}
-            className={`forward-rail ${railExpanded ? '' : 'forward-rail-collapsed'}`}
-            style={railPos ? { left: railPos.x, top: railPos.y, right: 'auto', bottom: 'auto' } : undefined}
-          >
-            <button
-              type="button"
-              className={railPos && railPos.x < 24 ? "rail-drag-handle rail-handle-right" : "rail-drag-handle"}
-              aria-controls={railPanelId}
-              aria-expanded={railExpanded}
-              aria-label={railExpanded ? tr("收起工具栏") : tr("展开工具栏")}
-              title={railExpanded ? tr("拖动调整位置 / 点击收起") : tr("拖动调整位置 / 点击展开工具栏")}
-              onPointerDown={handleRailDragStart}
-              onPointerMove={handleRailDragMove}
-              onPointerUp={handleRailDragEnd}
-              onLostPointerCapture={event => {
-                if (railDragRef.current?.pointerId === event.pointerId) railDragRef.current = null;
-              }}
-              onClick={event => { if (event.detail === 0) setRailExpanded(open => !open); }}
-            >
-              <DragGripIcon />
-            </button>
-            <Collapse id={railPanelId} isOpen={railExpanded}>
-              <div className="rail-actions">
-                <RailButton icon={<IconGroup />} label={tr("分组")} onPress={() => setGroupManageModalOpen(true)} />
-                <RailButton icon={<IconAddSingle />} label={tr("单条")} onPress={handleAdd} />
-                <RailButton icon={<IconImport />} label={tr("批量")} onPress={handleImport} />
-                <RailButton icon={<IconExport />} label={tr("导出")} onPress={handleExport} disabled={selectedIds.length === 0} />
-                <RailButton icon={<IconToggle />} label={tr("切换")} onPress={() => handleBatchServiceChange()} disabled={batchActionsDisabled} />
-                <RailButton icon={<IconFlow />} label={tr("流量")} onPress={handleBatchClearFlow} disabled={selectedIds.length === 0} />
-                <RailButton icon={<IconPause />} label={tr("暂停")} onPress={() => handleBatchServiceChange(false)} disabled={batchActionsDisabled} />
-                <RailButton icon={<IconPlay />} label={tr("启动")} onPress={() => handleBatchServiceChange(true)} disabled={batchActionsDisabled} />
-                <RailButton icon={<IconDelete />} label={tr("删除")} onPress={handleBatchDelete} disabled={batchActionsDisabled} />
-              </div>
-            </Collapse>
-          </div>
+          <ForwardRail>
+            <RailButton icon={<IconGroup />} label={tr("分组")} onPress={() => setGroupManageModalOpen(true)} />
+            <RailButton icon={<IconAddSingle />} label={tr("单条")} onPress={handleAdd} />
+            <RailButton icon={<IconImport />} label={tr("批量")} onPress={handleImport} />
+            <RailButton icon={<IconExport />} label={tr("导出")} onPress={handleExport} disabled={selectedIds.length === 0} />
+            <RailButton icon={<IconToggle />} label={tr("切换")} onPress={() => handleBatchServiceChange()} disabled={batchActionsDisabled} />
+            <RailButton icon={<IconFlow />} label={tr("流量")} onPress={handleBatchClearFlow} disabled={selectedIds.length === 0} />
+            <RailButton icon={<IconPause />} label={tr("暂停")} onPress={() => handleBatchServiceChange(false)} disabled={batchActionsDisabled} />
+            <RailButton icon={<IconPlay />} label={tr("启动")} onPress={() => handleBatchServiceChange(true)} disabled={batchActionsDisabled} />
+            <RailButton icon={<IconDelete />} label={tr("删除")} onPress={handleBatchDelete} disabled={batchActionsDisabled} />
+          </ForwardRail>
         )}
 
         {/* 新增/编辑模态框 */}

@@ -679,7 +679,6 @@ tr:has(.row-reorder-handle[data-drop-edge="bottom"]) > td { box-shadow: inset 0 
   .probe-table td { white-space: nowrap; }
 }
 .forward-rail {
-  --rail-motion: 0.32s cubic-bezier(0.22, 0.8, 0.24, 1);
   position: fixed;
   right: 24px;
   bottom: min(44px, 5vh);
@@ -694,63 +693,22 @@ tr:has(.row-reorder-handle[data-drop-edge="bottom"]) > td { box-shadow: inset 0 
   border-radius: 8px;
   padding: 0;
   box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
-  transition: width var(--rail-motion), padding var(--rail-motion), border-radius var(--rail-motion);
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
 }
 html.dark:not(.theme-transparent) .forward-page .management-table-card { background: #101010; }
 .dark .forward-rail { background: #202020; border-color: #202020; box-shadow: 0 8px 24px rgb(0 0 0 / 45%); }
-.forward-rail.forward-rail-collapsed { width: 40px; padding: 0; border-radius: 50%; }
-.rail-drag-handle {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 16px;
-  margin-bottom: 8px;
-  border-radius: 6px;
-  color: #a1a1aa;
-  cursor: grab;
-  touch-action: none;
-  transition: height var(--rail-motion), margin-bottom var(--rail-motion), border-radius var(--rail-motion);
-}
-.forward-rail-collapsed .rail-drag-handle { height: 38px; margin-bottom: 0; border-radius: 50%; color: #71717a; }
-.dark .forward-rail-collapsed .rail-drag-handle { color: #a1a1aa; }
-/* 桌面展开时把手贴在侧边，保留九个操作的完整点击区域。 */
 @media (hover: hover) and (pointer: fine) {
-  .forward-rail { right: 9px; bottom: min(48px, 6vh); }
-  .forward-rail:not(.forward-rail-collapsed) {
-    overflow: visible;
-    border: 0;
-  }
-  .forward-rail:not(.forward-rail-collapsed) .rail-drag-handle {
-    position: absolute;
-    right: 100%;
-    top: 0;
-    width: 24px;
-    height: 40px;
-    background: inherit;
-    opacity: 0;
-  }
-  .forward-rail:not(.forward-rail-collapsed) .rail-handle-right { right: auto; left: 100%; }
-  .forward-rail:not(:hover, :focus-within, .forward-rail-collapsed) .rail-drag-handle { pointer-events: none; }
-  .forward-rail:is(:hover, :focus-within) .rail-drag-handle { opacity: 1; }
-  .forward-rail .rail-actions { border-radius: 8px; }
+  .forward-rail { right: 9px; bottom: min(48px, 6vh); border: 0; }
   .forward-rail .rail-btn { padding-block: 5px 6px; }
-  .forward-rail .rail-btn:first-child { border-top: 0; }
 }
-.rail-drag-handle:focus-visible { outline-offset: -2px; }
-.rail-drag-handle:active { cursor: grabbing; background: #f4f4f5; }
-.dark .rail-drag-handle:active { background: #27272a; }
 .rail-actions { display: flex; flex-direction: column; max-height: 85dvh; overflow-y: auto; }
-@media (prefers-reduced-motion: reduce) {
-  .forward-rail,
-  .rail-drag-handle {
-    transition: none;
-  }
-}
+.rail-btn:first-child { border-top: 0; }
+.forward-rail[data-dragging], .forward-rail[data-dragging] .rail-btn { cursor: grabbing; }
 .rail-btn { display: flex; flex-direction: column; align-items: center; gap: 1px; width: 100%; flex-shrink: 0; padding: 4px 2px; border-top: 1px solid hsl(var(--heroui-default-200)); background: transparent; color: #52525b; font-size: 12px; line-height: 1; cursor: pointer; transition: background .15s, color .15s; }
 .rail-btn svg { width: 16px; height: 16px; }
-.rail-btn:disabled { opacity: .35; cursor: not-allowed; }
+.rail-btn:disabled { opacity: .35; pointer-events: none; }
 .dark .rail-btn { color: #e1e1e1; }
 .dark .rail-btn:disabled,
 .dark .forward-toolbar button:disabled { opacity: .85; }
@@ -1299,7 +1257,7 @@ html.dark:not(.theme-transparent) section.group-manage-drawer[role="dialog"] {
   }
 
   @layer utilities {
-    button:not([data-slot="trigger"], [role="switch"], .theme-toggle, .settings-disclosure-trigger, .push-mode, .push-template-reset, .diagnosis-resize-handle, .rail-drag-handle, .table-filter-button, :where(.notice-dialog > footer button, .offline-deployment-dialog *, .group-row-actions > button)):hover,
+    button:not([data-slot="trigger"], [role="switch"], .theme-toggle, .settings-disclosure-trigger, .push-mode, .push-template-reset, .diagnosis-resize-handle, .table-filter-button, :where(.notice-dialog > footer button, .offline-deployment-dialog *, .group-row-actions > button)):hover,
     [role="button"]:not(button):hover {
       outline: 1px solid hsl(var(--heroui-primary));
       outline-offset: -1px;

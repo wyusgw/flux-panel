@@ -128,7 +128,7 @@ export default function AdminLayout({
       {/* 移动端遮罩层 */}
       {isMobile && mobileMenuVisible && (
         <button type="button" aria-label={tr("关闭菜单")}
-          className="fixed inset-0 backdrop-blur-sm bg-white/50 dark:bg-black/30 z-40"
+          className="dismiss-backdrop fixed inset-0 backdrop-blur-sm bg-white/50 dark:bg-black/30 z-40"
           onClick={hideMobileMenu}
         />
       )}

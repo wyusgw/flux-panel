@@ -106,7 +106,7 @@ export default function H5Layout({
         aria-hidden={!menuOpen}
       >
         <button type="button" aria-label={tr("关闭菜单")} tabIndex={menuOpen ? 0 : -1}
-          className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+          className="dismiss-backdrop absolute inset-0 bg-black/40 backdrop-blur-sm"
           onClick={() => setMenuOpen(false)}
         />
         <div

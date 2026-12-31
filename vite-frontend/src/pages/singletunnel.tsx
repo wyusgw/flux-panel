@@ -10,6 +10,7 @@ import { formatFlow } from "@/utils/format-flow";
 import { showApiFailure } from "@/components/error-dialog";
 import { TipButton } from "@/components/tip-button";
 import { SyncOutlined, CopyOutlined, InboxOutlined, FireOutlined, DisconnectOutlined, SettingOutlined } from "@/components/ant-icons";
+import { GroupFilterButtons } from "@/components/group-filter-buttons";
 import { GroupManageDrawer } from "@/components/group-manage-drawer";
 import { useState, useEffect } from "react";
 import type { Selection } from "@react-types/shared";
@@ -25,7 +26,6 @@ import { HoverDropdown } from "@/components/hover-dropdown";
 import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { arrayMove } from "@dnd-kit/sortable";
 import { JwtUtil } from "@/utils/jwt";
-import { Chip } from "@heroui/chip";
 import toast from 'react-hot-toast';
 import { copyCommand, copyDockCommand } from '@/utils/copy-command';
 import { formatPortRange, parsePortRange, PORT_RANGE_ERROR, PORT_RANGE_HELP } from '@/utils/port-range';
@@ -471,40 +471,13 @@ export default function SingleTunnelPage() {
             <Button size="sm" variant="bordered" startContent={<SyncOutlined />} isDisabled={loading} onPress={() => loadData()}>{tr("刷新")}</Button>
             <Button size="sm" variant="bordered" className="border-dashed" startContent={<SettingOutlined />} onPress={() => setGroupManageModalOpen(true)}>{tr("管理分组")}</Button>
             {(groups.length > 0 || singleTunnelGroups.length > 0 || activeGroupFilter !== null) && (
-              <>
-                <Chip
-                  size="sm"
-                  variant={activeGroupFilter === null ? 'solid' : 'light'}
-                  color={activeGroupFilter === null ? 'primary' : 'default'}
-                  className="cursor-pointer rounded h-[22px]"
-                  onClick={() => changeFilter(null)}
-                >
-                  {tr("全部")}
-                </Chip>
-                {ungroupedDevices.length > 0 && (
-                  <Chip
-                    size="sm"
-                    variant={activeGroupFilter === -1 ? 'solid' : 'light'}
-                    color={activeGroupFilter === -1 ? 'primary' : 'default'}
-                    className="cursor-pointer rounded h-[22px]"
-                    onClick={() => changeFilter(-1)}
-                  >
-                    {tr("未分组 (")}{ungroupedDevices.length})
-                  </Chip>
-                )}
-                {singleTunnelGroups.map(group => (
-                  <Chip
-                    key={group.id}
-                    size="sm"
-                    variant={activeGroupFilter === group.id ? 'solid' : 'light'}
-                    color={activeGroupFilter === group.id ? 'primary' : 'default'}
-                    className="cursor-pointer rounded h-[22px]"
-                    onClick={() => changeFilter(group.id)}
-                  >
-                    {group.name} ({group.deviceCount})
-                  </Chip>
-                ))}
-              </>
+              <GroupFilterButtons
+                groups={singleTunnelGroups}
+                count={group => group.deviceCount}
+                ungrouped={ungroupedDevices.length ? { id: -1, count: ungroupedDevices.length } : null}
+                value={activeGroupFilter}
+                onChange={changeFilter}
+              />
             )}
           </div>
           <RowReorder items={visibleDevices} onMove={moveDevice}>

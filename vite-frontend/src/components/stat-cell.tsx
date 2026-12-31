@@ -13,7 +13,7 @@ const VALUE_TONE_CLASS = {
  * 通常放在两栏网格里：<div className="grid grid-cols-2">…</div>
  */
 export const StatCell = ({ label, value, valueTone = 'default', hint, hintTone, chart, onClick }: {
-  label: string;
+  label: ReactNode;
   value: ReactNode;
   valueTone?: keyof typeof VALUE_TONE_CLASS;
   hint?: string;

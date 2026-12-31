@@ -1,7 +1,8 @@
 import { tr } from "../i18n/index.ts";
 import { formatRechargeTrendLabel } from "@/utils/time";
 import { TipButton } from "@/components/tip-button";
-import { BarChartOutlined, FilterFilled, TableOutlined } from "@/components/ant-icons";
+import { HelpTooltip } from "@/components/help-tooltip";
+import { BarChartOutlined, FilterFilled, InfoCircleOutlined, TableOutlined } from "@/components/ant-icons";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { nextSort, SortableHeader } from "@/components/table-sort";
 import { Input } from "@heroui/input";
@@ -193,8 +194,15 @@ export default function AdminDashboardPage() {
         <StatCell label={tr("昨日总流量")} value={formatFlow(flowStats.yesterdayTotal)} />
         <StatCell label={tr("总用户")} value={String(users.length)} />
         <StatCell
-          label={tr("队列情况")}
-          value={queueHealth ? <span title={tr("T：未完成任务数；S：近一小时成功任务数")}>T: {queuePending}, S: {queueHealth.successLastHour}</span> : '—'}
+          label={
+            <HelpTooltip
+              icon={<InfoCircleOutlined className="w-4 h-4" />}
+              content={tr("T：当前未完成作业量\nS：近一小时成功作业量")}
+            >
+              {tr("队列情况")}
+            </HelpTooltip>
+          }
+          value={queueHealth ? `T: ${queuePending}, S: ${queueHealth.successLastHour}` : '—'}
           hint={queueHealth?.running === false ? tr("队列异常") : undefined}
           hintTone="danger"
         />

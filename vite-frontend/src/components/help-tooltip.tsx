@@ -21,7 +21,11 @@ const IconHelp = () => (
  * 就打不开，不是缺个 pointer-events 就能修好的。改用 Popover：它是基于 usePress 的标准点按开合
  * 语义，鼠标点击和手机点按行为一致，这个代码库里 shop.tsx/forward.tsx 的确认弹窗本来就是用它。
  */
-export const HelpTooltip = ({ children, content }: { children?: ReactNode; content: string }) => {
+export const HelpTooltip = ({ children, content, icon = <IconHelp /> }: {
+  children?: ReactNode;
+  content: string;
+  icon?: ReactNode;
+}) => {
   // 鼠标悬停即显示；点击则固定显示（手机没有悬停，靠点按），点空白处或再次点击关闭
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
@@ -53,7 +57,7 @@ export const HelpTooltip = ({ children, content }: { children?: ReactNode; conte
               setOpen(nextPinned);
             }}
           >
-            <IconHelp />
+            {icon}
           </button>
         </PopoverTrigger>
         <PopoverContent>

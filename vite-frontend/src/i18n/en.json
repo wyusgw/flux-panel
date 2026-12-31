@@ -335,7 +335,7 @@
   "昨日总流量": "Traffic yesterday",
   "总用户": "Total users",
   "队列情况": "Queue status",
-  "T：未完成任务数；S：近一小时成功任务数": "T: unfinished tasks. S: successful tasks in the last hour.",
+  "T：当前未完成作业量\nS：近一小时成功作业量": "T: Unfinished jobs\nS: Jobs completed successfully in the last hour",
   "队列异常": "Queue error",
   "今日用户流量排行": "Top users today",
   "昨日用户流量排行": "Top users yesterday",

@@ -142,6 +142,23 @@ SET @sql = (
       FROM information_schema.COLUMNS
       WHERE table_schema = DATABASE()
         AND table_name = 'node'
+        AND column_name = 'port_ranges'
+    ),
+    'ALTER TABLE `node` ADD COLUMN `port_ranges` TEXT NULL;',
+    'SELECT "Column `port_ranges` already exists in `node`";'
+  )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (
+  SELECT IF(
+    NOT EXISTS (
+      SELECT 1
+      FROM information_schema.COLUMNS
+      WHERE table_schema = DATABASE()
+        AND table_name = 'node'
         AND column_name = 'http'
     ),
     'ALTER TABLE `node` ADD COLUMN `http` INT(10) DEFAULT 0;',

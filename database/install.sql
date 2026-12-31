@@ -138,6 +138,7 @@ CREATE TABLE `node` (
   `public_ips` varchar(61) DEFAULT NULL,
   `port_sta` int(10) NOT NULL,
   `port_end` int(10) NOT NULL,
+  `port_ranges` text NULL,
   `version` varchar(100) DEFAULT NULL,
   `http` int(10) NOT NULL DEFAULT '0',
   `tls` int(10) NOT NULL DEFAULT '0',

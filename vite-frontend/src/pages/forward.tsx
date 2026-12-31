@@ -2064,7 +2064,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
               size="sm"
               variant={activeGroupFilter === group.id ? 'solid' : 'light'}
               color={activeGroupFilter === group.id ? 'primary' : 'default'}
-              className="-ml-2.5 cursor-pointer rounded h-[22px]"
+              className={`-ml-2.5 cursor-pointer rounded h-[22px] ${activeGroupFilter !== group.id ? 'hover:text-primary' : ''}`}
               onClick={() => setActiveGroupFilter(group.id)}
             >
               {group.name} ({group.ruleCount})

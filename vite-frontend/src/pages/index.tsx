@@ -15,7 +15,6 @@ import { UserIcon, LockIcon, EyeIcon, EyeOffIcon } from "@/components/icons";
 import { localizeCaptcha } from "@/utils/localize-captcha";
 import "@/utils/tac.css";
 import "@/utils/tac.min.js";
-import bgImage from "@/images/bg.jpg";
 
 
 interface LoginForm {
@@ -152,7 +151,6 @@ export default function IndexPage() {
       };
 
       const style: CaptchaStyle = {
-        bgUrl: bgImage,
         logoUrl: null,
         moveTrackMaskBgColor: "var(--captcha-progress)",
         moveTrackMaskBorderColor: "var(--captcha-progress)"

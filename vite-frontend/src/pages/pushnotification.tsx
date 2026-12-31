@@ -385,9 +385,10 @@ export default function PushNotificationPage() {
             </div>
             <Collapse isOpen={telegramEnabled && Boolean(telegramToken)} contentClassName="pt-4">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-x-0 items-center pt-3 border-t border-default-100">
-                <div>
-                  <p className="text-sm font-medium text-foreground">{tr("发送测试消息")}</p>
-                  <p className="mt-1 text-xs text-default-500 max-w-md">{tr("向当前管理员账号已绑定的 Telegram 发送一条测试消息（需先在个人中心绑定 Telegram）")}</p>
+                <div className="text-sm font-medium text-foreground">
+                  <HelpTooltip content={tr("向当前管理员账号已绑定的 Telegram 发送一条测试消息（需先在个人中心绑定 Telegram）")}>
+                    {tr("发送测试消息")}
+                  </HelpTooltip>
                 </div>
                 <div className="w-full">
                   <Button size="sm" className={ACTION_BUTTON} variant="bordered" isLoading={telegramTesting} onPress={handleTestTelegram}>{tr("发送测试消息")}</Button>

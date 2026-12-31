@@ -26,6 +26,8 @@ class ViteConfigPublicValueTest {
     @Test
     void secretsAreHiddenFromEveryoneButRealAdmin() {
         assertTrue(ViteConfigServiceImpl.isSecretConfig("captcha_google_secret_key"));
+        assertTrue(ViteConfigServiceImpl.isSecretConfig("captcha_hcaptcha_secret_key"));
+        assertFalse(ViteConfigServiceImpl.isSecretConfig("captcha_hcaptcha_site_key"));
         assertTrue(ViteConfigServiceImpl.isSecretConfig("telegram_bot_token"));
         assertTrue(ViteConfigServiceImpl.isSecretConfig("telegram_webhook_url"));
         assertFalse(ViteConfigServiceImpl.isSecretConfig("captcha_google_site_key"));

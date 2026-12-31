@@ -196,13 +196,13 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     @Override
     public R login(LoginDto loginDto) {
 
-        // 1. 验证验证码：内置验证码校验前端换来的票据，Google / Cloudflare 校验前端拿到的令牌
+        // 1. 校验内置验证码票据或第三方令牌
         int captchaMode = CaptchaProviderUtil.resolveMode(viteConfigService);
         if (captchaMode == CaptchaProviderUtil.MODE_BUILT_IN) {
             if (StringUtils.isBlank(loginDto.getCaptchaId())) return R.err("验证码校验失败");
             boolean valid = ((SecondaryVerificationApplication) application).secondaryVerification(loginDto.getCaptchaId());
             if (!valid)  return R.err("验证码校验失败");
-        } else if (captchaMode == CaptchaProviderUtil.MODE_GOOGLE || captchaMode == CaptchaProviderUtil.MODE_CLOUDFLARE) {
+        } else if (captchaMode != CaptchaProviderUtil.MODE_NONE) {
             if (!CaptchaProviderUtil.verifyToken(viteConfigService, captchaMode, loginDto.getCaptchaToken(), clientIp())) {
                 return R.err("验证码校验失败");
             }

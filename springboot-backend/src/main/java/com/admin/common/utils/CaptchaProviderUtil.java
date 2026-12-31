@@ -10,10 +10,10 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiFunction;
 
 /**
- * 登录验证码的类型判定与第三方验证码（Google reCAPTCHA、Cloudflare Turnstile）的服务端校验。
- * 站点设置里的验证码类型为 GOOGLE / CLOUDFLARE 时走第三方验证：前端拿到令牌，登录时随请求带上，后端用密钥向服务商校验。
+ * 登录验证码类型判定与第三方令牌的服务端校验。
  */
 @Slf4j
 public final class CaptchaProviderUtil {
@@ -26,9 +26,24 @@ public final class CaptchaProviderUtil {
     public static final int MODE_GOOGLE = 2;
     /** Cloudflare Turnstile */
     public static final int MODE_CLOUDFLARE = 3;
+    public static final int MODE_HCAPTCHA = 4;
 
-    private static final String GOOGLE_VERIFY_URL = "https://www.google.com/recaptcha/api/siteverify";
-    private static final String CLOUDFLARE_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+    private enum Provider {
+        GOOGLE(MODE_GOOGLE, "https://www.google.com/recaptcha/api/siteverify"),
+        CLOUDFLARE(MODE_CLOUDFLARE, "https://challenges.cloudflare.com/turnstile/v0/siteverify"),
+        HCAPTCHA(MODE_HCAPTCHA, "https://api.hcaptcha.com/siteverify");
+
+        final int mode;
+        final String url;
+        final String prefix;
+
+        Provider(int mode, String url) {
+            this.mode = mode;
+            this.url = url;
+            this.prefix = "captcha_" + name().toLowerCase(java.util.Locale.ROOT) + "_";
+        }
+    }
+
     private static final int VERIFY_TIMEOUT_MS = 8000;
 
     private CaptchaProviderUtil() {
@@ -40,53 +55,65 @@ public final class CaptchaProviderUtil {
     }
 
     /**
-     * 当前登录应使用的验证方式。选了 Google / Cloudflare 但站点密钥或服务端密钥没填全时，
+     * 当前登录应使用的验证方式。第三方站点密钥或服务端密钥没填全时，
      * 退回内置验证码，避免因为配置不完整把所有人（包括管理员）都挡在登录页外
      */
     public static int resolveMode(ViteConfigService service) {
         if (!Objects.equals(configValue(service, "captcha_enabled"), "true")) {
             return MODE_NONE;
         }
-        // captcha_provider：BUILT_IN（自带验证码，未配置时的默认值）、GOOGLE、CLOUDFLARE；
-        // 自带验证码具体用哪种形式（滑块、点选等）由 captcha_type 决定
-        String provider = configValue(service, "captcha_provider");
-        if ("GOOGLE".equals(provider) && hasKeys(service, "google")) {
-            return MODE_GOOGLE;
-        }
-        if ("CLOUDFLARE".equals(provider) && hasKeys(service, "cloudflare")) {
-            return MODE_CLOUDFLARE;
+        String selected = configValue(service, "captcha_provider");
+        for (Provider provider : Provider.values()) {
+            if (provider.name().equals(selected)
+                    && !configValue(service, provider.prefix + "site_key").isEmpty()
+                    && !configValue(service, provider.prefix + "secret_key").isEmpty()) {
+                return provider.mode;
+            }
         }
         return MODE_BUILT_IN;
     }
 
-    private static boolean hasKeys(ViteConfigService service, String provider) {
-        return !configValue(service, "captcha_" + provider + "_site_key").isEmpty()
-                && !configValue(service, "captcha_" + provider + "_secret_key").isEmpty();
-    }
-
     /** 向服务商校验前端拿到的令牌，成功返回 true；网络异常、服务商拒绝一律视为失败 */
     public static boolean verifyToken(ViteConfigService service, int mode, String token, String remoteIp) {
+        return verifyToken(service, mode, token, remoteIp, (url, form) -> HttpUtil.post(url, form, VERIFY_TIMEOUT_MS));
+    }
+
+    static boolean verifyToken(ViteConfigService service, int mode, String token, String remoteIp,
+                               BiFunction<String, Map<String, Object>, String> post) {
         if (token == null || token.trim().isEmpty()) {
             return false;
         }
-        String provider = mode == MODE_GOOGLE ? "google" : "cloudflare";
-        String url = mode == MODE_GOOGLE ? GOOGLE_VERIFY_URL : CLOUDFLARE_VERIFY_URL;
+        Provider provider = null;
+        for (Provider candidate : Provider.values()) {
+            if (candidate.mode == mode) {
+                provider = candidate;
+                break;
+            }
+        }
+        if (provider == null) return false;
         try {
             Map<String, Object> params = new HashMap<>();
-            params.put("secret", configValue(service, "captcha_" + provider + "_secret_key"));
+            String secret = configValue(service, provider.prefix + "secret_key");
+            if (secret.isEmpty()) return false;
+            params.put("secret", secret);
             params.put("response", token.trim());
+            if (provider == Provider.HCAPTCHA) {
+                String siteKey = configValue(service, provider.prefix + "site_key");
+                if (siteKey.isEmpty()) return false;
+                params.put("sitekey", siteKey);
+            }
             if (remoteIp != null && !remoteIp.isEmpty()) {
                 params.put("remoteip", remoteIp);
             }
-            String body = HttpUtil.post(url, params, VERIFY_TIMEOUT_MS);
+            String body = post.apply(provider.url, params);
             JSONObject result = JSONObject.parseObject(body);
-            boolean success = result != null && result.getBooleanValue("success");
+            boolean success = result != null && Boolean.TRUE.equals(result.get("success"));
             if (!success) {
-                log.info("{} 验证码校验未通过: {}", provider, body);
+                log.info("{} 验证码校验未通过", provider);
             }
             return success;
         } catch (Exception e) {
-            log.warn("{} 验证码校验请求失败: {}", provider, e.getMessage());
+            log.warn("{} 验证码校验请求失败: {}", provider, e.getClass().getSimpleName());
             return false;
         }
     }

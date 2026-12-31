@@ -41,7 +41,7 @@ public class CaptchaController extends BaseController {
     };
 
     /**
-     * 登录是否需要验证码以及用哪种：0 不需要，1 内置验证码，2 Google reCAPTCHA，3 Cloudflare Turnstile
+     * 登录验证码模式：0 不需要，1 内置验证码，2 Google reCAPTCHA，3 Cloudflare Turnstile，4 hCaptcha
      */
     @PostMapping("/check")
     public R check() {

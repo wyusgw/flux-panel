@@ -2,7 +2,6 @@ package com.admin.service.impl;
 
 import com.admin.common.lang.R;
 import com.admin.entity.TaskQueue;
-import com.admin.service.TaskErrorLogService;
 import com.admin.service.TaskHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -11,7 +10,6 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -31,7 +29,6 @@ class TaskQueueStaleExecuteTest {
         handler = mock(TaskHandler.class);
         when(handler.handle(any())).thenReturn(R.ok());
         ReflectionTestUtils.setField(service, "handlerMap", Collections.singletonMap("ORDER_PURCHASE", handler));
-        ReflectionTestUtils.setField(service, "taskErrorLogService", mock(TaskErrorLogService.class));
         doReturn(true).when(service).update(any());
     }
 
@@ -86,26 +83,6 @@ class TaskQueueStaleExecuteTest {
         replacement.setUpdatedTime(11L);
 
         execute(original, replacement);
-
-        verify(handler, never()).handle(any());
-    }
-
-    @Test
-    void manualRetryOfExhaustedTaskStillRuns() {
-        when(handler.isRetryable()).thenReturn(true);
-        TaskQueue exhausted = item("PENDING", 20);
-        doReturn(exhausted).when(service).getById(9L);
-
-        assertEquals(0, service.retryOne(9L).getCode());
-
-        verify(handler).handle(any());
-    }
-
-    @Test
-    void manualRetryCannotRunFailedPurchase() {
-        doReturn(item("PENDING", 20)).when(service).getById(9L);
-
-        assertNotEquals(0, service.retryOne(9L).getCode());
 
         verify(handler, never()).handle(any());
     }

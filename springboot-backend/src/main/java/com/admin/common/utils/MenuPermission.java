@@ -37,8 +37,7 @@ public final class MenuPermission {
         PACKAGE("package", "套餐管理", true, null),
         REDEEM_CODE("redeemCode", "兑换码管理", true, null),
         INVITE_CODE("inviteCode", "邀请记录", true, null),
-        ORDER_MANAGEMENT("orderManagement", "订单管理", true, null),
-        TASK_QUEUE("taskQueue", "任务队列", true, null);
+        ORDER_MANAGEMENT("orderManagement", "订单管理", true, null);
 
         private final String code;
         private final String label;
@@ -74,7 +73,7 @@ public final class MenuPermission {
             "captcha_enabled", "captcha_provider", "captcha_type", "captcha_google_site_key", "captcha_google_secret_key",
             "captcha_cloudflare_site_key", "captcha_cloudflare_secret_key", "allow_looking_glass",
             "allow_private_forward_target", "looking_glass_hide_ip", "theme_policy", "transparent_theme_landscape_url",
-            "transparent_theme_portrait_url", "error_log_retention_days", "node_traffic_reset_day", "node_traffic_reset_time",
+            "transparent_theme_portrait_url", "node_traffic_reset_day", "node_traffic_reset_time",
             "diagnosis_ping_count", "diagnosis_detail_ping_count", "site_announcement", "payment_min_amount", "payment_config_json");
     private static final Set<String> NOTIFICATION_CONFIG_KEYS = Set.of(
             "device_offline_grace_enabled", "device_offline_grace_seconds", "device_offline_retain_enabled",
@@ -124,8 +123,7 @@ public final class MenuPermission {
         gate(new String[]{"redeemCode"}, "redeemCode/batchCreate", "redeemCode/delete", "redeemCode/list");
         gate(new String[]{"inviteCode"}, "inviteCode/batchCreate", "inviteCode/delete", "inviteCode/list",
                 "order/invite/list", "order/invite/preview", "order/invite/manualCreate", "order/invite/batchDelete");
-        gate(new String[]{"adminDashboard", "taskQueue"}, "taskQueue/health");
-        gate(new String[]{"taskQueue"}, "taskQueue/delete", "taskQueue/errorLogs", "taskQueue/list", "taskQueue/overview", "taskQueue/retry");
+        gate(new String[]{"adminDashboard"}, "taskQueue/health");
     }
 
     private MenuPermission() {

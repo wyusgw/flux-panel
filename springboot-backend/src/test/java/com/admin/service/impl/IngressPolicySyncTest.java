@@ -217,7 +217,6 @@ class IngressPolicySyncTest {
         if (rejectUpdate) {
             nodeReply = command -> "UpdateService".equals(command.getString("type")) ? "listener unavailable" : "OK";
             doReturn(true).when(forwards).updateById(any(Forward.class));
-            ReflectionTestUtils.setField(queue, "taskErrorLogService", mock(com.admin.service.TaskErrorLogService.class));
         }
         return queue;
     }

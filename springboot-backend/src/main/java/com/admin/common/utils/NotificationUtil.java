@@ -480,7 +480,6 @@ public class NotificationUtil {
             payload.put("chatId", chatId);
             payload.put("text", text);
             payload.put("parseMode", PARSE_MODE_HTML);
-            payload.put("summary", "Telegram 通知：" + (text.length() > 40 ? text.substring(0, 40) + "..." : text));
             queueId = taskQueueService.enqueue("TELEGRAM_NOTIFY", null, payload.toJSONString(), Collections.emptyList(), null);
         } catch (Exception e) {
             log.warn("登记 Telegram 通知任务失败: {}", e.getMessage());

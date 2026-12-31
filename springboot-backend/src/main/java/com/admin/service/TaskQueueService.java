@@ -35,16 +35,6 @@ public interface TaskQueueService extends IService<TaskQueue> {
     void removeByTypeAndKey(String taskType, String dedupKey);
 
     /**
-     * 获取队列列表（管理员查看，附带任务类型展示名称、关联节点名称等信息）
-     */
-    R listAll();
-
-    /**
-     * 管理员手动触发单条重试
-     */
-    R retryOne(Long queueId);
-
-    /**
      * 某个节点重新上线时调用：在后台依序重试与该节点关联的队列项
      */
     void retryByNodeId(Long nodeId, Set<Long> alreadyDispatched);
@@ -61,17 +51,6 @@ public interface TaskQueueService extends IService<TaskQueue> {
      * 最近一次扫描时间、服务启动时间
      */
     R getHealth();
-
-    /**
-     * 当前作业详情：按队列类别（Telegram 消息、流量消费、统计、订单、转发同步）各一行，
-     * 给出排队中/重试中/已达上限数量、近一小时成功数、最近一次错误和活动时间
-     */
-    R getOverview();
-
-    /**
-     * 保留期内的报错日志明细（管理员点击「X日内报错数量」查看，附带任务类型展示名称），按时间倒序，最多 200 条
-     */
-    R listErrorLogs();
 
     /**
      * 定时清理：删除超过 24 小时的 SUCCESS 记录（连同其节点关联），避免队列表无限增长

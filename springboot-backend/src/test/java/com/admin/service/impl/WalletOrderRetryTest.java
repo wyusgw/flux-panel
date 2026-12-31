@@ -14,7 +14,6 @@ import com.admin.service.ForwardService;
 import com.admin.service.OrderService;
 import com.admin.service.PackagePlanService;
 import com.admin.service.RedeemCodeService;
-import com.admin.service.TaskErrorLogService;
 import com.admin.service.TaskQueueService;
 import com.admin.service.impl.task.OrderPurchaseTaskHandler;
 import com.admin.service.impl.task.OrderRenewTaskHandler;
@@ -104,7 +103,6 @@ class WalletOrderRetryTest {
         ReflectionTestUtils.setField(users, "baseMapper", session.getMapper(UserMapper.class));
         queueTarget = spy(new TaskQueueServiceImpl());
         ReflectionTestUtils.setField(queueTarget, "transactionTemplate", new TransactionTemplate(tx));
-        ReflectionTestUtils.setField(queueTarget, "taskErrorLogService", mock(TaskErrorLogService.class));
         ReflectionTestUtils.setField(queueTarget, "baseMapper", session.getMapper(TaskQueueMapper.class));
         var queueNodes = new TaskQueueNodeServiceImpl();
         ReflectionTestUtils.setField(queueNodes, "baseMapper", session.getMapper(TaskQueueNodeMapper.class));

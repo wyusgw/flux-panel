@@ -54,7 +54,6 @@ public class NodeSettingsSyncTaskHandler implements TaskHandler {
     private void enqueue(Long nodeId, Boolean restoreLegacyProxy) {
         JSONObject payload = new JSONObject();
         payload.put("nodeId", nodeId);
-        payload.put("summary", "同步节点 #" + nodeId + " 的协议屏蔽和代理设置");
         if (restoreLegacyProxy != null) {
             payload.put("restoreLegacyProxy", restoreLegacyProxy);
         }
@@ -68,11 +67,6 @@ public class NodeSettingsSyncTaskHandler implements TaskHandler {
     @Override
     public String getTaskType() {
         return TASK_TYPE;
-    }
-
-    @Override
-    public String getLabel() {
-        return "节点设置同步";
     }
 
     @Override

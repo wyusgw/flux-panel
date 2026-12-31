@@ -108,8 +108,6 @@ public class AutoRenewAsync {
         payload.put("expTime", user.getExpTime());
         payload.put("packageId", user.getPackageId());
         payload.put("exhaustedTraffic", exhaustedTraffic);
-        payload.put("summary", "用户「" + user.getUser() + "」自动续费套餐「"
-                + plan.getName() + "」");
         Long queueId = taskQueueService.enqueue(OrderRenewTaskHandler.TASK_TYPE, dedupKey,
                 payload.toJSONString(), Collections.emptyList(), null);
         taskQueueService.dispatch(queueId);

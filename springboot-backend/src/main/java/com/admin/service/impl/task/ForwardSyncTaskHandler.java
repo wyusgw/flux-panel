@@ -38,11 +38,6 @@ public class ForwardSyncTaskHandler implements TaskHandler {
     }
 
     @Override
-    public String getLabel() {
-        return "转发同步";
-    }
-
-    @Override
     public R handle(TaskQueue task) {
         JSONObject payload = JSONObject.parseObject(task.getPayload());
         Long ingressGroupId = payload == null ? null : payload.getLong("ingressPolicyGroupId");

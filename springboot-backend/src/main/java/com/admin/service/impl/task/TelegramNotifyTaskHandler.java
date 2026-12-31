@@ -45,11 +45,6 @@ public class TelegramNotifyTaskHandler implements TaskHandler {
     }
 
     @Override
-    public String getLabel() {
-        return "Telegram 通知发送";
-    }
-
-    @Override
     public R handle(TaskQueue task) {
         ViteConfig enabled = viteConfigService.getOne(new QueryWrapper<ViteConfig>().eq("name", "telegram_enabled"));
         if (enabled == null || !"true".equals(enabled.getValue())) {

@@ -194,7 +194,6 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             return R.err("您有一笔订单正在处理中，请稍后再试");
         }
 
-        PackagePlan plan = packagePlanService.getById(packageId);
         JSONObject payload = new JSONObject();
         payload.put("requestId", requestId);
         payload.put("userId", userId);
@@ -206,7 +205,6 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         if (StringUtils.isNotBlank(redeemCode)) {
             payload.put("redeemCode", redeemCode.trim());
         }
-        payload.put("summary", "用户「" + user.getUser() + "」购买套餐「" + (plan != null ? plan.getName() : "#" + packageId) + "」");
         Long queueId = taskQueueService.enqueue(OrderPurchaseTaskHandler.TASK_TYPE,
                 dedupKey, payload.toJSONString(), Collections.emptyList(), null);
         return queueId == null ? R.err("订单登记失败") : R.ok(queueId);

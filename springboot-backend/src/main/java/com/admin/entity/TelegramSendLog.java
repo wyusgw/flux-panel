@@ -10,7 +10,7 @@ import java.io.Serializable;
 /**
  * <p>
  * Telegram 通知发送记录：每次尝试发送（无论成功/失败）都登记一条，供管理员查看送达状态。
- * 与 task_queue 的 TELEGRAM_NOTIFY 类型不同，后者只登记失败后待重试的任务，这里覆盖全部发送历史。
+ * 包含测试消息及队列通知的实际发送尝试，不包含跳过发送的任务。
  * </p>
  *
  * @author QAQ

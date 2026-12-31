@@ -15,11 +15,6 @@ public class StatisticsFlowTaskHandler implements TaskHandler {
     }
 
     @Override
-    public String getLabel() {
-        return "流量统计";
-    }
-
-    @Override
     public long successRetentionMs() {
         return 2L * 60 * 60 * 1000;
     }

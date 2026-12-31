@@ -39,7 +39,6 @@ class MenuPermissionTest {
         PAGE_ENDPOINTS.put("inviteCode|invitecode", Arrays.asList("inviteCode/batchCreate", "inviteCode/delete", "inviteCode/list",
                 "order/invite/list", "order/invite/preview", "order/invite/manualCreate", "order/invite/batchDelete"));
         PAGE_ENDPOINTS.put("orderManagement|ordermanagement", Arrays.asList("order/admin/list", "order/batchDelete", "order/manualPreview", "order/manualCreate", "order/updateStatus", "user/list"));
-        PAGE_ENDPOINTS.put("taskQueue|taskqueue", Arrays.asList("taskQueue/delete", "taskQueue/errorLogs", "taskQueue/health", "taskQueue/list", "taskQueue/overview", "taskQueue/retry"));
         PAGE_ENDPOINTS.put("|accountcenter", Arrays.asList("deviceGroup/list", "order/purchase", "package/list", "user/autoRenew", "user/notifySettings", "user/package", "user/resetPassword", "user/telegram/bindCode", "user/telegram/unbind"));
         PAGE_ENDPOINTS.put("|home", Arrays.asList("config/backendInfo", "config/get"));
         PAGE_ENDPOINTS.put("|dashboard", Arrays.asList("config/get", "user/package"));

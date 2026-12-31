@@ -18,7 +18,7 @@ import java.math.BigDecimal;
  * <p>
  * 任务队列的「订单续费」处理器处理即将到期和流量耗尽两种触发条件。
  * 到期任务按用户、套餐和到期时间去重，更换套餐后可登记新的续费任务。
- * payload 约定：{"userId": 1, "expTime": 1700000000000, "packageId": 2, "summary": "..."}
+ * payload 约定：{"userId": 1, "expTime": 1700000000000, "packageId": 2}
  * </p>
  * <p>
  * 涉及钱包扣款，所以重试有几条保护：
@@ -51,11 +51,6 @@ public class OrderRenewTaskHandler implements TaskHandler {
     @Override
     public String getTaskType() {
         return TASK_TYPE;
-    }
-
-    @Override
-    public String getLabel() {
-        return "订单续费";
     }
 
     @Override

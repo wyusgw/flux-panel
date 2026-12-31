@@ -1327,15 +1327,6 @@ CREATE TABLE IF NOT EXISTS `node_daily_raw_flow` (
   UNIQUE KEY `uniq_node_day` (`node_id`,`day`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS `task_error_log` (
-  `id` int(10) NOT NULL AUTO_INCREMENT,
-  `task_type` varchar(50) NOT NULL,
-  `error` varchar(500) DEFAULT NULL,
-  `created_time` bigint(20) NOT NULL,
-  PRIMARY KEY (`id`),
-  KEY `idx_task_error_log_created` (`created_time`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
 CREATE TABLE IF NOT EXISTS `node_traffic_cycle` (
   `id` int(10) NOT NULL AUTO_INCREMENT,
   `node_id` bigint(20) NOT NULL,

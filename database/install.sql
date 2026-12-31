@@ -376,13 +376,6 @@ CREATE TABLE `telegram_send_log` (
   `created_time` bigint(20) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE `task_error_log` (
-  `id` int(10) NOT NULL,
-  `task_type` varchar(50) NOT NULL,
-  `error` varchar(500) DEFAULT NULL,
-  `created_time` bigint(20) NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
 CREATE TABLE `user_tunnel` (
   `id` int(10) NOT NULL,
   `user_id` int(10) NOT NULL,
@@ -513,10 +506,6 @@ ALTER TABLE `telegram_send_log`
   ADD KEY `idx_telegram_send_log_created` (`created_time`),
   ADD KEY `idx_telegram_send_log_type_status` (`type`,`status`);
 
-ALTER TABLE `task_error_log`
-  ADD PRIMARY KEY (`id`),
-  ADD KEY `idx_task_error_log_created` (`created_time`);
-
 ALTER TABLE `task_queue_node`
   ADD PRIMARY KEY (`id`),
   ADD KEY `idx_task_queue_node_task` (`task_queue_id`),
@@ -589,9 +578,6 @@ ALTER TABLE `task_queue`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
 ALTER TABLE `task_queue_node`
-  MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
-
-ALTER TABLE `task_error_log`
   MODIFY `id` int(10) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1;
 
 ALTER TABLE `telegram_send_log`

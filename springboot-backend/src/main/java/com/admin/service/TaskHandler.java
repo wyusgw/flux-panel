@@ -20,11 +20,6 @@ public interface TaskHandler {
     String getTaskType();
 
     /**
-     * 该任务类型在管理界面上的展示名称，如"转发同步""Telegram 通知发送"
-     */
-    String getLabel();
-
-    /**
      * 实际执行一次重试，解析 task.getPayload() 完成对应的动作；code=0 表示成功
      */
     R handle(TaskQueue task);
@@ -40,7 +35,7 @@ public interface TaskHandler {
     /**
      * 执行失败后是否允许自动重试（定时扫描、节点上线触发）；默认允许。
      * 用户当场等待结果、不应在之后悄悄再执行的任务（如手动购买套餐）返回 false：失败后直接停在「已达重试上限」，
-     * 管理员可以查看失败原因，由用户重新提交。
+     * 由用户重新提交。
      */
     default boolean isRetryable() {
         return true;

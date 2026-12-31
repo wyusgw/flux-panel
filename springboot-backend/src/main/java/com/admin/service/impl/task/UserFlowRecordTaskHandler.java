@@ -33,11 +33,6 @@ public class UserFlowRecordTaskHandler implements TaskHandler {
     }
 
     @Override
-    public String getLabel() {
-        return "用户流量统计补记";
-    }
-
-    @Override
     public long successRetentionMs() {
         return 60L * 60 * 1000;
     }

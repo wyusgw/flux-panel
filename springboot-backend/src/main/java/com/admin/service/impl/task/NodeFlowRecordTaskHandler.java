@@ -33,11 +33,6 @@ public class NodeFlowRecordTaskHandler implements TaskHandler {
     }
 
     @Override
-    public String getLabel() {
-        return "节点流量统计补记";
-    }
-
-    @Override
     public long successRetentionMs() {
         return 60L * 60 * 1000;
     }

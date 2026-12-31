@@ -16,7 +16,7 @@ class ViteConfigDemoEditTest {
         assertTrue(ViteConfigServiceImpl.isDemoEditable("site_announcement", site));
         for (String name : new String[]{"allow_register", "invite_register_policy", "captcha_enabled", "captcha_provider",
                 "captcha_google_secret_key", "payment_config_json", "payment_min_amount", "ip", "looking_glass_hide_ip",
-                "node_traffic_reset_day", "error_log_retention_days", "telegram_bot_token", "telegram_tpl_device_offline", "some_new_key"}) {
+                "node_traffic_reset_day", "telegram_bot_token", "telegram_tpl_device_offline", "some_new_key"}) {
             assertFalse(ViteConfigServiceImpl.isDemoEditable(name, site), name);
         }
     }

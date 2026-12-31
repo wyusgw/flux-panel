@@ -16,7 +16,7 @@ import javax.annotation.Resource;
  * <p>
  * 任务队列的「订单购买」处理器：用户手动购买套餐、使用兑换码兑换套餐时，由 OrderServiceImpl 在通过余额、
  * 兑换码等预校验后登记；真正的扣款和套餐应用在这里执行，同一用户同一时刻只会有一笔在处理。
- * payload 约定：{"userId": 1, "packageId": 2, "redeemCode": "xxx"（可空）, "summary": "..."}
+ * payload 约定：{"userId": 1, "packageId": 2, "redeemCode": "xxx"（可空）}
  * </p>
  * <p>
  * 用户在页面上当场等结果，失败后不应过一会儿又悄悄扣款，所以这个任务不自动重试（{@link #isRetryable()}）。
@@ -38,11 +38,6 @@ public class OrderPurchaseTaskHandler implements TaskHandler {
     @Override
     public String getTaskType() {
         return TASK_TYPE;
-    }
-
-    @Override
-    public String getLabel() {
-        return "订单购买";
     }
 
     @Override

@@ -360,7 +360,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
     private Long enqueueForwardSyncTask(Forward forward, Set<Long> nodeIds, String error, String reportedServiceName) {
         JSONObject payload = new JSONObject();
         payload.put("forwardId", forward.getId());
-        payload.put("summary", "转发规则「" + forward.getName() + "」");
         if (reportedServiceName != null) {
             payload.put("reportedServiceName", reportedServiceName);
         }
@@ -517,7 +516,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         payload.put("ingressPolicyGroupId", groupId);
         payload.put("directMode", directMode);
         payload.put("demoUserId", demoUserId);
-        payload.put("summary", "同步入口设备组「" + groupId + "」的直接转发策略");
         // A worker may still be finishing the previous revision. Dispatch the new save with its own task ID.
         taskQueueService.removeByTypeAndKey("FORWARD_SYNC", key);
         Long taskId = taskQueueService.enqueue("FORWARD_SYNC", key, payload.toJSONString(), new ArrayList<>(nodeIds), null);
@@ -579,7 +577,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         payload.put("refreshEntry", refreshEntry);
         payload.put("exitGroupIds", routes);
         payload.put("demoUserId", demoUserId);
-        payload.put("summary", "同步设备组「" + groupId + "」的转发配置");
         dispatchGroupSync(key, payload, new ArrayList<>(nodeIds));
     }
 
@@ -628,7 +625,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             JSONObject payload = new JSONObject();
             payload.put("forwardId", rule.getId());
             payload.put("syncLegacyDevice", true);
-            payload.put("summary", "升级后同步设备组转发规则「" + rule.getName() + "」");
             String key = ForwardSyncTaskHandler.LEGACY_DEVICE_PREFIX + rule.getId();
             Long taskId = taskQueueService.enqueue("FORWARD_SYNC", key, payload.toJSONString(), new ArrayList<>(nodeIds), null);
             if (taskId == null) {
@@ -2737,7 +2733,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
 
         JSONObject payload = new JSONObject();
         payload.put("forwardId", previous.getId());
-        payload.put("summary", "恢复转发规则「" + previous.getName() + "」的部署");
         payload.put("previousForward", previous);
         payload.put("attemptedForward", attempted);
         payload.put("attemptedTunnel", newTunnel);
@@ -2850,7 +2845,6 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             cleanup.put("cleanupEntry", true);
             cleanup.put("cleanupInPort", previous.getInPort());
         }
-        cleanup.put("summary", "清理转发规则「" + previous.getName() + "」的旧出口配置");
         String key = ForwardSyncTaskHandler.INGRESS_CLEANUP_PREFIX + previous.getId() + ":" + UUID.randomUUID();
         Long taskId = taskQueueService.enqueue("FORWARD_SYNC", key, cleanup.toJSONString(),
                 new ArrayList<>(forwardingNodeIds(oldTunnel)), null);

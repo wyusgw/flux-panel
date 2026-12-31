@@ -20,7 +20,6 @@ import { TableHeader, TableColumn, TableBody, TableRow, TableCell } from "@herou
 import type { SortDescriptor } from "@heroui/table";
 import { TablePagination } from "@/components/table-pagination";
 import { FieldLabel, UnitField } from "@/components/form-field";
-import { Chip } from "@heroui/chip";
 import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
 import { Checkbox, CheckboxGroup } from "@heroui/checkbox";
 import toast from 'react-hot-toast';
@@ -34,6 +33,7 @@ import { showApiFailure } from "@/components/error-dialog";
 import { nextSort, SortableHeader } from "@/components/table-sort";
 import { ToastWarningIcon } from "@/components/toast-icons";
 import { HelpTooltip } from "@/components/help-tooltip";
+import { GroupFilterButtons } from "@/components/group-filter-buttons";
 import { GroupManageDrawer } from "@/components/group-manage-drawer";
 import { DiagnosisResultDialog } from "@/components/diagnosis-result-dialog";
 import { DiagnosisResultItem, DispatchStats, DiagnosisLeg, DiagnosisPanelFeedback } from "@/components/tcp-ping-diagnosis";
@@ -2040,36 +2040,13 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
           </span>
           <span className="rounded border border-default-200 dark:border-[#424242] dark:bg-[#1d1d1d] px-[7px] py-0.5 text-xs text-foreground">{tr("规则数:")} {hasRuleList ? myForwardsAll.length : '—'} / {packageInfo?.num ?? '—'}</span>
           <Button size="sm" variant="bordered" className="border-dashed" startContent={<SettingOutlined />} onPress={() => setGroupManageModalOpen(true)}>{tr("管理分组")}</Button>
-          <Chip
-            size="sm"
-            variant={activeGroupFilter === null ? 'solid' : 'light'}
-            color={activeGroupFilter === null ? 'primary' : 'default'}
-            className={`-ml-0.5 cursor-pointer rounded h-[22px] ${activeGroupFilter !== null ? 'hover:text-primary' : ''}`}
-            onClick={() => setActiveGroupFilter(null)}
-          >
-            {tr("全部")}
-          </Chip>
-          <Chip
-            size="sm"
-            variant={activeGroupFilter === -1 ? 'solid' : 'light'}
-            color={activeGroupFilter === -1 ? 'primary' : 'default'}
-            className={`-ml-2.5 cursor-pointer rounded h-[22px] ${activeGroupFilter !== -1 ? 'hover:text-primary' : ''}`}
-            onClick={() => setActiveGroupFilter(-1)}
-          >
-            {tr("未分组 (")}{hasRuleList ? myForwardsAll.filter(f => !f.groupId).length : '—'})
-          </Chip>
-          {scopedForwardGroups.map(group => (
-            <Chip
-              key={group.id}
-              size="sm"
-              variant={activeGroupFilter === group.id ? 'solid' : 'light'}
-              color={activeGroupFilter === group.id ? 'primary' : 'default'}
-              className={`-ml-2.5 cursor-pointer rounded h-[22px] ${activeGroupFilter !== group.id ? 'hover:text-primary' : ''}`}
-              onClick={() => setActiveGroupFilter(group.id)}
-            >
-              {group.name} ({group.ruleCount})
-            </Chip>
-          ))}
+          <GroupFilterButtons
+            groups={scopedForwardGroups}
+            count={group => group.ruleCount}
+            ungrouped={{ id: -1, count: hasRuleList ? myForwardsAll.filter(f => !f.groupId).length : '—' }}
+            value={activeGroupFilter}
+            onChange={setActiveGroupFilter}
+          />
         </div>
 
         {/* 工具列 */}

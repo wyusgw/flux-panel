@@ -564,6 +564,19 @@ html:not(.theme-transparent) .auth-card [data-slot="input-wrapper"] {
   font-size: 13px;
 }
 
+/* 表格用底色提示键盘焦点，保留筛选按钮等控件的焦点样式。 */
+th.management-table-heading,
+tbody :is(tr:has(> td.management-table-cell), td.management-table-cell) {
+  outline-width: 0;
+}
+/* 叠加在主题原有的表头底色上，兼容透明主题。 */
+th.management-table-heading:focus-visible {
+  box-shadow: inset 0 0 0 100vmax hsl(var(--heroui-foreground) / 0.09);
+}
+tbody :is(tr:has(> td.management-table-cell), td.management-table-cell):focus-visible {
+  background-color: hsl(var(--heroui-foreground) / 0.09);
+}
+
 /* HeroUI 表格开启 selectionMode 后，勾选框所在的第一列默认会占用过大的宽度，
    把后面所有栏位都往右挤得很远，这里把它限缩到刚好容纳勾选框的宽度。
    只对明确加上 management-table-selectable 标记的表格生效，避免影响其他表格的第一个正常数据列 */

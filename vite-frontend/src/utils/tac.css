@@ -4,3 +4,45 @@
 #tianai-captcha.tianai-captcha-rotate .rotate-img-div{height:100%;text-align:center}#tianai-captcha.tianai-captcha-rotate .rotate-img-div img{height:100%;transform:rotate(0deg);display:inline-block}
 #tianai-captcha.tianai-captcha-concat .tianai-captcha-slider-concat-img-div{background-size:100% 180px;position:absolute;transform:translate(0px, 0px);z-index:1;width:100%}#tianai-captcha.tianai-captcha-concat .tianai-captcha-slider-concat-bg-img{width:100%;height:100%;position:absolute;transform:translate(0px, 0px);background-size:100% 180px}
 #tianai-captcha.tianai-captcha-word-click{position:relative;box-sizing:border-box}#tianai-captcha.tianai-captcha-word-click .click-tip{position:relative;height:40px;width:100%}#tianai-captcha.tianai-captcha-word-click .click-tip .tip-img{width:130px;position:absolute;right:15px}#tianai-captcha.tianai-captcha-word-click .click-tip #tianai-captcha-click-track-font{font-size:18px;display:inline-block;height:40px;line-height:40px;position:absolute}#tianai-captcha.tianai-captcha-word-click .slider-bottom{position:relative;top:6px}#tianai-captcha.tianai-captcha-word-click .content #bg-img-click-mask{width:100%;height:100%;position:absolute;left:0;top:0}#tianai-captcha.tianai-captcha-word-click .content #bg-img-click-mask .click-span{position:absolute;left:0;top:0;border-radius:50px;background-color:#409eff;width:20px;height:20px;text-align:center;line-height:20px;color:#fff;border:2px solid #fff;box-sizing:content-box}
+
+/* 跟随面板主题，只调整验证码外壳和控件，保留题图原色。 */
+#captcha-container {
+  --captcha-progress: #7db0be;
+}
+.dark #captcha-container {
+  --captcha-progress: #648eaa;
+}
+.dark #captcha-container #tianai-captcha-parent {
+  background: #202020;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 35%);
+}
+.dark #captcha-container #tianai-captcha-bg-img {
+  display: none;
+}
+.dark #captcha-container :is(.slider-tip, .click-tip) {
+  color: #f4f4f5;
+}
+.dark #captcha-container .tip-img {
+  background-color: #f4f4f5;
+  border-radius: 4px;
+}
+.dark #captcha-container .slider-move {
+  filter: none;
+}
+.dark #captcha-container .slider-move-track {
+  background: #303033;
+  border-color: #424245;
+  color: #d4d4d8;
+}
+.dark #captcha-container .slider-move-btn {
+  filter: invert(1) grayscale(1) contrast(0.65) brightness(1.55);
+}
+.dark #captcha-container .slider-move-shadow {
+  opacity: 0.3;
+}
+.dark #captcha-container .slider-bottom :is(.refresh-btn, .close-btn) {
+  filter: brightness(1.7);
+}
+.dark #captcha-container #tianai-captcha-loading {
+  filter: invert(1) hue-rotate(180deg);
+}

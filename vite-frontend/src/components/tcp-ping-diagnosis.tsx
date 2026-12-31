@@ -1,5 +1,5 @@
 import { tr } from "../i18n/index.ts";
-import { formatDiagnosisTime } from "@/utils/diagnosis-time";
+import { formatAttemptTime, formatDiagnosisTime } from "@/utils/diagnosis-time";
 import type { ReactNode } from "react";
 
 export interface PingAttempt {
@@ -68,7 +68,7 @@ function TargetResult({ result, index }: { result: DiagnosisResultItem; index: n
       <div className="my-1 max-h-48 overflow-auto rounded bg-default-50 p-2 text-xs leading-relaxed">
         {attempts.map(attempt => (
           <div key={attempt.seq} className={attempt.success ? '' : 'text-danger'}>
-            #{attempt.seq} {attempt.success ? (attempt.timeMs != null ? `${attempt.timeMs} ms` : tr("连接成功")) : tr(attempt.error || "连接失败")}
+            #{attempt.seq} {attempt.success ? (formatAttemptTime(attempt.timeMs) ?? tr("连接成功")) : tr(attempt.error || "连接失败")}
           </div>
         ))}
       </div>

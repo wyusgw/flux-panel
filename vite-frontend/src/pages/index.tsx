@@ -9,7 +9,7 @@ import toast from 'react-hot-toast';
 import axios from 'axios';
 import DefaultLayout from "@/layouts/default";
 import { login, LoginData, checkCaptcha } from "@/api";
-import { ThirdPartyCaptcha, type ThirdPartyProvider } from "@/components/third-party-captcha";
+import { loginCaptchaProvider, ThirdPartyCaptcha, type ThirdPartyProvider } from "@/components/third-party-captcha";
 import { getCachedConfigSync, getCachedConfigs } from "@/config/site";
 import { UserIcon, LockIcon, EyeIcon, EyeOffIcon } from "@/components/icons";
 import { localizeCaptcha } from "@/utils/localize-captcha";
@@ -225,14 +225,13 @@ export default function IndexPage() {
         return;
       }
 
-      // 根据返回值决定是否显示验证码：0 不需要，1 内置验证码，2 Google reCAPTCHA，3 Cloudflare Turnstile
+      const provider = loginCaptchaProvider(checkResponse.data);
       if (checkResponse.data === 0) {
         // 不需要验证码，直接登录
         await performLogin();
-      } else if (checkResponse.data === 2 || checkResponse.data === 3) {
-        const provider: ThirdPartyProvider = checkResponse.data === 2 ? 'GOOGLE' : 'CLOUDFLARE';
-        const configs = await getCachedConfigs();
-        const siteKey = (provider === 'GOOGLE' ? configs.captcha_google_site_key : configs.captcha_cloudflare_site_key) || '';
+      } else if (provider) {
+        const configs = await getCachedConfigs(true);
+        const siteKey = configs[`captcha_${provider.toLowerCase()}_site_key`]?.trim();
         if (!siteKey) {
           toast.error(tr("验证码站点密钥未配置，请联系管理员"));
           setLoading(false);
@@ -333,7 +332,7 @@ export default function IndexPage() {
           </Card>
         </div>
 
-        {/* 第三方验证码弹层（Google reCAPTCHA / Cloudflare Turnstile） */}
+        {/* 第三方验证码弹层 */}
         {thirdParty && (
           <ThirdPartyCaptcha
             provider={thirdParty.provider}

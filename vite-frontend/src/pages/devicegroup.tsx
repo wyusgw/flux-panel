@@ -239,7 +239,8 @@ const advancedKeysFor = (type: DeviceGroupForm['direction']): string[] => {
   if (type === 'chain') return [...keys, 'hops'];
   if (type !== 'monitor') keys.push('entry_ips', 'port_range');
   if (isExitType(type)) keys.push('protocol', 'allowed_in', 'failover');
-  if (isEntryType(type)) keys.push('allowed_out', 'direct_forward', 'udp_source_in_out');
+  if (isEntryType(type)) keys.push('allowed_out', 'udp_source_in_out');
+  if (type === 'inbound') keys.push('direct_forward');
   return keys;
 };
 
@@ -270,7 +271,7 @@ const formToAdvancedJson = (f: DeviceGroupForm): Record<string, unknown> => {
   }
   if (isEntryType(f.direction)) {
     json.allowed_out = csvToIds(f.allowedOutGroupIds);
-    json.direct_forward = f.directForwardMode;
+    if (f.direction === 'inbound') json.direct_forward = f.directForwardMode;
     json.udp_source_in_out = f.udpSourceInOut;
   }
   return json;
@@ -295,6 +296,8 @@ const applyAdvancedJson = (base: DeviceGroupForm, text: string): { form?: Device
   if (!ADVANCED_TYPES.includes(type)) return { error: tr("type 只能是 {0}", ADVANCED_TYPES.join(' / ')) };
   if ((type === 'chain') !== (base.direction === 'chain')) return { error: tr("链式出口和其它类型之间不能在高级编辑里切换，请使用编辑") };
   const allowed = advancedKeysFor(type);
+  // 兼容旧版双向设备组的 JSON，忽略已移除的入口直出策略。
+  if (type === 'both') delete json.direct_forward;
   const unknown = Object.keys(json).filter(key => !allowed.includes(key));
   if (unknown.length > 0) return { error: tr("不支持的字段：{0}，可用字段：{1}", unknown.join(tr("、")), allowed.join(tr("、"))) };
 
@@ -575,7 +578,7 @@ export default function DeviceGroupPage() {
       allowedInGroupIds: group.allowedInGroupIds || '',
       failoverGroupId: group.failoverGroupId || 0,
       udpSourceInOut: !!group.udpSourceInOut,
-      directForwardMode: group.directForwardMode ?? 1,
+      directForwardMode: group.direction === 'both' ? 1 : group.directForwardMode ?? 1,
       chainHops: (group.chainHops || [])
         .slice()
         .sort((a, b) => a.hopOrder - b.hopOrder)
@@ -637,7 +640,7 @@ export default function DeviceGroupPage() {
       return editing ? updateDeviceGroup(groupData) : createDeviceGroup(groupData);
     }
 
-    const { portRange, ...fields } = f;
+    const { portRange, directForwardMode, ...fields } = f;
     // 仅监控时隐藏端口输入框，保留设备原有设置。
     const ports = parsePortRange(f.direction === 'monitor' ? formatPortRange(nodes.find(n => n.id === f.nodeId)) : portRange);
     if (!ports) return { code: 400, msg: PORT_RANGE_ERROR };
@@ -646,7 +649,7 @@ export default function DeviceGroupPage() {
       ip: joinEntryIps(f.entryIps),
       ...ports,
     };
-    const groupData = { ...fields, node };
+    const groupData = { ...fields, node, directForwardMode: f.direction === 'inbound' ? directForwardMode : undefined };
     return editing ? updateDeviceGroupWithNode(groupData) : createDeviceGroupWithNode(groupData);
   };
 
@@ -1201,10 +1204,12 @@ export default function DeviceGroupPage() {
                     </Collapse>
 
                     <Collapse isOpen={showInboundOptions} contentClassName="space-y-3 pt-3">
-                      <DirectForwardSelect
-                        value={form.directForwardMode}
-                        onChange={directForwardMode => setForm(prev => ({ ...prev, directForwardMode }))}
-                      />
+                      {form.direction === 'inbound' && (
+                        <DirectForwardSelect
+                          value={form.directForwardMode}
+                          onChange={directForwardMode => setForm(prev => ({ ...prev, directForwardMode }))}
+                        />
+                      )}
                       <div className="flex items-center justify-between gap-3 py-0.5">
                         <span className="min-w-0 text-sm font-semibold text-foreground">
                           <HelpTooltip content={tr("通过监听每个网卡的 IP 地址实现 UDP 源进源出，优先级高于 BIND_INBOUND。双 IP 的机器且对 UDP 有需求的，建议打开。")}>{tr("UDP 智能绑定 (源进源出)")}</HelpTooltip>

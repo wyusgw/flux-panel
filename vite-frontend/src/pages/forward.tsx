@@ -234,7 +234,8 @@ const isInAllowedForExit = (exit: DeviceGroupOption | undefined, inId: number): 
 };
 
 // 入口的直接转发策略：0-禁止（必须选出口），1-可选（默认），2-强制（不能选出口）
-const getDirectMode = (entry?: DeviceGroupOption): number => entry?.directForwardMode ?? 1;
+const getDirectMode = (entry?: DeviceGroupOption): number =>
+  entry?.direction === 'both' ? 1 : entry?.directForwardMode ?? 1;
 
 // 入口与出口的搭配是否同时满足两边的限制
 const isPairAllowed = (entry: DeviceGroupOption | undefined, exit: DeviceGroupOption | undefined): boolean =>

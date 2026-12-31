@@ -249,7 +249,7 @@ function TunnelName({ name }: { name: string }) {
       <PopoverTrigger>
         <button
           type="button"
-          className="block max-w-full truncate text-left"
+          className="block max-w-full truncate text-left hover:text-primary focus-visible:underline outline-0!"
           onPointerEnter={(event) => {
             if (event.pointerType === "mouse" && display === "closed") setDisplay("hover");
           }}

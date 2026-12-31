@@ -647,7 +647,7 @@ export default function TunnelPage() {
                         <label htmlFor="tunnel-name" className="font-semibold">{tr("隧道名称")}</label>
                         <button
                           type="button"
-                          className="inline-flex items-center gap-1 rounded-sm text-primary hover:underline focus-visible:outline-primary"
+                          className="inline-flex items-center gap-1 rounded-sm text-primary hover:underline focus-visible:underline outline-0!"
                           aria-label={form.type === 1 ? tr("切换为隧道转发") : tr("切换为端口转发")}
                           onClick={() => handleTypeChange(form.type === 1 ? 2 : 1)}
                         >

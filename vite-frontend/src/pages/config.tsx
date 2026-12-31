@@ -264,7 +264,7 @@ const CONFIG_ITEMS: ConfigItem[] = [
     key: 'captcha_provider',
     section: 'basic',
     label: tr("验证码类型"),
-    description: tr("自带验证码是面板内置的滑块、点选等验证；也可以改用 Google reCAPTCHA 或 Cloudflare Turnstile"),
+    description: tr("可使用自带验证码、Google reCAPTCHA、Cloudflare Turnstile 或 hCaptcha"),
     type: 'select',
     defaultValue: 'BUILT_IN',
     dependsOn: 'captcha_enabled',
@@ -272,7 +272,8 @@ const CONFIG_ITEMS: ConfigItem[] = [
     options: [
       { label: tr("自带验证码"), value: 'BUILT_IN', description: tr("面板内置，不依赖第三方服务") },
       { label: 'Google reCAPTCHA', value: 'GOOGLE', description: tr("Google reCAPTCHA v2（我不是机器人），需要填写下方的站点密钥和服务端密钥") },
-      { label: 'Cloudflare Turnstile', value: 'CLOUDFLARE', description: tr("Cloudflare Turnstile，需要填写下方的站点密钥和服务端密钥") }
+      { label: 'Cloudflare Turnstile', value: 'CLOUDFLARE', description: tr("Cloudflare Turnstile，需要填写下方的站点密钥和服务端密钥") },
+      { label: 'hCaptcha', value: 'HCAPTCHA', description: tr("请填写下方的 hCaptcha 站点密钥和服务端密钥") }
     ]
   },
   {
@@ -330,6 +331,25 @@ const CONFIG_ITEMS: ConfigItem[] = [
     secret: true,
     dependsOn: 'captcha_provider',
     dependsValues: ['CLOUDFLARE']
+  },
+  {
+    key: 'captcha_hcaptcha_site_key',
+    section: 'basic',
+    label: tr("hCaptcha 站点密钥 (Site Key)"),
+    description: tr("在 hCaptcha 控制台添加站点后获取。任一密钥留空时，登录页会使用自带验证码"),
+    type: 'input',
+    dependsOn: 'captcha_provider',
+    dependsValues: ['HCAPTCHA']
+  },
+  {
+    key: 'captcha_hcaptcha_secret_key',
+    section: 'basic',
+    label: tr("hCaptcha 服务端密钥 (Secret Key)"),
+    description: tr("只保存在服务端用于校验，不会出现在页面上，也不会返回给普通用户"),
+    type: 'input',
+    secret: true,
+    dependsOn: 'captcha_provider',
+    dependsValues: ['HCAPTCHA']
   },
   {
     key: 'user_device_group_enabled',

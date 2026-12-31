@@ -28,7 +28,7 @@ import { JwtUtil } from "@/utils/jwt";
 import { Chip } from "@heroui/chip";
 import toast from 'react-hot-toast';
 import { copyCommand, copyDockCommand } from '@/utils/copy-command';
-import { DEFAULT_PORT_END, DEFAULT_PORT_STA, parsePortRange, PORT_RANGE_ERROR } from '@/utils/port-range';
+import { formatPortRange, parsePortRange, PORT_RANGE_ERROR, PORT_RANGE_HELP } from '@/utils/port-range';
 
 import {
   createUserDeviceGroup,
@@ -59,6 +59,7 @@ interface MyDeviceGroup {
   entryIp?: string;
   portSta?: number;
   portEnd?: number;
+  portRanges?: string;
   usedFlow?: number;
 }
 
@@ -73,8 +74,7 @@ interface GroupForm {
   name: string;
   direction: 'inbound' | 'outbound' | '';
   entryIps: string[];
-  portSta: number;
-  portEnd: number;
+  portRange: string;
   protocol: string;
   directForwardMode: number;
   singleTunnelGroupId: number | null;
@@ -91,8 +91,7 @@ const DEFAULT_FORM: GroupForm = {
   name: '',
   direction: '',
   entryIps: [''],
-  portSta: DEFAULT_PORT_STA,
-  portEnd: DEFAULT_PORT_END,
+  portRange: '',
   protocol: 'tls',
   directForwardMode: 1,
   singleTunnelGroupId: null,
@@ -197,8 +196,6 @@ export default function SingleTunnelPage() {
   const [isEdit, setIsEdit] = useState(false);
   const [submitLoading, setSubmitLoading] = useState(false);
   const [form, setForm] = useState<GroupForm>(DEFAULT_FORM);
-  // 端口范围和设备管理一样用一个「起始-结束」输入框；格式不对时保留文字，提交时再提示
-  const [portRangeText, setPortRangeText] = useState('');
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
 
   const [deleteTargets, setDeleteTargets] = useState<MyDeviceGroup[]>([]);
@@ -306,8 +303,6 @@ export default function SingleTunnelPage() {
   const handleAdd = () => {
     setIsEdit(false);
     setForm({ ...DEFAULT_FORM, singleTunnelGroupId: activeGroupFilter && activeGroupFilter > 0 ? activeGroupFilter : null });
-    // 新建时端口范围留空，提交时按默认 1000-65535 处理
-    setPortRangeText('');
     setErrors({});
     setModalOpen(true);
   };
@@ -319,13 +314,11 @@ export default function SingleTunnelPage() {
       name: group.name,
       direction: group.direction,
       entryIps: parseEntryIps(group.entryIp),
-      portSta: group.portSta || DEFAULT_PORT_STA,
-      portEnd: group.portEnd || DEFAULT_PORT_END,
+      portRange: formatPortRange(group),
       protocol: group.protocol || 'tls',
       directForwardMode: group.directForwardMode ?? 1,
       singleTunnelGroupId: group.singleTunnelGroupId ?? null,
     });
-    setPortRangeText(`${group.portSta || DEFAULT_PORT_STA}-${group.portEnd || DEFAULT_PORT_END}`);
     setErrors({});
     setModalOpen(true);
   };
@@ -334,7 +327,7 @@ export default function SingleTunnelPage() {
     const newErrors: { [key: string]: string } = {};
     if (!form.name.trim()) newErrors.name = tr("请输入设备名称");
     if (!form.direction) newErrors.direction = tr("请选择设备类型");
-    if (portRangeText.trim() && !parsePortRange(portRangeText)) newErrors.portRange = PORT_RANGE_ERROR;
+    if (!parsePortRange(form.portRange)) newErrors.portRange = PORT_RANGE_ERROR;
     setErrors(newErrors);
     const firstError = Object.values(newErrors)[0];
     if (firstError) showApiFailure(isEdit ? tr("编辑设备") : tr("添加设备"), { code: 400, msg: firstError });
@@ -345,9 +338,10 @@ export default function SingleTunnelPage() {
     if (submitLoading || !validateForm()) return;
     setSubmitLoading(true);
     try {
-      const { entryIps, directForwardMode, ...rest } = form;
+      const { entryIps, directForwardMode, portRange, ...rest } = form;
       const submitData = {
         ...rest,
+        ...parsePortRange(portRange),
         entryIp: joinEntryIps(entryIps),
         directForwardMode: form.direction === 'inbound' ? directForwardMode : undefined,
       };
@@ -640,17 +634,10 @@ export default function SingleTunnelPage() {
                       <div>
                         <Input
                           labelPlacement="outside-top" size="sm" autoComplete="off"
-                          label={<HelpTooltip content={tr("该设备可分配给转发规则使用的监听端口范围，用 - 连接起止端口，例如 2000-65535；留空时使用默认的 1000-65535")}>{tr("端口范围")}</HelpTooltip>}
+                          label={<HelpTooltip content={PORT_RANGE_HELP}>{tr("端口范围")}</HelpTooltip>}
                           placeholder="1000-65535"
-                          value={portRangeText}
-                          onChange={(e) => {
-                            const text = e.target.value;
-                            setPortRangeText(text);
-                            // 输入形如「起始-结束」时同步到表单；格式不对时保留文字，提交校验时再提示
-                            const parsed = parsePortRange(text);
-                            if (parsed) setForm(prev => ({ ...prev, portSta: parsed[0], portEnd: parsed[1] }));
-                            else if (!text.trim()) setForm(prev => ({ ...prev, portSta: DEFAULT_PORT_STA, portEnd: DEFAULT_PORT_END }));
-                          }}
+                          value={form.portRange}
+                          onValueChange={portRange => setForm(prev => ({ ...prev, portRange }))}
                           isInvalid={!!errors.portRange}
                           errorMessage={errors.portRange}
                           variant="bordered"

@@ -1,17 +1,35 @@
 import { tr } from "../i18n/index.ts";
-// 设备的端口范围在表单里用一个「起始-结束」输入框填写，设备管理和单端隧道共用
 
-/** 留空时使用的默认端口范围 */
-export const DEFAULT_PORT_STA = 1000;
-export const DEFAULT_PORT_END = 65535;
+export const PORT_RANGE_ERROR = tr("端口范围无效，请输入 1-65535 内的端口或范围，用逗号分隔");
+export const PORT_RANGE_HELP = tr("可用逗号分隔单个端口和范围，例如 443,2000-3000,8080。留空默认使用 1000-65535。");
 
-export const PORT_RANGE_ERROR = tr("端口范围格式应为「起始-结束」，如 2000-65535，且在 1-65535 之间、起始不大于结束");
+export function formatPortRange(node?: { portSta?: number; portEnd?: number; portRanges?: string | null }) {
+  if (node?.portRanges) return node.portRanges;
+  const start = node?.portSta ?? 1000;
+  const end = node?.portEnd ?? 65535;
+  return start === end ? String(start) : `${start}-${end}`;
+}
 
-/** 解析「起始-结束」格式的端口范围，格式不对或超出 1-65535、起始大于结束时返回 null */
-export const parsePortRange = (text: string): [number, number] | null => {
-  const m = text.trim().match(/^(\d{1,5})\s*-\s*(\d{1,5})$/);
-  if (!m) return null;
-  const sta = Number(m[1]), end = Number(m[2]);
-  if (sta < 1 || end > 65535 || sta > end) return null;
-  return [sta, end];
-};
+// 兼容旧接口，起止端口仅描述第一段，避免将不连续的端口扩展成整个区间。
+export function parsePortRange(text: string) {
+  const input = text.trim().replace(/[０-９]/g, digit => String(digit.charCodeAt(0) - 0xff10));
+  const ranges: [number, number][] = [];
+  for (const part of (input || "1000-65535").split(/[,，、;；\n]/)) {
+    const match = part.trim().match(/^(\d{1,5})(?:\s*[-－–—~～]\s*(\d{1,5}))?$/);
+    if (!match) return null;
+    const start = Number(match[1]);
+    const end = Number(match[2] ?? match[1]);
+    if (start < 1 || end > 65535 || start > end) return null;
+    ranges.push([start, end]);
+  }
+
+  const merged: [number, number][] = [];
+  for (const [start, end] of ranges.sort((a, b) => a[0] - b[0])) {
+    const last = merged[merged.length - 1];
+    if (last && start <= last[1] + 1) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  const [portSta, portEnd] = merged[0];
+  const portRanges = merged.length === 1 ? "" : merged.map(([a, b]) => a === b ? String(a) : `${a}-${b}`).join(",");
+  return portRanges.length <= 65535 ? { portSta, portEnd, portRanges } : null;
+}

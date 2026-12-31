@@ -30,7 +30,7 @@ import { HoverDropdown } from "@/components/hover-dropdown";
 import { Switch } from "@heroui/switch";
 import toast from 'react-hot-toast';
 import { copyCommand, copyDockCommand } from '@/utils/copy-command';
-import { DEFAULT_PORT_END, DEFAULT_PORT_STA, parsePortRange, PORT_RANGE_ERROR } from '@/utils/port-range';
+import { formatPortRange, parsePortRange, PORT_RANGE_ERROR, PORT_RANGE_HELP } from '@/utils/port-range';
 
 import {
   type DeviceCategory, listDeviceCategories, createDeviceCategory, updateDeviceCategory, deleteDeviceCategory,
@@ -96,6 +96,7 @@ interface NodeItem {
   ip?: string;
   portSta?: number;
   portEnd?: number;
+  portRanges?: string;
   http?: number;
   tls?: number;
   socks?: number;
@@ -136,8 +137,7 @@ interface DeviceGroupForm {
   name: string;
   nodeId: number | null;
   entryIps: string[];
-  portSta: number;
-  portEnd: number;
+  portRange: string;
   userGroupIds: number[];
   ratio: number;
   hideInProbe: number;
@@ -213,8 +213,7 @@ const DEFAULT_FORM: DeviceGroupForm = {
   name: '',
   nodeId: null,
   entryIps: [''],
-  portSta: 1000,
-  portEnd: 65535,
+  portRange: '',
   userGroupIds: [],
   ratio: 1,
   hideInProbe: 0,
@@ -262,7 +261,7 @@ const formToAdvancedJson = (f: DeviceGroupForm): Record<string, unknown> => {
   }
   if (f.direction !== 'monitor') {
     json.entry_ips = f.entryIps.map(ip => ip.trim()).filter(Boolean);
-    json.port_range = `${f.portSta}-${f.portEnd}`;
+    json.port_range = f.portRange;
   }
   if (isExitType(f.direction)) {
     json.protocol = f.protocol || 'tls';
@@ -334,10 +333,10 @@ const applyAdvancedJson = (base: DeviceGroupForm, text: string): { form?: Device
     if (f.entryIps.length === 0) f.entryIps = [''];
   }
   if (json.port_range !== undefined) {
+    if (Array.isArray(json.port_range) && !json.port_range.length) return { error: PORT_RANGE_ERROR };
     const text = json.port_range == null ? '' : String(json.port_range).trim();
-    const parsed = text ? parsePortRange(text) : [DEFAULT_PORT_STA, DEFAULT_PORT_END] as [number, number];
-    if (!parsed) return { error: `port_range ${PORT_RANGE_ERROR.replace(tr("端口范围"), '')}` };
-    [f.portSta, f.portEnd] = parsed;
+    if (!parsePortRange(text)) return { error: `port_range: ${PORT_RANGE_ERROR}` };
+    f.portRange = text;
   }
   if (json.protocol !== undefined) {
     const protocol = json.protocol == null ? '' : String(json.protocol).trim();
@@ -386,8 +385,6 @@ export default function DeviceGroupPage() {
   const [jsonLoading, setJsonLoading] = useState(false);
   const [chainPanelOpen, setChainPanelOpen] = useState(false);
   const chainPanelId = useId();
-  // 端口范围用单个输入框「起始-结束」填写，这里保存输入框里的原始文字
-  const [portRangeText, setPortRangeText] = useState('');
   const [savingDraft, setSavingDraft] = useState<number | null>(null);
   const submitLoading = savingDraft !== null;
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -491,13 +488,6 @@ export default function DeviceGroupPage() {
   const [userCountry, setUserCountry] = useState<string | null>(null);
 
   useEffect(() => {
-    // 新建时端口范围默认留空（提交时按默认 1000-65535 处理）；编辑或补全已有设备时显示它当前的范围
-    if (modalOpen) setPortRangeText(!isEdit && !form.nodeId ? '' : `${form.portSta}-${form.portEnd}`);
-    // 只在弹窗打开时按当前表单初始化输入框文字
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modalOpen]);
-
-  useEffect(() => {
     loadData();
     fetch('https://ipwho.is/').then(res => res.json()).then(data => {
       if (data?.success && data.country_code) setUserCountry(String(data.country_code).toUpperCase());
@@ -573,8 +563,7 @@ export default function DeviceGroupPage() {
       name: group.name,
       nodeId: group.nodeId,
       entryIps: parseEntryIps(node?.ip),
-      portSta: node?.portSta || 1000,
-      portEnd: node?.portEnd || 65535,
+      portRange: formatPortRange(node),
       userGroupIds: group.userGroupIds || [],
       ratio: group.ratio,
       hideInProbe: group.hideInProbe,
@@ -619,7 +608,7 @@ export default function DeviceGroupPage() {
         newErrors.chainHops = tr("每一跳都必须选择出口设备组");
       }
     } else if (form.direction !== 'monitor') {
-      if (portRangeText.trim() && !parsePortRange(portRangeText)) newErrors.portRange = PORT_RANGE_ERROR;
+      if (!parsePortRange(form.portRange)) newErrors.portRange = PORT_RANGE_ERROR;
     }
     setErrors(newErrors);
     const firstError = Object.values(newErrors)[0];
@@ -648,13 +637,16 @@ export default function DeviceGroupPage() {
       return editing ? updateDeviceGroup(groupData) : createDeviceGroup(groupData);
     }
 
+    const { portRange, ...fields } = f;
+    // 仅监控时隐藏端口输入框，保留设备原有设置。
+    const ports = parsePortRange(f.direction === 'monitor' ? formatPortRange(nodes.find(n => n.id === f.nodeId)) : portRange);
+    if (!ports) return { code: 400, msg: PORT_RANGE_ERROR };
     const node = {
       name: f.name,
       ip: joinEntryIps(f.entryIps),
-      portSta: f.portSta,
-      portEnd: f.portEnd,
+      ...ports,
     };
-    const groupData = { ...f, node };
+    const groupData = { ...fields, node };
     return editing ? updateDeviceGroupWithNode(groupData) : createDeviceGroupWithNode(groupData);
   };
 
@@ -735,7 +727,7 @@ export default function DeviceGroupPage() {
   const handleConfigureOrphan = (node: NodeItem) => {
     setIsEdit(false);
     setTypeChosen(false);
-    setForm({ ...DEFAULT_FORM, name: node.name, nodeId: node.id, entryIps: parseEntryIps(node.ip), portSta: node.portSta || 1000, portEnd: node.portEnd || 65535 });
+    setForm({ ...DEFAULT_FORM, name: node.name, nodeId: node.id, entryIps: parseEntryIps(node.ip), portRange: formatPortRange(node) });
     setErrors({});
     setModalOpen(true);
   };
@@ -791,6 +783,7 @@ export default function DeviceGroupPage() {
         ip: advancedTarget.ip,
         portSta: advancedTarget.portSta,
         portEnd: advancedTarget.portEnd,
+        portRanges: advancedTarget.portRanges,
         ...advancedForm
       });
       if (res.code === 0) {
@@ -1155,18 +1148,10 @@ export default function DeviceGroupPage() {
 
                         <Input
                           labelPlacement="outside-top" size="sm" autoComplete="off"
-                          label={<HelpTooltip content={tr("该设备可分配给转发规则使用的监听端口范围，用 - 连接起止端口，例如 2000-65535；留空时使用默认的 1000-65535")}>{tr("端口范围")}</HelpTooltip>}
+                          label={<HelpTooltip content={PORT_RANGE_HELP}>{tr("端口范围")}</HelpTooltip>}
                           placeholder="1000-65535"
-                          value={portRangeText}
-                          onChange={(e) => {
-                            const text = e.target.value;
-                            formDraftVersion.current++;
-                            setPortRangeText(text);
-                            // 输入形如「起始-结束」时同步到表单；格式不对时保留文字，提交校验时再提示
-                            const parsed = parsePortRange(text);
-                            if (parsed) setForm(prev => ({ ...prev, portSta: parsed[0], portEnd: parsed[1] }));
-                            else if (!text.trim()) setForm(prev => ({ ...prev, portSta: DEFAULT_FORM.portSta, portEnd: DEFAULT_FORM.portEnd }));
-                          }}
+                          value={form.portRange}
+                          onValueChange={portRange => setForm(prev => ({ ...prev, portRange }))}
                           isInvalid={!!errors.portRange}
                           errorMessage={errors.portRange}
                           variant="bordered"

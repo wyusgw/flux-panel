@@ -25,7 +25,7 @@ const DownloadIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
 );
 
 type Node = {
-  id: number; name: string; status?: number; portSta?: number; portEnd?: number;
+  id: number; name: string; status?: number; portSta?: number; portEnd?: number; portRanges?: string;
   liveVersion?: string;
   connectionStatus?: 'online' | 'offline';
   /** 设备离线保留期：离线前最后一次上报的状态（节点列表里离线且在保留期内才有） */
@@ -146,7 +146,7 @@ const buildStatusContent = (node: Node, groupMeta: DeviceGroup | undefined, effe
     <>
       <PopRow><b>{node.name} | ID: {node.id}</b></PopRow>
       {effectiveAdmin && !monitorOnly && (
-        <PopRow>{tr("端口：")}{node.portSta ?? '—'} - {node.portEnd ?? '—'}</PopRow>
+        <PopRow>{tr("端口：")}<span className="inline-block max-w-52 align-top whitespace-normal [overflow-wrap:anywhere]">{node.portRanges || `${node.portSta ?? '—'} - ${node.portEnd ?? '—'}`}</span></PopRow>
       )}
       {effectiveAdmin && <PopRow>{tr("可见用户组：")}{groupNames}</PopRow>}
       {!monitorOnly && <PopRow>{tr("流量倍率：")}{groupMeta?.ratio ?? '—'}</PopRow>}

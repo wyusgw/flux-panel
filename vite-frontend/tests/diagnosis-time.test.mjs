@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatDiagnosisTime, lookingGlassTime } from "../src/utils/diagnosis-time.ts";
+import { formatAttemptTime, formatDiagnosisTime, lookingGlassTime } from "../src/utils/diagnosis-time.ts";
+
+test("TCP attempts display at most two decimals without floating-point noise", () => {
+  const times = [28.905689, 35.624345000000005, 32.356061, 28.980461, 29.623967];
+  assert.deepEqual(times.map(formatAttemptTime), ["28.91 ms", "35.62 ms", "32.36 ms", "28.98 ms", "29.62 ms"]);
+  assert.equal(formatAttemptTime(0), "0 ms");
+  assert.equal(formatAttemptTime(1.5), "1.5 ms");
+  for (const time of [undefined, null, -1, Infinity, NaN]) assert.equal(formatAttemptTime(time), undefined);
+});
 
 test("forward and LookingGlass use the same precision and preserve zero", () => {
   assert.equal(formatDiagnosisTime(0), "用时 0 ms");

@@ -1,7 +1,18 @@
 import { tr } from "../i18n/index.ts";
-export function formatDiagnosisTime(ms?: number) {
+
+function roundedMilliseconds(ms?: number) {
   if (ms == null || !Number.isFinite(ms) || ms < 0) return undefined;
-  return tr("用时 {0} ms", Number(ms.toFixed(2)));
+  return Number(ms.toFixed(2));
+}
+
+export function formatAttemptTime(ms?: number) {
+  const value = roundedMilliseconds(ms);
+  return value == null ? undefined : `${value} ms`;
+}
+
+export function formatDiagnosisTime(ms?: number) {
+  const value = roundedMilliseconds(ms);
+  return value == null ? undefined : tr("用时 {0} ms", value);
 }
 
 export function lookingGlassTime(type: string, data: { averageTime?: number; output?: string }, elapsedMs: number) {

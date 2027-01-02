@@ -628,8 +628,11 @@ export default function PackagePlanPage() {
 
                   <div>
                     <Textarea labelPlacement="outside-top" size="sm" variant="bordered"
-                      label={tr("说明")} minRows={1} maxRows={6} maxLength={1000}
-                      classNames={{ inputWrapper: 'min-h-8 px-3 py-[5px]', input: 'text-sm leading-5' }}
+                      label={tr("说明")} disableAutosize rows={1} maxLength={1000}
+                      classNames={{
+                        inputWrapper: 'p-0',
+                        input: 'min-h-[calc(2rem-2px)] !resize-y px-3 py-[5px] text-sm leading-5',
+                      }}
                       value={form.description}
                       onValueChange={description => setForm(prev => ({ ...prev, description }))}
                     />

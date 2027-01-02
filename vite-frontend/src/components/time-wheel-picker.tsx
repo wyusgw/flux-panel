@@ -1,7 +1,7 @@
 import { tr } from "../i18n/index.ts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@heroui/button";
-import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/popover";
 
 const ITEM_HEIGHT = 36;
 const VISIBLE_ITEMS = 5;

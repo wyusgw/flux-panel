@@ -37,7 +37,7 @@ import {
 import { Select, SelectItem } from "@/components/select";
 import { Switch } from "@heroui/switch";
 import { Checkbox } from "@heroui/checkbox";
-import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/popover";
 import { TablePagination } from "@/components/table-pagination";
 import { TimeWheelPicker } from "@/components/time-wheel-picker";
 import { useMenuPermissions } from "@/utils/menu-permissions";

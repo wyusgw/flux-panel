@@ -1,5 +1,6 @@
 import { Button, ButtonProps } from "@heroui/button";
 import { Tooltip } from "@heroui/tooltip";
+import { useModalLayerProps } from "./modal-layer";
 
 interface TipButtonProps extends ButtonProps {
   /** 悬停时显示的提示，同时作为读屏软件读出的按钮名称 */
@@ -8,9 +9,11 @@ interface TipButtonProps extends ButtonProps {
 
 /** 图标按钮：鼠标悬停时在上方显示深色提示，代替浏览器自带的 title */
 export const TipButton = ({ title, ...props }: TipButtonProps) => {
+  const layerProps = useModalLayerProps();
   if (!title) return <Button {...props} />;
   return (
     <Tooltip
+      {...layerProps}
       content={title}
       placement="top"
       showArrow

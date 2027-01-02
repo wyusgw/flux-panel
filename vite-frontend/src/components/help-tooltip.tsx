@@ -1,7 +1,7 @@
 import { tr } from "../i18n/index.ts";
 import { QuestionCircleOutlined } from "@/components/ant-icons";
 import { useState, type ReactNode } from "react";
-import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/popover";
 
 const IconHelp = () => (
   <QuestionCircleOutlined className="w-4 h-4" />

@@ -1,7 +1,7 @@
 import { tr } from "../i18n/index.ts";
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "@heroui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@heroui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/popover";
 import { ExclamationCircleFilled } from "@/components/ant-icons";
 
 interface PopconfirmProps {

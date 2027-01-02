@@ -1,7 +1,7 @@
 import { locale, tr } from "../i18n/index.ts";
 import { useState } from "react";
 import { Input } from "@heroui/input";
-import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/popover";
 
 const IconCalendar = () => (
   <svg className="w-4 h-4 text-default-500" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">

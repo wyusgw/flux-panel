@@ -2,7 +2,7 @@ import { locale, tr } from "../i18n/index.ts";
 import { useEffect, useRef, useState } from "react";
 import { Input } from "@heroui/input";
 import { Button } from "@heroui/button";
-import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/popover";
 
 const pad = (value: number) => String(value).padStart(2, "0");
 const WEEKDAYS = [tr("日"), tr("一"), tr("二"), tr("三"), tr("四"), tr("五"), tr("六")];

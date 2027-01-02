@@ -1,9 +1,18 @@
-import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { forwardRef, useEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { InfoCircleFilled, ExclamationCircleFilled } from "./ant-icons";
 import { ToastErrorIcon, ToastSuccessIcon } from "./toast-icons";
-import { ModalHeader as HeroHeader, useModalContext } from "@heroui/modal";
+import { Modal as HeroModal, ModalHeader as HeroHeader, useModalContext, type ModalProps } from "@heroui/modal";
+import { InsideModal } from "./modal-layer";
 
-export { Modal, ModalContent, ModalBody, ModalFooter, useDisclosure } from "@heroui/modal";
+export { ModalContent, ModalBody, ModalFooter, useDisclosure } from "@heroui/modal";
+
+export const Modal = forwardRef<HTMLDivElement, ModalProps>(function Modal(props, ref) {
+  return (
+    <InsideModal.Provider value={true}>
+      <HeroModal {...props} ref={ref} />
+    </InsideModal.Provider>
+  );
+});
 
 type Point = { x: number; y: number };
 const origin = { x: 0, y: 0 };

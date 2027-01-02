@@ -2210,6 +2210,7 @@
   "无法保存本地偏好": "Could not save local preferences",
   "无法清空本地偏好": "Could not clear local preferences",
   "本地偏好已清空": "Local preferences cleared",
+  "实时通道建立": "Real-time connection established",
   "仅保存在此浏览器": "Saved only in this browser",
   "出口 IP": "Exit IP",
   "请输入有效的 IPv4 或 IPv6 地址": "Enter a valid IPv4 or IPv6 address",

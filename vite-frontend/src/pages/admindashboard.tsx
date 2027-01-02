@@ -18,7 +18,7 @@ import { getAllUsers, getTaskQueueHealth, getDashboardFlowStats, getDashboardRec
 
 type User = { id: number; user: string; name?: string; inFlow?: number; outFlow?: number };
 type TaskQueueHealth = { running: boolean; queuedCount: number; retryingCount: number; exhaustedCount: number; successLastHour: number };
-type RankRow = { name: string; value: number; missingNameId?: number };
+type RankRow = { name: string | null; value: number; missingNameId?: number };
 type FlowStats = {
   todayTotal: number; yesterdayTotal: number;
   todayUserRanking: RankRow[]; yesterdayUserRanking: RankRow[];
@@ -74,7 +74,7 @@ function RankTable({ title, rows: allRows, kind }: { title: string; rows: RankRo
   const ranked = useMemo(() => allRows.map((row, index) => ({
     ...row,
     rank: index + 1,
-    name: row.missingNameId == null ? row.name
+    name: row.missingNameId == null ? (row.name ?? '')
       : kind === 'node' ? tr("节点#{0}", row.missingNameId) : tr("用户{0}", row.missingNameId),
   })), [allRows, kind]);
   const rows = useMemo(() => {

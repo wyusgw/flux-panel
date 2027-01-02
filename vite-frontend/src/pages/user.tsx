@@ -219,7 +219,7 @@ function AddUserDialog({ isOpen, onClose, onCreated }: {
                 title={tr("点击复制")}
                 aria-label={tr("复制新密码")}
                 onClick={copyPassword}
-                className="cursor-pointer select-all"
+                className="max-w-full self-start cursor-pointer select-all break-all text-left font-mono text-[13px] outline-none! focus-visible:underline"
               >
                 {password}
               </button>

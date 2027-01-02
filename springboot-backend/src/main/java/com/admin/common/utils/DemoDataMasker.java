@@ -123,7 +123,8 @@ public final class DemoDataMasker {
         if (value.isNull()) {
             return value;
         }
-        return TextNode.valueOf(value.isTextual() && value.textValue().isBlank() ? "" : placeholder);
+        boolean blank = value.isTextual() && DisplayText.isBlank(value.textValue());
+        return TextNode.valueOf(blank ? "" : placeholder);
     }
 
     private static JsonNode replace(JsonNode value) {

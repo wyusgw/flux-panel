@@ -46,6 +46,16 @@ class DemoDataMaskerTest {
     }
 
     @Test
+    void treatsInvisibleSpacesAsBlankOnlyWhenThereIsNoOtherContent() {
+        String spaces = " \u00a0\u2007\u202f\u200b\ufeff";
+        JsonNode masked = DemoDataMasker.mask(mapper.createObjectNode()
+                .put("remark", spaces).put("userName", spaces).put("info", spaces + "private" + spaces));
+        assertEquals("", masked.get("remark").asText());
+        assertEquals("", masked.get("userName").asText());
+        assertEquals("***", masked.get("info").asText());
+    }
+
+    @Test
     void keepsBlankSensitiveFieldsEmptyWithoutExposingPopulatedValues() {
         for (String key : new String[]{"interfaceName", "remoteAddr", "outIp", "tcpListenAddr",
                 "info", "tradeNo", "redeemCode", "lastError", "error", "telegramChatId",

@@ -1,4 +1,5 @@
 import { saveShortcut } from "@/utils/save-shortcut";
+import { copyText } from "@/utils/clipboard";
 import { formatCleanupFailures } from "@/utils/cleanup";
 import { locale, tr } from "../i18n/index.ts";
 import { StepNumberInput } from "@/components/step-number-input";
@@ -155,6 +156,14 @@ function AddUserDialog({ isOpen, onClose, onCreated }: {
   const [username, setUsername] = useState('');
   const [saving, setSaving] = useState(false);
   const [password, setPassword] = useState('');
+  const copyPassword = async () => {
+    if (await copyText(password)) {
+      toast.success(tr("已复制"));
+    } else {
+      toast.error(tr("复制失败，请手动复制"));
+    }
+  };
+
   const close = () => {
     if (saving) return;
     setUsername('');
@@ -204,7 +213,16 @@ function AddUserDialog({ isOpen, onClose, onCreated }: {
           <>
             <NoticeHeader>{tr("添加用户成功")}</NoticeHeader>
             <ModalBody>
-              <p>{tr("用户创建成功，随机密码：")}<span className="select-all">{password}</span></p>
+              <p>{tr("用户创建成功，随机密码：")}</p>
+              <button
+                type="button"
+                title={tr("点击复制")}
+                aria-label={tr("复制新密码")}
+                onClick={copyPassword}
+                className="cursor-pointer select-all"
+              >
+                {password}
+              </button>
             </ModalBody>
             <ModalFooter>
               <Button autoFocus size="sm" color="primary" onPress={close}>{tr("知道了")}</Button>

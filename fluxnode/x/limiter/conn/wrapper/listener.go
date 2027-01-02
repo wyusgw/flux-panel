@@ -23,18 +23,19 @@ func WrapListener(limiter limiter.ConnLimiter, ln net.Listener) net.Listener {
 }
 
 func (ln *listener) Accept() (net.Conn, error) {
-	c, err := ln.Listener.Accept()
-	if err != nil {
-		return nil, err
-	}
-
-	host, _, _ := net.SplitHostPort(c.RemoteAddr().String())
-	if lim := ln.limiter.Limiter(host); lim != nil {
-		if lim.Allow(1) {
-			return WrapConn(lim, c), nil
+	for {
+		c, err := ln.Listener.Accept()
+		if err != nil {
+			return nil, err
 		}
-		c.Close()
-	}
 
-	return c, nil
+		host, _, _ := net.SplitHostPort(c.RemoteAddr().String())
+		lim := ln.limiter.Limiter(host)
+		if lim != nil && !lim.Allow(1) {
+			// 已关闭的 UDP 会话仍可能有排队的数据包，不能交给转发处理器。
+			c.Close()
+			continue
+		}
+		return WrapConn(lim, c), nil
+	}
 }

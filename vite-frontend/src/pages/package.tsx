@@ -56,6 +56,8 @@ interface PackagePlanItem {
   hidden: number;
   sort: number;
   userSpeedLimit: number;
+  userIpLimit?: number;
+  userConnLimit?: number;
   flowResetTime?: number;
   flowResetClock?: string;
 }
@@ -72,16 +74,20 @@ interface PackagePlanForm {
   type: string;
   groupIds: number[];
   nodeGroupIds: number[];
-  traffic: number;
+  traffic: string;
   durationDays: number;
   maxRules: number | null;
-  price: number;
+  price: number | null;
   hidden: number;
   userSpeedLimit: number | null;
+  userIpLimit: number | null;
+  userConnLimit: number | null;
   // 流量重置日：-1 沿用用户当前设置，0 不重置，1-31 每月第几日；用户购买/续费套餐时写入用户
   flowResetTime: number;
   flowResetClock: string;
 }
+
+const ZERO_TRAFFIC = '0.00';
 
 const DEFAULT_FORM: PackagePlanForm = {
   name: '',
@@ -89,12 +95,14 @@ const DEFAULT_FORM: PackagePlanForm = {
   type: '',
   groupIds: [],
   nodeGroupIds: [],
-  traffic: 0,
+  traffic: ZERO_TRAFFIC,
   durationDays: 1,
-  maxRules: 0,
-  price: 0,
+  maxRules: null,
+  price: null,
   hidden: 0,
   userSpeedLimit: 0,
+  userIpLimit: null,
+  userConnLimit: null,
   flowResetTime: -1,
   flowResetClock: '00:00'
 };
@@ -121,6 +129,7 @@ export default function PackagePlanPage() {
   const [planToDelete, setPlanToDelete] = useState<PackagePlanItem | null>(null);
 
   const [form, setForm] = useState<PackagePlanForm>(DEFAULT_FORM);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [customReset, setCustomReset] = useState(false);
   const lastResetDay = daysInMonth();
   const showCustomReset = customReset || (form.flowResetTime > 0 &&
@@ -174,15 +183,21 @@ export default function PackagePlanPage() {
   const validateForm = (): boolean => {
     const messages: string[] = [];
     if (!form.name.trim()) messages.push(tr("请输入套餐名称"));
-    if (!fitsMoneyColumn(form.price)) messages.push(tr("价格最多 8 位整数、2 位小数"));
-    if (form.price < 0) messages.push(tr("价格不能小于 0"));
+    if (!fitsMoneyColumn(form.price ?? 0)) messages.push(tr("价格最多 8 位整数、2 位小数"));
+    if ((form.price ?? 0) < 0) messages.push(tr("价格不能小于 0"));
     if (!form.type) messages.push(tr("请选择套餐类型"));
     if (isDurationType(form.type) && !(form.durationDays >= 1)) messages.push(tr("时长倍数至少为 1"));
-    if (form.traffic < 0) messages.push(tr("流量不能小于 0"));
-    if (form.type === 'traffic_stack' && !(form.traffic > 0)) messages.push(tr("可叠加流量包的流量必须大于 0"));
+    const traffic = Number(form.traffic);
+    if (!Number.isSafeInteger(traffic)) messages.push(tr("可用流量必须是有效的非负整数"));
+    if (traffic < 0) messages.push(tr("流量不能小于 0"));
+    if (form.type === 'traffic_stack' && !(traffic > 0)) messages.push(tr("可叠加流量包的流量必须大于 0"));
     if (form.type !== 'traffic_stack') {
       if (form.maxRules !== null && form.maxRules < 0) messages.push(tr("最大规则数不能小于 0"));
       if (form.userSpeedLimit !== null && form.userSpeedLimit < 0) messages.push(tr("用户限速不能小于 0"));
+      if ([form.userIpLimit, form.userConnLimit].some(value =>
+        value !== null && (!Number.isInteger(value) || value < 0 || value > 2147483647))) {
+        messages.push(tr("IP 和连接数限制须为 0 到 2147483647 之间的整数"));
+      }
     }
     setErrors({});
     if (messages.length > 0) {
@@ -196,6 +211,7 @@ export default function PackagePlanPage() {
     draftVersion.current++;
     setIsEdit(false);
     setForm(DEFAULT_FORM);
+    setShowAdvanced(false);
     setCustomReset(false);
     setErrors({});
     setModalOpen(true);
@@ -204,6 +220,7 @@ export default function PackagePlanPage() {
   const handleEdit = (plan: PackagePlanItem) => {
     draftVersion.current++;
     setIsEdit(true);
+    setShowAdvanced(!!plan.nodeGroupIds?.length || (plan.flowResetTime ?? -1) >= 0);
     setForm({
       id: plan.id,
       name: plan.name,
@@ -212,12 +229,14 @@ export default function PackagePlanPage() {
       type: effectivePackageType(plan.type, plan.durationDays),
       groupIds: plan.groupIds ?? [plan.groupId],
       nodeGroupIds: plan.nodeGroupIds ?? [],
-      traffic: plan.traffic,
+      traffic: plan.traffic > 0 ? String(plan.traffic) : ZERO_TRAFFIC,
       durationDays: plan.durationDays > 0 ? plan.durationDays : 1,
       maxRules: plan.maxRules ?? 0,
       price: plan.price,
       hidden: plan.hidden,
       userSpeedLimit: plan.userSpeedLimit ?? 0,
+      userIpLimit: plan.userIpLimit || null,
+      userConnLimit: plan.userConnLimit || null,
       flowResetTime: plan.flowResetTime ?? -1,
       flowResetClock: plan.flowResetClock || '00:00'
     });
@@ -250,7 +269,7 @@ export default function PackagePlanPage() {
         if (res.data <= 0) {
           toast.success(tr("没有持有此套餐的用户"));
         } else if (limitsOnly) {
-          toast.success(tr("已安排 {0} 个用户的限速同步", res.data));
+          toast.success(tr("已安排 {0} 个用户的限速和连接限制同步", res.data));
         } else {
           toast.success(tr("已推送给 {0} 个用户", res.data));
         }
@@ -306,7 +325,15 @@ export default function PackagePlanPage() {
 
     setSavingDraft(submittedDraft);
     try {
-      const data = { ...form, maxRules: form.maxRules ?? 0, userSpeedLimit: form.userSpeedLimit ?? 0 };
+      const data = {
+        ...form,
+        traffic: Number(form.traffic),
+        price: form.price ?? 0,
+        maxRules: form.maxRules ?? 0,
+        userSpeedLimit: form.userSpeedLimit ?? 0,
+        userIpLimit: form.type === 'traffic_stack' ? 0 : form.userIpLimit ?? 0,
+        userConnLimit: form.type === 'traffic_stack' ? 0 : form.userConnLimit ?? 0,
+      };
       const res = isEdit ? await updatePackagePlan(data) : await createPackagePlan(data);
 
       if (res.code === 0) {
@@ -435,13 +462,13 @@ export default function PackagePlanPage() {
       </Card>
 
       {/* 添加 / 编辑套餐：与其它对话框一致的紧凑样式，单位以附加框显示在输入框右侧 */}
-      <Modal isOpen={modalOpen} onOpenChange={setModalOpen} scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}>
+      <Modal isOpen={modalOpen} onOpenChange={setModalOpen} scrollBehavior="outside" backdrop="opaque" placement="center" hideCloseButton classNames={{ base: "package-plan-dialog my-auto max-w-[416px] sm:my-auto", wrapper: "hide-scrollbar" }}>
         <ModalContent onKeyDownCapture={saveShortcut(isEdit ? handleSubmit : undefined, submitLoading)}>
           {(onClose) => (
             <>
               <ModalHeader>{isEdit ? tr("编辑套餐") : tr("添加套餐")}</ModalHeader>
               <ModalBody className="py-0">
-                <div className="dialog-form flex flex-col gap-4" ref={element => {
+                <div className="dialog-form package-plan-form flex flex-col gap-4" ref={element => {
                   if (element) element.inert = savingDraft === draftVersion.current;
                 }}>
                   <Input labelPlacement="outside-top"
@@ -454,13 +481,18 @@ export default function PackagePlanPage() {
                     variant="bordered"
                   />
 
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-semibold text-foreground">
-                      <HelpTooltip content={tr("隐藏后该套餐不会出现在商城列表中，仍可通过兑换码兑换")}>{tr("隐藏")}</HelpTooltip>
+                  <div className="-mt-0.5 flex items-center justify-between">
+                    <span className="text-sm font-semibold text-foreground" title={tr("隐藏后该套餐不会出现在商城列表中，仍可通过兑换码兑换")}>
+                      {tr("隐藏")}
                     </span>
                     <Switch
                       size="sm"
                       aria-label={tr("隐藏")}
+                      classNames={{
+                        base: 'm-0 shrink-0 p-0',
+                        wrapper: 'settings-switch-track m-0',
+                        thumb: 'settings-switch-thumb',
+                      }}
                       isSelected={form.hidden === 1}
                       onValueChange={(checked) => setForm(prev => ({ ...prev, hidden: checked ? 1 : 0 }))}
                     />
@@ -468,10 +500,10 @@ export default function PackagePlanPage() {
 
                   <StepNumberInput labelPlacement="outside-top"
                     size="sm" autoComplete="off"
-                    label={<HelpTooltip content={tr("套餐价格，0 为免费")}>{tr("价格")}</HelpTooltip>}
+                    label={tr("价格")} title={tr("套餐价格，0 为免费")}
                     aria-label={tr("价格")} min={0} max={99999999.99} step={0.01} unit={tr("元")}
-                    value={form.price.toString()}
-                    onValueChange={value => setForm(prev => ({ ...prev, price: parseFloat(value) || 0 }))}
+                    value={form.price?.toString() ?? ''}
+                    onValueChange={value => setForm(prev => ({ ...prev, price: value === '' ? null : Number(value) }))}
                     isInvalid={!!errors.price}
                     errorMessage={errors.price}
                     variant="bordered"
@@ -495,19 +527,18 @@ export default function PackagePlanPage() {
                       ))}
                     </Select>
 
-                    <Collapse isOpen={isDurationType(form.type)}>
-                      <div className="pt-3">
-                        <Input labelPlacement="outside-top"
+                    <Collapse isOpen={!form.type || isDurationType(form.type)}>
+                      <div className="pt-4">
+                        <StepNumberInput labelPlacement="outside-top"
                           size="sm" autoComplete="off"
-                          label={<HelpTooltip content={tr("{0}，从当前到期时间与现在中较晚的一个开始", DURATION_TYPE_TIPS[form.type as keyof typeof DURATION_TYPE_TIPS] ?? '')}>{tr("时长倍数")}</HelpTooltip>}
-                          type="number"
+                          label={<HelpTooltip content={form.type ? tr("{0}，从当前到期时间与现在中较晚的一个开始", DURATION_TYPE_TIPS[form.type as keyof typeof DURATION_TYPE_TIPS] ?? '') : tr("时长倍数至少为 1")}>{tr("时长倍数")}</HelpTooltip>}
+                          aria-label={tr("时长倍数")} min={1} step={1}
+                          unit={packageDurationUnit(form.type, form.durationDays)}
                           value={form.durationDays.toString()}
-                          onChange={(e) => setForm(prev => ({ ...prev, durationDays: parseInt(e.target.value) || 0 }))}
+                          onValueChange={value => setForm(prev => ({ ...prev, durationDays: parseInt(value, 10) || 0 }))}
                           isInvalid={!!errors.durationDays}
                           errorMessage={errors.durationDays}
                           variant="bordered"
-                          classNames={{ inputWrapper: 'pr-0 overflow-hidden' }}
-                          endContent={<span className="flex h-full items-center border-l-1 border-default-300 bg-default-100 px-3 text-xs font-semibold text-foreground whitespace-nowrap">{packageDurationUnit(form.type, form.durationDays)}</span>}
                         />
                       </div>
                     </Collapse>
@@ -515,9 +546,10 @@ export default function PackagePlanPage() {
 
                   <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact />, disallowEmptySelection: false }}
                     size="sm"
-                    label={<HelpTooltip content={tr("购买后分配所选用户组，留空则沿用用户当前的组别")}>{tr("用户组")}</HelpTooltip>}
+                    label={<HelpTooltip content={tr("购买后分配所选用户组，留空则沿用用户当前的组别")}>{tr("分配用户组 ID")}</HelpTooltip>}
                     selectionMode="multiple"
                     placeholder={tr("留空不分配用户组")}
+                    renderValue={items => items.map(item => item.key).join(tr("、"))}
                     selectedKeys={form.groupIds.map(String)}
                     onSelectionChange={(keys) => {
                       const groupIds = keys === "all" ? groups.map(group => group.id) : Array.from(keys, Number);
@@ -528,32 +560,23 @@ export default function PackagePlanPage() {
                     variant="bordered"
                   >
                     {groups.map((group) => (
-                      <SelectItem key={String(group.id)}>{group.name || `#${group.id}`}</SelectItem>
-                    ))}
-                  </Select>
-
-                  <Select labelPlacement="outside-top" size="sm" variant="bordered"
-                    label={tr("节点组")} placeholder={tr("留空不限制")}
-                    listboxProps={{ emptyContent: <EmptyState compact /> }}
-                    selectionMode="multiple"
-                    selectedKeys={form.nodeGroupIds.map(String)}
-                    onSelectionChange={(keys) => {
-                      const nodeGroupIds = keys === "all" ? nodeGroups.map(group => group.id) : Array.from(keys, Number);
-                      setForm(prev => ({ ...prev, nodeGroupIds }));
-                    }}
-                  >
-                    {nodeGroups.map(group => (
-                      <SelectItem key={String(group.id)}>{group.name || `#${group.id}`}</SelectItem>
+                      <SelectItem key={String(group.id)}>{group.name ? `${group.name} (#${group.id})` : `#${group.id}`}</SelectItem>
                     ))}
                   </Select>
 
                   <div>
                     <StepNumberInput labelPlacement="outside-top"
                       size="sm" autoComplete="off"
-                      label={<HelpTooltip content={tr("购买后套餐的可用流量，0 为不限流量")}>{tr("流量")}</HelpTooltip>}
+                      label={tr("流量")} title={tr("购买后套餐的可用流量，0 为不限流量")}
                       aria-label={tr("流量")} min={0} step={1} unit="GiB"
-                      value={form.traffic.toString()}
-                      onValueChange={value => setForm(prev => ({ ...prev, traffic: parseInt(value, 10) || 0 }))}
+                      value={form.traffic}
+                      onFocus={event => { if (event.target.value === ZERO_TRAFFIC) event.target.select(); }}
+                      onBlur={() => {
+                        if (form.traffic === '') setForm(prev => ({ ...prev, traffic: ZERO_TRAFFIC }));
+                      }}
+                      onValueChange={value => setForm(prev => ({
+                        ...prev, traffic: value !== '' && Number(value) <= 0 ? ZERO_TRAFFIC : value,
+                      }))}
                       isInvalid={!!errors.traffic}
                       errorMessage={errors.traffic}
                       variant="bordered"
@@ -561,12 +584,11 @@ export default function PackagePlanPage() {
 
                     {/* 可叠加流量包只加流量，规则数、限速、流量重置不生效，不显示 */}
                     <Collapse isOpen={form.type !== 'traffic_stack'}>
-                      <div className="space-y-3 pt-3">
+                      <div className="space-y-4 pt-4">
                         <StepNumberInput labelPlacement="outside-top"
                           size="sm" autoComplete="off"
-                          label={<HelpTooltip content={tr("购买后可创建的最大转发规则数，留空或填 0 时不设上限")}>{tr("最大规则数")}</HelpTooltip>}
+                          label={tr("最大规则数")} title={tr("购买后可创建的最大转发规则数，留空或填 0 时不设上限")}
                           aria-label={tr("最大规则数")} min={0} step={1} unit={tr("条", form.maxRules)}
-                          placeholder="0"
                           value={form.maxRules?.toString() ?? ''}
                           onValueChange={value => setForm(prev => ({ ...prev, maxRules: value === '' ? null : parseInt(value, 10) || 0 }))}
                           isInvalid={!!errors.maxRules}
@@ -586,7 +608,47 @@ export default function PackagePlanPage() {
                           variant="bordered"
                         />
 
-                        <div>
+                        {([
+                          ['userIpLimit', tr("用户 IP 限制"), tr("每条转发规则中单个 IP 的最大并发连接数。留空或填 0 不限制，与规则设置取较小的非零值。")],
+                          ['userConnLimit', tr("用户连接数限制"), tr("每条转发规则的最大并发连接总数。留空或填 0 不限制，与规则设置取较小的非零值。")],
+                        ] as const).map(([key, label, tip]) => (
+                          <StepNumberInput
+                            key={key} min={0} max={2147483647} step={1}
+                            labelPlacement="outside-top" size="sm" variant="bordered" autoComplete="off"
+                            aria-label={label} label={<HelpTooltip content={tip}>{label}</HelpTooltip>}
+                            value={form[key]?.toString() ?? ''}
+                            onValueChange={value => setForm(prev => ({ ...prev, [key]: value === '' ? null : Number(value) }))}
+                          />
+                        ))}
+                      </div>
+                    </Collapse>
+                  </div>
+
+                  <div>
+                    <Textarea labelPlacement="outside-top" size="sm" variant="bordered"
+                      label={tr("说明")} minRows={1} maxRows={6} maxLength={1000}
+                      classNames={{ inputWrapper: 'min-h-8 px-3 py-[5px]', input: 'text-sm leading-5' }}
+                      value={form.description}
+                      onValueChange={description => setForm(prev => ({ ...prev, description }))}
+                    />
+                    <Collapse id="plan-advanced" isOpen={showAdvanced}>
+                      <Select labelPlacement="outside-top" size="sm" variant="bordered" className="mt-4"
+                        label={tr("节点组")} placeholder={tr("留空不限制")}
+                        listboxProps={{ emptyContent: <EmptyState compact /> }}
+                        selectionMode="multiple"
+                        selectedKeys={form.nodeGroupIds.map(String)}
+                        onSelectionChange={(keys) => {
+                          const nodeGroupIds = keys === "all" ? nodeGroups.map(group => group.id) : Array.from(keys, Number);
+                          setForm(prev => ({ ...prev, nodeGroupIds }));
+                        }}
+                      >
+                        {nodeGroups.map(group => (
+                          <SelectItem key={String(group.id)}>{group.name || `#${group.id}`}</SelectItem>
+                        ))}
+                      </Select>
+
+                      <Collapse isOpen={form.type !== 'traffic_stack'}>
+                        <div className="pt-4">
                           <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact /> }}
                             size="sm"
                             label={<HelpTooltip content={tr("用户购买或续费该套餐时，会把这里的流量重置设置写入该用户；选择「沿用用户设置」则不修改用户原有的重置设置")}>{tr("流量重置")}</HelpTooltip>}
@@ -613,7 +675,6 @@ export default function PackagePlanPage() {
                               ...Array.from({ length: lastResetDay }, (_, i) => ({ key: String(i + 1), label: tr("每月{0}号", i + 1) })),
                             ].map(option => <SelectItem key={option.key}>{option.label}</SelectItem>)}
                           </Select>
-
                           <Collapse isOpen={showCustomReset}>
                             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-start gap-2 pt-3">
                               <div className="min-w-0">
@@ -643,20 +704,19 @@ export default function PackagePlanPage() {
                             </div>
                           </Collapse>
                         </div>
-                      </div>
+                      </Collapse>
                     </Collapse>
                   </div>
-
-                  <Textarea labelPlacement="outside-top" size="sm" variant="bordered"
-                    label={tr("说明")} placeholder={tr("请输入说明")}
-                    disableAutosize rows={2} maxLength={1000}
-                    classNames={{ inputWrapper: 'p-0', input: 'h-[3.25rem] min-h-8 resize-y px-2 py-1' }}
-                    value={form.description}
-                    onValueChange={description => setForm(prev => ({ ...prev, description }))}
-                  />
                 </div>
               </ModalBody>
               <ModalFooter>
+                <button type="button"
+                  className="mr-auto inline-flex h-8 cursor-pointer items-center gap-2 px-1 text-sm shadow-none outline-0! enabled:hover:text-primary focus-visible:not-hover:underline disabled:opacity-50"
+                  aria-expanded={showAdvanced} aria-controls="plan-advanced" disabled={submitLoading}
+                  onClick={() => setShowAdvanced(open => !open)}>
+                  {tr("高级设置")}
+                  <span aria-hidden="true">{showAdvanced ? '−' : '+'}</span>
+                </button>
                 <Button size="sm" variant="bordered" className="dialog-btn" onPress={onClose}>{tr("取消")}</Button>
                 <Button size="sm" color="primary" className="dialog-btn" aria-keyshortcuts={isEdit ? "Control+S Meta+S" : undefined} onPress={handleSubmit} isLoading={submitLoading}>{isEdit ? tr("保存") : tr("确定")}</Button>
               </ModalFooter>
@@ -686,7 +746,7 @@ export default function PackagePlanPage() {
               <Checkbox size="sm" isSelected={pushOptions.flow} onValueChange={(v) => setPushOptions(prev => ({ ...prev, flow: v }))}>{tr("更新可用流量")}</Checkbox>
               <Checkbox size="sm" isSelected={pushOptions.group} onValueChange={(v) => setPushOptions(prev => ({ ...prev, group: v }))}>{tr("更新用户组")}</Checkbox>
               <Checkbox size="sm" isSelected={pushOptions.rules} onValueChange={(v) => setPushOptions(prev => ({ ...prev, rules: v }))}>{tr("更新最大规则数")}</Checkbox>
-              <Checkbox size="sm" isSelected={pushOptions.limits} onValueChange={(v) => setPushOptions(prev => ({ ...prev, limits: v }))}>{tr("更新限速")}</Checkbox>
+              <Checkbox size="sm" isSelected={pushOptions.limits} onValueChange={(v) => setPushOptions(prev => ({ ...prev, limits: v }))}>{tr("更新限速和连接限制")}</Checkbox>
             </div>
           </>
         )}

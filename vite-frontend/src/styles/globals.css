@@ -1092,16 +1092,29 @@ button.discard-json-draft:enabled:is(:hover, :focus-visible) { color: hsl(var(--
 .dialog-form [data-slot="input-wrapper"], .dialog-form button[data-slot="trigger"]:has([data-slot="selectorIcon"]) { border-width: 1px !important; border-color: hsl(var(--heroui-default-300)); border-radius: 6px; }
 .dialog-form [data-slot="input-wrapper"]:not(:has(textarea)), .dialog-form button[data-slot="trigger"]:has([data-slot="selectorIcon"]) { height: 32px; min-height: 32px; }
 .dialog-form [data-slot="input-wrapper"]:has(textarea) { height: auto; }
+section.package-plan-dialog[role="dialog"] > header { padding-block: 20px 10px; line-height: 24px; }
+.package-plan-form [data-slot="label"] { padding-block: 0; line-height: 20px; }
+.package-plan-form .help-trigger svg { width: 14px; height: 14px; }
+.package-plan-form :is([data-slot="input"], [data-slot="value"], [data-step-unit]) { font-size: 14px; }
+.package-plan-form [data-step-unit] {
+  padding-inline: 11px;
+  border-left: 1px solid hsl(var(--heroui-default-300));
+  background: hsl(var(--heroui-default-100));
+}
+html.dark:not(.theme-transparent) .package-plan-form [data-step-unit] { border-color: #424242; background: #2b2b2b; }
+html.dark:not(.theme-transparent) .package-plan-form [data-slot="selectorIcon"] { color: #595959; }
+html.dark:not(.theme-transparent) .package-plan-dialog .dialog-btn.bg-primary { background: #1668dc; }
+html.dark:not(.theme-transparent) .package-plan-dialog .dialog-btn.border-medium { border-color: #424242; background: #141414; }
 .payment-channel-form [data-slot="label"] { padding-bottom: 0; }
 .rule-editor-dialog .dialog-btn,
 .rule-editor-dialog .settings-disclosure-trigger { font-weight: 400; }
 .rule-editor-form [data-slot="label"] { padding-block: 2px; }
-html.dark:not(.theme-transparent) section.rule-editor-dialog[role="dialog"] {
+html.dark:not(.theme-transparent) section:is(.rule-editor-dialog, .package-plan-dialog)[role="dialog"] {
   background-color: #202020;
   --heroui-foreground: 0 0% 90%;
   color: hsl(var(--heroui-foreground));
 }
-html.dark:not(.theme-transparent) .rule-editor-form :is([data-slot="input-wrapper"], button[data-slot="trigger"]):not(:hover, :focus-within, [data-open="true"]) {
+html.dark:not(.theme-transparent) :is(.rule-editor-form, .package-plan-form) :is([data-slot="input-wrapper"], button[data-slot="trigger"]):not(:hover, :focus-within, [data-open="true"]) {
   border-color: #424242;
 }
 html.dark:not(.theme-transparent) .rule-editor-form [data-slot="input"]::placeholder,

@@ -29,7 +29,7 @@
   "已复制 {0} 条规则": "Copied {0} rule",
   "已跳过 {0} 条目标状态相同的规则": "Skipped {0} rule already in the target state",
   "{0} 条删除失败": "{0} deletion failed",
-  "已安排 {0} 个用户的限速同步": "Speed limit sync scheduled for {0} user",
+  "已安排 {0} 个用户的限速和连接限制同步": "Speed and connection limit sync scheduled for {0} user",
   "已推送给 {0} 个用户": "Applied to {0} user",
   "已清理 {0} 项": "Removed {0} item",
   "已清理 {0} 项，{1} 项失败": "Removed {0} item, {1} failed",

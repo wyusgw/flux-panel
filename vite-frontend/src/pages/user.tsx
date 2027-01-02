@@ -376,13 +376,15 @@ export default function UserPage() {
   const addUser = useDisclosure();
   const [packageSettingsOpen, setPackageSettingsOpen] = useState(false);
   const originalWallet = useRef<number | null>(null);
+  const originalUsedFlowCents = useRef<number | null>(null);
+  const [usedFlowGiB, setUsedFlowGiB] = useState('0.00');
   // 流量重置日期是否选了「自定义」（仅界面状态：自定义时额外显示重置日期与重置时刻输入）
   const [customReset, setCustomReset] = useState(false);
   const [userForm, setUserForm] = useState<UserForm>({
     user: '',
     pwd: '',
     status: 1,
-    flow: 0,
+    flow: '0.00',
     num: null,
     expTime: null,
     flowResetTime: 0,
@@ -594,6 +596,9 @@ export default function UserPage() {
 
   const handleEdit = (user: User) => {
     originalWallet.current = user.walletBalance ?? 0;
+    const usedFlow = calculateUserTotalUsedFlow(user) / 1024 ** 3;
+    originalUsedFlowCents.current = Math.round(usedFlow * 100);
+    setUsedFlowGiB((originalUsedFlowCents.current / 100).toFixed(2));
     setInvalidExpiry(false);
     setPackageSettingsOpen(false);
     setUserForm({
@@ -602,7 +607,7 @@ export default function UserPage() {
       user: user.user,
       pwd: '',
       status: isUserBanned(user) ? 0 : 1,
-      flow: user.flow,
+      flow: user.flow.toFixed(2),
       num: user.num,
       expTime: user.expTime ? new Date(user.expTime) : null,
       flowResetTime: user.flowResetTime ?? 0,
@@ -745,8 +750,14 @@ export default function UserPage() {
       toast.error(tr("请填写完整信息"));
       return;
     }
-    if (!Number.isSafeInteger(userForm.flow) || userForm.flow < 0) {
-      toast.error(tr("可用流量必须是有效的非负整数"));
+    const availableFlow = Number(userForm.flow);
+    if (!Number.isFinite(availableFlow) || Math.round(availableFlow * 100) / 100 !== availableFlow || availableFlow < 0) {
+      toast.error(tr("可用流量最多支持两位小数"));
+      return;
+    }
+    const editedUsedFlow = Number(usedFlowGiB);
+    if (userForm.id && (!Number.isFinite(editedUsedFlow) || editedUsedFlow < 0 || Math.round(editedUsedFlow * 100) / 100 !== editedUsedFlow)) {
+      toast.error(tr("已用流量须为非负数，最多支持两位小数"));
       return;
     }
 
@@ -754,12 +765,16 @@ export default function UserPage() {
     try {
       const submitData: any = {
         ...userForm,
+        flow: availableFlow,
         num: userForm.num ?? UNLIMITED_QUOTA,
         expTime: userForm.expTime ? userForm.expTime.getTime() : null
       };
 
       if (submitData.walletBalance === originalWallet.current) {
         delete submitData.walletBalance;
+      }
+      if (userForm.id && Math.round(editedUsedFlow * 100) !== originalUsedFlowCents.current) {
+        submitData.usedFlowGiB = editedUsedFlow;
       }
       if (!submitData.pwd) {
         delete submitData.pwd;
@@ -1418,9 +1433,12 @@ export default function UserPage() {
                 <div>
                   <FieldLabel>{tr("已用流量")}</FieldLabel>
                   <UnitField unit="GiB">
-                    <Input
-                      aria-label={tr("已用流量")} variant="bordered" isReadOnly
-                      value={(calculateUserTotalUsedFlow(editingUser) / 1024 ** 3).toFixed(2)}
+                    <StepNumberInput
+                      aria-label={tr("已用流量")} autoComplete="off" variant="bordered"
+                      value={usedFlowGiB}
+                      onValueChange={setUsedFlowGiB}
+                      min="0"
+                      step="0.01"
                     />
                   </UnitField>
                 </div>
@@ -1431,12 +1449,13 @@ export default function UserPage() {
                 <UnitField unit="GiB">
                   <StepNumberInput
                     aria-label={tr("可用流量")} autoComplete="off" variant="bordered"
-                    value={userForm.flow.toString()}
+                    value={userForm.flow}
                     onValueChange={input => {
-                      setUserForm(prev => ({ ...prev, flow: Number(input) }));
+                      setUserForm(prev => ({ ...prev, flow: input }));
                     }}
+                    onBlur={() => setUserForm(prev => ({ ...prev, flow: Number(prev.flow || 0).toFixed(2) }))}
                     min="0"
-                    step="1"
+                    step="0.01"
                   />
                 </UnitField>
               </div>

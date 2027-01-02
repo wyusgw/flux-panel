@@ -184,7 +184,7 @@ export default function PackagePlanPage() {
     if (!form.type) messages.push(tr("请选择套餐类型"));
     if (isDurationType(form.type) && !(form.durationDays >= 1)) messages.push(tr("时长倍数至少为 1"));
     const traffic = Number(form.traffic);
-    if (!Number.isSafeInteger(traffic)) messages.push(tr("可用流量必须是有效的非负整数"));
+    if (!Number.isFinite(traffic) || Math.round(traffic * 100) / 100 !== traffic) messages.push(tr("可用流量最多支持两位小数"));
     if (traffic < 0) messages.push(tr("流量不能小于 0"));
     if (form.type === 'traffic_stack' && !(traffic > 0)) messages.push(tr("可叠加流量包的流量必须大于 0"));
     if (form.type !== 'traffic_stack') {
@@ -225,7 +225,7 @@ export default function PackagePlanPage() {
       type: effectivePackageType(plan.type, plan.durationDays),
       groupIds: plan.groupIds ?? [plan.groupId],
       nodeGroupIds: plan.nodeGroupIds ?? [],
-      traffic: plan.traffic > 0 ? String(plan.traffic) : ZERO_TRAFFIC,
+      traffic: plan.traffic > 0 ? plan.traffic.toFixed(2) : ZERO_TRAFFIC,
       durationDays: plan.durationDays > 0 ? plan.durationDays : 1,
       maxRules: plan.maxRules ?? 0,
       price: plan.price,
@@ -434,7 +434,7 @@ export default function PackagePlanPage() {
                       ? tr("{0}月付", plan.durationDays)
                       : packageTypeLabel(plan.type, plan.durationDays)}</TableCell>
                     <TableCell>{(plan.groupIds ?? [plan.groupId]).map(groupName).join(tr("、")) || tr("不分配")}</TableCell>
-                    <TableCell>{plan.traffic > 0 ? `${plan.traffic} GiB` : tr("不限流量")}</TableCell>
+                    <TableCell>{plan.traffic > 0 ? `${plan.traffic.toFixed(2)} GiB` : tr("不限流量")}</TableCell>
                     <TableCell>{packageDurationLabel(plan.type, plan.durationDays)}</TableCell>
                     <TableCell>{plan.maxRules ?? 0}</TableCell>
                     <TableCell>{plan.userSpeedLimit > 0 ? `${plan.userSpeedLimit} Mbps` : tr("不限速")}</TableCell>
@@ -566,11 +566,14 @@ export default function PackagePlanPage() {
                     <StepNumberInput labelPlacement="outside-top"
                       size="sm" autoComplete="off"
                       label={tr("流量")} title={tr("购买后套餐的可用流量，0 为不限流量")}
-                      aria-label={tr("流量")} min={0} step={1} unit="GiB"
+                      aria-label={tr("流量")} min={0} step={0.01} unit="GiB"
                       value={form.traffic}
                       onFocus={event => { if (event.target.value === ZERO_TRAFFIC) event.target.select(); }}
                       onBlur={() => {
-                        if (form.traffic === '') setForm(prev => ({ ...prev, traffic: ZERO_TRAFFIC }));
+                        setForm(prev => ({
+                          ...prev,
+                          traffic: prev.traffic === '' ? ZERO_TRAFFIC : Number(prev.traffic).toFixed(2),
+                        }));
                       }}
                       onValueChange={value => setForm(prev => ({
                         ...prev, traffic: value !== '' && Number(value) <= 0 ? ZERO_TRAFFIC : value,

@@ -643,7 +643,7 @@ export default function PackagePlanPage() {
                         }}
                       >
                         {nodeGroups.map(group => (
-                          <SelectItem key={String(group.id)}>{group.name || `#${group.id}`}</SelectItem>
+                          <SelectItem key={String(group.id)}>{group.name ? `${group.name} (#${group.id})` : `#${group.id}`}</SelectItem>
                         ))}
                       </Select>
 

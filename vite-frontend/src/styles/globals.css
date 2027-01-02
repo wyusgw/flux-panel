@@ -1093,8 +1093,11 @@ button.discard-json-draft:enabled:is(:hover, :focus-visible) { color: hsl(var(--
 .dialog-form [data-slot="input-wrapper"]:not(:has(textarea)), .dialog-form button[data-slot="trigger"]:has([data-slot="selectorIcon"]) { height: 32px; min-height: 32px; }
 .dialog-form [data-slot="input-wrapper"]:has(textarea) { height: auto; }
 section.package-plan-dialog[role="dialog"] > header { padding-block: 20px 10px; line-height: 24px; }
+.package-plan-dialog .dialog-btn { border-radius: 6px; }
 .package-plan-form [data-slot="label"] { padding-block: 0; line-height: 20px; }
 .package-plan-form .help-trigger svg { width: 14px; height: 14px; }
+.package-plan-form :is([data-slot="input-wrapper"]:not(:has(textarea)), button[aria-haspopup="listbox"]) { padding-inline-start: 11px; }
+.package-plan-form [data-slot="selectorIcon"] { width: 20px; height: 20px; inset-inline-end: 6px; }
 .package-plan-form :is([data-slot="input"], [data-slot="value"], [data-step-unit]) { font-size: 14px; }
 .package-plan-form [data-step-unit] {
   padding-inline: 11px;

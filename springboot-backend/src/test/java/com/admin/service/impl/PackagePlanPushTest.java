@@ -1,6 +1,9 @@
 package com.admin.service.impl;
 
+import com.admin.common.dto.PackagePlanDto;
+import com.admin.common.dto.PackagePlanUpdateDto;
 import com.admin.common.lang.R;
+import com.admin.entity.Forward;
 import com.admin.entity.PackagePlan;
 import com.admin.entity.User;
 import com.admin.entity.UserGroup;
@@ -77,6 +80,74 @@ class PackagePlanPushTest {
         ArgumentCaptor<Wrapper<User>> captor = ArgumentCaptor.forClass(Wrapper.class);
         verify(userMapper).update(eq(null), captor.capture());
         return ((UpdateWrapper<User>) captor.getValue()).getSqlSet();
+    }
+
+    @Test
+    void storesConnectionLimitsOnCreate() {
+        PackagePlanDto dto = new PackagePlanDto();
+        dto.setType(PackagePlan.TYPE_TRAFFIC);
+        dto.setUserIpLimit(3);
+        dto.setUserConnLimit(20);
+        doReturn(true).when(service).save(any(PackagePlan.class));
+
+        assertEquals(0, service.createPackagePlan(dto).getCode());
+        ArgumentCaptor<PackagePlan> saved = ArgumentCaptor.forClass(PackagePlan.class);
+        verify(service).save(saved.capture());
+        assertEquals(3, saved.getValue().getUserIpLimit());
+        assertEquals(20, saved.getValue().getUserConnLimit());
+    }
+
+    @Test
+    void omittedLimitsStayIntactAndExplicitZeroRefreshesRunningRules() {
+        PackagePlan existing = plan(PackagePlan.TYPE_TRAFFIC, 100, 8);
+        existing.setGroupId(0L);
+        existing.setUserIpLimit(2);
+        existing.setUserConnLimit(30);
+        doReturn(existing).when(service).lockPlan(7L);
+        doReturn(true).when(service).updateById(any(PackagePlan.class));
+        when(users.list(any(Wrapper.class))).thenReturn(Collections.singletonList(user(8)));
+        PackagePlanUpdateDto dto = new PackagePlanUpdateDto();
+        dto.setId(7L);
+        dto.setType(PackagePlan.TYPE_TRAFFIC);
+
+        assertEquals(0, service.updatePackagePlan(dto).getCode());
+        assertEquals(2, existing.getUserIpLimit());
+        assertEquals(30, existing.getUserConnLimit());
+        verify(forwards, never()).refreshLimitsAfterCommit(any());
+
+        dto.setUserIpLimit(0);
+        assertEquals(0, service.updatePackagePlan(dto).getCode());
+        assertEquals(0, existing.getUserIpLimit());
+        assertEquals(30, existing.getUserConnLimit());
+        verify(forwards).refreshLimitsAfterCommit(Collections.singletonList(8));
+
+        dto.setUserConnLimit(40);
+        assertEquals(0, service.updatePackagePlan(dto).getCode());
+        assertEquals(40, existing.getUserConnLimit());
+        verify(forwards, org.mockito.Mockito.times(2)).refreshLimitsAfterCommit(Collections.singletonList(8));
+    }
+
+    @Test
+    void combinesConnectionLimitsIndependentlyWithoutOverwritingRule() {
+        Forward rule = new Forward();
+        PackagePlan plan = new PackagePlan();
+        assertFalse(ForwardServiceImpl.ConnectionLimits.resolve(rule, plan).enabled());
+        plan.setUserConnLimit(100);
+        plan.setUserIpLimit(4);
+        assertEquals(new ForwardServiceImpl.ConnectionLimits(100, 4),
+                ForwardServiceImpl.ConnectionLimits.resolve(rule, plan));
+
+        rule.setConnLimit(30);
+        rule.setIpLimit(10);
+        assertEquals(new ForwardServiceImpl.ConnectionLimits(30, 4),
+                ForwardServiceImpl.ConnectionLimits.resolve(rule, plan));
+        assertEquals(new ForwardServiceImpl.ConnectionLimits(30, 10),
+                ForwardServiceImpl.ConnectionLimits.resolve(rule, null));
+
+        rule.setConnLimit(0);
+        plan.setUserIpLimit(0);
+        assertEquals(new ForwardServiceImpl.ConnectionLimits(100, 10),
+                ForwardServiceImpl.ConnectionLimits.resolve(rule, plan));
     }
 
     @Test

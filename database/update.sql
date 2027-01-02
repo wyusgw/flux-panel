@@ -2335,3 +2335,27 @@ SET @sql = IF(NOT EXISTS (
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
+
+SET @sql = IF(NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
+    AND table_name = 'package_plan' AND column_name = 'user_speed_limit'
+), 'ALTER TABLE `package_plan` ADD COLUMN `user_speed_limit` INT NOT NULL DEFAULT 0', 'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = IF(NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
+    AND table_name = 'package_plan' AND column_name = 'user_ip_limit'
+), 'ALTER TABLE `package_plan` ADD COLUMN `user_ip_limit` INT NOT NULL DEFAULT 0', 'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = IF(NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
+    AND table_name = 'package_plan' AND column_name = 'user_conn_limit'
+), 'ALTER TABLE `package_plan` ADD COLUMN `user_conn_limit` INT NOT NULL DEFAULT 0', 'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;

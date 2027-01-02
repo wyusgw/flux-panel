@@ -29,7 +29,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Collections;
-import java.util.Objects;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -151,9 +150,12 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
         if (!assignPlanGroups(packagePlan, packagePlanUpdateDto.getGroupIds(), packagePlanUpdateDto.getGroupId())) {
             return R.err(ERROR_GROUP_NOT_FOUND);
         }
-        Integer oldSpeedLimit = packagePlan.getUserSpeedLimit();
+        List<Integer> oldLimits = planLimits(packagePlan);
         if (!assignNodeGroups(packagePlan, packagePlanUpdateDto.getNodeGroupIds())) return R.err("所选节点组不存在");
-        BeanUtils.copyProperties(packagePlanUpdateDto, packagePlan, "groupId");
+        // 旧客户端没有连接限制字段，省略时保留原值，显式传 0 才清除。
+        BeanUtils.copyProperties(packagePlanUpdateDto, packagePlan, "groupId", "userIpLimit", "userConnLimit");
+        if (packagePlanUpdateDto.getUserIpLimit() != null) packagePlan.setUserIpLimit(packagePlanUpdateDto.getUserIpLimit());
+        if (packagePlanUpdateDto.getUserConnLimit() != null) packagePlan.setUserConnLimit(packagePlanUpdateDto.getUserConnLimit());
         String typeError = normalizeType(packagePlan);
         if (typeError != null) {
             return R.err(typeError);
@@ -161,14 +163,18 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
         packagePlan.setUpdatedTime(System.currentTimeMillis());
 
         boolean result = this.updateById(packagePlan);
-        if (result && !Objects.equals(oldSpeedLimit == null ? 0 : oldSpeedLimit,
-                packagePlan.getUserSpeedLimit() == null ? 0 : packagePlan.getUserSpeedLimit())) {
-            // 套餐限速改了：绑定该套餐的用户名下运行中规则的限速需要跟着刷新
+        if (result && !oldLimits.equals(planLimits(packagePlan))) {
             List<Integer> userIds = userService.list(new QueryWrapper<User>().eq("package_id", packagePlan.getId()))
                     .stream().map(u -> u.getId().intValue()).collect(Collectors.toList());
             forwardService.refreshLimitsAfterCommit(userIds);
         }
         return result ? R.ok(SUCCESS_UPDATE_MSG) : R.err(ERROR_UPDATE_FAILED);
+    }
+
+    private static List<Integer> planLimits(PackagePlan plan) {
+        return List.of(plan.getUserSpeedLimit() == null ? 0 : plan.getUserSpeedLimit(),
+                plan.getUserIpLimit() == null ? 0 : plan.getUserIpLimit(),
+                plan.getUserConnLimit() == null ? 0 : plan.getUserConnLimit());
     }
 
     @Override

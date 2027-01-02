@@ -212,7 +212,7 @@ public class DemoChangeService {
                 if (before != null) {
                     restored.add(table + ":" + id);
                 }
-                if (speedLimitChanged(table, before, after)) {
+                if (packageLimitsChanged(table, before, after)) {
                     packagesWithChangedLimit.add(id);
                 }
             } else {
@@ -340,12 +340,15 @@ public class DemoChangeService {
         return JSON.toJSONString(row, JSONWriter.Feature.WriteMapNullValue);
     }
 
-    /** 套餐限速已经下发到节点，只还原数据库的话节点上还是演示账号改的限速 */
-    private static boolean speedLimitChanged(String table, String before, String after) {
+    /** 还原套餐后，节点也要同步限速和连接限制 */
+    private static boolean packageLimitsChanged(String table, String before, String after) {
         if (!"package_plan".equals(table) || before == null || after == null) {
             return false;
         }
-        return !Objects.equals(JSON.parseObject(before).get("user_speed_limit"), JSON.parseObject(after).get("user_speed_limit"));
+        var previous = JSON.parseObject(before);
+        var current = JSON.parseObject(after);
+        return List.of("user_speed_limit", "user_ip_limit", "user_conn_limit").stream()
+                .anyMatch(key -> !Objects.equals(previous.get(key), current.get(key)));
     }
 
     private void refreshPackageLimits(List<String> packageIds) {

@@ -3086,9 +3086,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         if (error != null) {
             return R.err(error);
         }
-        if (resolveCLimiterId(forward) != null) {
-            FluxNodeUtil.DeleteCLimiters(nodeId, forward.getId());
-        }
+        FluxNodeUtil.DeleteCLimiters(nodeId, forward.getId());
         FluxNodeUtil.DeleteLimiters(nodeId, "fwd_" + forward.getId());
         return R.ok();
     }
@@ -3115,9 +3113,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         }
 
         // 清理连接数/IP限制器（如果存在，忽略不存在的错误）
-        if (resolveCLimiterId(forward) != null) {
-            FluxNodeUtil.DeleteCLimiters(nodeInfo.getInNode().getId(), forward.getId());
-        }
+        FluxNodeUtil.DeleteCLimiters(nodeInfo.getInNode().getId(), forward.getId());
 
         // 清理规则限速派生出的限速器（如果存在，忽略不存在的错误）
         FluxNodeUtil.DeleteLimiters(nodeInfo.getInNode().getId(), "fwd_" + forward.getId());
@@ -3179,14 +3175,16 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 创建主服务
      */
     private R createMainService(Node inNode, String serviceName, Forward forward, Integer limiter, Integer tunnelType, Tunnel tunnel, String strategy, String interfaceName) {
-        Long climiter = resolveCLimiterId(forward);
+        PackagePlan plan = planForRule(forward);
+        ConnectionLimits limits = ConnectionLimits.resolve(forward, plan);
+        Long climiter = limits.enabled() ? forward.getId() : null;
         if (climiter != null) {
-            FluxNodeDto climiterResult = FluxNodeUtil.AddCLimiters(inNode.getId(), climiter, forward.getConnLimit(), forward.getIpLimit());
+            FluxNodeDto climiterResult = FluxNodeUtil.AddCLimiters(inNode.getId(), climiter, limits.total(), limits.perIp());
             if (!isFluxNodeOperationSuccess(climiterResult)) {
                 return R.err(climiterResult.getMsg());
             }
         }
-        R limiterResult = updateEffectiveLimiter(inNode, forward, limiter);
+        R limiterResult = updateEffectiveLimiter(inNode, forward, limiter, plan);
         if (limiterResult.getCode() != 0) {
             return limiterResult;
         }
@@ -3195,13 +3193,28 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         return isFluxNodeOperationSuccess(result) ? R.ok() : R.err(result.getMsg());
     }
 
-    /**
-     * 根据规则的连接数/IP限制配置，决定是否需要连接限制器（复用转发规则自身ID作为限制器名称）
-     */
-    private Long resolveCLimiterId(Forward forward) {
-        boolean hasConnLimit = forward.getConnLimit() != null && forward.getConnLimit() > 0;
-        boolean hasIpLimit = forward.getIpLimit() != null && forward.getIpLimit() > 0;
-        return (hasConnLimit || hasIpLimit) ? forward.getId() : null;
+    private PackagePlan planForRule(Forward forward) {
+        User user = forward.getUserId() == null ? null : userService.getById(forward.getUserId());
+        return user == null || user.getPackageId() == null ? null : packagePlanService.getById(user.getPackageId());
+    }
+
+    // 与套餐限速一样，按规则下发。单 IP 和总并发分别取较严格的非零上限，不覆盖规则原值。
+    record ConnectionLimits(int total, int perIp) {
+        static ConnectionLimits resolve(Forward rule, PackagePlan plan) {
+            return new ConnectionLimits(
+                    stricter(rule.getConnLimit(), plan == null ? null : plan.getUserConnLimit()),
+                    stricter(rule.getIpLimit(), plan == null ? null : plan.getUserIpLimit()));
+        }
+
+        private static int stricter(Integer rule, Integer plan) {
+            int a = rule == null || rule < 0 ? 0 : rule;
+            int b = plan == null || plan < 0 ? 0 : plan;
+            return a == 0 || b == 0 ? Math.max(a, b) : Math.min(a, b);
+        }
+
+        boolean enabled() {
+            return total > 0 || perIp > 0;
+        }
     }
 
     /**
@@ -3211,21 +3224,15 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
      * 保留这个参数只是为了不再牵动上层一串方法签名，属于安全的死代码，不影响行为。
      * 派生限速器统一命名为 "fwd_{forwardId}"，与 SpeedLimit 的纯数字ID命名空间区分，避免冲突。
      */
-    private R updateEffectiveLimiter(Node inNode, Forward forward, Integer legacySpeedLimitId) {
+    private R updateEffectiveLimiter(Node inNode, Forward forward, Integer legacySpeedLimitId, PackagePlan plan) {
         List<Integer> candidates = new ArrayList<>();
 
         if (forward.getSpeedLimit() != null && forward.getSpeedLimit() > 0) {
             candidates.add(forward.getSpeedLimit());
         }
 
-        if (forward.getUserId() != null) {
-            User user = userService.getById(forward.getUserId());
-            if (user != null && user.getPackageId() != null) {
-                PackagePlan plan = packagePlanService.getById(user.getPackageId());
-                if (plan != null && plan.getUserSpeedLimit() != null && plan.getUserSpeedLimit() > 0) {
-                    candidates.add(plan.getUserSpeedLimit());
-                }
-            }
+        if (plan != null && plan.getUserSpeedLimit() != null && plan.getUserSpeedLimit() > 0) {
+            candidates.add(plan.getUserSpeedLimit());
         }
 
         if (legacySpeedLimitId != null) {
@@ -3285,11 +3292,13 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
         if (settingsError != null) {
             return R.err(settingsError);
         }
-        Long climiter = resolveCLimiterId(forward);
+        PackagePlan plan = planForRule(forward);
+        ConnectionLimits limits = ConnectionLimits.resolve(forward, plan);
+        Long climiter = limits.enabled() ? forward.getId() : null;
         if (climiter != null) {
-            FluxNodeDto climiterResult = FluxNodeUtil.UpdateCLimiters(inNode.getId(), climiter, forward.getConnLimit(), forward.getIpLimit());
+            FluxNodeDto climiterResult = FluxNodeUtil.UpdateCLimiters(inNode.getId(), climiter, limits.total(), limits.perIp());
             if (climiterResult.getMsg() != null && climiterResult.getMsg().contains(FLUXNODE_NOT_FOUND_MSG)) {
-                climiterResult = FluxNodeUtil.AddCLimiters(inNode.getId(), climiter, forward.getConnLimit(), forward.getIpLimit());
+                climiterResult = FluxNodeUtil.AddCLimiters(inNode.getId(), climiter, limits.total(), limits.perIp());
             }
             if (!isFluxNodeOperationSuccess(climiterResult)) {
                 return R.err(climiterResult.getMsg());
@@ -3299,7 +3308,7 @@ public class ForwardServiceImpl extends ServiceImpl<ForwardMapper, Forward> impl
             FluxNodeUtil.DeleteCLimiters(inNode.getId(), forward.getId());
         }
 
-        R limiterResult = updateEffectiveLimiter(inNode, forward, limiter);
+        R limiterResult = updateEffectiveLimiter(inNode, forward, limiter, plan);
         if (limiterResult.getCode() != 0) {
             return limiterResult;
         }

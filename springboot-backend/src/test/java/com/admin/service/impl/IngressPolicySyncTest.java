@@ -8,6 +8,7 @@ import com.admin.common.utils.WebSocketServer;
 import com.admin.entity.DeviceGroup;
 import com.admin.entity.Forward;
 import com.admin.entity.Node;
+import com.admin.entity.PackagePlan;
 import com.admin.entity.TaskQueue;
 import com.admin.entity.Tunnel;
 import com.admin.entity.User;
@@ -18,6 +19,7 @@ import com.admin.service.DemoChangeService;
 import com.admin.service.DeviceGroupService;
 import com.admin.service.FlowBillingHistory;
 import com.admin.service.NodeService;
+import com.admin.service.PackagePlanService;
 import com.admin.service.TaskQueueService;
 import com.admin.service.TunnelService;
 import com.admin.service.UserService;
@@ -589,6 +591,39 @@ class IngressPolicySyncTest {
         assertEquals(0, forwards.retryIngressPolicySync(GROUP_ID, legacyMode, null).getCode());
         verify(forwards, never()).list(any());
         assertTrue(commands.isEmpty());
+    }
+
+    @Test
+    void packageConnectionLimitsAttachToEntryAndAreRemovedWhenCleared() {
+        UserService users = (UserService) ReflectionTestUtils.getField(forwards, "userService");
+        users.getById(5).setPackageId(7L);
+        var plans = mock(PackagePlanService.class);
+        var plan = new PackagePlan();
+        plan.setUserConnLimit(120);
+        plan.setUserIpLimit(5);
+        when(plans.getById(7L)).thenReturn(plan);
+        ReflectionTestUtils.setField(forwards, "packagePlanService", plans);
+        nodeReply = cmd -> "UpdateCLimiters".equals(cmd.getString("type")) ? "not found" : "OK";
+
+        ReflectionTestUtils.invokeMethod(forwards, "refreshForwardLimits", rule);
+        assertTrue(sent("AddCLimiters", ENTRY_ID));
+        assertFalse(sent("AddCLimiters", EXIT_ID));
+        var config = commands.stream().filter(cmd -> "AddCLimiters".equals(cmd.getString("type")))
+                .findFirst().orElseThrow().getJSONObject("data");
+        assertEquals("77", config.getString("name"));
+        assertEquals(List.of("$ 120", "$$ 5"), config.getJSONArray("limits"));
+        var listeners = commands.stream().filter(cmd -> "UpdateService".equals(cmd.getString("type")))
+                .findFirst().orElseThrow().getJSONArray("data");
+        assertEquals("77", listeners.getJSONObject(0).getString("climiter"));
+        assertEquals("77", listeners.getJSONObject(1).getString("climiter"));
+
+        commands.clear();
+        plan.setUserConnLimit(0);
+        plan.setUserIpLimit(0);
+        ReflectionTestUtils.invokeMethod(forwards, "refreshForwardLimits", rule);
+        assertTrue(sent("DeleteCLimiters", ENTRY_ID));
+        assertTrue(sent("UpdateService", ENTRY_ID));
+        assertFalse(sent("AddCLimiters", ENTRY_ID));
     }
 
     @Test

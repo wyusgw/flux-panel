@@ -252,8 +252,8 @@ class DemoChangeServiceTest {
 
     @Test
     void restoringPackageLimitPushesToNodesOnlyWhenLimitChanged() {
-        jdbc.execute("CREATE TABLE `package_plan` (`id` bigint PRIMARY KEY, `price` decimal(10,2), `user_speed_limit` int)");
-        jdbc.update("INSERT INTO `package_plan` VALUES (5, 10.00, 100)");
+        jdbc.execute("CREATE TABLE `package_plan` (`id` bigint PRIMARY KEY, `price` decimal(10,2), `user_speed_limit` int, `user_ip_limit` int, `user_conn_limit` int)");
+        jdbc.update("INSERT INTO `package_plan` VALUES (5, 10.00, 100, 5, 50)");
         ForwardService forwards = org.mockito.Mockito.mock(ForwardService.class);
         service.setForwardService(forwards);
 
@@ -265,7 +265,14 @@ class DemoChangeServiceTest {
         packageEdit("UPDATE `package_plan` SET user_speed_limit = 1 WHERE id = 5");
         service.restore(DEMO_A);
         assertEquals(100, jdbc.queryForObject("SELECT user_speed_limit FROM `package_plan` WHERE id = 5", Integer.class));
-        org.mockito.Mockito.verify(forwards).refreshLimitsAfterCommit(java.util.Arrays.asList(8, 9));
+        packageEdit("UPDATE `package_plan` SET user_ip_limit = 1 WHERE id = 5");
+        service.restore(DEMO_A);
+        assertEquals(5, jdbc.queryForObject("SELECT user_ip_limit FROM `package_plan` WHERE id = 5", Integer.class));
+
+        packageEdit("UPDATE `package_plan` SET user_conn_limit = 1 WHERE id = 5");
+        service.restore(DEMO_A);
+        assertEquals(50, jdbc.queryForObject("SELECT user_conn_limit FROM `package_plan` WHERE id = 5", Integer.class));
+        org.mockito.Mockito.verify(forwards, org.mockito.Mockito.times(3)).refreshLimitsAfterCommit(java.util.Arrays.asList(8, 9));
     }
 
     private long millis(LocalDateTime time) {

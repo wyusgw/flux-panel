@@ -106,6 +106,10 @@ public class PackagePlan extends UserGroupMembership {
      */
     private Integer userSpeedLimit;
 
+    private Integer userIpLimit;
+
+    private Integer userConnLimit;
+
     /**
      * 套餐流量重置日（-1 沿用用户当前的重置设置，0 不重置，1-31 每月第几日重置）；
      * 用户购买/续费该套餐时，非 -1 的值会写入用户的流量重置日

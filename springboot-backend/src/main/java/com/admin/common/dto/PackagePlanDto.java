@@ -53,6 +53,12 @@ public class PackagePlanDto {
      */
     private Integer userSpeedLimit;
 
+    @Min(value = 0, message = "用户 IP 限制不能小于 0")
+    private Integer userIpLimit;
+
+    @Min(value = 0, message = "用户连接数限制不能小于 0")
+    private Integer userConnLimit;
+
     /**
      * 套餐流量重置日（-1 沿用用户当前设置，0 不重置，1-31 每月第几日）
      */

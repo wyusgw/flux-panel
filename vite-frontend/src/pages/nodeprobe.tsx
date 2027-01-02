@@ -22,7 +22,11 @@ import 'flag-icons/css/flag-icons.min.css';
 const connectionToastId = 'probe-connection';
 
 function notifyProbe(message: string, id = 'probe-preferences') {
-  toast(message, { id, className: 'probe-toast', position: 'bottom-center', icon: null });
+  toast.custom(({ visible, ariaProps }) => (
+    <div className="probe-toast" data-visible={visible} {...ariaProps}>
+      <div className="probe-toast-surface">{message}</div>
+    </div>
+  ), { id, position: 'bottom-center', removeDelay: 380 });
 }
 
 const UploadIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (

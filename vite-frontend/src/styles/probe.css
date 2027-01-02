@@ -5,6 +5,15 @@ body .probe-toast {
   bottom: calc(80px + env(safe-area-inset-bottom, 0px));
   width: 100%;
   max-width: 768px;
+  pointer-events: none;
+  transition: opacity 340ms ease-in-out;
+}
+.probe-toast[data-visible="false"] { opacity: 0; }
+
+/* 内层淡入、外层淡出，提前断线时能从当前亮度平滑消失。 */
+.probe-toast-surface {
+  display: flex;
+  align-items: center;
   min-height: 56px;
   padding: 16px;
   border-radius: 4px;
@@ -14,12 +23,16 @@ body .probe-toast {
   font-size: 14px;
   font-weight: 500;
   line-height: 24px;
-  pointer-events: none;
-}
-.probe-toast > div {
-  margin: 0;
-  justify-content: flex-start;
   overflow-wrap: anywhere;
+  animation: probe-toast-in 560ms cubic-bezier(.4, 0, .25, 1) both;
+}
+@keyframes probe-toast-in {
+  from { opacity: 0; transform: translateY(var(--probe-toast-offset, 6px)); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  body .probe-toast { transition-duration: 160ms; }
+  .probe-toast-surface { --probe-toast-offset: 0px; animation-duration: 160ms; }
 }
 
 .probe-page {

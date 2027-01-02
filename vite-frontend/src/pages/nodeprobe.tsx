@@ -1,3 +1,4 @@
+import { groupLabel, hasGroupName, type GroupLabelSource } from "@/utils/group-label";
 import { locale, tr } from "../i18n/index.ts";
 import { useFixedTitle } from "@/hooks/use-fixed-title";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -63,7 +64,6 @@ type Node = {
   } | null;
 };
 type DeviceGroup = { direction?: string; nodeId: number; userGroupIds?: number[]; ownerUserId?: number | null; ratio?: number; remark?: string; hideInProbe?: number };
-type UserGroup = { id: number; name: string };
 
 /**
  * 节点上报的状态 → 页面显示用的数据。prev 是上一次的数据，用来按两次上报的流量差算速度；
@@ -490,7 +490,7 @@ export default function NodeProbePage() {
   const [roster, setRoster] = useState<Node[]>([]);
   const [groups, setGroups] = useState<DeviceGroup[]>([]);
   const [nodeGroups, setNodeGroups] = useState<Array<{ id: number; name: string | null; nodeIds: number[] }>>([]);
-  const [userGroups, setUserGroups] = useState<UserGroup[]>([]);
+  const [userGroups, setUserGroups] = useState<GroupLabelSource[]>([]);
   const [regionCodes, setRegionCodes] = useState<Record<number, { v4?: string | null; v6?: string | null }>>({});
 
   // 状态图标点击/悬停的详情 popover：只记 key（标识是哪个节点）和定位信息，内容在渲染时用
@@ -819,7 +819,7 @@ export default function NodeProbePage() {
   );
 
   const probeGroups = useMemo(() => {
-    const names = new Map(userGroups.map(group => [String(group.id), group.name]));
+    const names = new Map(userGroups.map(group => [String(group.id), groupLabel(group)]));
     const indexById = new Map(roster.map((node, index) => [node.id, index]));
     const visible = new Set<number>();
     const titlesByNode = new Map<number, Set<string>>();
@@ -859,7 +859,7 @@ export default function NodeProbePage() {
         membersByNode.set(id, lists);
       }
       const name = group.name?.trim();
-      const title = name ? `${name} | ID: ${group.id}` : `ID: ${group.id}`;
+      const title = hasGroupName(name) ? `${name} | ID: ${group.id}` : `ID: ${group.id}`;
       return { key: String(group.id), title, members };
     });
     const ungrouped: number[] = [];

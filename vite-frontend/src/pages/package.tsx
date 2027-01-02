@@ -1,3 +1,4 @@
+import { groupLabel, groupLabelWithId, type GroupLabelSource } from "@/utils/group-label";
 import { saveShortcut } from "@/utils/save-shortcut";
 import { tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
@@ -62,11 +63,6 @@ interface PackagePlanItem {
   flowResetClock?: string;
 }
 
-interface GroupOption {
-  id: number;
-  name: string;
-}
-
 interface PackagePlanForm {
   id?: number;
   name: string;
@@ -116,8 +112,8 @@ const formatFlowReset = (day?: number, clock?: string) => {
 export default function PackagePlanPage() {
   const [loading, setLoading] = useState(true);
   const [plans, setPlans] = useState<PackagePlanItem[]>([]);
-  const [nodeGroups, setNodeGroups] = useState<GroupOption[]>([]);
-  const [groups, setGroups] = useState<GroupOption[]>([]);
+  const [nodeGroups, setNodeGroups] = useState<GroupLabelSource[]>([]);
+  const [groups, setGroups] = useState<GroupLabelSource[]>([]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const draftVersion = useRef(0);
@@ -176,7 +172,7 @@ export default function PackagePlanPage() {
     }
   };
 
-  const groupName = (groupId: number) => groups.find(g => g.id === groupId)?.name || `#${groupId}`;
+  const groupName = (groupId: number) => groupLabel(groups.find(g => g.id === groupId) ?? { id: groupId });
 
   // 校验不通过时不把输入框标红，而是弹出失败提示框（与服务端返回失败时的样式一致，标题带 400）；
   // 按表单从上到下的顺序，一次只提示第一项
@@ -562,7 +558,7 @@ export default function PackagePlanPage() {
                     variant="bordered"
                   >
                     {groups.map((group) => (
-                      <SelectItem key={String(group.id)}>{group.name ? `${group.name} (#${group.id})` : `#${group.id}`}</SelectItem>
+                      <SelectItem key={String(group.id)}>{groupLabelWithId(group)}</SelectItem>
                     ))}
                   </Select>
 
@@ -649,7 +645,7 @@ export default function PackagePlanPage() {
                         }}
                       >
                         {nodeGroups.map(group => (
-                          <SelectItem key={String(group.id)}>{group.name ? `${group.name} (#${group.id})` : `#${group.id}`}</SelectItem>
+                          <SelectItem key={String(group.id)}>{groupLabelWithId(group)}</SelectItem>
                         ))}
                       </Select>
 

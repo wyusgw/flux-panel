@@ -1,3 +1,4 @@
+import { groupLabel, type GroupLabelSource } from "@/utils/group-label";
 import { saveShortcut } from "@/utils/save-shortcut";
 import { tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
@@ -105,11 +106,6 @@ interface NodeItem {
   socks?: number;
   ss?: number;
   proxy?: string;
-}
-
-interface UserGroupItem {
-  id: number;
-  name: string;
 }
 
 interface InstallInfo {
@@ -379,7 +375,7 @@ export default function DeviceGroupPage() {
   const [nodes, setNodes] = useState<NodeItem[]>([]);
   const [orphanNodes, setOrphanNodes] = useState<NodeItem[]>([]);
   const [nodeGroups, setNodeGroups] = useState<NodeGroupOption[] | null>(null);
-  const [userGroups, setUserGroups] = useState<UserGroupItem[]>([]);
+  const [userGroups, setUserGroups] = useState<GroupLabelSource[]>([]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const formDraftVersion = useRef(0);
@@ -442,7 +438,7 @@ export default function DeviceGroupPage() {
   const visibleGroups = categoryFilter === null ? groups : groups.filter(g => (g.categoryId || 0) === categoryFilter);
   const visibleOrphans = categoryFilter ? [] : orphanNodes;
   const nodesById = new Map(nodes.map(node => [node.id, node]));
-  const categoryNames = new Map(categories.map(c => [c.id, c.name]));
+  const categoryNames = new Map(categories.map(c => [c.id, groupLabel(c)]));
   const counts = new Map<number, number>([[0, orphanNodes.length]]);
   for (const group of groups) {
     const id = group.categoryId || 0;
@@ -729,7 +725,7 @@ export default function DeviceGroupPage() {
 
   const userGroupNames = (ids?: number[]) => {
     if (!ids || ids.length === 0) return tr("所有用户可见");
-    return ids.map(id => userGroups.find(g => g.id === id)?.name || `#${id}`).join(tr("、"));
+    return ids.map(id => groupLabel(userGroups.find(g => g.id === id) ?? { id })).join(tr("、"));
   };
 
   const handleConfigureOrphan = (node: NodeItem) => {
@@ -1067,7 +1063,7 @@ export default function DeviceGroupPage() {
                         setForm(prev => ({ ...prev, nodeGroupIds }));
                       }}>
                       {(nodeGroups ?? []).map(group => (
-                        <SelectItem key={String(group.id)}>{group.name || `#${group.id}`}</SelectItem>
+                        <SelectItem key={String(group.id)}>{groupLabel(group)}</SelectItem>
                       ))}
                     </Select>
                   )}
@@ -1089,7 +1085,7 @@ export default function DeviceGroupPage() {
                       variant="bordered"
                     >
                       {userGroups.map(group => (
-                        <SelectItem key={group.id.toString()}>{group.name || `#${group.id}`}</SelectItem>
+                        <SelectItem key={group.id.toString()}>{groupLabel(group)}</SelectItem>
                       ))}
                     </Select>
 
@@ -1281,7 +1277,7 @@ export default function DeviceGroupPage() {
                     }}>
                     {[
                       <SelectItem key="0">{tr("未分组")}</SelectItem>,
-                      ...categories.map(category => <SelectItem key={String(category.id)}>{category.name}</SelectItem>)
+                      ...categories.map(category => <SelectItem key={String(category.id)}>{groupLabel(category)}</SelectItem>)
                     ]}
                   </Select>
 

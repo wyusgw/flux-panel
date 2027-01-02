@@ -1,4 +1,5 @@
 import { saveShortcut } from "@/utils/save-shortcut";
+import { groupLabel, groupLabelWithId, type GroupLabelSource } from "@/utils/group-label";
 import { tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
 import { StepNumberInput } from "@/components/step-number-input";
@@ -20,9 +21,7 @@ import { QuestionCircleOutlined } from "@/components/ant-icons";
 import { ToolbarAddIcon, ToolbarDeleteIcon } from "@/components/toolbar-icons";
 import type { Selection } from "@react-types/shared";
 
-interface GroupItem {
-  id: number;
-  name: string;
+interface GroupItem extends GroupLabelSource {
   sort: number;
   [key: string]: any;
 }
@@ -87,8 +86,6 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
       setLoading(false);
     }
   };
-
-  const groupText = (group: GroupItem) => `${group.name || ''} (#${group.id})`.trim();
 
   const validateForm = (): boolean => {
     const newErrors: { [key: string]: string } = {};
@@ -250,9 +247,9 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
               <TableBody emptyContent={<EmptyState loading={loading} />}>
                 {loading ? [] : groups.map(group => (
                   <TableRow key={group.id}>
-                    <TableCell><RowReorderHandle id={group.id} name={group.name} /></TableCell>
+                    <TableCell><RowReorderHandle id={group.id} name={groupLabel(group)} /></TableCell>
                     <TableCell>{group.id}</TableCell>
-                    <TableCell className="font-medium">{group.name || `#${group.id}`}</TableCell>
+                    <TableCell className="font-medium">{groupLabel(group)}</TableCell>
                     <TableCell>{group[countKey] ?? 0}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
@@ -272,7 +269,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
         <ModalContent onKeyDownCapture={saveShortcut(editing ? handleSubmit : undefined, submitLoading)}>
           {(onClose) => (
             <>
-              <ModalHeader>{editing ? tr("编辑{0} {1}", label, groupText(editing)) : tr("添加{0}", label)}</ModalHeader>
+              <ModalHeader>{editing ? tr("编辑{0} {1}", label, groupLabelWithId(editing)) : tr("添加{0}", label)}</ModalHeader>
               <ModalBody className="dialog-form gap-4 py-0">
                 {!editing && (
                   <StepNumberInput labelPlacement="outside-top"
@@ -318,7 +315,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
         isOpen={deleteModalOpen}
         onOpenChange={setDeleteModalOpen}
         title={tr("删除{0}", label)}
-        message={tr("你确定要删除{0} {1}吗？", label, groupToDelete ? groupText(groupToDelete) : '')}
+        message={tr("你确定要删除{0} {1}吗？", label, groupToDelete ? groupLabelWithId(groupToDelete) : '')}
         confirmText={tr("确定")}
         onConfirm={confirmDelete}
         loading={deleteLoading}

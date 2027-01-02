@@ -1,4 +1,5 @@
 import { saveShortcut } from "@/utils/save-shortcut";
+import { groupLabel, type GroupLabelSource } from "@/utils/group-label";
 import { tr } from "../i18n/index.ts";
 import { useId, useRef, useState } from "react";
 import { Button } from "@heroui/button";
@@ -12,7 +13,7 @@ import { Popconfirm } from "@/components/popconfirm";
 
 const primaryActionClass = "dialog-btn w-16 rounded-md px-0 text-white dark:bg-[#1668dc]";
 
-interface GroupManageDrawerProps<T extends { id: number; name: string }> {
+interface GroupManageDrawerProps<T extends GroupLabelSource> {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   groups: T[];
@@ -29,7 +30,7 @@ interface GroupManageDrawerProps<T extends { id: number; name: string }> {
 }
 
 /** 分组管理侧栏：从右侧滑出，整列高度，点击未遮挡的空白处关闭。转发规则和单端隧道共用 */
-export function GroupManageDrawer<T extends { id: number; name: string }>({
+export function GroupManageDrawer<T extends GroupLabelSource>({
   isOpen,
   onOpenChange,
   groups,
@@ -95,11 +96,11 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
                     {groups.map(group => (
                       <div key={group.id} className="flex items-center justify-between gap-2 px-6 py-3">
                         <div className="min-w-0">
-                          <p className="text-sm leading-[22px] font-semibold truncate">{group.name}</p>
+                          <p className="text-sm leading-[22px] font-semibold truncate">{groupLabel(group)}</p>
                           <p className="mt-1 text-sm leading-[22px] text-default-500 dark:text-[#929292]">{tr("项目数量:")} {count(group)}</p>
                         </div>
                         <div className="group-row-actions mr-1 flex shrink-0 items-center gap-[3.5px]">
-                          <button type="button" className="text-primary dark:text-[#1677ff]" aria-label={tr("编辑分组 {0}", group.name)} onClick={() => onEdit(group)}>
+                          <button type="button" className="text-primary dark:text-[#1677ff]" aria-label={tr("编辑分组 {0}", groupLabel(group))} onClick={() => onEdit(group)}>
                             <EditIcon className="size-3.5" />
                           </button>
                           <span aria-hidden="true" className="h-3.5 w-px bg-default-200" />
@@ -109,7 +110,7 @@ export function GroupManageDrawer<T extends { id: number; name: string }>({
                             isOpen={deleteGroupId === group.id}
                             onOpenChange={open => setDeleteGroupId(current => open ? group.id : current === group.id ? null : current)}
                             trigger={
-                              <button type="button" className="text-danger dark:text-[#ff4d4f]" aria-label={tr("删除分组 {0}", group.name)}>
+                              <button type="button" className="text-danger dark:text-[#ff4d4f]" aria-label={tr("删除分组 {0}", groupLabel(group))}>
                                 <DeleteIcon className="size-3.5" />
                               </button>
                             }

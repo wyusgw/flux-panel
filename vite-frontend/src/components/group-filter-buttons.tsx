@@ -1,7 +1,8 @@
 import { Button } from "@heroui/button";
 import { tr } from "../i18n/index.ts";
+import { groupLabel, type GroupLabelSource } from "@/utils/group-label";
 
-interface GroupFilterButtonsProps<T extends { id: number; name: string }> {
+interface GroupFilterButtonsProps<T extends GroupLabelSource> {
   groups: T[];
   count: (group: T) => number;
   ungrouped: { id: number; count: number | '—' } | null;
@@ -9,13 +10,13 @@ interface GroupFilterButtonsProps<T extends { id: number; name: string }> {
   onChange: (id: number | null) => void;
 }
 
-export function GroupFilterButtons<T extends { id: number; name: string }>({
+export function GroupFilterButtons<T extends GroupLabelSource>({
   groups, count, ungrouped, value, onChange,
 }: GroupFilterButtonsProps<T>) {
   const options = [
     { id: null, label: tr("全部") },
     ...(ungrouped ? [{ id: ungrouped.id, label: `${tr("未分组")} (${ungrouped.count})` }] : []),
-    ...groups.map(group => ({ id: group.id, label: `${group.name} (${count(group)})` })),
+    ...groups.map(group => ({ id: group.id, label: `${groupLabel(group)} (${count(group)})` })),
   ];
 
   return options.map(({ id, label }) => {

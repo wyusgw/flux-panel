@@ -11,6 +11,7 @@ import { showApiFailure, showApiErrorToast, isEditForbidden, showEditForbidden }
 import { TipButton } from "@/components/tip-button";
 import { SyncOutlined, CopyOutlined, InboxOutlined, FireOutlined, DisconnectOutlined, SettingOutlined } from "@/components/ant-icons";
 import { GroupFilterButtons } from "@/components/group-filter-buttons";
+import { groupLabel, type GroupLabelSource } from "@/utils/group-label";
 import { GroupManageDrawer } from "@/components/group-manage-drawer";
 import { useState, useEffect } from "react";
 import type { Selection } from "@react-types/shared";
@@ -63,9 +64,7 @@ interface MyDeviceGroup {
   usedFlow?: number;
 }
 
-interface SingleTunnelGroupOption {
-  id: number;
-  name: string;
+interface SingleTunnelGroupOption extends GroupLabelSource {
   deviceCount: number;
 }
 
@@ -138,9 +137,10 @@ export default function SingleTunnelPage() {
   const [activeGroupFilter, setActiveGroupFilter] = useState<number | null>(null); // null=全部, -1=未分组
 
   // 现在删除分组会清除设备上的分组ID；之前删除的还留着旧ID，这些设备也算未分组，否则筛选时哪里都找不到它
-  const isUngrouped = (device: MyDeviceGroup) =>
-    !device.singleTunnelGroupId || !singleTunnelGroups.some(group => group.id === device.singleTunnelGroupId);
-  const ungroupedDevices = groups.filter(isUngrouped);
+  const groupNames = new Map(singleTunnelGroups.map(group => [group.id, groupLabel(group)]));
+  const deviceGroupName = (device: MyDeviceGroup) =>
+    device.singleTunnelGroupId ? groupNames.get(device.singleTunnelGroupId) : undefined;
+  const ungroupedDevices = groups.filter(device => !deviceGroupName(device));
   const visibleDevices = activeGroupFilter === null
     ? groups
     : activeGroupFilter === -1
@@ -280,7 +280,7 @@ export default function SingleTunnelPage() {
 
   const handleEditGroupStart = (group: SingleTunnelGroupOption) => {
     setGroupEditingId(group.id);
-    setGroupNameInput(group.name);
+    setGroupNameInput(group.name ?? '');
   };
 
   const handleDeleteGroup = async (group: SingleTunnelGroupOption) => {
@@ -509,7 +509,7 @@ export default function SingleTunnelPage() {
                     <TableCell>#{group.id}</TableCell>
                     <TableCell className="font-medium">{group.name}</TableCell>
                     <TableCell>{group.direction === 'inbound' ? tr("入口") : tr("出口")}</TableCell>
-                    <TableCell>{singleTunnelGroups.find(item => item.id === group.singleTunnelGroupId)?.name || tr("未分组")}</TableCell>
+                    <TableCell>{deviceGroupName(group) ?? tr("未分组")}</TableCell>
                     <TableCell>{formatFlow(group.usedFlow)}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
@@ -576,7 +576,7 @@ export default function SingleTunnelPage() {
                     {[
                       <SelectItem key="none">{tr("不分组")}</SelectItem>,
                       ...singleTunnelGroups.map(group => (
-                        <SelectItem key={group.id.toString()}>{group.name || `#${group.id}`}</SelectItem>
+                        <SelectItem key={group.id.toString()}>{groupLabel(group)}</SelectItem>
                       ))
                     ]}
                   </Select>

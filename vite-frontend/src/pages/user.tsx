@@ -1,3 +1,4 @@
+import { groupLabel, groupLabelWithId, type GroupLabelSource } from "@/utils/group-label";
 import { saveShortcut } from "@/utils/save-shortcut";
 import { copyText } from "@/utils/clipboard";
 import { formatCleanupFailures } from "@/utils/cleanup";
@@ -425,7 +426,7 @@ export default function UserPage() {
   const visiblePermissionAreas = permissionAreas.filter(code => permissionOptions.some(option => option.code === code));
 
   // 用户组 / 套餐
-  const [userGroups, setUserGroups] = useState<{ id: number; name: string }[]>([]);
+  const [userGroups, setUserGroups] = useState<GroupLabelSource[]>([]);
   const [packagePlans, setPackagePlans] = useState<PackagePlanInfo[]>([]);
   // 可叠加流量包只是加流量，不作为用户的套餐（否则自动续费会反复购买它），不出现在给用户指定套餐的下拉里
   const assignablePlans = packagePlans.filter(plan => plan.type !== 'traffic_stack');
@@ -972,7 +973,7 @@ export default function UserPage() {
 
   const groupNameOf = (groupId?: number | null) => {
     if (!groupId) return tr("未分组");
-    return userGroups.find(g => g.id === groupId)?.name || `#${groupId}`;
+    return groupLabel(userGroups.find(g => g.id === groupId) ?? { id: groupId });
   };
 
   const membershipIds = (user: User) => user.groupIds ?? (user.groupId ? [user.groupId] : []);
@@ -1052,7 +1053,7 @@ export default function UserPage() {
     }
     const options = column.key === 'package'
       ? [{ value: FILTER_NONE, label: tr("无套餐") }, ...packagePlans.map(plan => ({ value: String(plan.id), label: plan.name }))]
-      : [{ value: FILTER_NONE, label: tr("未分组") }, ...userGroups.map(group => ({ value: String(group.id), label: group.name || `#${group.id}` }))];
+      : [{ value: FILTER_NONE, label: tr("未分组") }, ...userGroups.map(group => ({ value: String(group.id), label: groupLabel(group) }))];
     return (
       <TableHeaderFilter
         type="options"
@@ -1409,8 +1410,8 @@ export default function UserPage() {
                   }}
                 >
                   {userGroups.map(group => (
-                    <SelectItem key={group.id.toString()} textValue={group.name ? `${group.name} (#${group.id})` : `#${group.id}`}>
-                      {group.name ? `${group.name} (#${group.id})` : `#${group.id}`}
+                    <SelectItem key={group.id.toString()} textValue={groupLabelWithId(group)}>
+                      {groupLabelWithId(group)}
                     </SelectItem>
                   ))}
                 </Select>

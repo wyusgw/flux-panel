@@ -1,3 +1,4 @@
+import { groupLabel } from "@/utils/group-label";
 import { saveShortcut } from "@/utils/save-shortcut";
 import { locale, tr } from "../i18n/index.ts";
 import { CheckboxTable } from "@/components/checkbox-table";
@@ -2598,7 +2599,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                         variant="bordered"
                       >
                         {scopedForwardGroups.map(group => (
-                          <SelectItem key={group.id.toString()}>{group.name}</SelectItem>
+                          <SelectItem key={group.id.toString()}>{groupLabel(group)}</SelectItem>
                         ))}
                       </Select>
                     </SettingsDisclosure>

@@ -501,6 +501,13 @@ export default function NodeProbePage() {
   const [pinnedDetailKey, setPinnedDetailKey] = useState<string | null>(null);
 
   const socketRef = useRef<WebSocket | null>(null);
+  const [connectionNoticePending, setConnectionNoticePending] = useState(false);
+  useEffect(() => {
+    if (!connectionNoticePending || loading || loadError) return;
+    notifyProbe(tr("实时通道建立"), connectionToastId);
+    setConnectionNoticePending(false);
+  }, [connectionNoticePending, loading, loadError]);
+
   const popoverRef = useRef<HTMLDivElement>(null);
   const groupRequest = useRef(0);
   const nodeListRequest = useRef(0);
@@ -688,7 +695,7 @@ export default function NodeProbePage() {
 
       socket.onopen = () => {
         if (!active || socketRef.current !== socket) return;
-        notifyProbe(tr("实时通道建立"), connectionToastId);
+        setConnectionNoticePending(true);
       };
 
       socket.onmessage = (event) => {
@@ -741,7 +748,8 @@ export default function NodeProbePage() {
 
       socket.onclose = () => {
         if (!active || socketRef.current !== socket) return;
-        toast.remove(connectionToastId);
+        setConnectionNoticePending(false);
+        toast.dismiss(connectionToastId);
         flush();
         lastFlush = undefined;
         socketRef.current = null;

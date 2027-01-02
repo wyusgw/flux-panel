@@ -1078,10 +1078,7 @@ export default function UserPage() {
       case 'user':
         return (
           <div className="min-w-24">
-            <p className="text-foreground">
-              {user.name || user.user}
-              {user.demoMode === 1 && <span className="ml-1.5 text-xs font-normal text-warning-600">{tr("演示")}</span>}
-            </p>
+            <p className="text-foreground">{user.name || user.user}</p>
             {user.name && <p className="mt-0.5 text-xs text-default-500">@{user.user}</p>}
           </div>
         );

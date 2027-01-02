@@ -23,7 +23,7 @@ interface InviteRecord {
   userId: number;
   userName?: string;
   createdTime: number;
-  info: string;
+  info?: string | null;
   amount: number;
   type: "invite_commission" | "invite_manual";
   orderStatus: number;

@@ -17,3 +17,15 @@ test("translate only generated order information", async t => {
   assert.equal(getOrderName({ type: "package", displayName: "邀请返佣", info }), "邀请返佣");
   assert.equal(getOrderName({ type: "recharge", info: "钱包充值（香港 · 支付宝）" }), "香港");
 });
+
+test("missing order summaries stay empty and preserve explicit display names", async () => {
+  const { getOrderName, getInviteInfo } = await import("../src/utils/order-name.ts");
+  for (const info of [null, undefined, ""]) {
+    for (const type of ["package", "recharge", "redeem_balance", "invite_commission", "wallet_manual"]) {
+      assert.equal(getOrderName({ type, info }), "");
+    }
+    assert.equal(getInviteInfo({ type: "invite_manual", info }), "");
+    assert.equal(getInviteInfo({ type: "invite_commission", info }), "");
+    assert.equal(getOrderName({ type: "package", displayName: "Plan A", info }), "Plan A");
+  }
+});

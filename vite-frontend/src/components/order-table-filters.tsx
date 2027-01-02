@@ -5,7 +5,7 @@ import { HeaderCell, TableHeaderFilter } from "@/components/table-header-filter"
 
 interface FilterableOrder {
   orderNo: string;
-  info: string;
+  info?: string | null;
   amount: number;
   type: string;
   orderStatus: number;

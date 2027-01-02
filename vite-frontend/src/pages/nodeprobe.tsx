@@ -6,12 +6,22 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '@heroui/button';
 import axios from 'axios';
 import { getProbeDeviceGroups, getProbeNodes, getProbeNodeGroups, getNodeRegions, getUserGroupNames } from '@/api';
-import { ThemeSwitch } from '@/components/theme-switch';
+import { LanguageSwitch } from '@/components/language-switch';
+import { StyleThemeToggle } from '@/components/style-theme';
+import { ProbeDialog, ProbeIcon, ProbeSettings } from '@/components/probe-settings';
+import { clearProbePreferences, defaults, isExitIp, orderMembers, probeKey, probeTitle, readProbePreferences, type ProbePreferences } from '@/utils/probe-preferences';
+import { JwtUtil } from '@/utils/jwt';
+import toast from 'react-hot-toast';
+import '@/styles/probe.css';
 import { OsLogo } from '@/components/os-logo';
 import { EmptyState } from "@/components/empty-state";
 import { isAdmin } from '@/utils/auth';
 import { canAccessPath, useMenuPermissions } from '@/utils/menu-permissions';
 import 'flag-icons/css/flag-icons.min.css';
+
+function notifyPreference(message: string) {
+  toast(message, { id: 'probe-preferences', className: 'probe-toast', position: 'bottom-center', icon: null });
+}
 
 const UploadIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
   <svg className={className} fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 20 20">
@@ -226,12 +236,14 @@ interface NodeRowProps {
   regionV4?: string;
   regionV6?: string;
   detailHandlers: (key: string) => DetailHandlers;
+  cardTitle?: string;
+  editNote: (id: number) => void;
 }
 
 // 节点持续推送系统信息，之前整张表都在一个大 .map() 里内联渲染，
 // 任何一个节点的数据更新都会导致所有行重新渲染，节点一多就会看起来卡顿。
 // 拆成独立的 memo 组件后，某个节点更新时只有它自己这一行会重渲染。
-const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers }: NodeRowProps) {
+const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers, cardTitle, editNote }: NodeRowProps) {
   const isOnline = node.connectionStatus === 'online';
   const osName = node.systemInfo?.osName;
   const liveVersion = isOnline ? node.liveVersion : undefined;
@@ -251,6 +263,11 @@ const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers
           </svg>
         </span>
       </td>
+      {cardTitle !== undefined && (
+        <td>
+          <button type="button" className="probe-name" title={tr("编辑机器备注")} onClick={() => editNote(node.id)}>{cardTitle}</button>
+        </td>
+      )}
       <td>
         {(osName || liveVersion) && (
           <span className="probe-os probe-clickable" {...detailHandlers(`os-${node.id}`)}>
@@ -261,10 +278,10 @@ const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers
       </td>
       <td><RegionCell code={regionV4} /></td>
       <td><RegionCell code={regionV6} /></td>
-      <td className={isOnline ? 'probe-clickable' : ''} {...onlineOnlyHandlers(`conn-send-${node.id}`)}>{formatSpeed(node.systemInfo?.uploadSpeed)}</td>
-      <td className={isOnline ? 'probe-clickable' : ''} {...onlineOnlyHandlers(`conn-recv-${node.id}`)}>{formatSpeed(node.systemInfo?.downloadSpeed)}</td>
-      <td className="probe-uptime">{node.systemInfo ? formatUptime(node.systemInfo.uptime) : ''}</td>
-      <td className="probe-pair">
+      <td data-label={tr("上行")} className={isOnline ? 'probe-clickable' : ''} {...onlineOnlyHandlers(`conn-send-${node.id}`)}>{formatSpeed(node.systemInfo?.uploadSpeed)}</td>
+      <td data-label={tr("下行")} className={isOnline ? 'probe-clickable' : ''} {...onlineOnlyHandlers(`conn-recv-${node.id}`)}>{formatSpeed(node.systemInfo?.downloadSpeed)}</td>
+      <td className="probe-uptime" data-label={tr("开机时长")}>{node.systemInfo ? formatUptime(node.systemInfo.uptime) : ''}</td>
+      <td className="probe-pair" data-label={tr("流量")}>
         <span title={cycleUpload !== undefined ? cycleLabel : uploadTraffic !== undefined ? tr("网卡累计发送流量") : undefined}>
           {formatTraffic(cycleUpload ?? uploadTraffic)} <UploadIcon className="w-3 h-3 inline-block align-middle" />
         </span>
@@ -272,17 +289,17 @@ const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers
           {formatTraffic(cycleDownload ?? downloadTraffic)} <DownloadIcon className="w-3 h-3 inline-block align-middle" />
         </span>
       </td>
-      <td>
+      <td data-label="CPU">
         <div className={`probe-meter probe-meter-${meterTone(node.systemInfo?.cpuUsage)} ${isOnline ? 'probe-clickable' : ''}`} {...onlineOnlyHandlers(`cpu-${node.id}`)}>
           <span style={{ width: `${Math.min(node.systemInfo?.cpuUsage || 0, 100)}%` }} /> <b>{node.systemInfo?.cpuUsage === undefined ? '' : `${node.systemInfo.cpuUsage.toFixed(1)}%`}</b>
         </div>
       </td>
-      <td>
+      <td data-label="RAM">
         <div className={`probe-meter probe-meter-${meterTone(node.systemInfo?.memoryUsage)} ${isOnline ? 'probe-clickable' : ''}`} {...onlineOnlyHandlers(`ram-${node.id}`)}>
           <span style={{ width: `${Math.min(node.systemInfo?.memoryUsage || 0, 100)}%` }} /> <b>{node.systemInfo?.memoryUsage === undefined ? '' : `${node.systemInfo.memoryUsage.toFixed(1)}%`}</b>
         </div>
       </td>
-      <td>
+      <td data-label={tr("存储")}>
         <div className={`probe-meter probe-meter-${meterTone(node.systemInfo?.storageUsage)} ${isOnline ? 'probe-clickable' : ''}`} {...onlineOnlyHandlers(`storage-${node.id}`)}>
           <span style={{ width: `${Math.min(node.systemInfo?.storageUsage || 0, 100)}%` }} /> <b>{node.systemInfo?.storageUsage === undefined ? '' : `${node.systemInfo.storageUsage.toFixed(1)}%`}</b>
         </div>
@@ -293,17 +310,24 @@ const NodeRow = memo(function NodeRow({ node, regionV4, regionV6, detailHandlers
 
 interface ProbeTableProps {
   title: string;
+  groupKey: string;
+  effectiveAdmin: boolean;
+  preferences: ProbePreferences;
+  sorting: boolean;
+  move: (group: string, ids: number[], index: number, delta: number) => void;
+  editNote: NodeRowProps['editNote'];
   members: number[];
   nodes: Node[];
   regionCodes: Record<number, { v4?: string | null; v6?: string | null }>;
   detailHandlers: NodeRowProps['detailHandlers'];
 }
 
-const ProbeTable = memo(function ProbeTable({ members, nodes, title, regionCodes, detailHandlers }: ProbeTableProps) {
+const ProbeTable = memo(function ProbeTable({ members, nodes, title, regionCodes, detailHandlers, groupKey, effectiveAdmin, preferences, sorting, move, editNote }: ProbeTableProps) {
   const totalSpeed = (direction: 'uploadSpeed' | 'downloadSpeed') => members.reduce<number | undefined>((sum, index) => {
     const speed = nodes[index].systemInfo?.[direction];
     return speed === undefined ? sum : (sum ?? 0) + speed;
   }, undefined);
+  const nodeTitle = (node: Node) => probeTitle(node, preferences, effectiveAdmin);
   const up = totalSpeed('uploadSpeed');
   const down = totalSpeed('downloadSpeed');
   return (
@@ -312,32 +336,62 @@ const ProbeTable = memo(function ProbeTable({ members, nodes, title, regionCodes
         <h2 className="probe-title">{title}</h2>
         <div className="probe-totals"><span className="probe-total"><UploadIcon />{formatSpeed(up)}</span><span className="probe-total"><DownloadIcon />{formatSpeed(down)}</span></div>
       </div>
-      <div className="probe-scroll">
-        <table className="probe-table">
-          <thead>
-            <tr><th>{tr("状态")}</th><th>{tr("系统")}</th><th>{tr("IPv4 地区")}</th><th>{tr("IPv6 地区")}</th><th>{tr("上行")}</th><th>{tr("下行")}</th><th>{tr("开机时长")}</th><th>{tr("流量")}</th><th>CPU</th><th>RAM</th><th>{tr("存储")}</th></tr>
-          </thead>
-          <tbody>
-            {members.map(index => {
-              const node = nodes[index];
-              return (
-                <NodeRow
-                  key={node.id}
-                  node={node}
-                  regionV4={regionCodes[node.id]?.v4 || undefined}
-                  regionV6={regionCodes[node.id]?.v6 || undefined}
-                  detailHandlers={detailHandlers}
-                />
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      {sorting ? (
+        <ol className="probe-order">
+          {members.map((index, i) => {
+            const node = nodes[index];
+            const shift = (delta: number) => move(groupKey, members.map(member => nodes[member].id), i, delta);
+            return (
+              <li key={node.id}>
+                <span>{i + 1}</span>
+                <button type="button" className="probe-name" title={tr("编辑机器备注")} onClick={() => editNote(node.id)}>{nodeTitle(node)}</button>
+                <button type="button" aria-label={tr("上移 {0}", nodeTitle(node))} disabled={i === 0} onClick={() => shift(-1)}><UploadIcon /></button>
+                <button type="button" aria-label={tr("下移 {0}", nodeTitle(node))} disabled={i === members.length - 1} onClick={() => shift(1)}><DownloadIcon /></button>
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        <div className="probe-scroll">
+          <table className="probe-table">
+            <thead>
+              <tr>
+                <th>{tr("状态")}</th>
+                <th>{tr("系统")}</th>
+                <th>{tr("IPv4 地区")}</th>
+                <th>{tr("IPv6 地区")}</th>
+                <th>{tr("上行")}</th>
+                <th>{tr("下行")}</th>
+                <th className="probe-uptime">{tr("开机时长")}</th>
+                <th className="probe-pair">{tr("流量")}</th>
+                <th>CPU</th><th>RAM</th><th>{tr("存储")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {members.map(index => {
+                const node = nodes[index];
+                return (
+                  <NodeRow
+                    key={node.id}
+                    node={node}
+                    cardTitle={preferences.cards ? nodeTitle(node) : undefined}
+                    editNote={editNote}
+                    regionV4={regionCodes[node.id]?.v4 || undefined}
+                    regionV6={regionCodes[node.id]?.v6 || undefined}
+                    detailHandlers={detailHandlers}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }, (prev, next) =>
   prev.title === next.title && prev.members === next.members && prev.regionCodes === next.regionCodes &&
-  prev.detailHandlers === next.detailHandlers &&
+  prev.detailHandlers === next.detailHandlers && prev.preferences === next.preferences &&
+  prev.effectiveAdmin === next.effectiveAdmin && prev.groupKey === next.groupKey && prev.sorting === next.sorting && prev.move === next.move && prev.editNote === next.editNote &&
   next.members.every(index => prev.nodes[index] === next.nodes[index])
 );
 
@@ -367,9 +421,64 @@ export default function NodeProbePage() {
 
   // 浏览器标题：用户名 身份@当前访问的地址或域名
   useFixedTitle(`${localStorage.getItem('name') || ''} ${admin ? tr("管理员") : tr("普通用户")}@${window.location.host}`);
-  // 管理员专用：临时切换成普通用户视角预览节点状态页，不影响实际权限
-  const [viewAsUser, setViewAsUser] = useState(false);
-  const effectiveAdmin = admin && !viewAsUser;
+  const userId = JwtUtil.getUserIdFromToken();
+  const key = userId != null && Number.isSafeInteger(userId) ? probeKey(userId) : null;
+  const [preferences, setPreferences] = useState(() => key ? readProbePreferences(key) : defaults);
+  // 排序时仅暂存改动过的分组，保存其他偏好时不会一并提交排序。
+  const [draftOrders, setDraftOrders] = useState<ProbePreferences['orders'] | null>(null);
+  const sorting = draftOrders !== null;
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const effectiveAdmin = admin && !preferences.viewAsUser;
+  const [siteDark, setSiteDark] = useState(() => document.documentElement.classList.contains('dark'));
+  const dark = preferences.theme ? preferences.theme === 'dark' : siteDark;
+
+  useEffect(() => {
+    const observer = new MutationObserver(() => setSiteDark(document.documentElement.classList.contains('dark')));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    const sync = (event: StorageEvent) => {
+      if (key && (event.key === key || event.key === null)) {
+        setPreferences(readProbePreferences(key));
+        if (!event.newValue) { setDraftOrders(null); setEditingId(null); }
+      }
+    };
+    window.addEventListener('storage', sync);
+    return () => { observer.disconnect(); window.removeEventListener('storage', sync); };
+  }, [key]);
+
+  const update = useCallback((changes: Partial<ProbePreferences>) => {
+    const next = { ...preferences, ...changes };
+    setPreferences(next);
+    try {
+      if (key) localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      notifyPreference(tr("无法保存本地偏好"));
+    }
+  }, [key, preferences]);
+
+  const reset = () => {
+    try {
+      clearProbePreferences();
+      setPreferences(defaults);
+      setDraftOrders(null);
+      notifyPreference(tr("本地偏好已清空"));
+    } catch {
+      notifyPreference(tr("无法清空本地偏好"));
+    }
+  };
+
+  const toggleSort = () => {
+    if (!draftOrders) {
+      setDraftOrders({});
+      return;
+    }
+    if (Object.keys(draftOrders).length) update({ orders: { ...preferences.orders, ...draftOrders } });
+    setDraftOrders(null);
+  };
+
+  const move = useCallback((group: string, ids: number[], index: number, delta: number) => {
+    [ids[index], ids[index + delta]] = [ids[index + delta], ids[index]];
+    setDraftOrders(current => ({ ...current, [group]: ids }));
+  }, []);
   const [nodes, setNodes] = useState<Node[]>([]); const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<{ message: string; detail: string } | null>(null);
   const [roster, setRoster] = useState<Node[]>([]);
@@ -445,6 +554,8 @@ export default function NodeProbePage() {
   }, [loadDeviceGroups]);
 
   const closeDetail = useCallback(() => { setDetailKey(null); setDetailRect(null); setPinnedDetailKey(null); }, []);
+  const editNote = useCallback((id: number) => { closeDetail(); setEditingId(id); }, [closeDetail]);
+  const editingNode = editingId == null ? undefined : roster.find(node => node.id === editingId);
 
   // 设备离线保留期到了：清空离线设备保留的最后状态（每 15 秒检查一次，没有到期的不触发重新渲染）
   useEffect(() => {
@@ -511,21 +622,33 @@ export default function NodeProbePage() {
     }
   }), [pinnedDetailKey, closeDetail]);
 
+  const { foregroundMs, backgroundMs } = preferences;
+  const intervalMs = useRef(foregroundMs);
+  const reschedule = useRef<() => void>();
+  useEffect(() => {
+    const applyInterval = () => {
+      intervalMs.current = document.hidden ? backgroundMs : foregroundMs;
+      reschedule.current?.();
+    };
+    applyInterval();
+    document.addEventListener('visibilitychange', applyInterval);
+    return () => document.removeEventListener('visibilitychange', applyInterval);
+  }, [foregroundMs, backgroundMs]);
+
   // 管理端 WebSocket：之前断线后不会自动重连，导致页面停留在断线前的旧数据（例如节点重启后开机时长看起来没变，
   // 实际上只是没再收到新的推送）。这里加上断线自动重连，并在重连前重新拉取一次最新状态。
   useEffect(() => {
     let active = true;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-    let frame: number | undefined;
+    let lastFlush: number | undefined;
     let batchTimer: number | undefined;
     let pending = new Map<number, { info: Record<string, unknown>; previous?: Record<string, unknown>; liveVersion?: string }>();
     const flush = () => {
       window.clearTimeout(batchTimer);
       batchTimer = undefined;
-      if (frame !== undefined) cancelAnimationFrame(frame);
-      frame = undefined;
       if (!pending.size) return;
+      lastFlush = performance.now();
       const updates = pending;
       pending = new Map();
       setNodes(current => current.map(node => {
@@ -536,6 +659,19 @@ export default function NodeProbePage() {
         return { ...node, connectionStatus: 'online', retainedUntil: null,
           systemInfo: toSystemInfo(sample.info, previous), liveVersion: sample.liveVersion };
       }));
+    };
+
+    // 后台标签页可能暂停动画帧。用一次性定时器合并推送，切回前台时立即显示最新数据。
+    const schedule = () => {
+      if (!pending.size || batchTimer !== undefined) return;
+      const delay = lastFlush === undefined ? 0 : Math.max(0, lastFlush + intervalMs.current - performance.now());
+      batchTimer = window.setTimeout(flush, delay);
+    };
+    reschedule.current = () => {
+      window.clearTimeout(batchTimer);
+      batchTimer = undefined;
+      if (document.hidden) schedule();
+      else flush();
     };
 
     const connect = () => {
@@ -568,19 +704,7 @@ export default function NodeProbePage() {
               const liveVersion = typeof sample.version === 'string' ? sample.version.trim() || undefined : undefined;
               pending.set(nodeId, { previous: pending.get(nodeId)?.info, info, liveVersion });
             }
-            if (message.type === 'infoBatch') {
-              if (batchTimer !== undefined) window.clearTimeout(batchTimer);
-              batchTimer = undefined;
-              if (frame === undefined) frame = requestAnimationFrame(flush);
-              return;
-            }
-            // 节点错峰上报时也能合并更新；状态事件仍立即提交。
-            if (batchTimer === undefined && frame === undefined) {
-              batchTimer = window.setTimeout(() => {
-                batchTimer = undefined;
-                frame = requestAnimationFrame(flush);
-              }, 100);
-            }
+            schedule();
             return;
           }
           if (message.type !== 'status') return;
@@ -607,6 +731,7 @@ export default function NodeProbePage() {
       socket.onclose = () => {
         if (!active || socketRef.current !== socket) return;
         flush();
+        lastFlush = undefined;
         socketRef.current = null;
         setNodes(current => current.map(node => node.connectionStatus === 'online' ? {
           ...node, liveVersion: undefined,
@@ -622,8 +747,8 @@ export default function NodeProbePage() {
 
     return () => {
       active = false;
+      reschedule.current = undefined;
       window.clearTimeout(batchTimer);
-      if (frame !== undefined) cancelAnimationFrame(frame);
       pending.clear();
       if (reconnectTimer) clearTimeout(reconnectTimer);
       socketRef.current?.close();
@@ -723,8 +848,11 @@ export default function NodeProbePage() {
       else ungrouped.push(index);
     }
     if (ungrouped.length) sections.push({ key: 'unassigned', title: tr("未分组"), members: ungrouped });
+    for (const section of sections) {
+      section.members = orderMembers(section.members, roster, draftOrders?.[section.key] ?? preferences.orders[section.key]);
+    }
     return { sections: sections.filter(section => section.members.length > 0), titlesByNode };
-  }, [roster, groups, userGroups, nodeGroups, effectiveAdmin, hiddenProbeNodeIds]);
+  }, [roster, groups, userGroups, nodeGroups, effectiveAdmin, hiddenProbeNodeIds, preferences.orders, draftOrders]);
 
   // 状态详情 popover 的实际内容：每次渲染都从当前最新的 nodes/groupMetaByNodeId 现算，
   // 而不是打开时存一份快照，这样弹窗开着的时候节点数据更新了也能跟着刷新
@@ -756,31 +884,28 @@ export default function NodeProbePage() {
   }
 
   return (
-    <main className="probe-page min-h-screen">
+    <main className={`probe-page min-h-screen ${dark ? "probe-dark dark" : "light"} ${preferences.cards ? "probe-cards" : ""}`}>
       <header className="probe-topbar" {...(loadError ? { inert: '' } : {})}>
         <div className="probe-brand">
           {!loadError && <Button className="probe-nav-action" size="sm" variant="flat" color="default" onPress={handleReturnHome} startContent={<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h4a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1h4a1 1 0 001-1V10" /></svg>}>
             {tr("返回主页")}
           </Button>}
         </div>
-        <div className="flex gap-2 items-center">
-          {admin && (
-            <Button
-              size="sm"
-              className="probe-nav-action"
-              variant={viewAsUser ? 'solid' : 'flat'}
-              color="default"
-              onPress={() => setViewAsUser(v => !v)}
-              startContent={viewAsUser ? (
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z" /><path d="M9 12l2 2 4-4" /></svg>
-              ) : (
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path strokeLinecap="round" d="M4.5 20a7.5 7.5 0 0115 0" /></svg>
-              )}
-            >
-              {viewAsUser ? tr("管理员视角") : tr("切换视角")}
-            </Button>
+        <div className="flex flex-wrap justify-end gap-2 items-center">
+          {sorting && (
+            <div className="probe-sort-actions">
+              <button type="button" className="probe-nav-action" onClick={() => setDraftOrders(null)}>
+                <ProbeIcon name="discard" />{tr("放弃修改")}
+              </button>
+              <button type="button" className="probe-nav-action" onClick={toggleSort}>
+                <ProbeIcon name="check" />{tr("完成")}
+              </button>
+            </div>
           )}
-          <ThemeSwitch />
+          <LanguageSwitch />
+          <StyleThemeToggle />
+          <ProbeSettings admin={admin} dark={dark} preferences={preferences} update={update}
+            reset={reset} sorting={sorting} toggleSort={toggleSort} closeDetail={closeDetail} />
         </div>
       </header>
 
@@ -793,12 +918,44 @@ export default function NodeProbePage() {
           <div className="probe-groups">
             {probeGroups.sections.map(group => (
               <ProbeTable key={group.key} title={group.title} members={group.members} nodes={nodes}
+                groupKey={group.key} effectiveAdmin={effectiveAdmin} preferences={preferences} sorting={sorting} move={move} editNote={editNote}
                 regionCodes={regionCodes} detailHandlers={detailHandlers} />
             ))}
           </div>
         )}
       </div>
 
+      {editingNode && !loadError && (
+        <ProbeDialog title={tr("编辑机器备注")} action={tr("保存")} onClose={() => setEditingId(null)}
+          onConfirm={form => {
+            const notes = { ...preferences.notes };
+            const note = String(form.get('note') ?? '').trim();
+            if (note) notes[editingNode.id] = note;
+            else delete notes[editingNode.id];
+            const exitIps = { ...preferences.exitIps };
+            if (effectiveAdmin) {
+              const ip = String(form.get('exitIp') ?? '').trim();
+              if (ip) exitIps[editingNode.id] = ip;
+              else delete exitIps[editingNode.id];
+            }
+            update({ notes, exitIps });
+            setEditingId(null);
+          }}>
+          <label>{editingNode.name} | ID: {editingNode.id}
+            <input name="note" defaultValue={preferences.notes[editingNode.id]} maxLength={100} placeholder={tr("仅保存在此浏览器")} />
+          </label>
+          {effectiveAdmin && <>
+            <label>{tr("出口 IP")}
+              <input name="exitIp" maxLength={45} defaultValue={preferences.exitIps[editingNode.id]}
+                placeholder="IPv4 / IPv6" onChange={event => {
+                  const value = event.target.value.trim();
+                  event.target.setCustomValidity(value && !isExitIp(value) ? tr("请输入有效的 IPv4 或 IPv6 地址") : '');
+                }} />
+            </label>
+            <p>{tr("出口 IP 由你手动填写，仅保存在此浏览器。留空时显示节点名称。")}</p>
+          </>}
+        </ProbeDialog>
+      )}
       {loadError && (
         <div className="error-blur fixed inset-0 z-50 overflow-auto pt-[10dvh]">
           <section role="alert" className="error-blur mx-auto w-[calc(100%-2rem)] rounded-lg px-4 py-7 text-center sm:w-1/2">
@@ -810,7 +967,7 @@ export default function NodeProbePage() {
         </div>
       )}
       {!loadError && detailKey && detailRect && createPortal(
-        <div ref={popoverRef} className="probe-node-popover open" style={{ position: 'fixed', top: detailRect.bottom + 8, left: detailRect.left, maxWidth: 'calc(100vw - 16px)' }}>
+        <div ref={popoverRef} className={`probe-node-popover open ${dark ? "probe-dark" : ""}`} style={{ position: 'fixed', top: detailRect.bottom + 8, left: detailRect.left, maxWidth: 'calc(100vw - 16px)' }}>
           {detailContent}
         </div>,
         document.body

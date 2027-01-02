@@ -77,7 +77,15 @@ public class PackagePlan extends UserGroupMembership {
     /**
      * 可用流量（GiB，0 为不限流量）
      */
-    private Long traffic;
+    private BigDecimal traffic;
+
+    public void setTraffic(BigDecimal traffic) {
+        this.traffic = traffic;
+    }
+
+    public void setTraffic(Long traffic) {
+        this.traffic = traffic == null ? null : BigDecimal.valueOf(traffic);
+    }
 
     /**
      * 时长倍数：月付为月数，日付为天数；不限时流量包不使用（为 0）

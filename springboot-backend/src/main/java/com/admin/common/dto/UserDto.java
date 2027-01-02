@@ -22,7 +22,8 @@ public class UserDto {
 
     @NotNull(message = "流量不能为空")
     @Min(value = 0, message = "流量不能小于0")
-    private Long flow;
+    @javax.validation.constraints.Digits(integer = 10, fraction = 2, message = "流量最多支持两位小数")
+    private BigDecimal flow;
 
     @JsonSetter(nulls = Nulls.SKIP)
     @Min(value = 0, message = "转发数量不能小于0")
@@ -81,4 +82,4 @@ public class UserDto {
      */
     @javax.validation.constraints.Size(max = 500, message = "备注不能超过500个字符")
     private String remark;
-} 
+}

@@ -226,11 +226,11 @@ public class NotificationUtil {
     }
 
     public static double usedFlowPercent(User user) {
-        Long flow = user.getFlow();
-        if (flow == null || flow <= 0 || flow == User.UNLIMITED_TRAFFIC_GB) {
+        BigDecimal flow = user.getFlow();
+        if (flow == null || flow.signum() <= 0 || flow.compareTo(BigDecimal.valueOf(User.UNLIMITED_TRAFFIC_GB)) == 0) {
             return 0;
         }
-        return usedFlowBytes(user) / (flow * (double) User.BYTES_PER_GB) * 100.0;
+        return usedFlowBytes(user) / (flow.doubleValue() * User.BYTES_PER_GB) * 100.0;
     }
 
     private static double usedFlowBytes(User user) {
@@ -359,7 +359,7 @@ public class NotificationUtil {
         long rules = forwardMapper.selectCount(new QueryWrapper<Forward>().eq("user_id", user.getId()));
         String ruleLimit = Objects.equals(user.getNum(), User.UNLIMITED_RULES)
                 ? lang.text("不限") : Objects.toString(user.getNum(), lang.text("未知"));
-        String usage = String.format(Locale.ROOT, "\n%s%.2f GiB / %d GiB\n%s%d / %s",
+        String usage = String.format(Locale.ROOT, "\n%s%.2f GiB / %.2f GiB\n%s%d / %s",
                 lang.text("已用流量："), usedFlowBytes(user) / User.BYTES_PER_GB, user.getFlow(), lang.text("规则数："), rules, ruleLimit);
         return buildMessage(lang, lang.text("流量提醒"), user, body + usage);
     }

@@ -27,6 +27,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Collections;
 import java.util.Map;
@@ -268,7 +269,8 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
         if (flow || group || rules) {
             UpdateWrapper<User> wrapper = new UpdateWrapper<User>().eq("package_id", plan.getId()).in("id", userIds);
             if (flow) {
-                wrapper.set("flow", plan.getTraffic() == null || plan.getTraffic() <= 0 ? UNLIMITED_QUOTA : plan.getTraffic());
+                wrapper.set("flow", plan.getTraffic() == null || plan.getTraffic().signum() <= 0
+                        ? BigDecimal.valueOf(UNLIMITED_QUOTA) : plan.getTraffic());
             }
             if (group) {
                 wrapper.set("group_id", plan.getGroupId()).set("additional_group_ids", plan.getAdditionalGroupIds());
@@ -314,7 +316,7 @@ public class PackagePlanServiceImpl extends ServiceImpl<PackagePlanMapper, Packa
         } else {
             plan.setDurationDays(0);
         }
-        if (PackagePlan.TYPE_TRAFFIC_STACK.equals(type) && (plan.getTraffic() == null || plan.getTraffic() <= 0)) {
+        if (PackagePlan.TYPE_TRAFFIC_STACK.equals(type) && (plan.getTraffic() == null || plan.getTraffic().signum() <= 0)) {
             return "可叠加流量包的流量必须大于 0";
         }
         return null;

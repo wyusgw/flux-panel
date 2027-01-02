@@ -1,6 +1,7 @@
 package com.admin.entity;
 
 import java.io.Serializable;
+import java.math.BigDecimal;
 
 import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.TableField;
@@ -33,7 +34,15 @@ public class UserTunnel implements Serializable {
 
     private Integer tunnelId;
 
-    private Long flow;
+    private BigDecimal flow;
+
+    public void setFlow(BigDecimal flow) {
+        this.flow = flow;
+    }
+
+    public void setFlow(Long flow) {
+        this.flow = flow == null ? null : BigDecimal.valueOf(flow);
+    }
 
     private Long inFlow;
 

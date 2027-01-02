@@ -301,7 +301,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         user.setPwd(Md5Util.md5(registerDto.getPassword()));
         user.setRoleId(USER_ROLE_ID);
         user.setStatus(USER_STATUS_ACTIVE);
-        user.setFlow(0L);
+        user.setFlow(BigDecimal.ZERO);
         user.setInFlow(0L);
         user.setOutFlow(0L);
         user.setNum(0);
@@ -501,7 +501,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         UpdateWrapper<User> update = new UpdateWrapper<User>().eq("id", user.getId())
                 .set("package_id", plan.getId()).set("updated_time", System.currentTimeMillis());
         if (assignment.isFlow()) {
-            update.set("flow", plan.getTraffic() != null && plan.getTraffic() > 0 ? plan.getTraffic() : User.UNLIMITED_TRAFFIC_GB);
+            update.set("flow", plan.getTraffic() != null && plan.getTraffic().signum() > 0
+                    ? plan.getTraffic() : BigDecimal.valueOf(User.UNLIMITED_TRAFFIC_GB));
         }
         if (assignment.isRules()) {
             update.set("num", plan.getMaxRules() != null && plan.getMaxRules() > 0 ? plan.getMaxRules() : User.UNLIMITED_RULES);
@@ -1130,6 +1131,14 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     private User buildUpdateUserEntity(UserUpdateDto userUpdateDto) {
         User user = new User();
         BeanUtils.copyProperties(userUpdateDto, user);
+        if (userUpdateDto.getUsedFlowGiB() != null) {
+            long usedBytes = userUpdateDto.getUsedFlowGiB()
+                    .multiply(BigDecimal.valueOf(User.BYTES_PER_GB))
+                    .setScale(0, java.math.RoundingMode.HALF_UP)
+                    .longValueExact();
+            user.setInFlow(usedBytes);
+            user.setOutFlow(0L);
+        }
         // 列是 NOT NULL DEFAULT '00:00'，且 updateById 会跳过 null，所以留空时显式写成 00:00，保证能把自定义时刻改回默认
         user.setFlowResetClock(normalizeResetClock(userUpdateDto.getFlowResetClock()));
         

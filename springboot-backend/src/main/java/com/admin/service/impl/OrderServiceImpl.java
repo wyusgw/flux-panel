@@ -404,10 +404,10 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
                     || (user.getExpTime() != null && user.getExpTime() <= System.currentTimeMillis())) {
                 return R.err("请先购买或续费主套餐，再加购流量");
             }
-            if (Objects.equals(user.getFlow(), UNLIMITED_FLOW)) {
+            if (user.getFlow() != null && user.getFlow().compareTo(BigDecimal.valueOf(UNLIMITED_FLOW)) == 0) {
                 return R.err("当前套餐不限流量，无需加购");
             }
-            if (packagePlan.getTraffic() == null || packagePlan.getTraffic() <= 0) {
+            if (packagePlan.getTraffic() == null || packagePlan.getTraffic().signum() <= 0) {
                 return R.err("加购套餐的流量配置无效");
             }
         }
@@ -447,9 +447,10 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         User updateUser = new User();
         updateUser.setId(user.getId());
         if (stackTraffic) {
-            long currentFlow = user.getFlow() == null ? 0L : user.getFlow();
-            long total = Math.addExact(currentFlow, packagePlan.getTraffic());
-            updateUser.setFlow(total == UNLIMITED_FLOW ? total + 1 : total);
+            BigDecimal currentFlow = user.getFlow() == null ? BigDecimal.ZERO : user.getFlow();
+            BigDecimal total = currentFlow.add(packagePlan.getTraffic());
+            updateUser.setFlow(total.compareTo(BigDecimal.valueOf(UNLIMITED_FLOW)) == 0
+                    ? total.add(new BigDecimal("0.01")) : total);
         } else {
             // 应用套餐：分配用户组、重置流量与转发数配额、延长/设置到期时间
             if (!packagePlan.getGroupIds().isEmpty()) {
@@ -462,8 +463,8 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
                 updateUser.setStatus(1);
                 updateUser.setDisableReason(User.DISABLE_REASON_NONE);
             }
-            Long planTraffic = packagePlan.getTraffic();
-            updateUser.setFlow(planTraffic == null || planTraffic <= 0 ? UNLIMITED_FLOW : planTraffic);
+            BigDecimal planTraffic = packagePlan.getTraffic();
+            updateUser.setFlow(planTraffic == null || planTraffic.signum() <= 0 ? BigDecimal.valueOf(UNLIMITED_FLOW) : planTraffic);
             updateUser.setInFlow(0L);
             updateUser.setOutFlow(0L);
             Long previousReset = user.getLastFlowResetAt();

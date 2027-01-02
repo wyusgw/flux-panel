@@ -41,7 +41,7 @@ public class UserPackageDto {
         private String name;
         private String user;
         private Integer status;
-        private Long flow;           // 总流量配额(GB)
+        private BigDecimal flow;     // 总流量配额(GB)
         private Long inFlow;         // 已用入站流量(字节)
         private Long outFlow;        // 已用出站流量(字节)
         private Integer num;         // 转发数量配额
@@ -77,7 +77,7 @@ public class UserPackageDto {
         private Integer tunnelId;
         private String tunnelName;
         private Integer tunnelFlow;  // 隧道流量计算类型（1-单向，2-双向）
-        private Long flow;           // 隧道流量配额(GB)
+        private BigDecimal flow;     // 隧道流量配额(GB)
         private Long inFlow;         // 隧道已用入站流量(字节)
         private Long outFlow;        // 隧道已用出站流量(字节)
         private Integer num;         // 隧道转发数量配额

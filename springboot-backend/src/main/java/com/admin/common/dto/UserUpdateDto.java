@@ -25,7 +25,13 @@ public class UserUpdateDto {
 
     @NotNull(message = "流量不能为空")
     @Min(value = 0, message = "流量不能小于0")
-    private Long flow;
+    @javax.validation.constraints.Digits(integer = 10, fraction = 2, message = "流量最多支持两位小数")
+    private BigDecimal flow;
+
+    @javax.validation.constraints.Min(value = 0, message = "已用流量不能小于0")
+    @javax.validation.constraints.Digits(integer = 10, fraction = 2, message = "已用流量最多支持两位小数")
+    @javax.validation.constraints.DecimalMax(value = "8589934591.99", message = "已用流量超出可记录范围")
+    private BigDecimal usedFlowGiB;
 
     @JsonSetter(nulls = Nulls.SKIP)
     @Min(value = 0, message = "转发数量不能小于0")

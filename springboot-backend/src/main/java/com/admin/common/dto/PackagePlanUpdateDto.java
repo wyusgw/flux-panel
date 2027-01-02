@@ -32,7 +32,8 @@ public class PackagePlanUpdateDto {
     private java.util.List<Long> nodeGroupIds;
 
     @NotNull(message = "可用流量不能为空")
-    private Long traffic;
+    @javax.validation.constraints.Digits(integer = 10, fraction = 2, message = "可用流量最多支持两位小数")
+    private BigDecimal traffic;
 
     /**
      * 时长倍数：月付为月数，日付为天数；不限时流量包不使用

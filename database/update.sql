@@ -580,6 +580,9 @@ CREATE TABLE IF NOT EXISTS `package_plan` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+ALTER TABLE `package_plan` MODIFY COLUMN `traffic` DECIMAL(12,2) NOT NULL DEFAULT 0.00;
+ALTER TABLE `user` MODIFY COLUMN `flow` DECIMAL(12,2) NOT NULL;
+
 SET @sql = (
   SELECT IF(
     NOT EXISTS (
@@ -960,7 +963,7 @@ CREATE TABLE IF NOT EXISTS `user_daily_raw_flow` (
 
 ALTER TABLE `user_tunnel`
   MODIFY `num` int(10) DEFAULT NULL,
-  MODIFY `flow` bigint(20) DEFAULT NULL,
+  MODIFY `flow` decimal(12,2) DEFAULT NULL,
   MODIFY `flow_reset_time` bigint(20) DEFAULT NULL,
   MODIFY `exp_time` bigint(20) DEFAULT NULL;
 

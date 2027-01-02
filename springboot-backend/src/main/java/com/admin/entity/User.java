@@ -31,7 +31,7 @@ public class User extends UserGroupMembership {
     }
 
     public boolean hasExhaustedRenewableTraffic() {
-        return flow != null && flow > 0 && hasExhaustedTraffic();
+        return flow != null && flow.signum() > 0 && hasExhaustedTraffic();
     }
 
     public boolean hasExhaustedTraffic() {
@@ -39,12 +39,17 @@ public class User extends UserGroupMembership {
     }
 
     public static boolean quotaExhausted(Long quotaGiB, Long inFlow, Long outFlow) {
-        if (quotaGiB == null || quotaGiB <= 0) return true;
-        if (quotaGiB == UNLIMITED_TRAFFIC_GB) return false;
+        return quotaExhausted(quotaGiB == null ? null : BigDecimal.valueOf(quotaGiB), inFlow, outFlow);
+    }
+
+    public static boolean quotaExhausted(BigDecimal quotaGiB, Long inFlow, Long outFlow) {
+        if (quotaGiB == null || quotaGiB.signum() <= 0) return true;
+        if (quotaGiB.compareTo(BigDecimal.valueOf(UNLIMITED_TRAFFIC_GB)) == 0) return false;
         long inbound = inFlow == null ? 0L : Math.max(0L, inFlow);
         long outbound = outFlow == null ? 0L : Math.max(0L, outFlow);
-        return inbound / BYTES_PER_GB + outbound / BYTES_PER_GB
-                + (inbound % BYTES_PER_GB + outbound % BYTES_PER_GB) / BYTES_PER_GB >= quotaGiB;
+        BigDecimal used = BigDecimal.valueOf(inbound).add(BigDecimal.valueOf(outbound));
+        BigDecimal limit = quotaGiB.multiply(BigDecimal.valueOf(BYTES_PER_GB));
+        return used.compareTo(limit) >= 0;
     }
 
     /**
@@ -105,7 +110,15 @@ public class User extends UserGroupMembership {
 
     private Long expTime;
 
-    private Long flow;
+    private BigDecimal flow;
+
+    public void setFlow(BigDecimal flow) {
+        this.flow = flow;
+    }
+
+    public void setFlow(Long flow) {
+        this.flow = flow == null ? null : BigDecimal.valueOf(flow);
+    }
 
     private Long inFlow;
 

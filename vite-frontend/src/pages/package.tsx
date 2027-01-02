@@ -631,7 +631,7 @@ export default function PackagePlanPage() {
                       label={tr("说明")} disableAutosize rows={1} maxLength={1000}
                       classNames={{
                         inputWrapper: 'p-0',
-                        input: 'min-h-[calc(2rem-2px)] !resize-y px-3 py-[5px] text-sm leading-5',
+                        input: 'min-h-[calc(2rem-2px)] resize-y px-3 py-[5px] text-sm leading-5',
                       }}
                       value={form.description}
                       onValueChange={description => setForm(prev => ({ ...prev, description }))}

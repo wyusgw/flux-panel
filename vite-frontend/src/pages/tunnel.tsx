@@ -1,6 +1,6 @@
 import { saveShortcut } from "@/utils/save-shortcut";
 import { locale, tr } from "../i18n/index.ts";
-import { showApiFailure } from "@/components/error-dialog";
+import { showApiFailure, showApiErrorToast } from "@/components/error-dialog";
 import { StepNumberInput } from "@/components/step-number-input";
 import { TipButton } from "@/components/tip-button";
 import { SettingsDisclosure } from "@/components/settings-disclosure";
@@ -299,7 +299,7 @@ export default function TunnelPage() {
         setTunnelToDelete(null);
         loadData();
       } else {
-        toast.error(tr(response.msg || "删除失败"));
+        showApiErrorToast(response, tr("删除失败"));
       }
     } catch (error) {
       console.error('删除失败:', error);
@@ -337,7 +337,7 @@ export default function TunnelPage() {
         if (submittedDraft === draftVersion.current) setModalOpen(false);
         loadData(false);
       } else {
-        toast.error(tr(response.msg || (isEdit ? "更新失败" : "创建失败")));
+        showApiErrorToast(response, isEdit ? tr("更新失败") : tr("创建失败"));
       }
     } catch (error) {
       console.error('提交失败:', error);
@@ -365,7 +365,7 @@ export default function TunnelPage() {
       if (response.code === 0) {
         setDiagnosisResult(response.data);
       } else {
-        toast.error(tr(response.msg || "诊断失败"));
+        showApiErrorToast(response, tr("诊断失败"));
         setDiagnosisResult({
           tunnelName: tunnel.name,
           tunnelType: tunnel.type === 1 ? tr("端口转发") : tr("隧道转发"),

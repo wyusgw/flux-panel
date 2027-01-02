@@ -23,7 +23,7 @@ import { Textarea } from "@heroui/input";
 import { Select, SelectItem } from "@/components/select";
 import { deviceDeletionWarning } from "@/utils/cleanup";
 import { formatFlow } from "@/utils/format-flow";
-import { showApiFailure, showErrorDialog } from "@/components/error-dialog";
+import { showApiFailure, showErrorDialog, showApiErrorToast } from "@/components/error-dialog";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
 import { DropdownMenu, DropdownItem, DropdownSection } from "@heroui/dropdown";
@@ -472,7 +472,7 @@ export default function DeviceGroupPage() {
         : editingCategory ? await updateDeviceCategory(editingCategory, name)
         : await createDeviceCategory(name);
       if (res.code !== 0) {
-        toast.error(tr(res.msg || "分组操作失败"));
+        showApiErrorToast(res, tr("分组操作失败"));
         return;
       }
       if (!remove || editingCategory === remove.id) resetCategoryForm();
@@ -694,7 +694,7 @@ export default function DeviceGroupPage() {
         setDeleteModalOpen(false);
         loadData();
       } else {
-        toast.error(tr(res.msg || "删除失败"));
+        showApiErrorToast(res, tr("删除失败"));
       }
     } catch (error) {
       toast.error(tr("删除失败"));
@@ -718,7 +718,7 @@ export default function DeviceGroupPage() {
         setDeleteNodeModalOpen(false);
         loadData();
       } else {
-        toast.error(tr(res.msg || "删除失败"));
+        showApiErrorToast(res, tr("删除失败"));
       }
     } catch (error) {
       toast.error(tr("删除失败"));
@@ -799,7 +799,7 @@ export default function DeviceGroupPage() {
         setAdvancedModalOpen(false);
         loadData();
       } else {
-        toast.error(tr(res.msg || "保存失败"));
+        showApiErrorToast(res, tr("保存失败"));
       }
     } catch (error) {
       toast.error(tr("保存失败"));
@@ -836,7 +836,7 @@ export default function DeviceGroupPage() {
           return next;
         });
       } else {
-        toast.error(tr(res.msg || "重置失败"));
+        showApiErrorToast(res, tr("重置失败"));
       }
     } catch (error) {
       toast.error(tr("重置失败"));
@@ -875,7 +875,7 @@ export default function DeviceGroupPage() {
     setDockLoadingNodeId(nodeId);
     try {
       const res = await getNodeInstallCommand(nodeId);
-      if (res.code !== 0) { toast.error(tr(res.msg || "获取安装信息失败")); return; }
+      if (res.code !== 0) { showApiErrorToast(res, tr("获取安装信息失败")); return; }
       const info = res.data as InstallInfo;
       setInstallInfoCache(prev => ({ ...prev, [nodeId]: info }));
       if (action === 'copy-auto') await copyDockCommand(pickAutoCommand(info), title);
@@ -924,7 +924,7 @@ export default function DeviceGroupPage() {
       const res = await reorderDeviceGroups(reordered.map((g, index) => ({ id: g.id, sort: index })));
       if (res.code !== 0) {
         setGroups(groups);
-        toast.error(tr(res.msg || "排序保存失败"));
+        showApiErrorToast(res, tr("排序保存失败"));
         await loadData(false);
       }
     } catch (error) {
@@ -971,7 +971,7 @@ export default function DeviceGroupPage() {
         setSelectedKeys(new Set([]));
         loadData();
       } else {
-        toast.error(tr(res.msg || "删除失败"));
+        showApiErrorToast(res, tr("删除失败"));
       }
     } catch (error) {
       toast.error(tr("删除失败"));

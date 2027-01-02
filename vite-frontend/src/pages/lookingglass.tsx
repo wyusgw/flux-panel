@@ -6,6 +6,7 @@ import { Button } from "@heroui/button";
 import { Textarea } from "@heroui/input";
 import { Select, SelectItem } from "@/components/select";
 import { DiagnosisResultDialog } from "@/components/diagnosis-result-dialog";
+import { isEditForbidden, showEditForbidden } from "@/components/error-dialog";
 import toast from 'react-hot-toast';
 
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from "@heroui/table";
@@ -168,6 +169,7 @@ export default function LookingGlassPage() {
       return;
     }
     const version = ++runVersion.current;
+    let editForbidden = false;
     setRunning(true);
     const runs: TargetRun[] = targets.map(t => ({ target: t, status: 'pending' }));
     setItems(runs);
@@ -188,6 +190,7 @@ export default function LookingGlassPage() {
               : undefined;
             update(i, { status: 'done', result: res.data, timing });
           } else {
+            if (isEditForbidden(res)) editForbidden = true;
             update(i, { status: 'done', error: tr(res.msg || "诊断失败") });
           }
         } catch (error) {
@@ -195,7 +198,10 @@ export default function LookingGlassPage() {
         }
       }
     } finally {
-      if (version === runVersion.current) setRunning(false);
+      if (version === runVersion.current) {
+        setRunning(false);
+        if (editForbidden) showEditForbidden();
+      }
     }
   };
 

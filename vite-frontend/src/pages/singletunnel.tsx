@@ -7,7 +7,7 @@ import { Collapse } from "@/components/collapse";
 import { OfflineDeploymentDialog } from "@/components/offline-deployment-dialog";
 import type { OfflineDownloadUrls } from "@/components/offline-deployment-downloads";
 import { formatFlow } from "@/utils/format-flow";
-import { showApiFailure } from "@/components/error-dialog";
+import { showApiFailure, showApiErrorToast, isEditForbidden, showEditForbidden } from "@/components/error-dialog";
 import { TipButton } from "@/components/tip-button";
 import { SyncOutlined, CopyOutlined, InboxOutlined, FireOutlined, DisconnectOutlined, SettingOutlined } from "@/components/ant-icons";
 import { GroupFilterButtons } from "@/components/group-filter-buttons";
@@ -269,7 +269,7 @@ export default function SingleTunnelPage() {
         setGroupEditingId(null);
         loadData();
       } else {
-        toast.error(tr(res.msg || "操作失败"));
+        showApiErrorToast(res, tr("操作失败"));
       }
     } catch (error) {
       toast.error(tr("操作失败"));
@@ -293,7 +293,7 @@ export default function SingleTunnelPage() {
         }
         loadData();
       } else {
-        toast.error(tr(res.msg || "删除失败"));
+        showApiErrorToast(res, tr("删除失败"));
       }
     } catch (error) {
       toast.error(tr("删除失败"));
@@ -366,15 +366,19 @@ export default function SingleTunnelPage() {
     if (deleteLoading || !deleteTargets.length) return;
     setDeleteLoading(true);
     const errors: string[] = [];
+    let editForbidden = false;
     for (const device of deleteTargets) {
       try {
         const res = await deleteUserDeviceGroup(device.id);
+        if (isEditForbidden(res)) editForbidden = true;
         if (res.code !== 0) errors.push(tr("{0}：{1}", device.name, tr(res.msg || "删除失败")));
       } catch {
         errors.push(device.name + tr("：删除失败"));
       }
     }
-    if (errors.length) {
+    if (editForbidden) {
+      showEditForbidden(tr("{0} 条删除失败", errors.length));
+    } else if (errors.length) {
       toast.error(tr("{0} 台设备删除失败，{1}", errors.length, errors[0]));
     } else {
       toast.success(tr("删除成功"));
@@ -404,7 +408,7 @@ export default function SingleTunnelPage() {
           return next;
         });
       } else {
-        toast.error(tr(res.msg || "重置失败"));
+        showApiErrorToast(res, tr("重置失败"));
       }
     } catch (error) {
       toast.error(tr("重置失败"));
@@ -442,7 +446,7 @@ export default function SingleTunnelPage() {
     setDockLoadingId(group.id);
     try {
       const res = await getMyDeviceGroupInstallCommand(group.id);
-      if (res.code !== 0) { toast.error(tr(res.msg || "获取安装信息失败")); return; }
+      if (res.code !== 0) { showApiErrorToast(res, tr("获取安装信息失败")); return; }
       const info = res.data as InstallInfo;
       setInstallInfoCache(prev => ({ ...prev, [group.id]: info }));
       if (action === 'copy-auto') await copyDockCommand(pickAutoCommand(info), title);

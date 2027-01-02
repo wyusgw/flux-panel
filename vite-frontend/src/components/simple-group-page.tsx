@@ -9,6 +9,7 @@ import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Modal, ModalContent, ModalHeader, NoticeHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@heroui/table";
+import { showApiErrorToast } from "@/components/error-dialog";
 import toast from 'react-hot-toast';
 
 import { EmptyState } from "@/components/empty-state";
@@ -131,7 +132,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
         setDeleteModalOpen(false);
         loadData();
       } else {
-        toast.error(tr(res.msg || "删除失败"));
+        showApiErrorToast(res, tr("删除失败"));
       }
     } catch (error) {
       console.error('删除失败:', error);
@@ -155,7 +156,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
         setSelectedKeys(new Set([]));
         loadData();
       } else {
-        toast.error(tr(res.msg || "删除失败"));
+        showApiErrorToast(res, tr("删除失败"));
       }
     } catch (error) {
       toast.error(tr("删除失败"));
@@ -184,7 +185,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
         if (submittedDraft === draftVersion.current) setModalOpen(false);
         loadData(false);
       } else {
-        toast.error(tr(res.msg || "操作失败"));
+        showApiErrorToast(res, tr("操作失败"));
       }
     } catch (error) {
       console.error('提交失败:', error);
@@ -210,7 +211,7 @@ export function SimpleGroupPage({ label, countLabel, countKey, help, api }: Simp
       const res = await api.reorder(reordered.map((g, index) => ({ id: g.id, sort: index })));
       if (res.code !== 0) {
         setGroups(groups);
-        toast.error(tr(res.msg || "排序保存失败"));
+        showApiErrorToast(res, tr("排序保存失败"));
       }
     } catch (error) {
       setGroups(groups);

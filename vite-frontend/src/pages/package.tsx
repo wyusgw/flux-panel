@@ -636,6 +636,7 @@ export default function PackagePlanPage() {
                         label={tr("节点组")} placeholder={tr("留空不限制")}
                         listboxProps={{ emptyContent: <EmptyState compact /> }}
                         selectionMode="multiple"
+                        renderValue={items => items.map(item => item.key).join(tr("、"))}
                         selectedKeys={form.nodeGroupIds.map(String)}
                         onSelectionChange={(keys) => {
                           const nodeGroupIds = keys === "all" ? nodeGroups.map(group => group.id) : Array.from(keys, Number);

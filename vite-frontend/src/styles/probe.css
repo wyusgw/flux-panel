@@ -75,7 +75,7 @@ body .probe-toast {
 .probe-menu button { width: 100%; min-height: 48px; }
 .probe-menu button + button { margin-top: 4px; }
 .probe-menu hr { margin-block: 4px; border-color: var(--probe-border); }
-.probe-menu label { display: block; padding: 14px 16px 12px; font-size: 12px; }
+.probe-title-preference { padding: 14px 16px 12px; font-size: 12px; }
 .probe-menu select, .probe-dialog :is(input, select) {
   display: block;
   width: 100%;

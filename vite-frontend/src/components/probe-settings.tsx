@@ -128,14 +128,22 @@ export function ProbeSettings({ admin, dark, preferences, update, reset, sorting
           {admin && item('user', preferences.viewAsUser ? tr("切换到管理员视角") : tr("切换到用户视角"),
             () => update({ viewAsUser: !preferences.viewAsUser }))}
           {item('clock', tr("刷新间隔设置"), () => setDialog('interval'))}
-          <label>
-            {tr("节点标题优先显示")}
-            <select value={!showIp && preferences.title === 'ip' ? 'name' : preferences.title} onChange={e => update({ title: e.target.value as ProbePreferences['title'] })}>
+          <div className="probe-title-preference">
+            <span id="probe-title-label">{tr("节点标题优先显示")}</span>
+            <select aria-labelledby="probe-title-label" value={!showIp && preferences.title === 'ip' ? 'name' : preferences.title}
+              onTouchEnd={event => {
+                // 移动浏览器可能将框外的轻触吸附到下拉框，按实际触点判断是否允许展开。
+                const touch = event.changedTouches[0];
+                if (touch && document.elementFromPoint(touch.clientX, touch.clientY) !== event.currentTarget) {
+                  event.preventDefault();
+                }
+              }}
+              onChange={e => update({ title: e.target.value as ProbePreferences['title'] })}>
               {showIp && <option value="ip">{tr("出口 IP")}</option>}
               <option value="name">{tr("节点名称")}</option>
               <option value="note">{tr("机器备注")}</option>
             </select>
-          </label>
+          </div>
           {item(sorting ? 'check' : 'sort', sorting ? tr("完成") : tr("进入排序模式"), toggleSort)}
           <hr />
           {item('clear', tr("清空本地偏好…"), () => setDialog('reset'))}

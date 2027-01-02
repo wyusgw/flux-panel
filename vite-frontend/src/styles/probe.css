@@ -88,7 +88,9 @@ body .probe-toast {
   color: inherit;
   font-size: 14px;
 }
-.probe-page :is(.probe-menu, .probe-dialog) :is(input, select):focus-visible {
+.probe-title-preference select { outline: none; }
+.probe-title-preference select:focus-visible { background: var(--probe-hover); }
+.probe-page .probe-dialog :is(input, select):focus-visible {
   border-color: var(--probe-accent);
   box-shadow: 0 0 0 1px var(--probe-accent);
 }

@@ -1306,7 +1306,7 @@ html.dark:not(.theme-transparent) section.group-manage-drawer[role="dialog"] {
     }
     [data-slot="input-wrapper"]:hover,
     button[data-slot="trigger"]:not(:where(.group-row-actions > button, .table-filter-button, .language-trigger)):hover,
-    :where(input:not([data-slot]):is(:not([type]), [type="text"], [type="search"], [type="email"], [type="password"], [type="number"], [type="url"], [type="tel"], [type="date"], [type="time"]), textarea:not([data-slot], .json-editor-input), select:not([tabindex="-1"])):hover {
+    :where(input:not([data-slot]):is(:not([type]), [type="text"], [type="search"], [type="email"], [type="password"], [type="number"], [type="url"], [type="tel"], [type="date"], [type="time"]), textarea:not([data-slot], .json-editor-input), select:not([tabindex="-1"], .probe-title-preference select)):hover {
       border-color: hsl(var(--heroui-primary)) !important;
       outline: 1px solid hsl(var(--heroui-primary));
       outline-offset: -1px;

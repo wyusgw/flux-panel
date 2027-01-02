@@ -19,8 +19,10 @@ import { isAdmin } from '@/utils/auth';
 import { canAccessPath, useMenuPermissions } from '@/utils/menu-permissions';
 import 'flag-icons/css/flag-icons.min.css';
 
-function notifyPreference(message: string) {
-  toast(message, { id: 'probe-preferences', className: 'probe-toast', position: 'bottom-center', icon: null });
+const connectionToastId = 'probe-connection';
+
+function notifyProbe(message: string, id = 'probe-preferences') {
+  toast(message, { id, className: 'probe-toast', position: 'bottom-center', icon: null });
 }
 
 const UploadIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
@@ -451,7 +453,7 @@ export default function NodeProbePage() {
     try {
       if (key) localStorage.setItem(key, JSON.stringify(next));
     } catch {
-      notifyPreference(tr("无法保存本地偏好"));
+      notifyProbe(tr("无法保存本地偏好"));
     }
   }, [key, preferences]);
 
@@ -460,9 +462,9 @@ export default function NodeProbePage() {
       clearProbePreferences();
       setPreferences(defaults);
       setDraftOrders(null);
-      notifyPreference(tr("本地偏好已清空"));
+      notifyProbe(tr("本地偏好已清空"));
     } catch {
-      notifyPreference(tr("无法清空本地偏好"));
+      notifyProbe(tr("无法清空本地偏好"));
     }
   };
 
@@ -680,6 +682,11 @@ export default function NodeProbePage() {
       const socket = new WebSocket(url);
       socketRef.current = socket;
 
+      socket.onopen = () => {
+        if (!active || socketRef.current !== socket) return;
+        notifyProbe(tr("实时通道建立"), connectionToastId);
+      };
+
       socket.onmessage = (event) => {
         if (!active || socketRef.current !== socket) return;
         try {
@@ -730,6 +737,7 @@ export default function NodeProbePage() {
 
       socket.onclose = () => {
         if (!active || socketRef.current !== socket) return;
+        toast.remove(connectionToastId);
         flush();
         lastFlush = undefined;
         socketRef.current = null;
@@ -747,6 +755,7 @@ export default function NodeProbePage() {
 
     return () => {
       active = false;
+      toast.remove(connectionToastId);
       reschedule.current = undefined;
       window.clearTimeout(batchTimer);
       pending.clear();

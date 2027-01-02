@@ -259,7 +259,7 @@ export default function AccountCenterPage() {
 
   const [autoRenewLoading, setAutoRenewLoading] = useState(false);
   const [renewLoading, setRenewLoading] = useState(false);
-  const [confirmation, setConfirmation] = useState<'telegram' | 'renew' | 'renewDetails' | 'autoRenew' | 'resetSubscription' | null>(null);
+  const [confirmation, setConfirmation] = useState<'telegram' | 'renew' | 'renewDetails' | 'resetSubscription' | null>(null);
 
   // 重置密码
   const [newUsername, setNewUsername] = useState('');
@@ -799,19 +799,12 @@ export default function AccountCenterPage() {
               <p className="text-xl font-semibold text-foreground">{tr("自动续费")}</p>
               <p className="mt-3.5 pl-2.5 border-l-[3px] border-default-200 text-sm leading-[22px] text-default-600">{tr("如果您的套餐临近到期，或者流量用完，系统将自动续费。请保证余额充足，否则会续费失败。")}</p>
             </div>
-            <Popconfirm title={userInfo.autoRenew === 1 ? tr("关闭自动续费") : tr("开启自动续费")}
-              isOpen={confirmation === 'autoRenew'} onOpenChange={open => setConfirmation(open ? 'autoRenew' : null)}
-              onConfirm={() => {
-                setConfirmation(null);
-                void handleAutoRenewChange(userInfo.autoRenew !== 1);
-              }}
-              trigger={<Button isIconOnly role="switch" aria-label={tr("自动续费")} aria-checked={userInfo.autoRenew === 1}
-                isDisabled={autoRenewLoading} size="sm" radius="full"
-                className={`h-[22px] w-11 min-w-11 justify-start px-0.5 ${userInfo.autoRenew === 1 ? 'bg-primary dark:bg-[#1668dc]' : 'bg-default-200 dark:bg-[#595959]'}`}>
-                <span className={`size-[18px] rounded-full bg-white shadow-small motion-safe:transition-transform ${userInfo.autoRenew === 1 ? 'translate-x-[22px]' : ''}`} />
-              </Button>}>
-              {userInfo.autoRenew === 1 ? tr("关闭后，套餐需要手动续费。") : tr("套餐临近到期或流量用完时，将从钱包余额扣款续费。")}
-            </Popconfirm>
+            <Button isIconOnly role="switch" aria-label={tr("自动续费")} aria-checked={userInfo.autoRenew === 1}
+              onPress={() => handleAutoRenewChange(userInfo.autoRenew !== 1)}
+              isDisabled={autoRenewLoading} size="sm" radius="full"
+              className={`h-[22px] w-11 min-w-11 justify-start px-0.5 ${userInfo.autoRenew === 1 ? 'bg-primary dark:bg-[#1668dc]' : 'bg-default-200 dark:bg-[#595959]'}`}>
+              <span className={`size-[18px] rounded-full bg-white shadow-small motion-safe:transition-transform ${userInfo.autoRenew === 1 ? 'translate-x-[22px]' : ''}`} />
+            </Button>
           </div>
 
           <div className="space-y-6">

@@ -797,7 +797,7 @@ export default function AccountCenterPage() {
           <div className="flex flex-wrap items-center gap-x-3.5 gap-y-3">
             <div className="min-w-0">
               <p className="text-xl font-semibold text-foreground">{tr("自动续费")}</p>
-              <p className="mt-3.5 pl-2.5 border-l-[3px] border-default-200 text-sm leading-[22px] text-default-600">{tr("如果您的套餐临近到期，或者流量用完，系统将自动续费。请保证余额充足，否则会续费失败。")}</p>
+              <p className="mt-3.5 pl-2.5 border-l-[3px] border-default-200 text-sm leading-[22px] text-default-600">{tr("开启后，套餐临近到期或流量用完时，系统将从钱包余额扣款续费。余额不足会导致续费失败。")}</p>
             </div>
             <Button isIconOnly role="switch" aria-label={tr("自动续费")} aria-checked={userInfo.autoRenew === 1}
               onPress={() => handleAutoRenewChange(userInfo.autoRenew !== 1)}

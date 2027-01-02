@@ -110,8 +110,8 @@ const USER_COLUMNS: UserColumn[] = [
   { key: 'group', label: tr("用户组"), sortable: false, filter: 'options' },
   { key: 'num', label: tr("最大规则数"), sortable: true },
   { key: 'wallet', label: tr("钱包余额"), sortable: true },
-  { key: 'actions', label: tr("操作"), sortable: false },
   { key: 'remark', label: tr("备注"), sortable: false },
+  { key: 'actions', label: tr("操作"), sortable: false },
 ];
 const USER_COLUMNS_STORAGE_KEY = 'user_table_visible_columns_v3';
 // 筛选里表示「没有套餐 / 没有用户组」的选项值

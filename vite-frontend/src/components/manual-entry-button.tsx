@@ -2,6 +2,7 @@ import { tr } from "../i18n/index.ts";
 import { useState } from "react";
 import { Button } from "@heroui/button";
 import { Textarea } from "@heroui/input";
+import { showApiErrorToast } from "@/components/error-dialog";
 import toast from "react-hot-toast";
 import { createInviteRecord, createManualOrder, previewInviteRecord, previewManualOrder, type EntryPreview } from "@/api";
 import { Modal, ModalContent, ModalHeader, NoticeHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
@@ -55,7 +56,7 @@ export function ManualEntryButton({ account, loading, onSaved }: ManualEntryProp
         : await createInviteRecord(entry);
       if (res.deliveryUnknown) return toast.error(tr("记账结果未确认，请核对记录后再试"));
       setPreview(null);
-      if (res.code !== 0) return toast.error(tr(res.msg || "记账失败"));
+      if (res.code !== 0) return showApiErrorToast(res, tr("记账失败"));
       setManualOpen(false);
       toast.success(tr("记账成功"));
       await onSaved();

@@ -13,6 +13,7 @@ import { Chip } from "@heroui/chip";
 import { Button } from "@heroui/button";
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
 import { QRCodeSVG } from "qrcode.react";
+import { showApiErrorToast } from "@/components/error-dialog";
 import toast from 'react-hot-toast';
 
 import { getToken } from "@/utils/auth";
@@ -118,7 +119,7 @@ export default function OrdersPage() {
       if (res.code === 409 && res.data?.unrecoverableOrderNo === orderNo) {
         setBrokenOrder(orderNo);
       } else if (res.code !== 0) {
-        toast.error(tr(res.msg || "获取支付信息失败"));
+        showApiErrorToast(res, tr("获取支付信息失败"));
       } else if (res.data?.orderStatus !== 0) {
         setCheckout(null);
         toast(res.data?.orderStatus === 1 ? tr("订单已支付") : tr("订单已取消"));
@@ -216,7 +217,7 @@ export default function OrdersPage() {
           try {
             const res = await cancelUnrecoverable(brokenOrder, session);
             if (!isCurrent()) return;
-            if (res.code !== 0) { toast.error(tr(res.msg || "取消失败")); return; }
+            if (res.code !== 0) { showApiErrorToast(res, tr("取消失败")); return; }
             setBrokenOrder(null);
             setCheckout(null);
             toast(res.data?.orderStatus === 2 ? tr("订单已取消，可返回商店重新充值") : tr("订单状态已变化"));

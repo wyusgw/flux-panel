@@ -8,6 +8,7 @@ import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Popconfirm } from "@/components/popconfirm";
 import { Modal, ModalContent, ModalHeader, NoticeHeader, ModalBody, ModalFooter } from "@/components/draggable-modal";
+import { showApiErrorToast } from "@/components/error-dialog";
 import toast from 'react-hot-toast';
 
 import { getPackagePlanList, purchasePackage, getUserPackageInfo, redeemPackageCode, createRechargeOrder, cancelUnrecoverable, getRechargeOrderStatus } from "@/api";
@@ -227,7 +228,7 @@ export default function ShopPage() {
         const cancelled = await cancelUnrecoverable(replacement.cancelledOrderNo, session);
         if (!mounted.current) return;
         if (cancelled.code !== 0) {
-          toast.error(tr(cancelled.msg || "取消订单失败"));
+          showApiErrorToast(cancelled, tr("取消订单失败"));
           return;
         }
         if (cancelled.data?.orderStatus !== 2) {
@@ -260,7 +261,7 @@ export default function ShopPage() {
       } else if (res.code === 0 && res.data?.orderStatus === 2 && res.data?.orderNo) {
         setReplacementCheckout({ channel, amount, cancelledOrderNo: res.data.orderNo });
       } else {
-        toast.error(tr(res.msg || "创建充值订单失败"));
+        showApiErrorToast(res, tr("创建充值订单失败"));
       }
     } catch (error) {
       toast.error(tr("创建充值订单失败"));
@@ -293,7 +294,7 @@ export default function ShopPage() {
         setRedeemInput('');
         loadData();
       } else {
-        toast.error(tr(res.msg || "兑换失败"));
+        showApiErrorToast(res, tr("兑换失败"));
       }
     } catch (error) {
       toast.error(tr("兑换失败"));
@@ -330,7 +331,7 @@ export default function ShopPage() {
         setSuccessModalOpen(true);
         loadData();
       } else {
-        toast.error(tr(res.msg || "购买失败"));
+        showApiErrorToast(res, tr("购买失败"));
         if (res.code === 409) {
           setPlanToPurchase(null);
           loadData();

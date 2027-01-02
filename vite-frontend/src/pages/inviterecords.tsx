@@ -7,6 +7,7 @@ import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Chip } from "@heroui/chip";
 import { TableHeader, TableColumn, TableBody, TableRow, TableCell } from "@heroui/table";
+import { showApiErrorToast } from "@/components/error-dialog";
 import toast from "react-hot-toast";
 import { archiveInviteRecords, getInviteRecords } from "@/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -77,7 +78,7 @@ export default function InviteRecordsPage() {
     setSaving(true);
     try {
       const res = await archiveInviteRecords(deleteIds);
-      if (res.code !== 0) return toast.error(tr(res.msg || "删除失败"));
+      if (res.code !== 0) return showApiErrorToast(res, tr("删除失败"));
       toast.success(tr("删除成功"));
       setRecords(prev => prev.filter(row => !deleteIds.includes(row.id)));
       setSelected(new Set());

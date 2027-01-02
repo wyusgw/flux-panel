@@ -21,6 +21,7 @@ import type { SortDescriptor } from "@heroui/table";
 import { nextSort, SortCarets } from "@/components/table-sort";
 import { TablePagination } from "@/components/table-pagination";
 import { HEADER_TABLE_CLASS_NAMES } from "@/components/table-header-filter";
+import { showApiErrorToast, isEditForbidden, showEditForbidden } from "@/components/error-dialog";
 import toast from 'react-hot-toast';
 
 import { EmptyState } from "@/components/empty-state";
@@ -205,7 +206,7 @@ export default function RedeemCodePage() {
         if (submittedDraft === draftVersion.current) setModalOpen(false);
         loadData(false);
       } else {
-        toast.error(tr(res.msg || "创建失败"));
+        showApiErrorToast(res, tr("创建失败"));
       }
     } catch (error) {
       toast.error(tr("创建失败"));
@@ -251,10 +252,12 @@ export default function RedeemCodePage() {
     setDeleteLoading(true);
     try {
       const deleted = new Set<number>();
+      let editForbidden = false;
       for (const item of selected) {
         try {
           const res = await deleteRedeemCode(item.id);
           if (res.code === 0) deleted.add(item.id);
+          else if (isEditForbidden(res)) editForbidden = true;
         } catch {
           // 保留失败项，继续处理其余已选兑换码。
         }
@@ -265,8 +268,11 @@ export default function RedeemCodePage() {
       setSelectedKeys(new Set(failed.map(item => String(item.id))));
       setPage(Math.min(page, Math.max(1, Math.ceil(remaining.length / pageSize))));
       setDeleteModalOpen(false);
-      if (failed.length) toast.error(tr("已删除 {0} 个，{1} 个删除失败", deleted.size, failed.length));
-      else toast.success(tr("删除成功"));
+      if (failed.length) {
+        const summary = tr("已删除 {0} 个，{1} 个删除失败", deleted.size, failed.length);
+        if (editForbidden) showEditForbidden(summary);
+        else toast.error(summary);
+      } else toast.success(tr("删除成功"));
     } finally {
       setDeleteLoading(false);
     }

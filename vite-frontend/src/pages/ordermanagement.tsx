@@ -14,6 +14,7 @@ import {
 } from "@heroui/table";
 import { Dropdown, DropdownTrigger, DropdownMenu, DropdownItem } from "@/components/dropdown";
 import { Chip } from "@heroui/chip";
+import { showApiErrorToast } from "@/components/error-dialog";
 import toast from 'react-hot-toast';
 import { useOrderTableFilters } from "@/components/order-table-filters";
 import { HEADER_COLUMN_CLASS, HEADER_TABLE_CLASS_NAMES } from "@/components/table-header-filter";
@@ -150,7 +151,7 @@ export default function OrderManagementPage() {
         setStatusChangeTarget(null);
         loadOrders();
       } else {
-        toast.error(tr(res.msg || "更新失败"));
+        showApiErrorToast(res, tr("更新失败"));
       }
     } catch (error) {
       toast.error(tr("更新失败"));
@@ -170,7 +171,7 @@ export default function OrderManagementPage() {
         setSelectedKeys(new Set([]));
         loadOrders();
       } else {
-        toast.error(tr(res.msg || "删除失败"));
+        showApiErrorToast(res, tr("删除失败"));
       }
     } catch (error) {
       toast.error(tr("删除失败"));

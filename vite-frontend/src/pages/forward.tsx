@@ -5,6 +5,7 @@ import { RowReorder, RowReorderHandle } from "@/components/row-reorder";
 import { TipButton } from "@/components/tip-button";
 import { RuleSearchModal, EMPTY_RULE_SEARCH, countRuleSearch, matchRuleSearch } from "@/components/rule-search-modal";
 import { SettingsDisclosure } from "@/components/settings-disclosure";
+import { StepNumberInput } from "@/components/step-number-input";
 import { Collapse } from "@/components/collapse";
 import { DownOutlined, SyncOutlined, QuestionCircleOutlined, BarChartOutlined, CheckSquareOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExclamationCircleFilled, FileAddOutlined, FilterFilled, FireOutlined, FolderAddOutlined, InfoCircleOutlined, PauseCircleOutlined, PlayCircleOutlined, SearchOutlined, SettingOutlined, SwapOutlined, EditFilled } from "@/components/ant-icons";
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
@@ -2471,11 +2472,11 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                               {form.remoteAddr.split('\n').map(addr => addr.trim()).filter(addr => addr).map((addr, index, list) => (
                                 <div key={`${addr}-${index}`} className="flex items-center gap-3">
                                   <span className="flex-1 min-w-0 truncate font-mono text-xs text-default-600" title={addr}>{addr}</span>
-                                  <Input
-                                    aria-label={tr("{0} 的权重", addr)} autoComplete="off" size="sm" variant="bordered" type="number" min={1}
+                                  <StepNumberInput
+                                    aria-label={tr("{0} 的权重", addr)} autoComplete="off" size="sm" variant="bordered" min={1} step={1}
                                     className="w-24 flex-shrink-0"
                                     value={String(weightAt(form.weights, index))}
-                                    onChange={(e) => updateWeight(index, list.length, parseInt(e.target.value, 10))}
+                                    onValueChange={value => updateWeight(index, list.length, parseInt(value, 10))}
                                   />
                                 </div>
                               ))}
@@ -2523,38 +2524,40 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
                       <div>
                         <FieldLabel tip={tr("该规则的最大速率，0 为不限速（与套餐/用户限速取较严格值，不同规则的限速可叠加）")}>{tr("规则限速")}</FieldLabel>
                         <UnitField unit="Mbps">
-                          <Input autoComplete="off"
+                          <StepNumberInput autoComplete="off"
                             aria-label={tr("规则限速")}
                             size="sm"
-                            type="number"
+                            step={1}
                             min={0}
                             value={form.speedLimit.toString()}
-                            onChange={(e) => setForm(prev => ({ ...prev, speedLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
+                            onValueChange={value => setForm(prev => ({ ...prev, speedLimit: Math.max(0, parseInt(value, 10) || 0) }))}
                             variant="bordered"
                             classNames={{ inputWrapper: "rounded-r-none" }}
                           />
                         </UnitField>
                       </div>
 
-                      <Input autoComplete="off"
+                      <StepNumberInput autoComplete="off"
                         size="sm"
                         labelPlacement="outside-top"
                         label={<HelpTooltip content={tr("单个 IP 的最大并发连接数，0 为不限制")}>{tr("IP 限制")}</HelpTooltip>}
-                        type="number"
+                        aria-label={tr("IP 限制")}
+                        step={1}
                         min={0}
                         value={form.ipLimit.toString()}
-                        onChange={(e) => setForm(prev => ({ ...prev, ipLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
+                        onValueChange={value => setForm(prev => ({ ...prev, ipLimit: Math.max(0, parseInt(value, 10) || 0) }))}
                         variant="bordered"
                       />
 
-                      <Input autoComplete="off"
+                      <StepNumberInput autoComplete="off"
                         size="sm"
                         labelPlacement="outside-top"
                         label={<HelpTooltip content={tr("该规则的总并发连接数，0 为不限制")}>{tr("连接数限制")}</HelpTooltip>}
-                        type="number"
+                        aria-label={tr("连接数限制")}
+                        step={1}
                         min={0}
                         value={form.connLimit.toString()}
-                        onChange={(e) => setForm(prev => ({ ...prev, connLimit: Math.max(0, parseInt(e.target.value) || 0) }))}
+                        onValueChange={value => setForm(prev => ({ ...prev, connLimit: Math.max(0, parseInt(value, 10) || 0) }))}
                         variant="bordered"
                       />
                       {showRuleRoute && (

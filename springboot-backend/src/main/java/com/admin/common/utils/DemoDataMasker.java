@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
 /**
  * 演示管理员看到的数据打码：演示账号能看到完整后台，但不能看到密钥、IP、用户身份和可直接使用的兑换码等。
  * 按字段名匹配，新增接口只要沿用这些字段名就会自动打码；其余字符串里出现的 IP 也会被替换。
- * 字符串替换成占位符、数字替换成 0，保持类型不变，前端照常渲染。
+ * 有内容的敏感文本替换成占位符，空白文本保持为空，数字替换成 0。
  */
 public final class DemoDataMasker {
 
@@ -73,7 +73,7 @@ public final class DemoDataMasker {
         for (String name : names) {
             JsonNode value = source.get(name);
             if (USER_NAME_KEYS.contains(name.toLowerCase(Locale.ROOT))) {
-                result.set(name, value.isNull() ? value : TextNode.valueOf(maskedUserName(source)));
+                result.set(name, maskText(value, maskedUserName(source)));
             } else if (isSensitive(name)) {
                 result.set(name, replace(value));
             } else if ("version".equals(name)) {
@@ -94,7 +94,7 @@ public final class DemoDataMasker {
         for (JsonNode item : ranking) {
             JsonNode masked = mask(item);
             if (masked.isObject() && masked.has("name")) {
-                ((ObjectNode) masked).put("name", MASK);
+                ((ObjectNode) masked).set("name", maskText(item.get("name"), MASK));
             }
             result.add(masked);
         }
@@ -119,9 +119,16 @@ public final class DemoDataMasker {
         return id != null && id.isNumber() ? "用户" + id.asText() : "用户" + MASK;
     }
 
+    private static JsonNode maskText(JsonNode value, String placeholder) {
+        if (value.isNull()) {
+            return value;
+        }
+        return TextNode.valueOf(value.isTextual() && value.textValue().isBlank() ? "" : placeholder);
+    }
+
     private static JsonNode replace(JsonNode value) {
         if (value.isTextual()) {
-            return TextNode.valueOf(MASK);
+            return maskText(value, MASK);
         }
         if (value.isNumber()) {
             return IntNode.valueOf(0);

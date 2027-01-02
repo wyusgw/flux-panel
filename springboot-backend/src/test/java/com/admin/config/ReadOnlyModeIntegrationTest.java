@@ -71,9 +71,11 @@ class ReadOnlyModeIntegrationTest {
             User other = new User();
             other.setId(9L);
             other.setUser("alice");
+            other.setRemark("");
             User self = new User();
             self.setId(7L);
             self.setUser("name");
+            self.setRemark("internal note");
             return R.ok(java.util.Arrays.asList(other, self));
         }
 
@@ -128,7 +130,9 @@ class ReadOnlyModeIntegrationTest {
                 .andExpect(jsonPath("$.data.forwards[0].remoteAddr").value("***"));
         mvc.perform(post("/api/v1/user/list").header("Authorization", token))
                 .andExpect(jsonPath("$.data[0].user").value("用户9"))
-                .andExpect(jsonPath("$.data[1].user").value("name"));
+                .andExpect(jsonPath("$.data[0].remark").value(""))
+                .andExpect(jsonPath("$.data[1].user").value("name"))
+                .andExpect(jsonPath("$.data[1].remark").value("***"));
     }
 
     @Test
@@ -142,6 +146,8 @@ class ReadOnlyModeIntegrationTest {
     @Test
     void realAdminSeesEverythingAndCanWrite() throws Exception {
         String token = login(0, 0);
+        mvc.perform(post("/api/v1/user/list").header("Authorization", token))
+                .andExpect(jsonPath("$.data[1].remark").value("internal note"));
         mvc.perform(post("/api/v1/node/list").header("Authorization", token))
                 .andExpect(jsonPath("$.data[0].secret").value("NODE-SECRET"))
                 .andExpect(jsonPath("$.data[0].ip").value("203.0.113.9"))

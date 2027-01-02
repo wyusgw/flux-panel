@@ -35,6 +35,41 @@ class DemoDataMaskerTest {
     }
 
     @Test
+    void masksOnlyNonBlankRemarks() throws Exception {
+        JsonNode rows = mask("""
+                [{"remark":null},{"remark":""},{"remark":" 　"},{"remark":" private "}]
+                """);
+        assertEquals(true, rows.get(0).get("remark").isNull());
+        assertEquals("", rows.get(1).get("remark").asText());
+        assertEquals("", rows.get(2).get("remark").asText());
+        assertEquals("***", rows.get(3).get("remark").asText());
+    }
+
+    @Test
+    void keepsBlankSensitiveFieldsEmptyWithoutExposingPopulatedValues() {
+        for (String key : new String[]{"interfaceName", "remoteAddr", "outIp", "tcpListenAddr",
+                "info", "tradeNo", "redeemCode", "lastError", "error", "telegramChatId",
+                "config", "botToken", "secret", "password", "apiKey"}) {
+            var row = mapper.createObjectNode();
+            assertEquals("", DemoDataMasker.mask(row.put(key, "")).get(key).asText(), key);
+            assertEquals("", DemoDataMasker.mask(row.put(key, " \t ")).get(key).asText(), key);
+            assertEquals("***", DemoDataMasker.mask(row.put(key, " private ")).get(key).asText(), key);
+        }
+    }
+
+    @Test
+    void doesNotInventNamesForBlankUsersOrRankings() throws Exception {
+        JsonNode result = mask("""
+                {"id":7,"user":"","userName":"  ","todayUserRanking":[{"name":""},{"name":null},{"name":"alice"}]}
+                """);
+        assertEquals("", result.get("user").asText());
+        assertEquals("", result.get("userName").asText());
+        assertEquals("", result.at("/todayUserRanking/0/name").asText());
+        assertEquals(true, result.at("/todayUserRanking/1/name").isNull());
+        assertEquals("***", result.at("/todayUserRanking/2/name").asText());
+    }
+
+    @Test
     void masksForwardsOrdersAndCodes() throws Exception {
         assertEquals("***", mask("{\"remoteAddr\":\"example.com:443\"}").get("remoteAddr").asText());
         assertEquals("用户5", mask("{\"userId\":5,\"userName\":\"bob\"}").get("userName").asText());

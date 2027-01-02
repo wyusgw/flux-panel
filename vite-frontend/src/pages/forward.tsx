@@ -30,7 +30,7 @@ import { EmptyState } from "@/components/empty-state";
 import { AdvancedJsonDialog, useAdvancedJson } from "@/components/advanced-json-dialog";
 import { TerminalBox, TERM_TEXT, TERM_ERR } from "@/components/terminal-box";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { showApiFailure } from "@/components/error-dialog";
+import { showApiFailure, showApiErrorToast, isEditForbidden, showEditForbidden } from "@/components/error-dialog";
 import { nextSort, SortableHeader } from "@/components/table-sort";
 import { ToastWarningIcon } from "@/components/toast-icons";
 import { HelpTooltip } from "@/components/help-tooltip";
@@ -687,7 +687,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         setGroupEditingId(null);
         loadForwardGroups();
       } else {
-        toast.error(tr(res.msg || "操作失败"));
+        showApiErrorToast(res, tr("操作失败"));
       }
     } catch (error) {
       toast.error(tr("操作失败"));
@@ -712,7 +712,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         loadForwardGroups();
         loadData(false);
       } else {
-        toast.error(tr(res.msg || "删除失败"));
+        showApiErrorToast(res, tr("删除失败"));
       }
     } catch (error) {
       toast.error(tr("删除失败"));
@@ -1044,6 +1044,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         setDeleteModalOpen(false);
         loadData();
       } else {
+        if (isEditForbidden(res)) return showEditForbidden();
         // 常规删除失败（如节点离线、节点端删除失败）：不再询问，直接强制删除（不验证节点端是否已删除对应的转发服务）
         const forceRes = await forceDeleteForward(forwardToDelete.id);
         if (forceRes.code === 0) {
@@ -1225,7 +1226,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         setDiagnosisResult(response.data);
       } else {
         // 诊断没发出去（没有设备、节点离线等）：提示原因，弹窗里按入口 / 出口设备组显示「无数据」
-        toast.error(tr(response.msg || "诊断失败"));
+        showApiErrorToast(response, tr("诊断失败"));
         setDiagnosisResult({ forwardName: forward.name, timestamp: Date.now(), results: [] });
       }
     } catch (error) {
@@ -1485,6 +1486,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     try {
       const lines = importData.trim().split('\n').filter(line => line.trim());
       const occurrences = new Map<string, number>();
+      let editForbidden = false;
       
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i].trim();
@@ -1646,6 +1648,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
               forwardName: name
             }, ...prev]);
           } else {
+            if (isEditForbidden(response)) editForbidden = true;
             setImportResults(prev => [{
               line,
               success: false,
@@ -1662,7 +1665,8 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       }
       
       
-      toast(tr("导入结束，请查看逐条结果"));
+      if (editForbidden) showEditForbidden(tr("导入结束，请查看逐条结果"));
+      else toast(tr("导入结束，请查看逐条结果"));
       
       // 导入完成后刷新转发列表
       await loadData(false);
@@ -1857,7 +1861,7 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
       const res = await updateForwardOrder({ forwards: ordered.map((f, index) => ({ id: f.id, inx: index })) });
       if (res.code !== 0) {
         setForwards(previous);
-        toast.error(tr(res.msg || "排序保存失败"));
+        showApiErrorToast(res, tr("排序保存失败"));
       }
     } catch (error) {
       setForwards(previous);
@@ -1932,7 +1936,11 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
         failed && tr("{0} 条操作失败", failed),
         skipped && tr("{0} 条已跳过", skipped),
       ].filter(Boolean).join(tr("，"));
-      toast[failed ? 'error' : 'success'](summary);
+      if (results.some(result => result.status === 'fulfilled' && isEditForbidden(result.value))) {
+        showEditForbidden(summary);
+      } else {
+        toast[failed ? 'error' : 'success'](summary);
+      }
       await loadData(false);
     } finally {
       setBatchBusy(false);
@@ -1950,13 +1958,15 @@ export default function ForwardPage({ isManagePage = false }: { isManagePage?: b
     if (ids.length === 0 || batchBusy) return;
     setBatchBusy(true);
     try {
-      // 与单条删除一致：常规删除失败的直接强制删除（不验证节点端是否已删除对应的转发服务）
+      // 与单条删除一致，禁止编辑时不再尝试强制删除。
       const results = await Promise.all(ids.map(async id => {
         const res = await deleteForward(id);
-        return res.code === 0 ? res : forceDeleteForward(id);
+        return res.code === 0 || isEditForbidden(res) ? res : forceDeleteForward(id);
       }));
       const failed = results.filter(r => r.code !== 0).length;
-      toast[failed > 0 ? 'error' : 'success'](failed > 0 ? tr("{0} 条删除失败", failed) : tr("删除成功"));
+      if (results.some(isEditForbidden)) showEditForbidden(tr("{0} 条删除失败", failed));
+      else if (failed) toast.error(tr("{0} 条删除失败", failed));
+      else toast.success(tr("删除成功"));
       setBatchDeleteOpen(false);
       setSelectedKeys(new Set([]));
       await loadData(false);

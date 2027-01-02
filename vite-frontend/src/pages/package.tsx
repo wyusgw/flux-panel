@@ -512,6 +512,7 @@ export default function PackagePlanPage() {
                   <div>
                     <Select labelPlacement="outside-top"
                       size="sm"
+                      className="package-type-select"
                       label={<HelpTooltip content={tr("不限时流量包：覆盖用户组、流量、规则数并清零已用流量，不限时间\n不限时流量包（可叠加）：只把流量加到用户当前的流量额度上，其它不变\n日付 / 周付：按时长倍数顺延天数（周付每倍 7 天）\n月付 / 半年付 / 一年付：按时长倍数顺延自然月（每倍 1 / 6 / 12 个月）")}>{tr("类型")}</HelpTooltip>}
                       selectedKeys={form.type ? [form.type] : []}
                       onSelectionChange={(keys) => {
@@ -546,6 +547,7 @@ export default function PackagePlanPage() {
 
                   <Select labelPlacement="outside-top" listboxProps={{ emptyContent: <EmptyState compact />, disallowEmptySelection: false }}
                     size="sm"
+                    className="package-user-group-select"
                     label={<HelpTooltip content={tr("购买后分配所选用户组，留空则沿用用户当前的组别")}>{tr("分配用户组 ID")}</HelpTooltip>}
                     selectionMode="multiple"
                     placeholder={tr("留空不分配用户组")}

@@ -1098,6 +1098,12 @@ section.package-plan-dialog[role="dialog"] > header { padding-block: 20px 10px; 
 .package-plan-form .help-trigger svg { width: 14px; height: 14px; }
 .package-plan-form :is([data-slot="input-wrapper"]:not(:has(textarea)), button[aria-haspopup="listbox"]) { padding-inline-start: 11px; }
 .package-plan-form [data-slot="selectorIcon"] { width: 20px; height: 20px; inset-inline-end: 6px; }
+@media (hover: hover) and (pointer: fine) {
+  .package-type-select:not(:hover, :focus-within) .help-trigger,
+  .package-user-group-select[data-has-value="true"]:not(:hover, :focus-within, [data-open="true"]) [data-slot="selectorIcon"] {
+    opacity: 0;
+  }
+}
 .package-plan-form :is([data-slot="input"], [data-slot="value"], [data-step-unit]) { font-size: 14px; }
 .package-plan-form [data-step-unit] {
   padding-inline: 11px;

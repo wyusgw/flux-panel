@@ -10,6 +10,7 @@ import com.admin.common.dto.*;
 import com.admin.common.interceptor.ReadOnlyInterceptor;
 import com.admin.common.lang.R;
 import com.admin.common.utils.CaptchaProviderUtil;
+import com.admin.common.utils.DisplayText;
 import com.admin.common.utils.HttpContextUtils;
 import com.admin.common.utils.JwtUtil;
 import com.admin.common.utils.InviteRegistrationPolicy;
@@ -1261,10 +1262,16 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         userInfo.setNotifyExpiryMode(user.getNotifyExpiryMode() != null ? user.getNotifyExpiryMode() : 1);
         userInfo.setNotifyFlowMode(user.getNotifyFlowMode() != null ? user.getNotifyFlowMode() : 1);
 
-        if (!user.getGroupIds().isEmpty()) {
-            String names = userGroupService.listByIds(user.getGroupIds()).stream().map(UserGroup::getName)
-                    .collect(java.util.stream.Collectors.joining("、"));
-            userInfo.setGroupName(names);
+        List<Long> groupIds = user.getGroupIds();
+        if (!groupIds.isEmpty()) {
+            Map<Long, String> names = new HashMap<>();
+            for (UserGroup group : userGroupService.listByIds(groupIds)) {
+                if (!DisplayText.isBlank(group.getName())) {
+                    names.put(group.getId(), group.getName());
+                }
+            }
+            userInfo.setGroupName(groupIds.stream().map(id -> names.getOrDefault(id, "#" + id))
+                    .collect(java.util.stream.Collectors.joining("、")));
         }
         if (user.getPackageId() != null) {
             PackagePlan packagePlan = packagePlanService.getById(user.getPackageId());

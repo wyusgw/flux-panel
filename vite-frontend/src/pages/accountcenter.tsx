@@ -18,7 +18,7 @@ import { menuVariants } from '@/components/menu-motion';
 import { SettingsDisclosure } from "@/components/settings-disclosure";
 import { Collapse } from '@/components/collapse';
 import { EmptyState } from '@/components/empty-state';
-import { showInfoDialog } from '@/components/error-dialog';
+import { showInfoDialog, showApiErrorToast, isEditForbidden, showEditForbidden } from '@/components/error-dialog';
 import { HelpTooltip } from '@/components/help-tooltip';
 import { formatWalletOrderReceipt, type WalletOrderReceipt } from '@/api/wallet-requests';
 import { UNLIMITED_QUOTA } from '@/utils/package-type';
@@ -295,12 +295,16 @@ export default function AccountCenterPage() {
   const [subTokenResetting, setSubTokenResetting] = useState(false);
   const subscriptionRevision = useRef(0);
 
-  const readSubscription = useCallback(async () => {
+  const readSubscription = useCallback(async (userInitiated = false) => {
     const revision = subscriptionRevision.current;
     const version = readSubscriptionVersion(subscriptionKey);
     const res = await getSubscriptionToken(session);
     if (revision !== subscriptionRevision.current || getToken() !== session ||
         version !== readSubscriptionVersion(subscriptionKey)) return;
+    if (userInitiated && isEditForbidden(res)) {
+      showEditForbidden();
+      return;
+    }
     if (res.code !== 0 || !res.data?.token) throw new Error(tr(res.msg || "获取订阅地址失败"));
     subscriptionCache.current = { token: res.data.token, version };
     return res.data.token as string;
@@ -392,7 +396,7 @@ export default function AccountCenterPage() {
         setUserInfo((prev) => (prev ? { ...prev, autoRenew: checked ? 1 : 0 } : prev));
         toast.success(tr("保存成功"), { id: 'auto-renew-saved' });
       } else {
-        toast.error(tr(res.msg || "设置失败"));
+        showApiErrorToast(res, tr("设置失败"));
       }
     } catch {
       toast.error(tr("设置失败"));
@@ -422,7 +426,7 @@ export default function AccountCenterPage() {
         toast.success(tr("续费成功"));
         loadData();
       } else {
-        toast.error(tr(res.msg || "续费失败"));
+        showApiErrorToast(res, tr("续费失败"));
         if (res.code === 409) loadData();
       }
       setRepeatRenewal(null);
@@ -470,7 +474,7 @@ export default function AccountCenterPage() {
           navigate('/', { replace: true });
         }
       } else {
-        toast.error(tr(res.msg || "重置失败"));
+        showApiErrorToast(res, tr("重置失败"));
       }
     } catch {
       toast.error(tr("重置失败"));
@@ -494,7 +498,7 @@ export default function AccountCenterPage() {
     let token = version !== null && cached?.version === version ? cached.token : undefined;
     if (!token) {
       try {
-        token = await readSubscription();
+        token = await readSubscription(true);
       } catch {
         toast.error(tr("获取订阅地址失败"));
         return;
@@ -524,7 +528,7 @@ export default function AccountCenterPage() {
       if (res.code === 0 && res.data?.token) {
         toast.success(tr("已重置，请复制新地址"));
       } else {
-        toast.error(tr(res.msg || "重置失败"));
+        showApiErrorToast(res, tr("重置失败"));
       }
       await readSubscription().catch(() => {});
     } catch {
@@ -562,7 +566,7 @@ export default function AccountCenterPage() {
       } else if (res.code === 409) {
         showInfoDialog({ title: tr("绑定 Telegram"), message: tr(res.msg) });
       } else {
-        toast.error(tr(res.msg || "获取绑定码失败"));
+        showApiErrorToast(res, tr("获取绑定码失败"));
       }
     } catch {
       toast.error(tr("获取绑定码失败"));
@@ -598,7 +602,7 @@ export default function AccountCenterPage() {
         showInfoDialog({ title: tr("取消绑定 Telegram"), message: tr("已解除 Telegram 帐号关联") });
         loadData();
       } else {
-        toast.error(tr(res.msg || "取消关联失败"));
+        showApiErrorToast(res, tr("取消关联失败"));
       }
     } catch {
       toast.error(tr("取消关联失败"));
@@ -627,7 +631,7 @@ export default function AccountCenterPage() {
         onPushOpenChange();
         loadData();
       } else {
-        toast.error(tr(res.msg || "保存失败"));
+        showApiErrorToast(res, tr("保存失败"));
       }
     } catch {
       toast.error(tr("保存失败"));

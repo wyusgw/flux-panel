@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from 
 import toast from 'react-hot-toast';
 import { getConfigs, updateConfigs, testTelegramNotify, getDeviceGroupList, updateDeviceGroupOfflineConfig } from '@/api';
 import { isAdmin } from '@/utils/auth';
-import { showApiFailure } from '@/components/error-dialog';
+import { showApiFailure, showApiErrorToast } from '@/components/error-dialog';
 import { HelpTooltip } from '@/components/help-tooltip';
 import { EmptyState } from "@/components/empty-state";
 
@@ -235,7 +235,7 @@ export default function PushNotificationPage() {
       if (res.code === 0) {
         toast.success(tr("测试消息已发送，请查看 Telegram"));
       } else {
-        toast.error(tr(res.msg || "发送失败"));
+        showApiErrorToast(res, tr("发送失败"));
       }
     } catch (error) {
       toast.error(tr("发送失败，请重试"));

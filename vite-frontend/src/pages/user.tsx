@@ -40,7 +40,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
 import { TablePagination } from "@/components/table-pagination";
 import { TimeWheelPicker } from "@/components/time-wheel-picker";
 import { useMenuPermissions } from "@/utils/menu-permissions";
-import { showErrorDialog, showApiFailure } from "@/components/error-dialog";
+import { showErrorDialog, showApiFailure, showApiErrorToast } from "@/components/error-dialog";
 import { HEADER_COLUMN_CLASS, HEADER_TABLE_CLASS_NAMES, TableHeaderFilter } from "@/components/table-header-filter";
 import { nextSort, SortCarets } from "@/components/table-sort";
 import { DateTimePicker } from "@/components/datetime-picker";
@@ -187,7 +187,7 @@ function AddUserDialog({ isOpen, onClose, onCreated }: {
         flowResetTime: 0, flowResetClock: '00:00', walletBalance: 0
       });
       if (response.code !== 0) {
-        toast.error(tr(response.msg || "创建失败"));
+        showApiErrorToast(response, tr("创建失败"));
         return;
       }
       setPassword(pwd);
@@ -632,7 +632,7 @@ export default function UserPage() {
     const res = cleanupTarget === 'users' ? await cleanInvalidUsers() : await cleanInvalidForwards();
     setCleanupLoading(false);
     if (res.code !== 0) {
-      toast.error(tr(res.msg || "清理失败"));
+      showApiErrorToast(res, tr("清理失败"));
       return;
     }
     const failures = formatCleanupFailures(res.data, tr);
@@ -648,7 +648,7 @@ export default function UserPage() {
   const handleOpenMenuPermission = async (target: User) => {
     const res = await getUserMenuPermissions(target.id);
     if (res.code !== 0) {
-      toast.error(tr(res.msg || "获取权限分配失败"));
+      showApiErrorToast(res, tr("获取权限分配失败"));
       return;
     }
     setMenuPermissionUser(target);
@@ -666,14 +666,14 @@ export default function UserPage() {
       toast.success(tr("权限分配已保存"));
       onMenuPermissionClose();
     } else {
-      toast.error(tr(res.msg || "保存失败"));
+      showApiErrorToast(res, tr("保存失败"));
     }
   };
 
   const loadPermission = async (target: User) => {
     const res = await getDemoPermission(target.id);
     if (res.code !== 0) {
-      toast.error(tr(res.msg || "获取演示权限分配失败"));
+      showApiErrorToast(res, tr("获取演示权限分配失败"));
       return false;
     }
     setPermissionOptions(res.data.options || []);
@@ -698,7 +698,7 @@ export default function UserPage() {
       toast.success(tr("演示权限分配已保存"));
       onPermissionClose();
     } else {
-      toast.error(tr(res.msg || "保存失败"));
+      showApiErrorToast(res, tr("保存失败"));
     }
   };
 
@@ -710,7 +710,7 @@ export default function UserPage() {
       toast.success(action === 'restore' ? tr("已恢复") : tr("已设为初始配置"));
       await loadPermission(permissionUser);
     } else {
-      toast.error(tr(res.msg || "操作失败"));
+      showApiErrorToast(res, tr("操作失败"));
     }
     setPermissionBusy(false);
   };
@@ -731,7 +731,7 @@ export default function UserPage() {
         onDeleteModalClose();
         setUserToDelete(null);
       } else {
-        toast.error(tr(response.msg || "删除失败"));
+        showApiErrorToast(response, tr("删除失败"));
       }
     } catch (error) {
       toast.error(tr("删除失败"));
@@ -771,7 +771,7 @@ export default function UserPage() {
         onUserModalClose();
         loadUsers();
       } else {
-        toast.error(tr(response.msg || "更新失败"));
+        showApiErrorToast(response, tr("更新失败"));
       }
     } catch (error) {
       toast.error(tr("更新失败"));
@@ -847,7 +847,7 @@ export default function UserPage() {
         setTunnelForm({ tunnelId: null });
         loadUserTunnels(currentUser.id);
       } else {
-        toast.error(tr(response.msg || "分配失败"));
+        showApiErrorToast(response, tr("分配失败"));
       }
     } catch (error) {
       toast.error(tr("分配失败"));
@@ -869,7 +869,7 @@ export default function UserPage() {
           loadUserTunnels(currentUser.id);
         }
       } else {
-        toast.error(tr(response.msg || "更新失败"));
+        showApiErrorToast(response, tr("更新失败"));
       }
     } catch (error) {
       toast.error(tr("更新失败"));
@@ -894,7 +894,7 @@ export default function UserPage() {
         onDeleteTunnelModalClose();
         setTunnelToDelete(null);
       } else {
-        toast.error(tr(response.msg || "删除失败"));
+        showApiErrorToast(response, tr("删除失败"));
       }
     } catch (error) {
       toast.error(tr("删除失败"));
